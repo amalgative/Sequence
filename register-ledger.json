@@ -1,0 +1,35 @@
+{
+  "_comment": "The command register's checkoff ledger - written by tools/command-register.mjs and read by nothing else. Each entry records the version in which a tracked capability was first detected as shipped. Stamped from version.ts, never a clock, because --check byte-compares the page. Do not hand-edit: the predicates in TRACKED are the source of truth and this file is only the memory of when each one flipped.",
+  "closed": {
+    "interchange-mspxml-export": {
+      "in": "0.5.0 B2"
+    },
+    "interchange-xlsx-import": {
+      "in": "0.5.0 B2"
+    },
+    "interchange-xer-export": {
+      "in": "0.5.0 B2"
+    },
+    "free-float-column": {
+      "in": "0.5.0 B2"
+    },
+    "grid-banding": {
+      "in": "0.5.0 B2"
+    },
+    "grid-indent-guides": {
+      "in": "0.5.0 B2"
+    },
+    "general-startup-settings": {
+      "in": "0.5.0 B2"
+    },
+    "scheduling-quality-check-selection": {
+      "in": "0.5.0 B2"
+    },
+    "per-row-calendar-column": {
+      "in": "0.5.0 B2"
+    },
+    "interchange-xer-import": {
+      "in": "0.6.0 B"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "shutdown-exception",
+  "proves": "A calendar exception removes a working day mid-task and the finish slides by exactly one day. Without the Wed 4 Mar shutdown a 5d task run from Mon 2 Mar finishes Fri 6 Mar; with it, Mon 9 Mar.",
+  "input": {
+    "tasks": [
+      {
+        "id": "A",
+        "durationDays": 5
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8,
+        "exceptions": [
+          {
+            "date": "2026-03-04",
+            "working": false,
+            "note": "site shutdown"
+          }
+        ]
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-09",
+    "rows": [
+      {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-09"
+      }
+    ]
+  }
+}

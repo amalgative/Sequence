@@ -1,0 +1,302 @@
+import { useState } from "react";
+import { useSheetStore } from "../../store/sheetStore";
+import { useDashboardViewStore } from "../../state/dashboardViewStore";
+import { useOutputStore } from "../../state/outputStore";
+import { conductor } from "../../conductor/actions";
+import { Select } from "../../common/Select";
+import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboard } from "../../model/dashboard";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { REPORT_SUMMARY_FNS } from "../../model/report";
+import { specRef } from "../../specRef";
+import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
+
+/**
+ * §12.2 — dashboards: list, write, open.
+ *
+ * ⚠ Saves and deletes go through the CONDUCTOR (`dashboard.save`, `dashboard.delete`), the door an
+ * agent uses, so the validation a person meets is the one an agent meets (invariant 9).
+ * ⚠ A widget is edited as plain fields per kind; the dashboard is saved whole.
+ */
+
+type Draft = { id?: string; name: string; columns: number; widgets: Record<string, unknown>[] };
+
+const KIND_LABEL: Record<string, string> = {
+  metric: "Metric — one number",
+  chart: "Chart",
+  sCurve: "S-curve (cost over time)",
+  costSummary: "Cost — budget, planned, earned, actual",
+  earnedValue: "Cost and schedule performance — CPI, SPI, EAC",
+  resourceLoad: "Resource load — who is over capacity, and when",
+  report: "Report table",
+  gantt: "Gantt snapshot",
+  quality: "Schedule quality",
+  shortcuts: "Shortcut list",
+  text: "Text / image",
+};
+
+const starter = (kind: string, firstColumn: string): Record<string, unknown> => {
+  switch (kind) {
+    case "metric":
+      return { kind, title: "", span: 1, column: firstColumn, fn: "count", source: { reportId: null }, good: null, bad: null };
+    case "chart":
+      return { kind, title: "", span: 2, chart: "column", category: firstColumn, value: firstColumn, fn: "count", source: { reportId: null }, series: null };
+    case "sCurve":
+      return { kind, title: "", span: 2, unit: "month" };
+    case "resourceLoad":
+      return { kind, title: "", span: 3, unit: "week", resourceId: null };
+    case "report":
+      return { kind, title: "", span: 2, reportId: "" };
+    case "gantt":
+      return { kind, title: "", span: 3, templateId: null };
+    case "shortcuts":
+      return { kind, title: "", span: 1, links: [] };
+    case "text":
+      return { kind, title: "", span: 1, text: "", image: null };
+    default:
+      return { kind, title: "", span: 1 };
+  }
+};
+
+export function DashboardsPanel() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const templates = useOutputStore((s) => s.templates);
+  const pool = useResourcePoolStore((s) => s.pool);
+  const open = useDashboardViewStore((s) => s.open);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const dashboards = sheet.dashboards ?? [];
+  const names = sheet.columns.map((c) => c.name);
+  const nameOptions = names.map((n) => ({ value: n, label: n }));
+  const reportOptions = (sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }));
+  const sourceOptions = [{ value: "", label: "The whole schedule" }, ...reportOptions];
+
+  const save = async () => {
+    if (!draft) return;
+    const r = await conductor.dispatch("dashboard.save", { ...(draft.id ? { id: draft.id } : {}), name: draft.name.trim(), columns: draft.columns, widgets: draft.widgets });
+    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setMessage({ text: `Saved “${draft.name.trim()}”.` });
+    setDraft(null);
+    if (res.saved) open(res.saved);
+  };
+
+  const setWidget = (i: number, patch: Record<string, unknown>) =>
+    draft && setDraft({ ...draft, widgets: draft.widgets.map((w, j) => (j === i ? { ...w, ...patch } : w)) });
+  const move = (i: number, by: number) => {
+    if (!draft) return;
+    const ws = [...draft.widgets];
+    const [w] = ws.splice(i, 1);
+    ws.splice(Math.max(0, Math.min(ws.length, i + by)), 0, w);
+    setDraft({ ...draft, widgets: ws });
+  };
+
+  return (
+    // ⚠ Scrolls itself, like every rail panel — see the same note in `ReportsPanel`.
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      <div style={head}>DASHBOARDS{specRef("§12.2")}</div>
+      <p style={note}>A dashboard covers this schedule only. Dashboards across schedules come with projects.</p>
+      {message && (
+        <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
+          {message.text}
+        </p>
+      )}
+      {!draft && (
+        <div style={{ padding: "4px 12px" }}>
+          <button className="tool" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
+            New dashboard
+          </button>
+        </div>
+      )}
+      {!draft &&
+        dashboards.map((d: Dashboard) => (
+          <div key={d.id}>
+          <div data-dashboard-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
+            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</span>
+            <button className="tool" onClick={() => open(d.id)}>
+              Open
+            </button>
+            <button className="tool" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
+              Edit
+            </button>
+            <button
+              className="tool"
+              aria-label={`Delete ${d.name}`}
+              onClick={async () => {
+                const r = await conductor.dispatch("dashboard.delete", { dashboardId: d.id });
+                setMessage(r.ok ? { text: `Deleted “${d.name}” — Undo brings it back.` } : { text: r.error, error: true });
+              }}
+            >
+              ✕
+            </button>
+          </div>
+          <SnapshotList sourceId={d.id} />
+          </div>
+        ))}
+      {!draft && dashboards.length === 0 && <p style={note}>No dashboards yet.</p>}
+      {!draft && <OrphanSnapshots kind="dashboard" />}
+
+      {draft && (
+        <div style={{ padding: "6px 12px", display: "grid", gap: 8 }}>
+          <label style={lab}>
+            Name
+            <input aria-label="Dashboard name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} style={field} />
+          </label>
+          <label style={lab}>
+            Columns
+            <Select ariaLabel="Dashboard columns" value={String(draft.columns)} options={["1", "2", "3", "4"].map((v) => ({ value: v, label: v }))} onChange={(v) => setDraft({ ...draft, columns: Number(v) })} />
+          </label>
+
+          {draft.widgets.map((w, i) => (
+            <fieldset key={i} data-widget-editor={String(w.kind)} style={box}>
+              <legend>
+                {i + 1}. {KIND_LABEL[String(w.kind)]}
+              </legend>
+              <div style={{ display: "grid", gap: 4 }}>
+                <input aria-label={`Widget ${i + 1} title`} placeholder="Title (optional)" value={String(w.title ?? "")} onChange={(e) => setWidget(i, { title: e.target.value })} style={field} />
+                <Select ariaLabel={`Widget ${i + 1} width`} value={String(w.span ?? 1)} options={["1", "2", "3", "4"].map((v) => ({ value: v, label: `${v} column${v === "1" ? "" : "s"} wide` }))} onChange={(v) => setWidget(i, { span: Number(v) })} />
+                {(w.kind === "metric" || w.kind === "chart") && (
+                  <Select ariaLabel={`Widget ${i + 1} rows`} value={String((w.source as { reportId: string | null })?.reportId ?? "")} options={sourceOptions} onChange={(v) => setWidget(i, { source: { reportId: v || null } })} />
+                )}
+                {w.kind === "metric" && (
+                  <>
+                    <Select ariaLabel={`Widget ${i + 1} function`} value={String(w.fn)} options={REPORT_SUMMARY_FNS.map((f) => ({ value: f, label: f }))} onChange={(v) => setWidget(i, { fn: v })} />
+                    <Select ariaLabel={`Widget ${i + 1} column`} value={String(w.column)} options={nameOptions} onChange={(v) => setWidget(i, { column: v })} />
+                    <input aria-label={`Widget ${i + 1} good at`} placeholder="Green at (optional)" value={w.good == null ? "" : String(w.good)} onChange={(e) => setWidget(i, { good: e.target.value === "" ? null : Number(e.target.value) })} style={field} />
+                    <input aria-label={`Widget ${i + 1} bad at`} placeholder="Red at (optional)" value={w.bad == null ? "" : String(w.bad)} onChange={(e) => setWidget(i, { bad: e.target.value === "" ? null : Number(e.target.value) })} style={field} />
+                  </>
+                )}
+                {w.kind === "chart" && (
+                  <>
+                    <Select ariaLabel={`Widget ${i + 1} chart type`} value={String(w.chart)} options={CHART_TYPES.map((t) => ({ value: t, label: t }))} onChange={(v) => setWidget(i, { chart: v })} />
+                    <Select ariaLabel={`Widget ${i + 1} category`} value={String(w.category)} options={nameOptions} onChange={(v) => setWidget(i, { category: v })} />
+                    <Select ariaLabel={`Widget ${i + 1} function`} value={String(w.fn)} options={CHART_FNS.map((f) => ({ value: f, label: f }))} onChange={(v) => setWidget(i, { fn: v })} />
+                    <Select ariaLabel={`Widget ${i + 1} value`} value={String(w.value)} options={nameOptions} onChange={(v) => setWidget(i, { value: v })} />
+                    {w.chart === "stacked" && (
+                      <Select ariaLabel={`Widget ${i + 1} series`} value={String(w.series ?? "")} options={[{ value: "", label: "No split" }, ...nameOptions]} onChange={(v) => setWidget(i, { series: v || null })} />
+                    )}
+                  </>
+                )}
+                {w.kind === "earnedValue" && (
+                  // ⚠ No formula picker here: the EAC formula is the programme's, so a dashboard cannot quote a different forecast.
+                  <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Uses this schedule's EAC formula — the one chosen in the row details' Earned value section.</span>
+                )}
+                {w.kind === "resourceLoad" && (
+                  <>
+                    <Select ariaLabel={`Widget ${i + 1} period`} value={String(w.unit ?? "week")} options={RESOURCE_LOAD_UNITS.map((u) => ({ value: u, label: `By ${u}` }))} onChange={(v) => setWidget(i, { unit: v })} />
+                    <Select
+                      ariaLabel={`Widget ${i + 1} resource`}
+                      value={String(w.resourceId ?? "")}
+                      options={[{ value: "", label: "Every resource on this schedule" }, ...pool.map((r) => ({ value: r.id, label: r.name }))]}
+                      onChange={(v) => setWidget(i, { resourceId: v || null })}
+                    />
+                  </>
+                )}
+                {w.kind === "sCurve" && <Select ariaLabel={`Widget ${i + 1} period`} value={String(w.unit)} options={PERIOD_UNITS.map((u) => ({ value: u, label: `By ${u}` }))} onChange={(v) => setWidget(i, { unit: v })} />}
+                {w.kind === "report" && (
+                  <Select ariaLabel={`Widget ${i + 1} report`} value={String(w.reportId ?? "")} options={reportOptions.length ? reportOptions : [{ value: "", label: "No reports yet — write one first" }]} onChange={(v) => setWidget(i, { reportId: v })} />
+                )}
+                {w.kind === "gantt" && (
+                  <Select
+                    ariaLabel={`Widget ${i + 1} template`}
+                    value={String(w.templateId ?? "")}
+                    options={[{ value: "", label: "The first output template" }, ...templates.map((t) => ({ value: t.id, label: t.name }))]}
+                    onChange={(v) => setWidget(i, { templateId: v || null })}
+                  />
+                )}
+                {w.kind === "shortcuts" && <ShortcutsEditor links={(w.links as Link[]) ?? []} onChange={(links) => setWidget(i, { links })} reports={reportOptions} views={sheet.views.map((v) => ({ value: v.id, label: v.name }))} />}
+                {w.kind === "text" && (
+                  <>
+                    <textarea aria-label={`Widget ${i + 1} text`} value={String(w.text ?? "")} onChange={(e) => setWidget(i, { text: e.target.value })} rows={3} style={field} />
+                    <input aria-label={`Widget ${i + 1} image`} placeholder="Image URL (optional)" value={String(w.image ?? "")} onChange={(e) => setWidget(i, { image: e.target.value || null })} style={field} />
+                  </>
+                )}
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button className="tool" disabled={i === 0} onClick={() => move(i, -1)}>
+                    Up
+                  </button>
+                  <button className="tool" disabled={i === draft.widgets.length - 1} onClick={() => move(i, 1)}>
+                    Down
+                  </button>
+                  <button className="tool" onClick={() => setDraft({ ...draft, widgets: draft.widgets.filter((_, j) => j !== i) })}>
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </fieldset>
+          ))}
+
+          <Select
+            ariaLabel="Add a widget"
+            value=""
+            placeholder="Add a widget…"
+            options={[{ value: "", label: "Add a widget…" }, ...Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))]}
+            onChange={(v) => v && setDraft({ ...draft, widgets: [...draft.widgets, starter(v, names[0] ?? "")] })}
+          />
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>
+              Save and open
+            </button>
+            <button className="tool" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Link = { label: string; target: { kind: "report" | "view"; id: string } | { kind: "url"; url: string } };
+
+function ShortcutsEditor({ links, onChange, reports, views }: { links: Link[]; onChange: (l: Link[]) => void; reports: { value: string; label: string }[]; views: { value: string; label: string }[] }) {
+  return (
+    <div style={{ display: "grid", gap: 4 }}>
+      {links.map((l, i) => (
+        <div key={i} style={{ display: "grid", gap: 2, borderTop: "1px solid var(--border)", paddingTop: 4 }}>
+          <input aria-label={`Link ${i + 1} label`} placeholder="Label" value={l.label} onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} style={field} />
+          <Select
+            ariaLabel={`Link ${i + 1} goes to`}
+            value={l.target.kind}
+            options={[
+              { value: "report", label: "A report" },
+              { value: "view", label: "A saved view" },
+              { value: "url", label: "A web address" },
+            ]}
+            onChange={(k) => onChange(links.map((x, j) => (j === i ? { ...x, target: k === "url" ? { kind: "url", url: "https://" } : { kind: k, id: (k === "report" ? reports : views)[0]?.value ?? "" } } : x)))}
+          />
+          {l.target.kind === "url" ? (
+            <input aria-label={`Link ${i + 1} address`} value={l.target.url} onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, target: { kind: "url", url: e.target.value } } : x)))} style={field} />
+          ) : (
+            <Select
+              ariaLabel={`Link ${i + 1} target`}
+              value={l.target.id}
+              options={(l.target.kind === "report" ? reports : views).length ? (l.target.kind === "report" ? reports : views) : [{ value: "", label: "None saved yet" }]}
+              onChange={(id) => onChange(links.map((x, j) => (j === i ? { ...x, target: { kind: (x.target as { kind: "report" | "view" }).kind, id } } : x)))}
+            />
+          )}
+          <button className="tool" onClick={() => onChange(links.filter((_, j) => j !== i))}>
+            Remove link
+          </button>
+        </div>
+      ))}
+      <button className="tool" onClick={() => onChange([...links, { label: "", target: { kind: "url", url: "https://" } }])}>
+        Add a link
+      </button>
+    </div>
+  );
+}
+
+const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
+const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };
+const lab: React.CSSProperties = { display: "grid", gap: 3 };
+const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 4, padding: "4px 8px", margin: 0 };
+const field: React.CSSProperties = {
+  background: "var(--bg-input, transparent)",
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  color: "var(--text)",
+  font: "inherit",
+  fontSize: 11,
+  padding: "2px 5px",
+  minWidth: 0,
+};

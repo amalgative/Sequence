@@ -1,0 +1,77 @@
+{
+  "name": "cure-ends-on-a-weekend",
+  "proves": "The companion to cure-ignores-weekends, for the case it never reaches: a cure that ENDS on a non-working day. Pour is Mon 2 to Fri 6 Mar. A 7ed cure runs Mon 9 to Sun 15 Mar inclusive. Strip works the next working day, Mon 16 Mar, not Tue 17. Every row is on the longest path, so no row has float: a strip on the Tuesday would show a phantom day of float on Pour and Cure, and a cure whose latest finish is read as the Friday would show negative float. Found 2026-10-03 on the worked example's Cure and Strip formwork.",
+  "input": {
+    "tasks": [
+      {
+        "id": "Pour",
+        "durationDays": 5
+      },
+      {
+        "id": "Cure",
+        "durationDays": 7,
+        "elapsed": true,
+        "predecessors": [
+          {
+            "from": "Pour",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      },
+      {
+        "id": "Strip",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Cure",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-16",
+    "rows": [
+      {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Cure",
+        "start": "2026-03-09",
+        "finish": "2026-03-15",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Strip",
+        "start": "2026-03-16",
+        "finish": "2026-03-16",
+        "totalFloat": 0,
+        "critical": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,284 @@
+/**
+ * Notifications — `spec.md` §13.5.
+ *
+ * The in-app centre, the first of §13.5's three channels. What you were told,
+ * why, and what you are following.
+ *
+ * ⚠ **The banner is not decoration.** Two of §13.5's three channels do not exist:
+ * email is a server obligation, and the digest has nowhere to be sent until one
+ * does. A panel that showed the settings for both without saying so would be
+ * §18.2's wired-to-nothing switch — this product has shipped one before and the
+ * switch did exactly as much on as off.
+ *
+ * ⚠ **A held notification is shown, not hidden.** Being held is about the bell,
+ * never about whether you are told: the centre is the channel that always
+ * delivers, which is what makes deferring safe in the other two.
+ */
+
+import { useCommentsStore } from "../../state/commentsStore";
+import { useNotificationsStore } from "../../state/notificationsStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { useSheetStore } from "../../store/sheetStore";
+import {
+  DIGEST_CADENCES,
+  unreadCount,
+  type DigestCadence,
+  type HeldReason,
+  type SubscriptionTarget,
+} from "../../model/notification";
+import { specRef } from "../../specRef";
+
+const HELD_WORDING: Record<HeldReason, string> = {
+  cap: "held — over your hourly limit, arriving in the digest",
+  quietHours: "held — quiet hours, arriving in the digest",
+  cadence: "held for the digest",
+};
+
+function describeTarget(t: SubscriptionTarget, rowName: (id: string) => string): string {
+  switch (t.kind) {
+    case "sheet":
+      return "This schedule";
+    case "row":
+      return `Row — ${rowName(t.rowId)}`;
+    case "view":
+      return "A saved view";
+    case "filter":
+      return `A filter — ${t.filter.conditions.length} condition${t.filter.conditions.length === 1 ? "" : "s"}`;
+  }
+}
+
+const btn: React.CSSProperties = {
+  background: "transparent",
+  border: "1px solid var(--border)",
+  borderRadius: 3,
+  color: "var(--text)",
+  cursor: "pointer",
+  font: "inherit",
+  fontSize: 11,
+  padding: "3px 8px",
+};
+
+export function NotificationsPanel() {
+  const notifications = useNotificationsStore((s) => s.notifications);
+  const subscriptions = useNotificationsStore((s) => s.subscriptions);
+  const markRead = useNotificationsStore((s) => s.markRead);
+  const markAllRead = useNotificationsStore((s) => s.markAllRead);
+  const subscribe = useNotificationsStore((s) => s.subscribe);
+  const unsubscribe = useNotificationsStore((s) => s.unsubscribe);
+  const setCadence = useNotificationsStore((s) => s.setCadence);
+  const digestDefault = useSettingsStore((s) => s.settings.notifications.digest);
+  /** `null` until a programme with a durable identity has been hydrated. */
+  const persistedFor = useNotificationsStore((s) => s.sheetId);
+  const identity = useSettingsStore((s) => s.settings.collab.identity);
+  const sheet = useSheetStore((s) => s.sheet);
+  const comments = useCommentsStore((s) => s.comments);
+
+  const unread = unreadCount(notifications, identity || "");
+  const newestFirst = [...notifications].reverse();
+  const followingSheet = subscriptions.some((s) => s.target.kind === "sheet");
+
+  const rowName = (id: string) => {
+    const row = sheet.rows.find((r) => String(r.id) === id);
+    return row ? String(row.cells?.["__name"] ?? "(unnamed row)") : "(row not in this sheet)";
+  };
+
+  return (
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      {/*
+        ⚠ Names both gaps, and names them as SERVER obligations rather than as
+        things nobody built. §13.5's email is not a missing function in this repo.
+      */}
+      <div
+        style={{
+          padding: "8px 12px",
+          borderBottom: "1px solid var(--border)",
+          color: "var(--text-dim)",
+          fontSize: 11,
+          lineHeight: 1.5,
+        }}
+      >
+        This centre is live. <strong>Email and the digest are not</strong> — both need a
+        server to send them, so held notifications wait here rather than arriving
+        anywhere. Nothing is discarded.
+      </div>
+
+      {/*
+        ⚠⚠ **An unsaved programme has no durable identity to key a centre
+        against.** The demo sheet mints a fresh `sheet.id` on every launch, so
+        hydrating one would match nothing and would add an orphan key to the
+        stored blob each time the app opened. Found by reloading the app, not by
+        the suite — which has no storage and so cannot see this at all.
+
+        The honest answer is to say so. Silently keeping subscriptions for a
+        session and losing them on reload is the worst of the three options: it
+        looks like it works right up until it matters.
+      */}
+      {persistedFor === null && (
+        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
+          This schedule has not been opened from a file, so what you follow here
+          lasts for <strong>this session only</strong>. Save it, then reopen it, and
+          your subscriptions and read state are remembered.
+        </div>
+      )}
+
+      {!identity && (
+        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
+          You are not identified, so nothing can be addressed to you. Set{" "}
+          <strong>Settings ▸ Collaboration ▸ Server ▸ Your identity</strong> — it is the
+          name an @mention has to match.
+        </div>
+      )}
+
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "center" }}>
+        <span style={{ color: "var(--text)" }}>
+          {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
+        </span>
+        <span style={{ flex: 1 }} />
+        <button style={btn} onClick={() => markAllRead()} disabled={unread === 0}>
+          Mark all read
+        </button>
+      </div>
+
+      {notifications.length === 0 && (
+        <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 11, lineHeight: 1.6 }}>
+          {/*
+            ⚠ This said "working alone, it stays empty, and that is correct rather
+            than broken" — written the morning §13.5 landed and made FALSE the same
+            afternoon, when §5.3's alerts began filling it with no room at all.
+            The exact pattern this repo keeps finding: a claim that was true when
+            written and that nothing re-derives.
+          */}
+          Nothing yet. Schedule alerts{specRef("§5.3")} appear here on their own — a row going
+          critical, slipping past its baseline, or being pushed by a predecessor —
+          as soon as the schedule has a <strong>data date</strong> and you have set
+          an identity. Comments and @mentions need a room
+          (<strong>Tools ▸ Connect to the room</strong>); you are never notified about your own
+          edits either way.
+        </div>
+      )}
+
+      {newestFirst.map((n) => (
+        <div
+          key={n.id}
+          style={{
+            padding: "8px 12px",
+            borderBottom: "1px solid var(--border)",
+            borderLeft: n.read ? "2px solid transparent" : "2px solid var(--accent)",
+            background: n.read ? "transparent" : "var(--bg-panel)",
+          }}
+        >
+          <div style={{ color: "var(--text)", lineHeight: 1.5 }}>
+            {/*
+              ⚠ §5.3's alerts carry no actor — nobody caused a recalculation — so
+              without a marker they read as something a colleague did. The badge
+              says which kind of fact this is before the sentence does.
+            */}
+            {n.kind === "alert" && (
+              <span
+                style={{
+                  fontSize: 9,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.6,
+                  color: "var(--warning, #f5b301)",
+                  marginRight: 6,
+                }}
+              >
+                schedule
+              </span>
+            )}
+            {n.cause}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 3 }}>
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+              {/* ⚠ An alert's cause already names the row, so repeating it here
+                  would say the same thing twice on one line. */}
+              {n.kind === "alert" ? "from the schedule" : n.rowId ? rowName(n.rowId) : "sheet conversation"}
+            </span>
+            {n.heldFor && (
+              <span style={{ fontSize: 10, color: "var(--text-dim)", fontStyle: "italic" }}>
+                {HELD_WORDING[n.heldFor]}
+              </span>
+            )}
+            <span style={{ flex: 1 }} />
+            <button style={{ ...btn, fontSize: 10 }} onClick={() => markRead(n.id, !n.read)}>
+              {n.read ? "Unread" : "Read"}
+            </button>
+          </div>
+        </div>
+      ))}
+
+      <div style={{ padding: "10px 12px", borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", marginTop: 12 }}>
+        <div style={{ color: "var(--text)", marginBottom: 2 }}>Following</div>
+        {/*
+          ⚠ Being in a thread already subscribes you (§13.5's implicit rule), so
+          this list is deliberately not the whole answer — saying otherwise would
+          have somebody unfollow everything and still be notified.
+        */}
+        <div style={{ fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5 }}>
+          You are also notified about any thread you have spoken in, and about every
+          @mention, whether or not you follow anything below.
+        </div>
+      </div>
+
+      {subscriptions.length === 0 && (
+        <div style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 11 }}>
+          Following nothing explicitly.
+        </div>
+      )}
+
+      {subscriptions.map((s) => (
+        <div key={s.id} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "baseline" }}>
+          <span style={{ color: "var(--text)" }}>{describeTarget(s.target, rowName)}</span>
+          <span style={{ flex: 1 }} />
+          {/*
+            §13.5's "per user with per-sheet overrides". ⚠ The model and
+            `notifications.follow` have taken a cadence since they were written,
+            and until this control existed it was settable by an agent and by
+            nothing a person could click — invariant 9's converse, which this
+            repo has shipped more than once.
+
+            ⚠ "" is INHERIT, and is a real option rather than the absence of one:
+            `null` means "whatever I have set generally" and is not `off`, so a
+            person must be able to get back to it after choosing a cadence.
+          */}
+          <select
+            aria-label={`Digest for ${describeTarget(s.target, rowName)}`}
+            value={s.cadence ?? ""}
+            onChange={(e) => setCadence(s.id, e.target.value === "" ? null : (e.target.value as DigestCadence))}
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: s.cadence === null ? "var(--text-dim)" : "var(--text)",
+              font: "inherit",
+              fontSize: 10,
+              padding: "1px 3px",
+            }}
+          >
+            <option value="">inherit ({digestDefault})</option>
+            {DIGEST_CADENCES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button style={{ ...btn, fontSize: 10 }} onClick={() => unsubscribe(s.id)} aria-label="Unfollow">
+            ✕
+          </button>
+        </div>
+      ))}
+
+      <div style={{ padding: "8px 12px" }}>
+        <button style={btn} onClick={() => subscribe({ kind: "sheet" })} disabled={followingSheet}>
+          {followingSheet ? "Following this schedule" : "Follow this schedule"}
+        </button>
+      </div>
+
+      <div style={{ padding: "0 12px 16px", fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5 }}>
+        {comments.length === 0
+          ? "No comments on this schedule yet — comments and @mentions are what this centre reports."
+          : `${comments.length} comment${comments.length === 1 ? "" : "s"} on this schedule.`}
+      </div>
+    </div>
+  );
+}

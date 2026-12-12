@@ -1,0 +1,1398 @@
+# Changelog — Amalgative Sequence
+
+Written for **testers**, not for developers: what changed for you, not which
+module moved. `Removed` is never skipped — it is what justifies a major bump.
+
+Versions are `X.Y.Z` with a channel suffix: **B**eta, **RC**, **R**elease —
+`0.5.1 B`, `1.0.0 RC`, `1.0.0 R`. Every beta that reaches you is its own version
+number, so the updater can always tell one build from the next. Versions
+published before 2026-09-14 carry a trailing count (`0.5.0 B2`) and keep the
+names they were published under. See `versioning.md`.
+
+## Unreleased
+
+### Added
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.6.4 — 2026-12-12
+### Added
+
+#### Working on several tasks at once
+
+- **Select several bars on the Gantt.** **Ctrl-click** (Cmd-click on a Mac) a bar to add it to
+  the selection or take it out, **Shift-click** to select every row from the last one you clicked
+  to this one, or **drag on empty timeline space** to draw a box — every bar it touches is
+  selected. Hold Ctrl/Cmd or Shift while drawing to add to what is already selected; Esc while
+  drawing puts the old selection back. Take the pointer past the timeline's edge while drawing
+  and the timeline scrolls that way — faster the further past you go — so the box can reach bars
+  that were off screen. Selected bars are outlined, and the grid shows the same rows selected:
+  Ctrl/Cmd-click works in the grid too, and a range selected in the grid selects those bars.
+- **Move several bars at once.** Drag any one of the selected bars and they all move by the same
+  number of days, with a preview of every row that would move while you hold it; or press
+  **Alt+Shift+←/→** to move them all a day. Each row moves the way it would on its own: a task not
+  yet started gains a Start No Earlier Than and what follows it moves too; a started task moves its
+  actual start and a finished one both actual dates; a manual task's start moves. Each one stops at
+  its own limit — the earliest date its links allow, or the data date (today without one) for an
+  actual date — and summaries and locked rows are left alone. It is one Undo step, and one message
+  says what happened: "Moved 3 tasks 2 days later; 1 stopped at its logic limit (Blinding)." Esc
+  while dragging cancels with nothing changed. Dragging a bar's end still resizes just that bar,
+  and a plain click on one of the selected bars selects only it.
+- **Link selected tasks / Unlink selected tasks.** Select several tasks and choose **Schedule ▸
+  Link selected tasks** or press **Ctrl+L** (Cmd+L). The tasks are chained finish-to-start in the
+  order the schedule shows them, top to bottom, whatever order you clicked them in, and the dates
+  move at once. Summary rows are left out of the chain (their dates come from their tasks), a pair
+  that is already linked is left as it is, and a locked task is skipped; one message says what
+  happened — "Linked 4 tasks in a chain (2 links); 1 pair was already linked." If any new link
+  would make a loop, nothing is linked and the message names the two tasks. **Unlink selected
+  tasks** (**Ctrl+Shift+U**, Cmd+Shift+U) removes every link *between* the selected tasks and keeps
+  their links to tasks outside the selection. Either is one Undo step. Both are also on the
+  right-click menu of a bar or a row when several tasks are selected, and greyed, with the reason
+  on hover, when fewer than two are.
+- **Mark complete, and Mark not started.** Select one or more rows and choose Schedule ▸ Mark
+  complete, or right-click a row or a bar. Each unfinished task gets an actual start and an actual
+  finish, and its physical % complete becomes 100%. The actuals are stated as of the data date;
+  with no data date they are stated as of today, and a task whose planned finish has already
+  passed is recorded as finishing on that planned date. An actual is never put after the data date
+  or today, and a task that has already started keeps its actual start. A milestone is recorded on
+  its own date, and a summary row marks the tasks under it. Rows already finished are left exactly
+  as they are, and locked rows are skipped and named. One Undo puts the whole selection back.
+  **Mark not started** does the reverse: it clears the actual dates, remaining duration and %
+  complete so the task is planned again from its links. Before this, finishing a task meant
+  finding the hidden Actual finish column.
+- **Duplicate rows.** Edit ▸ **Duplicate**, or **Duplicate** on a row's right-click menu in the
+  grid or on a bar's right-click menu on the Gantt, copies the selected rows into one block directly
+  below them. A summary brings every row under it. The copies keep their names (no "(copy)" is
+  added), values, formatting, resources and cost codes, and are selected afterwards so you can see
+  them. Links between the copied rows are copied too, so a duplicated phase is chained the same
+  way; links to rows you did not copy are left off, so nothing outside is driven twice. Progress
+  starts again: actual dates, remaining duration, percent complete and actual cost are cleared.
+  Baselines, comments, attachments and Build quantity links stay with the originals, and the copy
+  of a locked row is not locked. A note says what happened — "Duplicated 8 rows (a summary and its
+  7 tasks)." — with **Undo**, which removes the whole copy in one step. Rows picked from different
+  levels land together, at the level of the last one. It has no keyboard shortcut yet.
+- **Find and replace.** Edit ▸ Find and replace…, or **Ctrl+H** (**Cmd+Option+F** on a Mac, where
+  Cmd+H hides the app). Type what to find and it counts as you type — "12 matches in 9 rows" — and
+  tints every matching cell in the grid. **Find next** (or Enter) steps through them in the grid's
+  order, **Replace** replaces the one you are on and moves on, and **Replace all** does the lot as
+  **one undo step**, then says what it did: "Replaced 12 in 9 rows; 2 locked rows skipped; 1 value
+  refused by the Duration column."
+  - Options: **Match case**, **Whole word** and **Regular expression** (with `$1`-style groups in
+    the replacement; a pattern that is not valid is said in words and nothing runs).
+  - Look in **all columns**, **chosen columns**, or **the selected cells only**.
+  - A replaced value must still fit its column: a duration must read as a duration, a number as a
+    number, a date as a date, a restricted dropdown as one of its values, and the column's
+    validation rules apply. Anything that does not fit is left alone and counted.
+  - Locked rows are skipped and counted. Calculated columns — Start, Finish, the floats, formula
+    columns, a summary's duration — are never changed, and a cell holding a formula is left alone.
+- **Copy formatting — a format painter.** Click the paintbrush on the toolbar (or Edit ▸ **Copy
+  formatting**, or **Ctrl+Alt+C** — **Cmd+Option+C** on a Mac), then click a cell or a bar: that row
+  takes the formatting. A cell gives what a cell shows — fill, text colour, bold and italic — and
+  leaves the target's bar alone; with whole rows selected (or from a bar's right-click menu, or the
+  grid's **Copy row formatting**) you copy the row's whole formatting, the bar's colour and style
+  included. One click on the brush paints once; **double-click** it to keep painting until you press
+  **Esc**. While it is on, the pointer is a paintbrush over the grid and the Gantt and a note at the
+  foot of the window says "Click cells or rows to apply the formatting · Esc to stop".
+  **Ctrl+Alt+V** (Cmd+Option+V) pastes onto the selected rows, and Shift-click paints a range.
+  - What it copies is a row's **own** formatting — the hand-set kind, such as a bar you overrode —
+    and pasting **replaces** the target's own formatting rather than adding to it, so copying from
+    a plain row clears. There is no formatting of a single cell on its own: the formatting belongs
+    to the row.
+  - Conditional formatting rules are never changed: a rule still colours whatever the pasted
+    formatting leaves unset. Each paste is one undo step, and locked rows are left alone (and
+    counted).
+  - The grid now also shows a row's own fill, text colour, bold and italic, as printed output
+    already did.
+
+#### On the Gantt
+
+- **Zoom with Ctrl+scroll or a pinch, right where the pointer is.** Hold Ctrl (Cmd on a Mac) and
+  scroll over the timeline, or pinch on a trackpad, and the timescale zooms smoothly with the date
+  under the pointer staying under it. The header switches from days to weeks, months, quarters and
+  years by itself as you go, and the "Auto — …" timescale label follows. It is the same zoom as the
+  − and + buttons and Ctrl+= / Ctrl+-. Ctrl+scroll over the grid does not zoom the Gantt, and the
+  page itself no longer zooms when you meant the timeline. **Shift+scroll pans sideways**; a
+  sideways trackpad swipe pans as before, and a plain scroll still scrolls the rows.
+- **Zoom to fit and Zoom to selection.** Two new toolbar buttons beside Zoom in, also on the View
+  menu. **Zoom to fit** zooms and scrolls the Gantt so the whole programme, first bar to last, fits
+  the timeline's width. **Zoom to selection** does the same for the selected tasks — one row, a
+  range of rows, or bars picked with Ctrl-click — with a little room either side and the earliest
+  start near the left edge. Both leave room for the names drawn to the right of the bars. With
+  nothing selected the button is greyed, and hovering it says why. A single milestone zooms in as
+  far as the timeline goes. The keys are unchanged: Ctrl+0 and Ctrl+Shift+0 (Cmd on a Mac) with the
+  timeline focused.
+- **Double-click a summary bar to zoom to it.** The summary's whole span fills the timeline, and a
+  notice says what it zoomed to. Double-clicking an ordinary task bar does what it did before.
+- **See what a drag will do before you let go.** While you drag a bar, or either end of one, every
+  task whose dates would change is drawn where it would land, with its present position faded
+  behind it — the dragged task and everything that follows it. Let go to apply it, or press Esc to
+  cancel and nothing changes.
+- **Right-click a bar for the things you do to a task.** Above the styling items the bar menu
+  now offers **Mark complete** and **Mark not started**, **Link to…**, **Unlink…**, **Set
+  constraint…**, **Trace drivers** and **Trace successors**, **Add a note…**, **Open details**,
+  **Duplicate**, **Copy row formatting** and **Split task here**. Right-clicking selects the bar's
+  row, unless the bar is already part of a selection of several, which is kept.
+  - **Link to…** draws a line from the bar to your pointer — click the task that should follow it
+    (Esc cancels); a link that would be refused (a loop, a summary, one that already exists) is
+    drawn red and says why.
+  - **Unlink…** lists the task's links both ways, written "Excavate → Blinding", and removes the
+    one you pick.
+  - **Set constraint…** lists the eight constraints with the current one ticked, and asks for a
+    date where one is needed, starting from the bar's own date.
+  - **Add a note…** posts a comment on the task.
+  - The trace items trace the task you right-clicked; the trace that is on is ticked (choose it
+    again to turn it off), and **Clear trace** appears while any trace is showing.
+  - Items that cannot apply are greyed and say why when you hover them. Each change is one step of
+    Undo, and the notice at the foot of the window says what happened, with **Undo** beside it.
+- **Right-click empty space on the Gantt to copy or save the picture.** A right-click anywhere on
+  the timeline that is not a bar — beside a bar, between rows, below the last row — opens a menu
+  with **Copy Gantt as image** and **Export Gantt as PNG…**. (Before, a right-click beside a bar
+  opened that row's bar menu, and one below the last row opened the last row's.)
+- **Move a bar a day at a time from the keyboard: Alt+Shift+→ and Alt+Shift+←** with the Gantt
+  focused. A press moves the selected task — or every selected task — exactly as dragging it one
+  day would, and a move earlier than its logic allows (or an actual date past the data date) is
+  stopped and the notice says why. Each press is one step of Undo, with **Undo** in the notice.
+  (Alt+← and Alt+→ already pan the Gantt, and collapse and expand rows in the grid, so they are
+  unchanged.) From the grid, or with the mouse, it is **Schedule ▸ Move a day earlier** and **Move a
+  day later** — the menu shows their keys as "Alt+Shift+→ (Gantt)", because in the grid that key
+  indents. It is also in the command palette as **Move a bar by days…**, and linking and unlinking
+  as **Link two rows…** and **Remove a link…**.
+- **Split a task — pause it and resume it later.** Right-click a bar and choose **Split task
+  here**: the work stops on the day you clicked and picks up a day later. The bar is drawn as its
+  pieces joined by a thin line across the gap, the finish moves out by the pause, and everything
+  that follows the task moves with it. **Drag a later piece** to make the pause longer or shorter
+  (at least a day — you see where everything would land while you hold it, and Esc cancels); drag
+  the first piece to move the whole task, pauses and all. Right-click the gap and choose **Remove
+  split** to close that pause, or **Remove all splits** on the bar. The task's details list its
+  pauses with − / + and Remove.
+  - The duration stays the work: a 5-day task with a 2-day pause is still 5 days of work, finishing
+    2 working days later (calendar days on a task whose duration is in elapsed days, like a cure).
+  - A pause is kept as "after so many days of work", so it moves with the task when the task moves.
+    A task already started can only pause the work it has left. Each change is one undo step.
+  - Saving, opening and working together with others keep the pauses. Exports to Schedule XML
+    and XER write the dates as scheduled and say in their report that the pause itself is not
+    written; a pause in a Schedule XML file you import is not read yet.
+- **Highlight critical path.** View ▸ Highlight critical path (or its toolbar button) keeps the
+  critical bars and the links that drive them at full strength and fades everything else on the
+  Gantt, so the path stands out. Nothing is hidden or moved. Press it again to turn it off; a saved
+  view remembers it.
+- **Show only critical.** Data ▸ Show only critical (or its toolbar button) filters the grid and the
+  Gantt down to the critical tasks — total float at or below your critical threshold. The summary
+  rows they belong to stay on screen, greyed, so you can see which phase each task is in, and the
+  toolbar counts only the critical tasks ("7 of 10 rows"). A "Critical only" tag with a ✕ shows while
+  it is on, Clear all filters turns it off with the rest, and a saved view remembers it. It combines
+  with the filter box: type "rebar" with it on and you get only the critical rebar work.
+- **Trace drivers.** Select a task and choose Schedule ▸ Trace drivers (or the toolbar button): the
+  chain of tasks that drives it, back to the start of the job, is drawn at full strength on the Gantt
+  and everything else fades — the same driving tasks "Why is this date?" names. Schedule ▸ Trace
+  successors does the opposite: every task this one pushes if it slips. A tag names the traced task;
+  press Esc, its ✕, the button again or Schedule ▸ Clear trace to end it. A trace is not saved with a
+  view.
+- **See who is over-committed, and when — a resource load chart under the Gantt.** Switch on
+  **Resource load** in the view toolbar (or press **Show the load chart under the Gantt** in the
+  Resources panel). A chart opens beneath the Gantt, lined up with its dates: it zooms and scrolls
+  with the Gantt, so a bar sits under the tasks causing it. Each bar is the busiest day in the period
+  — by day, week or month (Auto follows the zoom) — stacked by task or as one bar, against a line
+  for the resource's capacity, which steps where a capacity profile changes. **Anything over capacity
+  is red**, and these are exactly the days Propose levelling would try to resolve. Point at a bar to
+  see its peak against capacity, the person-days and every task loading it; click to keep the list
+  open, and click a task to select it in the schedule. Choose whose load to see at the top of the
+  chart. With resourcing off, no resources, or nothing assigned, the chart says what to do instead
+  of showing an empty graph. It covers this schedule only — load from other projects sharing the
+  same people is not included yet.
+
+#### Pictures of the Gantt
+
+- **Copy the Gantt as an image.** Edit ▸ **Copy Gantt as image** puts a picture of what you see on
+  the clipboard, ready to paste into a slide or an email: the rows the view shows (your filter and
+  folded groups included) across the dates scrolled into view, with task names, bars and the
+  timescale, in light colours at twice screen resolution. A note at the foot of the window says
+  what was copied — "Copied 9 rows, 5 Jan – 6 Feb, 1800×620". It is drawn the same way as a
+  printed Gantt, not a screenshot, so there are no selection marks or scroll bars on it. If the
+  clipboard refuses the picture, you are told why and offered it as a file to save instead.
+- **File ▸ Export ▸ Gantt as PNG…** saves the same picture at a size you choose: 1280, 1920 or
+  3840 pixels wide, any width you type, or a scale of the size on screen. Choose the dates (on
+  screen, the whole programme, or from–to), the rows (as the view shows them, or every row), whether
+  to include the grid's columns and the title block, and **Light** colours or **Match the app**. The
+  dialog has a **Copy to clipboard** button too. With the grid's columns included, each column is
+  drawn at its own width, so the picture gets wider rather than cutting headers short.
+
+#### The look-ahead
+
+- **See the look-ahead full size, in the Gantt or the Calendar.** In the Look-ahead panel, **Show in
+  Gantt** puts the main schedule into look-ahead mode: the grid and the Gantt show only the
+  look-ahead's rows, the timescale is fitted to the window, and the window is tinted on the
+  timeline. When "Show what is holding it up" is on, an unstarted task pulled in from outside the
+  window is named in red in the grid with a red mark down its edge, and its bar is ringed in red.
+  **Show in Calendar** opens the calendar on the window's weeks with only those tasks, and the days
+  outside the window dimmed. A blue banner across the view says what you are looking at — "Look-ahead
+  · 3 weeks from 2026-10-05", what it is anchored to, and the counts — with Week earlier, Week
+  later and **Exit**. Exit, or **Esc** with the schedule or calendar in front, puts the view back
+  exactly as it was: your filter, sort, grouping, zoom, divider and open panels are untouched by
+  the look-ahead. Opening another schedule leaves look-ahead mode the same way.
+- **More look-ahead lengths.** The presets are now 1, 2, 3, 4, 6, 8 and 12 weeks (they were 3 and
+  6). Any other length goes in the labelled **Custom length** field, in weeks or in days; a length
+  that is not a whole number from 1 to 52 weeks (366 days) is refused with a note rather than taken
+  as zero. Every control in the panel now has a label above it.
+- **Move the look-ahead window.** "Starts from" offers the data date (as before), today, or next
+  Monday, and **Week earlier** / **Week later** step the window a week at a time. The panel and the
+  banner always say what the window is anchored to and how far it has been stepped — "anchored to
+  next Monday (2026-10-05), stepped 1 week later".
+- **The look-ahead remembers its settings with the schedule.** Its length, where it starts, its
+  grouping, whether it shows what is holding work up, and the wall-print size are saved in the
+  file and come back when you reopen it. Changing them marks the schedule as unsaved, but they are
+  not an Undo step, and undoing an edit does not change them back. The week-by-week step is not
+  saved: a reopened schedule opens on its usual window.
+- **The look-ahead shows what would stop each task starting.** Under each task in the Look-ahead
+  panel (View ▸ Panels ▸ Look-ahead, or Schedule ▸ Look-ahead…): a predecessor that has not
+  finished ("Waiting on Excavate to finish"), a Start No Earlier Than or Must Start On date still
+  to come, and — when resourcing is on — work with nobody assigned and the date a material or
+  equipment item with a lead time has to be ordered by. Tasks already under way show none. The
+  printed pack's look-ahead carries the same list. Open RFIs, submittals and permits are not
+  flagged: those are kept in Record.
+- **Click a task in the Look-ahead panel to go to it.** It is selected in the grid and the Gantt
+  and scrolled into view. If a filter hides it, the panel says so rather than clearing your filter.
+- **Export the look-ahead as a spreadsheet** — the "Export as a spreadsheet…" button in the
+  Look-ahead panel saves the window, grouping and options on screen, one row per task with a
+  Constraints column; Schedule ▸ Look-ahead as a spreadsheet… exports the three-week view. The
+  first row says which dates it covers and the data date it was taken from.
+- **Export the look-ahead as a wall print (PDF).** **Export wall print (PDF)…** plots the
+  look-ahead one page wide on a large sheet — A1 unless you choose A0, A2, A3, ARCH D, ARCH E or
+  ANSI D under "Wall print size" — with the bars over the window, the data date marked, and the
+  foreman's columns beside them: why each task is there, start, finish, crew, owner and
+  constraints. The type is scaled up with the sheet so it can be read from across a site office.
+  The pages after it list every task's constraints in full, one per line. When the look-ahead runs
+  to two or more wall sheets each is captioned "Sheet 1 of 3" and so on, so you can lay them out in
+  order; a single sheet has no caption. Also on the command palette.
+
+#### Schedules, columns and templates
+
+- **Start a new schedule from a template.** File ▸ New… and the start screen's **New schedule…**
+  now open a chooser: **Blank**, three ready-made programmes — **Building fit-out**, **Earthworks
+  and drainage package**, and a skeleton **Programme with 5-day and 7-day calendars** — and any
+  templates you have saved. Each ready-made one is a small, fully linked programme with an outline,
+  owners named by role, and Trade and Area columns (fit-out and earthworks also have a "By trade"
+  view). Pick a **start date** (it suggests next Monday) and every date in the template moves with
+  it — except calendar holidays, which are real dates and stay put. If the open schedule has unsaved
+  changes, the chooser says so before discarding them. On desktop, Ctrl+N (Cmd+N on a Mac) still
+  makes a blank schedule at once.
+- **File ▸ Save as template…** saves the open schedule's structure as a template for File ▸ New….
+  Kept: rows, outline, names and durations, logic, constraints and deadlines, columns (with their
+  dropdown lists and formulas), calendars, views, conditional formatting, period bands, reports,
+  dashboards, automation rules, and the scheduling, progress and costing settings. Left out: all
+  progress (actual dates, remaining durations, every % complete, actual cost), the data date,
+  baselines and snapshots, comments and history, scenarios, resource assignments, pictures and
+  milestone maps, and locked rows. The dialog lists both before you save. Templates are kept with
+  your workspace (the app's settings folder on desktop, the browser's storage on the web), and can
+  be renamed or deleted from the chooser. Saving under a name you already used offers to replace it.
+- **Lags in calendar days.** Type `ed` after a lag in the Predecessors column to count it in
+  calendar days rather than working days, the same way an `ed` duration does: `5FS+3ed` waits
+  three calendar days after row 5 finishes, weekends included, and `5SS-1ed` is a one-day lead.
+  `+3d` still means three working days. The column shows the lag back as you typed it, and so do
+  the lag label on the Gantt, the bar menu's **Unlink…** list and **Why is this date?**. When the
+  lag ends on a day the task does not work, the task starts on its next working day.
+  - **Schedule XML** brings these lags in and writes them out as elapsed days.
+  - **CSV** carries them as typed (`5+3ed`) both ways.
+  - **XER** has no calendar-day lag on a single link. On export each one is written as
+    the same number of working days, and the export report lists them. On import, an XER project
+    set to count every lag on the 24-hour calendar comes in with calendar-day lags.
+- **Add, hide and show columns from the grid itself.** Right-click any column heading for
+  **Insert column left…**, **Insert column right…**, **Hide column** and **Show hidden columns…**.
+  The insert items open the same Add a column dialog as Insert ▸ Column…, and it now says where the
+  column will go ("Goes to the right of “Start”"). Show hidden columns… lists what is hidden, your own
+  columns first and the schedule's fields (floats, costs, actuals, variances…) in a group of their own,
+  each with a **Show** button and a note of where it comes back. The first column holds each row's
+  name, so it cannot be hidden and nothing can go to its left — those two items are greyed and say
+  why when you hover them. Each insert, hide and show is one step of Undo. Inserting a column inside
+  the frozen columns keeps every frozen column frozen (the new one joins them), and Undo puts the
+  freeze back too. A **"+"** after the last column heading adds a column at the end of the sheet,
+  and an **Insert column** button on the toolbar, beside Add row, opens the Add a column dialog.
+- **Symbol columns have a palette, and contact columns a list of people**, where both used to be
+  plain text boxes. Add a symbol column from Insert ▸ Column… and choose its set: traffic light,
+  traffic light and blue, stars, effort bars, flags or priority arrows. Editing one of its cells
+  opens the set as a list of marks: **↑/↓** to choose, **Enter** or **Tab** to write it, or type
+  the first letters ("g" then Enter is Green). The cell shows the mark beside the name. Anything
+  outside the set is refused with the set named. A contact cell, the Owner included, lists the
+  people Sequence knows: you, the people given access to the workspace, the people in the
+  resource pool, and every name already typed into a contact column on the schedule. Type to
+  narrow the list by any part of a name. A new name is still accepted as typed, and a known name
+  typed in different capitals is saved the way the list spells it. A contact column other than
+  Owner can hold several people, separated by commas; the list chooses the person after the last
+  comma. Dropdown and resource cells use the same list, and so does editing a cell inside a report.
+  Also for agents: "List what a column offers" (`column.choices`) returns the same list.
+- **You can choose how long the activity log keeps changes.** Settings ▸ Advanced ▸ Data ▸
+  "Keep activity for (days)". Changes older than that leave the History panel, row restore,
+  deleted-row recovery and the activity-log export. A change exactly that many days old is still
+  kept. Zero, the default, has no time limit and keeps the newest 5,000 changes, as before. A firm
+  can set it for everyone as a workspace standard and lock it. The History panel says what the
+  window is and how many entries it dropped, and counts separately any change dropped while still
+  inside the window because the log reached its 5,000-entry limit. The CSV export states the
+  window it was cut with. Older changes are never deleted from the saved file, so opening the file
+  with a longer window brings them back.
+
+#### Reports, dashboards and analysis
+
+- **Cost widgets for dashboards.** In the Dashboards panel, "Add a widget…" now offers **Cost**
+  (budget at completion from the baseline, the plan's total cost, planned value, earned value and
+  actual cost at the data date) and **Cost and schedule performance** (CPI and SPI, green at 1 or
+  above and red below, with the forecast at completion and the EAC formula it uses named). The
+  numbers are the same ones the row details' Earned value section and the S-curve show, and the
+  EAC follows the formula chosen there. A figure that cannot be worked out yet shows a dash with
+  the reason underneath — no data date, no baseline, nothing marked % Physical — never a 0. With
+  costing off, each cost widget (and the S-curve) says so and tells you where to turn it on: the
+  Resources panel, "Costing on this project". Approved budget and committed cost belong to
+  Amalgative Record, which is not connected yet, so the Cost widget says they are not shown. Both
+  widgets print in Export as PDF, are frozen by Take snapshot, and appear in snapshot comparisons
+  (CPI 0.90 → 0.75, for example). A snapshot of a dashboard with a Cost widget also adds that
+  date's earned and actual cost to the S-curve's history.
+- **A Resource load dashboard widget.** Add it to a dashboard for a table of every resource (or one)
+  against the weeks, days or months of the programme: each cell shows the busiest day's load, red —
+  deeper the further over — where it exceeds capacity. It prints and exports to PDF with the rest of
+  the dashboard, and comparing two dashboard snapshots names the change in over-allocated days.
+- **Windows analysis: how the finish moved from one baseline to the next.** The Impact and
+  recovery panel has a new Windows section. Each pair of baselines, in the order you took them, is
+  a window. For each one it shows the dates, how far the project finish moved in working days, and
+  the rows driving the finish at the end of the window. It also shows how much of the movement
+  each of those rows caused, and the amounts add up to the total. A row that slipped but still had
+  float is charged nothing. Rows added during the window are shown together as added scope. You can
+  measure to a milestone instead of the project finish. Baselines of only part of the schedule are
+  left out, and the panel says which. ⚠ Baselines save dates, not links, so the driving rows are
+  worked out from the links as they are today. Also in the command palette as "Windows analysis:
+  the finish, baseline to baseline".
+- **The milestone map has a presentation mode**, for showing a schedule to a room or capturing it
+  for a slide. Press **Present** in the map's top row (or View ▸ Present milestone map, or find it
+  in the command palette): the map's control rows and the line under them go, the map grows into
+  the space, and the empty "Filter rows…" and "New map name" hints disappear. Markers cannot be
+  dragged while presenting; clicking a picture still opens it. **Esc** in the map goes back to
+  editing, as does the "Done presenting" button that appears in the corner when the pointer is
+  over the map. It is not saved with the file, and closing the map panel ends it.
+
+#### Getting started, getting around, staying up to date
+
+- **A short welcome tour on first launch.** The first time you open Sequence, six quick
+  stops point at the panels rail (Settings is at the bottom), the grid and Gantt (drag bars,
+  Ctrl+scroll to zoom, Shift+scroll to pan), Mark complete and the data date, the Look-ahead panel,
+  reports and export, and Help ▸ Check for Updates…. Back, Next and **Skip tour** move through it,
+  Esc skips it, and Tab stays inside the tour box. If no schedule is open it opens the Worked example
+  when it needs one to point at. It shows once — take it again any time from **Help ▸ Take the
+  tour**. If you already had schedules in Open Recent before this version, it is not shown by itself.
+- **The menu bar works from the keyboard.** Press **F10**, or press and release **Alt** on its own,
+  to put focus on File; **Alt** + the underlined letter (Alt+F for File, Alt+E for Edit, Alt+P for
+  Report…) opens that menu directly. **←** and **→** move between menus, **↓** opens one and moves
+  down it, **→** opens a submenu such as Export ▸ and **←** closes it, and **Enter** runs the item
+  just as a click would. Greyed items are skipped. **Esc** closes one level at a time and, from the
+  menu bar itself, puts you back where you were; **Tab** moves on. On a Mac the desktop app's menus
+  are in the system menu bar as before, and Alt (Option) is left alone there so it can still type
+  accented letters. If you have given F10 or an Alt+letter a shortcut of your own, yours still wins.
+- **Sequence checks for updates by itself** — a few seconds after it opens, then every four hours —
+  so a new version is offered without anybody going to Help ▸ Check for Updates…. Until now it never
+  checked on its own, on any platform, so an installed copy could sit on an old version saying
+  nothing. A check asks GitHub (github.com/amalgative/Sequence) for the latest build, naming your platform (and, like any
+  request, your IP address) — nothing else. You can turn this off in Settings ▸ General ▸ Updates,
+  About; Help ▸ Check for Updates… still works either way. ⚠ Copies installed before this version do not check by themselves: use
+  Help ▸ Check for Updates… once to get it.
+- **When a new version is out, the start screen says so with a blue button** beside New
+  schedule / Open… / Worked example — "Update to 0.6.5", for example, and "Downloading 0.6.5… 40%"
+  while it downloads. It opens the same update panel as the small "↑ Update available" in the
+  status bar, which stays for when a schedule is open. Nothing installs until you say so.
+
+### Changed
+
+#### Open source
+
+- Sequence is now open-source software, released under the Apache License 2.0.
+- Sequence opens straight into the app. There is no license agreement to read and accept on first launch.
+- Builds no longer expire. The start screen no longer counts down the days left, and Help ▸ About no longer shows an expiry date.
+- Help ▸ End User Licence Agreement… (as 0.6.3 and earlier label it) is now Help ▸ License…, which shows the Apache License 2.0 and can save a copy of it.
+- Help ▸ About names the license and has buttons for the license and the Acknowledgements; Settings ▸ License shows the license instead of when an agreement was accepted.
+- Help has a new Open an Issue on GitHub… after Report an Issue… and Request a Feature…. It opens a new issue on Sequence's public GitHub page with your version already filled in. GitHub issues are public and need a GitHub account, so use the email items for anything private.
+
+#### Dragging bars
+
+- **Dragging a bar no longer stops to ask.** Moving an automatically scheduled task still sets
+  "Start no earlier than" on it, and what follows still moves with it — but it now happens straight
+  away, as one step, and a notice at the foot of the window says exactly what was set, with an
+  **Undo** button beside it. Dragging in the Calendar works the same way. Tasks you schedule by hand
+  still have their Start written directly.
+- **A task cannot be dragged earlier than its predecessors allow.** It stops at the earliest date
+  the logic permits, and says why — "Can't start before 2026-01-12 — waiting on Excavate." Summary
+  bars still cannot be dragged, and now say so when you point at one or try.
+- **Dragging a task that has started or finished moves its actual dates.** Before, it set a
+  "Start no earlier than" that changed nothing, because actual dates always win. Now dragging a
+  started task moves its **Actual start** (the remaining work follows), and dragging a finished task
+  moves its **Actual start and Actual finish** together by the same number of days. On a finished
+  task, dragging the left end moves only the actual start and the right end only the actual finish.
+  On a started task, dragging the right end still changes its duration and never records a finish.
+  An actual date can't be in the future, so the drag stops at the data date — or at today, when the
+  schedule has no data date — and says why. It is one Undo step, the notice says what moved ("Actual
+  start moved to …"), and Esc cancels. Dragging in the Calendar works the same way.
+
+#### Float
+
+- **A finished task's total float and free float are now blank, as in the established CPM schedulers** — they
+  showed 0 (or, upstream of work in progress, a few days of float looking back). Blank
+  everywhere float appears: the grid, the row panel, CSV and spreadsheet exports, printouts and PDFs,
+  and calendar (.ics) exports. A finished task no longer matches a rule or filter such as
+  "Total float less than 5" (use "is empty" to find blanks), no longer raises the low-float
+  alert, and is not counted by the quality check's float figures. A summary row whose tasks
+  are all finished is blank too; a summary with work left shows the float of the unfinished
+  tasks only — its free float now as well. The critical path is worked out from the work that is
+  left.
+
+#### Keyboard and screen readers
+
+- **Every dialog and panel can be used with the keyboard alone.** Tab and Shift+Tab reach every
+  control in a dialog and stay inside it until you close it; Esc closes it; and focus goes back to
+  where you were — usually the grid — so your next key works straight away. This holds for
+  Settings, Search, the command palette, Print / plot, reports, dashboards, snapshots, the update
+  window, a milestone picture, Unsaved changes, Help ▸ About, Help ▸ License…, Acknowledgements and
+  the desktop app's own Open and Save window, as well as the smaller dialogs.
+- **Tab moves on out of the grid.** Tab moves one cell to the right, as before, but on the last
+  column it now moves on out of the grid (to the timeline), and Shift+Tab on the first column moves
+  back out — before, the keyboard could get into the grid and never leave it. End then Tab leaves
+  from anywhere in a row. Shift+Tab also now moves one cell left instead of stretching the
+  selection.
+- **The toolbar and the panel rail are one Tab stop each.** Tab onto the toolbar, then use ← and →
+  to move along it (↑ and ↓ on the rail; Home and End jump to the ends); Tab again moves on. Getting
+  from the menu bar to the grid took about forty presses and now takes a handful, and Tab from a
+  rail icon goes straight into the panel it opened.
+- **Every control shows where the keyboard is.** A ring in the theme's accent colour marks the
+  focused button, field or tab in both the light and the dark theme, including the filter box, the
+  command palette, Search and the Permissions fields, which showed nothing before. Clicking with the
+  mouse does not leave a ring behind.
+- **Opening a schedule from the start screen puts the keyboard in its grid**, so the arrow keys and
+  shortcuts work at once instead of after a click, and whatever you open starts with its first cell
+  selected.
+- **For screen readers:** the command palette is announced as a dialog with a list you move through
+  with the arrows; Help ▸ About and Help ▸ License… are announced by their titles; the timeline says it is a drawing
+  of the grid's rows and that the grid is the way to read and edit them by keyboard; and the "+"
+  after the last column heading is left to the mouse (Insert ▸ Column… does the same by keyboard),
+  so the grid's headings read as the columns they are.
+
+#### Menus and toolbar
+
+- **Menu items that would do nothing are greyed, and say why.** Data ▸ Clear all filters, Clear
+  sort and Clear grouping grey out when there is no filter, sort or grouping to clear. In View ▸
+  Collapse to level, Expand all greys out when nothing is collapsed, and a level greys out when the
+  outline is already collapsed to it or has no rows nested deep enough for it to fold anything.
+  Hover a greyed item to see the reason, as with Undo. Run from the command palette anyway, they
+  change nothing and tell you so ("No sort is applied", "Nothing is collapsed") instead of
+  appearing to work.
+- **Greyed toolbar buttons say why.** Hover a greyed button on the toolbar and its tooltip gives
+  the same reason the menu gives for that item: "Nothing to redo." on Redo, "Nothing to undo." on
+  Undo (the Edit menu now says these too). A greyed button in the toolbar's **More** list says why
+  when you hover it.
+- **Today says why when it cannot go there.** On a schedule that finished months ago, or has not
+  started yet — the Worked example included — the toolbar's **Today** button is greyed, and
+  hovering it says why: for example "Today (2026-10-06) is after the end of this schedule's
+  timeline (2026-02-10), so there is nothing to scroll to." Ctrl+T (Cmd+T on a Mac) in the timeline
+  says the same sentence. Before, both did nothing.
+- **Schedule ▸ Baselines ▸ Compare against… and Set the primary baseline… let you pick from your
+  baselines instead of typing a name.** Each opens a short list of the schedule's baselines, newest
+  first, with the date each was taken (and who took it, when that was recorded), and marks which is
+  the primary. Compare against… also offers going back to the primary; Set the primary baseline…
+  also offers having no primary. With no baselines yet, both items are greyed with "Take a baseline
+  first."
+- **A tidier bar menu.** Right-click a bar: "No rule styles this bar" (and "Styled by: a manual
+  override") is now a plain line of text rather than a greyed-out item. **Revert to rule** only
+  appears when the bar has its own override to revert.
+- **The panel rail on the left is reorganised, with new icons.** Panels are now grouped by what
+  you are doing, with a thin line between groups: planning (Schedule, Row detail, Views and
+  filters, Conditional formatting, Automation), tracking (Baselines, Look-ahead, Quality check,
+  Impact and recovery, Scenarios), Resources and Cost, output (Reports, Dashboards, Report packs)
+  and team (Comments, Notifications, History, Permissions). **Backups and Settings now sit on
+  their own at the bottom of the rail.** Every panel has a new icon, all drawn the same size, so
+  Settings no longer looks smaller than the rest and Cost no longer shows a pound sign. If you had
+  dragged your icons into your own order, that order is kept, and only Backups and Settings move
+  to the bottom. Drag still reorders icons, but Backups and Settings stay at the bottom (you can
+  swap the two). Right-click the rail ▸ Reset the rail to get the new grouped order. View ▸ Panels
+  lists the panels in the order the rail shows them.
+- **Import and export name the file formats rather than other companies' products** — XER, Schedule
+  XML and XLSX in the command palette, the save window and the import and export reports. For
+  agents and scripts the Schedule XML actions are now `file.importScheduleXml` and
+  `file.exportScheduleXml`; the old names still run them.
+
+#### Speed and file size
+
+- **Schedules saved by this version need this version or later to open.** An older Sequence now
+  says the file was made by a newer version and asks you to update, instead of failing with an
+  unreadable error when a schedule carries one of the new cost widgets.
+- **Large schedules are much faster.** On a 10,000-row schedule the grid scrolls smoothly, editing a
+  cell shows its result in about a fifth of a second, and the Gantt redraws promptly after an edit.
+  Exports that took minutes take moments: XER export went from several minutes to a fraction of a
+  second, and spreadsheet and schedule XML exports from half a minute to about a second. Nothing about
+  the results changes.
+- **Large schedules save to much smaller files.** Every row stores a short code that keeps it in
+  its place among the rows around it, and on a big imported or pasted programme those codes grew
+  very long — at 10,000 rows they were most of the file. They now stay a few characters long, so a
+  10,000-row schedule saves to about 3.4 MB instead of 13.3 MB, and saves faster. A schedule saved
+  by an earlier version opens exactly as it was, rows in the same order; if it is not shared, it
+  is shrunk when you open it and the next save writes the smaller file. A shared schedule keeps its
+  existing codes, so opening it never sends a burst of changes to everyone else in it.
+
+#### Installing and the app icon
+
+- **Linux: the AppImage download no longer has a version in its name** — it is
+  `Amalgative-Sequence_amd64.AppImage`. Sequence updates an AppImage in place and keeps the name you
+  downloaded, so an older name such as `…_0.6.2_amd64.AppImage` can hold a newer version. A file you
+  already have keeps its name; rename it or download again if that bothers you.
+- **The app icon is the "AS" monogram at every size**, including the small sizes and the
+  browser-tab icon on sequence.amalgative.com. Until now the smallest sizes showed a green "A"
+  on its own. On Linux the dock, task switcher and title bar show it too, rather than a blurred
+  green "A".
+
+### Fixed
+
+#### Importing
+
+- **A comma inside a quoted CSV field stays a comma.** Importing a CSV split every comma, quoted
+  or not, so a task named "Excavate, north" arrived with its comma turned into a tab. Only the
+  commas between fields separate them now.
+
+#### Dates and float
+
+- **Levelling now works across shutdowns longer than a month**, moving a clashing task once to the
+  first working day after the shutdown instead of twice with a clash left over; a calendar with no
+  working days is refused with the reason, and a "working days only" automation no longer runs on a
+  shutdown day.
+- **A task after a weekend-ending cure started a day late.** A task measured in calendar days,
+  such as a 7-day cure (`7ed`), can end on a Saturday or Sunday. The task linked after it started
+  on the Tuesday instead of the Monday, and every task before it showed a day of float it did not
+  have. It now starts on the next working day. The same applied after an actual finish typed on a
+  weekend. A cure's latest allowed finish is now read the same way, so the critical path through
+  a cure stays correct, with no extra float and no false negative float.
+- **A task linked into a cure that could end on a weekend showed a day too much float.** When
+  a start-to-start or finish-to-finish link (with no lag, or with a lead) led into a task
+  measured in calendar days whose latest allowed start or finish fell on a weekend, the earlier
+  task was given until Monday when it really had until Friday. It now has until Friday.
+- **Float is right when linked tasks use different calendars.** A lag between two tasks counts
+  the working days of the task it holds back (the successor). Dates were already worked out that
+  way, but float counted the lag on the earlier task's calendar instead. So a 7-day task linked
+  with `+2d` to a Monday-to-Friday task showed two days of float it did not have, because the
+  weekend was counted as lag. The other way round, a Monday-to-Friday task feeding a 7-day one
+  showed negative float while on time. The same applied to a task on a six-day or shutdown
+  calendar feeding one on the standard calendar. Total float, free float, late dates and the
+  critical path now count the lag on the same calendar as the dates do. Rows on one shared
+  calendar are unchanged.
+- **A lag in calendar days could start a task on a weekend.** With a lag counted in calendar days
+  (`+1ed`), a task linked after a Thursday finish showed a Saturday start on a Monday-to-Friday
+  calendar (its finish was right), and by the hour it showed a start at 17:00, when work stops. It
+  now starts at its calendar's next working moment: Monday, at 08:00 by the hour. A
+  finish-to-finish link (`FF+1ed`) after a Friday finish could also let the task finish on the
+  Friday, a day before the link allowed. It now finishes Monday. Float and the critical path read
+  these links the same way, in calendar days.
+- **Levelling counted weekends as over-allocated days.** Two tasks sharing a person across a weekend
+  were "over" on the Saturday and Sunday for Propose levelling, though nobody works then and the
+  Resources panel's list never showed those days — so "N over-allocated days this proposal cannot
+  resolve" could count days you could not find. Levelling now reads load exactly as the panel and
+  the new load chart do — working days only — and a clash that runs over a weekend is still treated
+  as one clash and resolved by one move.
+
+#### The Gantt and printed output
+
+- **The timeline was blank on very large schedules.** With several thousand rows the Gantt
+  chart drew nothing at all, and scrolling or clicking it could pause for seconds. It now draws
+  only the part you can see, so bars and links show at any size.
+- **The data-date line can be seen in the Gantt.** It was drawn underneath the blue progress line.
+  When the programme was on plan, the progress line ran straight down the data date and hid it.
+  The data-date line is now a heavier red dashed line drawn on top, with a small red marker at the
+  foot of the timescale, in both the light and the dark theme. The progress line is unchanged and
+  still shows between the dashes.
+- **Day labels on the Gantt header no longer cut off.** At some zoom levels — including the
+  look-ahead's "Show in Gantt" on a normal-sized window — two-digit days were clipped, so "M 12"
+  read "M 1". When there is not room for the weekday letter the header now shows just the date.
+- **Month labels at the left edge of the Gantt header are whole.** The first month read "n 2026"
+  because its label started before the left edge of the chart. A label now starts at the edge you
+  can see and stays there while its month is on screen; when too little of a period is showing
+  to hold its whole label, the label is left out rather than cut off.
+- **A zoomed summary keeps its name on screen.** After Zoom to selection or double-clicking a
+  summary bar, the summary's name — drawn to the right of its bar — ran off the edge of the
+  timeline. The zoom now leaves room for the right-hand labels of the rows it zooms to (Zoom to fit
+  does the same for the whole schedule), and the start still sits at the left edge. A label too
+  long to fit at any zoom is left to run on rather than shrinking the bars to nothing.
+- **The printed "Data date" label no longer covers the month.** When the printed timeline started
+  on the data date, as a look-ahead wall print usually does, the label was printed on top of the
+  month name. It is now placed clear of the timescale's own labels, and clear of the "Today"
+  label. If there is no room for it, it is left off rather than printed over another label. The
+  legend and the title block, when shown, still give the data date.
+- **The look-ahead wall print counts its sheets correctly.** A two-page PDF said "Page 1 of 1"
+  because the caption counted only the wall sheets, not the constraints pages after them. The
+  caption now counts wall sheets, and is left off when there is only one.
+- **A printed pack's look-ahead named the wrong thing in its last column.** It was headed
+  "Waiting on" but listed the tasks each row was holding up, and by internal code rather than by
+  name. It is now headed "Holding up" and gives the task names.
+- **Look-ahead grouped by a text column now shows its headings in the Gantt.** Grouping the
+  look-ahead by a column such as Area put the rows in order in the Gantt view but drew no
+  headings, while the panel showed them. The grid and the Gantt now draw a heading for each
+  group, in the same order as the panel. Grouping the normal view is unchanged.
+- **Opening another schedule leaves look-ahead mode.** Opening a file, New, an import, restoring a
+  backup, or opening the Worked example while the look-ahead was showing left its banner up over
+  the new schedule. The look-ahead now closes, the panels and divider go back to how they were
+  before it opened, and the panel no longer shows the previous schedule's export message.
+- **Link to… stops asking once you cancel it.** After choosing **Link to…** on a bar and pressing
+  Esc (or clicking elsewhere), "Click the bar that should follow …" stayed on screen for several
+  seconds. It now goes away as soon as the link is cancelled or made.
+- **The view toolbar fits a narrow window.** With a side panel open in a small window (about 1024
+  pixels wide), the toolbar above the grid and Gantt ran off the right edge and the **Resource
+  load** switch could not be reached. The toolbar now wraps onto a second line.
+- **Only one tooltip at a time.** A toolbar button that still had keyboard focus kept its tooltip
+  showing while you hovered the next button, so two tooltips sat side by side. Now the tooltip you
+  are asking for replaces the other; the focused button keeps its focus.
+
+#### The grid and the selection
+
+- **The selection follows a row that disappears.** After Undo of an inserted or duplicated row the
+  selection still pointed at the row that had gone, and the details pane said "Not scheduled — this
+  row has no computed dates to explain." Whenever selected rows disappear — Undo, Delete, or a
+  collaborator deleting them — the selection moves to the nearest row above in the order you see
+  them (so Undo of an insert or a duplicate puts you back on the row you started from), or the row
+  below if there is none above, or to nothing if no rows are left. If several rows were selected,
+  the ones still there stay selected.
+- **After typing in a grid cell and pressing Enter, Tab or Esc, the arrow keys work again.** The
+  grid lost the keyboard every time a cell edit ended this way, so the next key did nothing until
+  you clicked back into it.
+- **Insert ▸ Column… works on a schedule you have just opened.** Opening the Worked example or
+  importing a file, then choosing Insert ▸ Column… (or the toolbar's Insert column) before clicking
+  a cell, refused to add the column with "No column … on this sheet". It now goes in.
+- **Applying a saved view no longer hides the Task name column.** A view that did not include the
+  first column (which holds each row's name) hid it, and the grid then named rows from the next
+  column along. The first column now always stays visible; the rest of the view applies as before.
+- **Screen readers no longer get pointed at a cell that is not on screen.** With a filter, a folded
+  summary or a long scroll hiding the selected row, the grid told a screen reader the active cell
+  was one that was not there; it now says nothing until that cell is shown again.
+- **Settings ▸ Grid ▸ Dates and units ▸ First day of the week now does something.** Choosing
+  Sunday starts the week band in the Gantt header on Sundays, and each week row in the Calendar
+  view's month and week views runs Sunday to Saturday with matching column headings; before, the
+  setting was saved and shown but both always started on Monday. Every other setting was checked
+  the same way and already does what it says.
+
+#### Files, undo and the Open/Save window
+
+- **File ▸ New no longer carries the previous schedule's comments and history.** Starting a new
+  schedule after opening one with comments left them behind, and saving the new schedule wrote the
+  old comments and change history into it.
+- **Undo after opening the Worked example no longer mixes the two schedules.** Undoing back
+  from the Worked example to the schedule you had open gave that schedule the Worked example's
+  look-ahead settings and automation run history, and saving would have kept them. It now comes
+  back with its own. Undo within one schedule is unchanged.
+- **Save As goes where you typed a full path.** Typing a whole path such as `/home/me/Plans/site`
+  (or `D:\Plans\site` on Windows) in Save As saved it inside the folder on screen instead — under
+  a path like `/home/me/Documents/home/me/Plans/site.amsq`. A full path now stands as typed, and a
+  name typed with a folder in front (`v1.2/site`) gets `.amsq` added to the file name.
+- **Typing a file name in the desktop app's Open dialog opens it.** Typing `plan.amsq` in the name
+  field and pressing **Open** or Enter used to do nothing and show no message; only double-clicking
+  a row opened a file. Now what you type is what opens, even if a different row is selected:
+  - a name in the folder you are looking at opens that file;
+  - a full path, or a path from the current folder (`sub/plan.amsq`, `../jobs/plan.amsq`), opens
+    that file;
+  - a folder name or path takes you to that folder;
+  - a name that is not there says **No file called plan.amsq here**, and a path that is not there
+    says so too.
+
+  A typed file opens even when the **Files of type** list hides it. Choosing several files with
+  Ctrl-click works as before. Pressing Enter in the name field no longer acts twice, and a folder
+  typed in the location bar without a leading `/` (`sub`, `../jobs`) is now found from the folder
+  on screen, not from wherever the app was started.
+- **Windows: the in-app Open and Save dialog finds your home folder.** Its sidebar was empty and
+  it opened at the root of the drive, because it only looked for a setting Windows doesn't use.
+- **Windows: saving, new folder and rename in the in-app file dialog.** Saving `plan` in
+  `C:\Users\me` was written as `C:\Users\me/plan.amsq`, and New folder, New file and Rename mixed
+  the two slashes the same way. The file still opened, but Recent and the title showed a path
+  Windows itself never writes, and the same file could be listed twice. They now use backslashes,
+  like the folder you are in — network shares (`\\server\share`) included. Also on Windows: **Rename**
+  was offered for a file's own name (the dialog read the whole path as the name), and the dialog's
+  headings and Recent list showed whole paths where they meant a name. A path typed in the
+  location bar or name field now comes out in the folder's style too (`sub/plan.amsq` in
+  `C:\Users\me` opens `C:\Users\me\sub\plan.amsq`). Everywhere: renaming from the name bar now shows
+  the new name straight away instead of the old one until you moved to another folder.
+- **The Open/Save window keeps the keyboard inside it.** It opens with the keyboard on the file list
+  (Open) or the name box (Save) and puts it back where it was when it closes. Opened over Print /
+  plot, Tab used to jump out of it into the preview underneath.
+
+#### Menus, panels and messages
+
+- **macOS: choosing an item from the menu bar at the top of the screen did nothing.** Once the app's
+  menus moved into the system menu bar, the part of the app that listens for those choices was
+  switched off with the old in-window menu row, so every item — Insert ▸ Column…, the Scenarios
+  items, Compare with baseline…, Duplicate template… and the rest — was ignored. They now work as
+  they do on Windows and Linux, opening the same dialogs and panels.
+- **Help ▸ About, Help ▸ License… and Acknowledgements stay on top.** On Windows and Linux an
+  undo notice, Copy formatting's notice or an automation question was drawn over them; on macOS,
+  opened over Settings, Tab moved to Settings hidden behind them and Esc closed Settings instead.
+- **Schedule ▸ Scenarios ▸ New scenario…, Compare with live and Merge back… open the Scenarios
+  panel.** Each of them showed a block of technical error text instead, because none of them could
+  ask which scenario, or what to call a new one. The panel is where you name, compare and merge
+  scenarios.
+- **Report ▸ Duplicate template… works.** It showed technical error text; it now asks for a name and
+  copies the output template you are using.
+- **Esc closes the Print / plot preview.** It did nothing there. If an annotation on the page is
+  selected, the first Esc lets go of it and the second closes the preview. Esc in the preview also no
+  longer reaches the panels behind it.
+- **Turning off automatic calculation points you to the right command.** The message said to use
+  Schedule ▸ Calculate, which only switches between Automatically and Manually. It now says to press
+  F9 or use Schedule ▸ Recalculate.
+- **Setting a constraint answers in plain words.** Schedule ▸ Constraints ▸ Start no earlier than…
+  (and the other five dated constraints) answered "Constraint set: startNoEarlierThan 2026-01-12";
+  it now says "Constraint set: Start no earlier than 2026-01-12". Leaving the date empty is refused
+  the same way: "Start no earlier than needs a date".
+- **Help ▸ Keyboard shortcuts says where each key works in words** — "Anywhere, except while typing
+  in a cell", "In the grid" — instead of codes such as "app && !editing".
+- **The Cost panel's Add code button is greyed until you type a code.** Pressing it with the code box
+  empty did nothing.
+- **The Notifications panel names the menu item exactly**: Tools ▸ Connect to the room (it said
+  "Tools ▸ Connect").
+- **Two panel notes no longer run words together.** The Scenarios panel read "commenting on
+  oneneeds comments", and the Views panel, on a schedule with nothing to group by, read "symbol or
+  datecolumn".
+- Two buttons whose spoken name did not include the words on them — **Make default** in Settings ▸
+  Output ▸ Templates and **Save current setup** in Settings ▸ Profiles — now say what they show.
+
+#### Readable in the light theme
+
+- **Help ▸ About Amalgative Sequence, Help ▸ License… and Acknowledgements.** Their headings
+  were near-white on a near-white card, and links in them were dark blue on the dark theme. They now
+  use the theme's own colours, as do the headings in Settings ▸ License.
+- **Warnings.** The look-ahead's constraint notes ("Waiting on Excavate to finish"), the
+  Notifications and Permissions notes and the grid's warning marks were pale yellow on white. They
+  are now a darker amber in the light theme; the dark themes are unchanged.
+- **The note in Print / plot about the font, and the frozen-snapshot and report warnings** — they
+  were pale orange on white.
+
+#### Licenses
+
+- Help ▸ Acknowledgements now shows the full license text for every component, including all of a component's license files and the Rust standard library; the Linux AppImage includes the licenses of the system libraries it bundles, and says where to download each one's exact source from the Linux distribution it came from, with a written offer of the source code as a fallback.
+
+### Removed
+
+---
+
+## 0.6.3-beta — 2026-10-01
+### Added
+
+### Changed
+
+- **The licence agreement's subtitle now says which date is which**: "0.6.2 B (released
+  2026-09-25) · Beta license agreement, text revised 2026-09-14". The old "revised …" date
+  read as the app's own release date.
+
+### Fixed
+
+- **Linux with an NVIDIA graphics card: the app no longer opens to a blank window.** The
+  title bar appeared and nothing else drew. Until this release reaches you, start the app
+  from a terminal with `WEBKIT_DISABLE_DMABUF_RENDERER=1` in front of its command.
+- **Total float on a task that has started is the float of the work left.** A driving
+  task one day behind plan showed 1 day of float and dropped off the critical path.
+  Finished tasks now show 0 float.
+- **A summary row's Duration is the working days it spans.** Imported programmes showed
+  `1d` on every phase.
+- **Importing a schedule from the start screen closes the start screen.** Before, the
+  imported rows loaded behind it.
+- **The Gantt's timeline runs on far enough to show the last bars' labels**, at every zoom.
+- **Milestone Map: pictures no longer cover other markers' names** when the map lays
+  itself out.
+- **The font list on a Mac no longer shows fonts whose names start with "."** — macOS's
+  own system fonts, which no other app lists and which did not preview correctly.
+
+### Removed
+
+---
+
+## 0.6.2-beta — 2026-09-25
+### Added
+
+- **Search everything, and automatic backups.** *Edit ▸ Search everything…* (Ctrl/Cmd+Shift+F) finds
+  text anywhere in the open schedule — every column as the grid shows it (dates included), comments,
+  reports, dashboards, packs, snapshots, views, formatting rules and settings — with a count per type,
+  recent and saved searches, and Enter takes you to what it found. Each save now keeps a backup (the
+  last 5, plus one a day for 7 days and one a week for 4 weeks; change or turn off in Settings ▸
+  General). *File ▸ Backups…* lists them and restores one as a new, unsaved schedule; *File ▸ Back up
+  now* saves a copy wherever you like. Attachment contents and other schedules are not searched yet.
+- **A Milestone Map.** *View ▸ Milestone map* (or `Ctrl`+`6`) opens a presentation view of the
+  schedule's milestones and phases under the Gantt. Each marker sits across the page at its
+  real date, so the map is never out of date. Drag a marker up or down (or use the arrow keys)
+  to lay the page out; it never moves in time. Draw connectors between markers, add notes,
+  hide what a board does not need, and put a site plan behind it all with its own size,
+  position and see-through setting. The layout is saved in the file. Export it as PDF, SVG or
+  PNG exactly as it looks, or add it to a report pack as its own part.
+- **PDF pages as pictures.** Attach a page of a PDF (a drawing, a site plan) to a row, or put
+  one behind the map or the Gantt. Choose which page from the file; that page is turned into a
+  picture and kept in the schedule. The PDF itself isn't stored.
+- **Pictures on the printed Gantt.** A row's picture now prints beside its bar in PDF, SVG and
+  PNG exports and in report packs, just as it shows on screen.
+- **A site plan behind the Gantt.** *Underlay…* in the view toolbar puts a picture or PDF page
+  behind the bars, with its own width, position and see-through setting. It is placed along the
+  programme's dates, so it stays under the same phase when you zoom and when you print. Like the
+  other Gantt view settings, it is kept in the file when you save a view.
+- **Pictures on milestones and rows.** Attach a photo or drawing to any row, from *Attach
+  picture…* in the row's detail panel (or on a selected Milestone Map marker); the panel lists
+  the row's pictures and removes them too. A picture shows as a thumbnail beside its row's bar on
+  the Gantt, and beside its marker on the Milestone Map when the row is on the map, and moves with
+  the row when its date changes. Click it to see it full size. Pictures are saved inside the
+  schedule file, up to about 10 MB each. A larger picture is scaled down to fit rather than
+  refused, and you're told by how much.
+
+- **Open a Primavera P6 schedule.** *File ▸ Import ▸ XER…* reads a `.xer` export:
+  the WBS becomes the row outline, activities keep their links — all four link
+  types, with their lags — and each activity's durations are read against the
+  calendar it actually uses, rather than assuming an 8-hour day. The dates are
+  **recalculated** rather than copied, so what you see is what this schedule
+  actually does; actual dates and progress come across as they were.
+- With this, all four schedule formats — CSV, spreadsheet, Schedule XML and XER —
+  go both **in and out**.
+
+- **The web version now saves the same `.amsq` file as the desktop app.** A
+  schedule saved in the browser opens in the desktop app, and one saved on the
+  desktop opens in the browser — in both directions, with its history and
+  comments. Files the web version saved before this (`.amsq.json`) still open.
+- **In Chrome and Edge, the web version saves back into the file you chose**,
+  like the desktop app: the first Save asks where, then Save and autosave write
+  to that file. *File ▸ Open Recent* lists your files, and "The file I had open
+  last" can reopen one when the page loads. The browser may ask your permission
+  first. Firefox and Safari still save by downloading a copy.
+
+- **Plots in the web version can use your installed fonts** in Chrome and Edge,
+  once you allow it. Wherever a template's typeface is not available — in any
+  browser, or on the desktop without the font — the plot now says which font it
+  used instead, rather than substituting silently.
+
+- **The web version works offline.** Once you have opened it, it loads without a
+  connection — and in Chrome or Edge you can open, edit and save your schedule
+  and export plots while offline. New versions still arrive the next time you
+  load it online.
+
+- **Reports.** *Report ▸ Reports…* writes a saved report over your schedule:
+  the columns you want, rows that match your conditions (including calculated
+  dates and float — "everything with less than a day of float"), grouping with
+  subtotals, sorting, and summary rows such as the latest finish, the total
+  budget or the worst float. Open it to see the answer as it stands now, and
+  edit a cell right there when you spot something to fix — it is the same edit
+  as in the grid, and Undo takes it back. Reports are saved in the schedule
+  file. A report covers this schedule; reports across several schedules come
+  later.
+
+- **Dashboards.** *Report ▸ Dashboards…* (or Ctrl+5) builds a page of widgets
+  over your schedule: a headline number that turns red or green at thresholds
+  you set; charts (bar, column, stacked, line, area, pie, donut, scatter); the
+  S-curve of planned and baseline cost over time, with earned value and actual
+  cost at the data date; a saved report as a live table; a live Gantt through
+  one of your output templates; the schedule-quality score; a list of shortcuts
+  to reports, views or web pages; and text or a logo. *Export as PDF* prints it
+  in vectors, on as many pages as it needs, including a text widget's picture
+  given as a web address (or a note saying why it couldn't be fetched). Each
+  widget says plainly when it has nothing to show and why.
+- **Snapshots.** *Take snapshot*, on an open report or dashboard, freezes what
+  it shows as a dated, numbered record: "Progress #14, data date 2026-07-24",
+  or a name of your own, typed as you take it.
+  A snapshot never changes when the schedule does. Open it from under its
+  report or dashboard in the panel, compare it with the one before (what rows
+  came and went, which values and totals changed), and export it: a report
+  snapshot as CSV, a dashboard snapshot as PDF. Dashboards use them too. A
+  headline number shows its change since the last snapshot (▲ +1,000 since
+  Site #1). The S-curve draws earned value and actual cost back through every
+  snapshot, not just at the data date. Numbers are never reused, so a deleted
+  #14 still leaves a visible gap.
+- **Report packs.** *Report ▸ Report packs…* puts several outputs into one
+  document with a cover, a contents page, and section and page numbers that run
+  all the way through. A pack can hold any of: your own narrative, the
+  programme through any output template, a milestone map, a look-ahead, a saved
+  report, a dashboard, the S-curve, the quality scorecard, and a change register
+  of what moved since the pack was last produced. Mark any part as an appendix
+  and it goes at the end, lettered A, B and so on. The pack sets the cover,
+  colour, logo and page size; a programme prints at its own template's size.
+  *Produce* makes the document in one click and freezes it. Reprinting last
+  month's pack gives exactly the same pages, even after the schedule, the
+  templates or the app have changed. Export it as one PDF, or as a ZIP with one
+  PDF per part.
+
+- **Automation.** *Tools ▸ Automate ▸ Rules…* opens the Automation panel, where a
+  rule is *when → if → then* and reads back as a sentence: "When Status changes to
+  Delayed, if Total float is less than 5, alert you and set Priority to High."
+  Triggers: a row added or changed, a value changing to or from something, a date
+  reached (or N days before or after), a daily, weekly or monthly schedule (working
+  days on the programme's calendar), the quality check, and a row's dates moving by
+  more than N days. Conditions can use Start, Finish, float, Critical and variance.
+  Actions: alert in the app, set a cell (or a formula's result), assign an owner or
+  resource, lock or unlock the row, comment, record a baseline, take a snapshot,
+  produce a report pack. Email, update and approval requests and moving rows to other
+  sheets are listed as not available yet, with why. Each run is one undo step and
+  keeps a history of what it changed, before and after. A rule that would set off
+  itself is refused when you save it; chains stop after three; a run that would touch
+  more rows than your limit (25 by default, in Settings) asks first; and rules that
+  came due while the app was closed are listed when you open it, to run or skip.
+- **Row lock.** *Edit ▸ Lock row* marks a row with a padlock; its cells refuse edits,
+  pastes, fills, Cut and Delete, and automation until it is unlocked, and Sequence
+  tells you when a fill or cut left a locked row alone.
+- **A toolbar under the menus.** One click for Save, Undo and Redo, Add row,
+  Indent and Outdent, the Grid, Split, Gantt, Board and Calendar views, zooming
+  the timeline in and out, fitting the whole programme, scrolling to today, and
+  opening Reports, Dashboards and Report packs. Hover a button for its name and
+  its shortcut. A button is greyed exactly when the same menu item is. On a
+  narrow window the less-used groups fold into a *More* button rather than
+  disappearing. *View ▸ Toolbar* shows or hides it, and a saved workspace profile
+  remembers which.
+- **Change your keyboard shortcuts.** *Help ▸ Customise keyboard shortcuts…*
+  lists every shortcut with a search box. Press *Record* and then the keys you
+  want; before you save it tells you if those keys already do something else. It
+  will not let you take a key the grid needs — a plain letter, Delete, Enter, the
+  arrows — or, in a browser, keys that belong to the browser. You can also turn a
+  shortcut off, or put one or all of them back as they came. Changes work
+  straight away, no restart, and the menus and toolbar show your new keys.
+- **Arrange the panel rail on the left.** Drag an icon up or down to move it.
+  Right-click the rail to tick the panels you want and untick the ones you
+  don't; a panel you hide still opens from *View ▸ Panels*, and comes back in
+  the same place when you show it again. *Reset the rail* puts them all back.
+  A saved workspace profile remembers the order and which are shown.
+
+### Changed
+
+- **The app icon is regenerated from Sequence's brand marks, following one rule
+  at every size**: the full *AS* monogram wherever there is room for it, and the
+  simpler green *A* at 32 pixels and below — the taskbar, the title bar and the
+  browser tab — where the two-letter mark would blur into a smudge. One size, the
+  44-pixel Windows tile, had the small mark where the full one fits.
+
+- **The web version can now apply a levelling proposal and merge a scenario back**,
+  which used to need the desktop app. Because both change many dates at once, the
+  web asks before it applies, and says the change is kept only once you save.
+
+### Fixed
+
+- **Your layout and saved profiles now survive a restart.** The panel rail's
+  order and which panels are shown, hidden menus, whether the toolbar is shown,
+  and every saved workspace profile were lost when Sequence closed. They are
+  now saved and come back the next time you open it.
+
+- **Escape in the grid no longer closes the grid.** Pressing Escape to clear a
+  selection could close the schedule itself and leave the row detail filling the
+  window. Escape still closes other panels, like the calendar or a report list.
+
+- **Earned value counted a typed % Physical at a hundredth of its size.** A task
+  marked 100% physically complete earned 1% of its budget, so earned value, CPI,
+  SPI, the estimate at completion and the S-curve's earned point were all far too
+  low wherever % Physical was typed in. They now read the percentage as entered.
+  Found while capturing the support site's dashboard screenshot.
+
+- **An import now tells you what happened in words, not code.** Importing a file
+  showed its report as a block of raw data. It now reads as a sentence — how many
+  rows came across, anything that was approximated or had nowhere to go — and
+  when a value in the file could not be read, it names the line and the reason.
+  The row is still imported either way. A clean import says so.
+- **Menu commands tell you what happened in words.** Most menu items — Save,
+  Recalculate, Delete row, Take a baseline, the quality check, even opening a
+  panel from the View menu — finished by showing a block of raw data, and Undo,
+  Redo and New showed the word *null*. Each now shows a short sentence, opens the
+  panel that already shows that information properly, or — when the change is
+  already visible on screen — shows nothing at all.
+- **Report ▸ Export as PDF… saves a PDF.** It used to show the file's contents as
+  a long run of text and write nothing; it now offers a Save button, as the other
+  exports do. *Export as SVG…* and *Export as image…* do the same.
+
+- **The web version no longer downloads a new copy of your schedule every few
+  minutes.** With autosave on, once a schedule had been saved in the browser,
+  every autosave handed the browser another download. Autosave now runs only
+  where it can write back to the same file: the desktop app, and — see below —
+  Chrome and Edge. In Firefox and Safari it stays off rather than downloading.
+- **A schedule saved by the web version now opens in the desktop app.** The
+  desktop's Open dialog lists *Schedule saved by the web version* (`.amsq.json`);
+  the first Save writes it as a desktop `.amsq`. The other direction is not there
+  yet: the web version still cannot open a desktop file, and now says so plainly
+  instead of pointing at an export that never existed.
+- **Web version, smaller fixes:** a file you open is no longer marked unsaved
+  before you touch it, and the status bar shows its name; leaving the page now
+  warns you about a cell you are still typing in; saving uses a more reliable
+  download; *Help ▸ Check for Updates* explains that the web version updates on
+  the server; and on the licence screen, *Save a copy of the agreement* downloads
+  it, and *Close* after declining shows that the app has closed — both used to do
+  nothing.
+
+- **A save that fails now says so.** When saving failed, File ▸ Save still
+  reported "Saved", and a failed open or autosave said nothing at all. Now the
+  command reports the problem, and a problem nobody asked about (an autosave, or
+  a file that could not be reopened at start-up) appears in a bar at the top of
+  the window until you dismiss it.
+- **Paste works in the browser without clipboard permission.** Ctrl+V in the
+  grid did nothing when the browser declined to let the page read the clipboard.
+- **Web version wording:** an export says it was *downloaded*, and the
+  collaboration server setting explains that the browser version needs a
+  `wss://` address.
+
+- **Sorting and filtering by the schedule's own dates now works.** Sorting by
+  Start, Finish or Total float left the rows in their original order, and a
+  filter such as "Finish before a date" matched nothing — both read only what
+  you had typed into a cell, and those dates are calculated. They now use the
+  calculated values, as the grid shows them; search finds them too.
+
+- **An imported schedule starts where the file says it starts.** XER and
+  Schedule XML imports ignored the project's start date, so every imported
+  programme began on 5 January 2026. They now read it, and the import report
+  says so — or says plainly when the file gives none.
+- **Dropdowns in long panels stay open.** Clicking a dropdown that was partly
+  off the bottom of a panel opened it and closed it again at once.
+### Removed
+
+---
+
+## 0.6.1-beta — 2026-09-22
+### Added
+
+- **Group rows by more than one thing at a time.** Group by Owner, then by Phase
+  inside each owner, as deep as you need. Each level can be collapsed on its own,
+  and collapsing an outer level takes everything under it with it.
+- **The float figures now say what would spend them.** *Why is this date?* already
+  showed total and free float as two numbers; each now names what sits at the
+  other end, and the row it names is clickable. They are usually **different**:
+  free float is spent on the row that starts next, total float on whatever sits at
+  the end of the chain — often a row this one has no link to at all. A row with
+  nothing waiting on it says so, rather than naming a row that does not exist.
+
+### Changed
+
+- **Closing with unsaved work now offers Save, Don't save, or Cancel** — three
+  buttons rather than two. The same prompt appears before an update installs,
+  because installing one exits the application.
+
+### Fixed
+
+- ⛔ **Text you were still typing into a cell is no longer lost when you close.**
+  Until now the close prompt only knew about edits you had finished: if you were
+  mid-word in a cell and pressed ✕, the prompt did not count those keystrokes and
+  they went. **This affects every published build, including the one you are
+  running.**
+- A grouping level whose column you have since deleted now says so, instead of
+  showing an empty level with no explanation.
+- The Gantt no longer prints the internal key it uses to join grouping levels
+  together where a group's name should be.
+- *Check for updates* now tells you why when it cannot update — a copy installed
+  by your package manager is sent to your package manager, rather than being told
+  the build cannot update itself.
+- On macOS, the in-window menu bar no longer draws alongside the system one.
+
+### Removed
+
+---
+
+## 0.6.0-beta — 2026-09-16
+### Added
+
+- **A formula can be set on a whole column.** Right-click a column header and
+  choose **Column formula…**, then type something like `=[Cost]@row * 2`. Every
+  row in that column computes it — **including rows you add afterwards**, so a
+  column you set up once keeps working as the programme grows.
+- **A cell you have already filled in keeps its own value**, and is marked. If a
+  row needs to disagree with its column — a fixed price where the rest are
+  calculated — type over it and it stays. The cell gets a small corner mark, and
+  hovering it says what it is overriding. That mark is there for the case nobody
+  would otherwise spot: one row quietly disagreeing with its whole column because
+  somebody typed over it months ago.
+- A formula with a mistake in it is **refused when you set it**, with the reason,
+  rather than filling the column with identical errors.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.5.4-beta — 2026-09-15
+### Added
+
+- **macOS: Sequence is downloadable.** This is the first build offered for the
+  Mac. It is signed and notarised by Apple, so it opens without the warnings an
+  unsigned download gets.
+
+### Changed
+
+- **macOS: the menus are in the system menu bar**, at the top of the screen,
+  where every other Mac application keeps them — File, Edit, Insert, Data,
+  Schedule, Rules, View, Report, Tools and Help. The duplicate row inside the
+  window is gone.
+- **macOS: Theme and Profile moved to the status bar**, at the bottom right.
+  They were the only things left in the row at the top once the menus moved, and
+  a whole bar of chrome for two dropdowns is space the schedule should have.
+- **Windows and Linux are unchanged.** The menus stay in the window, with Theme
+  and Profile beside them, which is the convention on both.
+- ⚠ **You are not asked to accept the licence agreement again.** The two prompts
+  in `0.5.2 B` and `0.5.3 B` were the versioning change and then the correction
+  to it. That is done; from here you will only be asked when the wording really
+  changes.
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.5.3-beta — 2026-09-15
+### Added
+
+### Changed
+
+- **You will be asked to accept the licence agreement once more.** This is the
+  second time in two builds, and both were deliberate. `0.5.2 B` changed how the
+  agreement is versioned so that routine updates stop re-asking you; this build
+  corrects what §8 says about update checks, which was wrong in your favour and
+  worth fixing immediately rather than leaving in the document you agreed to.
+  After this, you will only be asked again when the wording really changes.
+- **The agreement now describes an update check accurately.** It said the request
+  discloses the version you are running and how the Software was installed.
+  **Neither is sent.** It also offered a setting to turn update checks off, which
+  does not exist in Sequence — because Sequence never checks on its own. It asks
+  only when you choose Help ▸ Check for Updates.
+
+### Fixed
+
+- **The window can be closed.** In `0.5.2 B` it could not — not by the close
+  button, and not by answering the unsaved-changes prompt. Both simply did
+  nothing, on every platform. If you have `0.5.2 B` installed, this is why.
+- **Closing a schedule with unsaved changes asks before discarding it**, and
+  keeps the window open if you say no.
+
+### Removed
+
+### Corrections to earlier notes
+
+- `0.5.2 B` said file interchange was *"complete in all four directions"*. **It is
+  three of four**: CSV, XLSX and Microsoft Project XML each import and export;
+  Primavera **XER exports but does not import**. The earlier note overstated it and
+  is left as published rather than edited after the fact.
+
+---
+
+## 0.5.2-beta — 2026-09-14
+### Added
+
+- **Windows and macOS builds exist at all.** The application could not be compiled
+  on either: two pairs of source files had names differing only in upper and lower
+  case, which Linux treats as two files and Windows and macOS treat as one. It had
+  been that way for weeks and no test could see it, because every test ran on Linux
+  where the code was correct.
+
+### Changed
+
+- **The licence agreement is no longer tied to an application version.** It read
+  "Version: Beta 0.5.0", so every update would have presented it as a materially
+  changed agreement and asked you to accept it again — for text that had not
+  changed by a word. It now carries a revision date instead. **You will be asked to
+  accept it once on this build**, and after that only when the wording really
+  changes.
+- **Escape closes the Help dialogs.** It had no effect: the key was reaching an
+  earlier handler whose update re-rendered the dialog before it could close.
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.5.1-beta — 2026-09-14
+
+> ⚠ **Tagged but never published.** 0.5.1 B could not be built for Windows or macOS
+> (see Unreleased above) and was superseded before any installer was uploaded.
+> Everything listed below reached testers in **0.5.2 B**, not in this version.
+
+### Added
+
+- **Sequence opens on a start screen** — New, Open, and your recent files — instead
+  of somebody else's demo programme. The demo is still one click away if you want
+  something to look at. Recent files can be removed one at a time or cleared.
+- **A new schedule starts with ten empty rows.** An entirely blank sheet had no
+  easy way to add the first row.
+- **Per-row calendars.** A calendar column on the grid sets which working pattern
+  each row follows, and calendars can be defined and edited rather than chosen
+  from a fixed list.
+- **File interchange is complete in all four directions** — XER and Schedule XML
+  (MS Project) each import *and* export, and XLSX now imports as well as exports.
+- **Check for Updates**, under Help. A build that finds one shows it in the status
+  bar and offers to install it; nothing installs without you saying so, and you are
+  asked about unsaved work first. A copy installed by your package manager says so
+  rather than offering to replace a file the package manager owns.
+- **The web version tells an open tab when a new version has been deployed**, with
+  a Reload button. It never reloads on its own.
+- **The timeline answers the keyboard.** Arrow keys move and say what is selected,
+  Home and End jump to the ends, Alt+arrow pans, and there are commands to fit the
+  selection and to scroll to today.
+- **The grid is a real grid to a screen reader**, and the selected cell is
+  announced with the column it is in.
+- **Settings sections that were listed but empty are now built**: Grid ▸ Dates and
+  units, Grid ▸ Rows and columns, Scheduling ▸ Quality, Collaboration ▸ Sharing,
+  and Updates, About. Interface scaling now scales the application chrome without
+  resizing the schedule itself.
+- **Circular logic highlights the rows involved** and keeps showing the last dates
+  that were valid, rather than clearing them.
+- **Every open-source component Sequence uses is credited** in the licence panel —
+  508 dependencies, with their licence text.
+
+### Changed
+
+- **Beta builds are numbered `0.5.1 B`, not `0.5.0 B3`.** Every beta that reaches
+  you is now its own version number, so the updater can always tell one from the
+  next. Builds published before this keep the names they were published under.
+- **The About box shows when the build was made**, and says "Built" rather than
+  "Released" for a build that is not a cut release.
+- **Settings is a modal window**, opens on a group that actually has settings, and
+  no longer shows engineering notes in the command palette.
+
+### Fixed
+
+- **A schedule spanning about sixteen months with a start-to-start link crashed
+  the scheduler.**
+- **Rows could fall between pages when printing** — the paginator and the renderer
+  disagreed about how tall the body was, and rows in the gap were drawn on no page
+  at all.
+- **Settings were never actually saved or loaded** between sessions.
+- **Autosave could open a file dialog** on a schedule that had never been saved.
+- **An import took its dates from the project you already had open** instead of the
+  file being imported.
+- **The export panel reported sizes that were wrong** for any file containing
+  non-ASCII text.
+- **A cycle report the product offered did not exist.**
+
+### Removed
+
+- **Four settings that configured nothing** — the AI provider, model, base URL
+  and on/off switch (`ai.provider`, `ai.model`, `ai.baseUrl`, `ai.enabled`). They
+  appeared to work and changed nothing; none of them was ever read. If you had set
+  them, nothing you saw was a result of that.
+- **The redundant "Schedule interchange…" export row**, which duplicated an export
+  already offered.
+
+---
+
+## 0.5.0-beta.2 — 2026-08-27
+### Added
+
+- **Column headers can be set at an angle.** Right-click a column header:
+  0°, 45° and 90° are one click, and **Header angle…** takes any value in
+  between. A narrow column with a long name is the ordinary case — *Predecessors*
+  in a 55px column reads in full at 90°, where level it was cut to *Prede…*. The
+  header strip grows to make room, and the angle applies on screen and on the
+  printed page alike.
+- **Header alignment**, in the same dialog — start, middle or end of the column,
+  or left to suit the angle.
+- **Validation rules dialog.** *Required* and *must be unique* were already a
+  right-click away; **minimum**, **maximum** and **pattern** now are too. They
+  existed and were enforced before this, but only automation could set them.
+- **The page's regions can be resized by dragging their edges.** On the output
+  preview, drag the line between the grid and the timeline to change the split,
+  or the bottom edge of the title block and the top edge of the legend to change
+  how much of the sheet each takes. They stay docked bands, so the programme
+  makes room for them rather than being covered by them, and neither can be
+  grown until the plot has nowhere left to go. Both heights can also be typed in
+  millimetres under **Region heights**, where *Auto* means what every template
+  did before: size the band from its own type.
+- **Annotations can be dragged on the output preview.** Press one and move it;
+  the outline follows and the position is saved when you let go. What a drag
+  changes is the TEMPLATE, so the annotation stays put on every sheet the
+  template plots, and it keeps what it was pinned to — drag a callout that
+  follows a task and it still follows that task, just from a new offset. It
+  cannot be dragged off the page. **Escape** abandons a drag in progress and
+  now also clears a selection, which it was documented to do and did not.
+- **An annotation can be confined to ONE sheet of a tiled plot.** Anchor one to
+  *The page* and a new **Shown on** setting offers *Every page* or *One page*.
+  It has always appeared on every sheet — right for a title block or a revision
+  stamp, wrong for a note about what is happening on sheet 3, and until now
+  there was no way to say which you meant. Existing templates are untouched:
+  everything stays on every page unless you change it. If you name a sheet
+  number the plot does not reach, the setting says so rather than leaving the
+  annotation quietly missing.
+- **Output templates can use a font installed on your machine.** Name the family
+  in the template and the PDF is produced in it, embedded, rather than in the
+  program's own typeface. Your machine's fonts are read where they are; nothing
+  is copied into the schedule file.
+
+- **Calculation can be put on hold.** Big edits used to re-plan the whole
+  programme on every keystroke. Turn calculation to manual and the dates stay
+  put until you press **Recalculate** — the status bar says **⚠ dates out of
+  date** while they are behind, so a held schedule never passes for a current
+  one, and both *Recalculate* and *automatic* sit right there. Automatic is
+  still the default and re-plans at once when you switch back.
+- **Dropdown cells now offer their values.** Start typing in a dropdown cell and
+  the choices appear. The built-in ones — Constraint, Scheduling, Duration type,
+  Accrual — carry their own vocabulary for the first time: setting a constraint
+  used to mean typing `startNoEarlierThan` exactly, with the list of eight
+  written down nowhere you could see it. Existing schedules get this too, with
+  nothing to update.
+- **A dropdown's own list can be typed in** — *Validation rules…* on a column
+  header now has a **List values** box, one per line, right beside the
+  “Restrict to list values” tick that depends on it. The order you type is the
+  order the cells offer, the board lanes and the grouping use. Blank lines and
+  repeats are dropped. Clearing the box puts a built-in column back to its own
+  vocabulary.
+- **“Restrict to list values” actually restricts now.** On the built-in dropdowns
+  it had nothing to check against, so ticking it changed nothing at all.
+- **Columns can be added** — *Insert ▸ Column…*, with a heading and a type. It
+  goes in after the column you have selected, and it can be undone like any other
+  edit. ⚠ Until now **a sheet's columns were whatever it was created with**,
+  unless you imported one — the menu item had been greyed since it was written.
+  Calculated types are not offered: formulas, counts, created/modified and Build
+  quantities are filled in by the program, so a column of one would stay empty.
+- **A working calendar, at last** — *Schedule ▸ Calendars…*. Choose which
+  weekdays the programme works, and list the dates that differ: shutdowns and
+  holidays that remove a working day, and extra working days like a Saturday
+  pour. Durations are counted in working days, so changing this re-plans every
+  date. ⚠ **Until now every programme in the product ran Monday to Friday with
+  no exceptions and there was no way to say otherwise**, although the scheduling
+  engine had supported all of it from the beginning. Existing programmes are
+  untouched until you set one.
+- **A resource's own details can be set** — lead time, unit of measure, supplier
+  and skills, under **Details** on each resource in the Resources panel. Which
+  ones appear follows the kind: a material has all but skills, equipment has a
+  mobilisation lead time, a person has skills, a crew has none of them. These
+  fields were in the file all along and nothing could put a value in them, while
+  the panel itself told you that a material's lead time carried its availability.
+- **The critical-float threshold can be set** — *Schedule ▸ Critical threshold…*.
+  A row is critical when its total float is at or below it; the default is 0
+  days, and a **negative** threshold is allowed and means "critical is already
+  this many days late", which is how a recovery programme is run. The setting
+  existed and was read by the scheduling engine all along; nothing could change
+  it.
+- ***Schedule ▸ Baselines ▸ Compare against…* works.** It chooses which baseline
+  the variance columns compare against, and it was greyed out in front of a
+  capability the Baselines panel has always had. Leave the answer blank to clear
+  it.
+
+### Changed
+
+- **Acknowledgements now lists every dependency the program ships** — 465 of
+  them, where it listed 16. The Rust libraries inside the application were
+  missing entirely.
+- A minimum above the maximum is now refused when you set it, with the reason.
+  Before, the column silently rejected every value anyone typed.
+- A column header too long for its column now ends in *…* rather than being cut
+  mid-letter.
+
+### Fixed
+
+- **A menu item that asks for a NUMBER now works.** Menu items that ask a
+  question passed your answer along as text, so any item needing a number was
+  refused by the action behind it. No shipped item was affected — every existing
+  one asks for words or a date — but the first numeric one was broken the moment
+  it existed. The command palette had been converting answers correctly all
+  along; both now use the same code.
+- **Angled column headers ran into the next column on printed output** — up to a
+  third of its width — and short ones sat off-centre in a column they were
+  supposed to be centred in. On screen and on the page they now sit inside their
+  own column, wherever the alignment puts them.
+- Text is measured in the typeface it will actually be drawn in, so a heading no
+  longer truncates early or overflows when a template uses a font other than the
+  program's own.
+
+### Removed
+
+- Nothing.
+
+---
+
+## 0.5.0 B1 — unreleased
+
+The first beta build. Nothing before this was distributed, so there is no
+earlier history to record here; the repository's git log is the record of how
+it was built.

@@ -1,0 +1,1007 @@
+/* FORKED from Redline (src/theme/tokens.css) on 2026-07-27.
+   Sequence owns this copy and may diverge freely — that is the decision,
+   not a lapse. The path is kept identical to the editor's so a shared
+   package stays extractable if it is ever worth doing, which is a maybe,
+   not a plan. Record divergence in ../../../SHARED_UI.md so the seam
+   stays honest. */
+
+/* Design tokens (placeholder "Glassmorphic Dark" palette — refine in Phase 1). */
+:root {
+  --bg-app: #0f1013;
+  --bg-panel: #16181d;
+  --bg-elev: #1c1f26;
+  --border: #2a2e37;
+  --text: #e6e8ec;
+  --text-dim: #9aa0ab;
+  --accent: #00a2ff;
+  --accent-fg: #001018; /* auto-set to a contrasting color by the theme engine */
+  --selection: #00a2ff; /* selected-item highlight */
+  --danger: #ff5c5c;
+  --danger-fg: #0a0a0a; /* auto-set to a contrasting color by the theme engine */
+  /* The "nothing happens here" wash — weekends, and the selected row band.
+     Set by the theme engine from the theme's own --text, so it is a LIGHT wash
+     on a dark theme and a DARK one on a light theme. It was a hardcoded white
+     at every call site, which made weekends and the row selection invisible in
+     the light theme. Sites apply their own alpha: rgba(var(--wash-rgb), 0.035). */
+  --wash-rgb: 230, 232, 236;
+  --topbar-h: 44px;
+  /*
+   * ⛔⛔ `--ui-scale` WAS DECLARED HERE AND IS DELETED — 2026-08-31.
+   *
+   * It read "interface size multiplier (chrome only; set by theme engine)" and
+   * seventeen `calc()` rules multiplied by it. **Nothing ever wrote it**, so
+   * every one was inert: an unfinished attempt at §18.2's Interface size, which
+   * `reconciliation/theme-scale-scoping.md` had priced at 449 sites and rejected
+   * without noticing that some of it already existed.
+   *
+   * ⚠⚠ **It was not harmless. It was a loaded trap, and it fired.** Wiring the
+   * setting to that variable — the obvious thing to do, and what the scoping
+   * note's own step 1 said to do — switched all seventeen on at once, and the
+   * comment above was WRONG: `body { font-size }` and `.dockroot` both reach the
+   * schedule. At 1.75 the grid cell font went 13px → 22.75px, in a build that
+   * reached `main`.
+   *
+   * ⚠ The `calc()` values are now the literals they always computed to, so
+   * nothing renders differently. §18.2 is applied through `--chrome-zoom` and
+   * `.ui-scaled` instead — one mechanism, guarded by `ui/uiScale.test.ts`.
+   * **If you revive the calc() approach, fix `body` and `.dockroot` first.**
+   */
+}
+
+/* Bind dockview's theme variables to our tokens so the dock (grip, tabs,
+   separators) follows the active theme. Overrides the themeAbyss defaults. */
+.dockroot {
+  --dv-group-view-background-color: var(--bg-app);
+  --dv-tabs-and-actions-container-background-color: var(--bg-panel);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg-elev);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--bg-panel);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg-panel);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg-panel);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-dim);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-dim);
+  --dv-separator-border: var(--border);
+  --dv-tab-divider-color: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-icon-hover-background-color: var(--bg-elev);
+  --dv-active-sash-color: var(--accent);
+  --dv-tabs-container-scrollbar-color: var(--border);
+  --dv-tabs-and-actions-container-height: 28px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.btn {
+  height: 28px;
+  padding: 0 14px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 0;
+  border-radius: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/*
+ * ⚠ THERE IS DELIBERATELY NO `.btn-primary` HERE — do not "fix" its absence.
+ *
+ * It existed for one afternoon on 2026-08-30, added because the vendored
+ * updater module rendered `btn btn-primary` on its affirming buttons and
+ * nothing here styled it. Defining it proved the opposite of what the report
+ * claimed: **Sequence's `.btn` is ALREADY the accent-filled affirming button**,
+ * so nothing had been unstyled — and the actual defect was that `Later` is
+ * `.btn` too, leaving the DISMISSING action as loud as the affirming one. A
+ * conforming host satisfied the module's four-name contract in full and still
+ * rendered both buttons identically.
+ *
+ * ✅ Fixed upstream instead: the module takes `neutralButtonClass` and
+ * `affirmingButtonClass` as props, renders no literal `btn`, and Sequence maps
+ * them to its own vocabulary — `tool` for neutral, `btn` for affirming. So
+ * `.btn-primary` is used by nothing here and is gone. A CSS class defined for
+ * nobody is the stylesheet's version of a control wired to nothing.
+ */
+
+.tool {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.tool:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.tool.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tool.danger {
+  color: var(--danger);
+  border-color: rgba(255, 92, 92, 0.4);
+}
+
+.tool.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.setting input {
+  cursor: pointer;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.meta {
+  color: var(--text-dim);
+}
+
+.error {
+  color: var(--danger);
+}
+
+/* Dockview host fills the stage; align its theme vars to our tokens. */
+.dockroot {
+  width: 100%;
+  height: 100%;
+}
+
+.dockroot .dv-react-part {
+  height: 100%;
+}
+
+/* Menu bar */
+.menubar {
+  height: 28px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  padding: 0 6px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  position: relative;
+  z-index: 50;
+}
+
+/* Keyboard focus in the menu bar. The arrows move it (`ui/menuNav.ts`), so it has to be SEEN —
+   the row highlight alone is the same colour the pointer's hover draws. Inset so a dropdown's
+   border does not clip it. */
+[role="menubar"] button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/**
+ * The keyboard focus ring, EVERYWHERE — the accessibility pass, 2026-10-06.
+ *
+ * ⚠ Before this the app had rings in four places (the menu bar, the timeline, a modal's switch, the
+ * licence scroller) and left every other control to the ENGINE's default: Chromium's is a two-tone
+ * ring that survives either theme, but the desktop builds draw with WebKit, whose default is not
+ * the app's accent and is not the same on every platform; and four text fields had `outline: none`
+ * inline and showed nothing at all. Accent on both themes clears WCAG 1.4.11's 3:1 against every
+ * surface — `themeContrast.test.ts` holds accent as a UI colour.
+ *
+ * ⚠ `:where()` so it weighs nothing: every rule above or below that draws its own ring still wins.
+ * ⚠ `:focus-visible`: a pointer focus gets no ring (Chromium and WebKit both decide that), so a
+ * click on a toolbar button does not leave a ring behind it.
+ */
+:where(button, a[href], summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Fields draw it INSIDE their border, where no clipping parent can cut it off. */
+:where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Web build only: the menu bar is flush under the browser toolbar, so give it a
+   few px of top padding + extra height for a comfortable, non-cramped hit area.
+   (In the Tauri desktop build there is no browser chrome, so this is skipped.) */
+:root[data-web="true"] .menubar {
+  height: 34px;
+  padding-top: 6px;
+  box-sizing: border-box;
+}
+
+.menu {
+  position: relative;
+  display: flex;
+}
+
+/* Reusable custom Select (square, portaled popup) */
+.uisel {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.uisel:hover:not(:disabled),
+.uisel[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.uisel:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.uisel-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+}
+.uisel-label svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.uisel-caret {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.uisel-popup {
+  padding: 4px;
+  max-height: 264px;
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  /*
+   * ⚠⚠ **THIS WAS 300 AND IT LOST TO TWO THINGS ABOVE IT.** `Select` portals its
+   * list to `document.body`, so it competes in the ROOT stacking context with
+   * whatever opened it, and both of these are also `position: fixed` there:
+   *
+   *   `.tooltip`                              9000  — this file
+   *   `.lic-overlay`  (vendored licensing.css) 9999  — `inset: 0`, OPAQUE background
+   *
+   * ⚠ **The live half is `.tooltip`:** a list somebody opened ON PURPOSE painted
+   * under a hover hint. ⚠⚠ **The `.lic-overlay` half is LATENT HERE, and saying
+   * otherwise would be repeating a false claim.** Redline's own fix comment says
+   * *"its gate has a language chooser for the same reason Draft's does"* — that is
+   * untrue of Redline and untrue of us. `main.tsx` renders `<LicenseGate
+   * host={sequenceHost}>` and passes **no** `languageChooser`; `LicenseGate.tsx`
+   * says so outright — *"Redline and Sequence pass nothing and render nothing."*
+   * **So nothing of ours opens a list inside the gate today.** It becomes real the
+   * day Sequence passes one, which is exactly when nobody would be looking.
+   *
+   * ⚠ Found in DRAFT by driving its AppImage, and handed here by that session
+   * WITH the correction above — it checked our `main.tsx` rather than inheriting
+   * the claim it had been given. Draft and Redline both moved to 10000.
+   *
+   * ⛔ **THIS DOES NOT REACH THE CONTEXT MENU, WHICH IS THE SECOND DOOR.**
+   * `common/ContextMenu.tsx` carries the same `.uisel-popup` class but sets
+   * `zIndex: 321` INLINE (backdrop 320), and an inline style beats a class — so
+   * it still sits under `.tooltip`. ✅ **FIXED separately, in that file.**
+   *
+   * ⚠⚠ **THIS SAID THE CONTEXT MENU WAS A SEQUENCE-ONLY COMPONENT. IT IS NOT —
+   * all five apps have one, and ALL FOUR SIBLINGS STILL HAVE THE DOOR OPEN** at
+   * `320`/`321` against a `.tooltip` of 9000. Redline and Draft moved
+   * `.uisel-popup` to 10000 believing that closed it; **an inline style is not in
+   * the stylesheet their guard reads.** See `popupStacking.test.ts`.
+   */
+  z-index: 10000;
+}
+
+.uisel-option {
+  padding: 5px 10px;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Right-click context menu: no scroll — tighter, smaller rows and no height cap
+   (it flips to stay on-screen). */
+.context-menu {
+  max-height: none;
+  overflow: visible;
+  padding: 3px;
+  min-width: 150px;
+}
+.context-menu .uisel-option {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  border-radius: 0;
+}
+/* A statement in a context menu, not an item (`ContextMenuItem.caption`): dim, small, no hover. */
+.context-menu .context-menu-caption {
+  padding: 3px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  font-style: italic;
+  white-space: nowrap;
+  cursor: default;
+}
+.context-menu .uisel-option:hover:not(.disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.uisel-option.highlight {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.uisel-option.selected {
+  font-weight: 600;
+}
+
+.uisel-option.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Context sizing */
+.frow .uisel {
+  width: 160px;
+}
+
+/* Portaled hover/focus tooltip (common/Tooltip.tsx) */
+.tooltip {
+  position: fixed;
+  z-index: 9000;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 3px 7px;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.tooltip[data-placement="left"] { transform: translate(-100%, -50%); }
+.tooltip[data-placement="right"] { transform: translate(0, -50%); }
+/* top/bottom: horizontal anchor depends on data-align (keeps it on-screen). */
+.tooltip[data-placement="top"] { transform: translate(-50%, -100%); }
+.tooltip[data-placement="top"][data-align="start"] { transform: translate(0, -100%); }
+.tooltip[data-placement="top"][data-align="end"] { transform: translate(-100%, -100%); }
+.tooltip[data-placement="bottom"] { transform: translate(-50%, 0); }
+.tooltip[data-placement="bottom"][data-align="start"] { transform: translate(0, 0); }
+.tooltip[data-placement="bottom"][data-align="end"] { transform: translate(-100%, 0); }
+
+.viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+@keyframes thumb-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* A checkbox row in a dialog reads left-to-right, not label-then-control. */
+.frow.check {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+/* Switch-style toggle (common/Toggle.tsx) ------------------------------- */
+.ui-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 3px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-toggle:hover:not(.disabled) .ui-toggle-track {
+  border-color: var(--accent);
+}
+
+.ui-toggle.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ui-toggle-track {
+  flex: 0 0 auto;
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-sunken, var(--bg-app));
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.ui-toggle.on .ui-toggle-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ui-toggle-thumb {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transform: translateY(-50%);
+  transition: left 120ms ease, background 120ms ease;
+}
+
+.ui-toggle.on .ui-toggle-thumb {
+  left: 14px;
+  background: #fff;
+}
+
+.ui-toggle-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-toggle-note {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: 0.9em;
+}
+
+/* Settings modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal {
+  width: 420px;
+  max-width: 92vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.modal-wide {
+  width: 820px;
+  max-width: 92vw;
+  height: 86vh;
+  max-height: 760px;
+}
+
+.modal-head,
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.modal-head {
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-head strong {
+  flex: 1 1 auto;
+}
+
+.modal-foot {
+  border-top: 1px solid var(--border);
+}
+
+/*
+ * ⚠ A footer pairs a NEUTRAL dismissal with an AFFIRMING action — `.tool` beside
+ * `.btn` — and the two classes were never sized to stand together: `.tool` is
+ * 26px and `.btn` is 28px, so the pair sat 2px out. Measured in the running app
+ * rather than guessed, after `Dialog`'s Cancel moved off `.btn` on 2026-08-30.
+ *
+ * ⚠ Scoped to `.modal-foot` deliberately. `.tool` is 26px everywhere else on
+ * purpose — it is a toolbar control there, next to other toolbar controls, and
+ * growing it globally to fix one footer would move every toolbar in the product.
+ */
+.modal-foot .tool,
+.modal-foot .btn {
+  height: 28px;
+}
+
+.modal-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.tab {
+  padding: 7px 12px;
+  background: none;
+  color: var(--text-dim);
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.active {
+  color: var(--text);
+  background: var(--bg-elev);
+  border-left-color: var(--accent);
+}
+
+/*
+ * The two-level shape §18.2.1 mandates, and deliberately shares with Redline.
+ *
+ * ⚠ The `.modal*` rules above have carried the comment "Settings modal" since
+ * the fork, and until 2026-08-30 Sequence's Settings was the one surface in the
+ * family that did NOT use them — it mounted inside the resizable rail while
+ * Draft and Redline both used this shell. `.tab` was already here, sized for a
+ * vertical bar it had no bar to sit in; these are the two rules that were
+ * missing.
+ */
+.tabbar-v {
+  flex: 0 0 auto;
+  width: 172px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 8px 0;
+  border-right: 1px solid var(--border);
+}
+
+/*
+ * The section strip inside a group. Wraps rather than scrolling: Scheduling has
+ * four sections and a strip that scrolled would hide one behind an edge with
+ * nothing saying so.
+ */
+.subtabbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.subtab {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 11px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+}
+
+.subtab:hover {
+  color: var(--text);
+}
+
+.subtab[aria-pressed="true"] {
+  background: var(--bg-elev);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 4px 16px 12px;
+}
+
+.modal-body section {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-body section:last-child {
+  border-bottom: 0;
+}
+
+.modal-body h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.frow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.frow > span {
+  color: var(--text);
+}
+
+.frow input[type="text"],
+.frow input[type="number"],
+.frow select {
+  width: 160px;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.frow input[type="color"] {
+  width: 40px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+/* Settings checkboxes render as squared on/off switches (square to match the
+   app's square-corner design). Scoped to the settings modal so the Markups-list
+   and Layers checkboxes elsewhere keep their native look. */
+.modal-body input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.modal-body input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--text-dim);
+  transition: left 0.12s ease, background 0.12s ease;
+}
+.modal-body input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.modal-body input[type="checkbox"]:checked::before {
+  left: 18px;
+  background: var(--accent-fg);
+}
+.modal-body input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Status-bar profiles trigger: badge icon + active name. */
+.sb-profile-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ── Compare Documents dialog (§275) ─────────────────────────────────────── */
+
+/* A hint that reports something the user has to act on — an unpaired page, a
+   truncated result, a sheet-size mismatch. Deliberately a HINT and not an error:
+   the comparison still ran, and the thing it is reporting is about the drawings
+   rather than about a failure. */
+.hint.warn {
+  color: var(--danger);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Native form controls, themed.
+
+   ⚠ **A bare <button> or <input> does NOT inherit an app's theme.** The
+   browser paints its own control colours — #efefef with black text for a
+   button, white for a field — and those have nothing to do with the tokens
+   above. In a dark theme the result is a white slab, which is what a user
+   reported here twice: first the permissions panel's fields, then its
+   buttons.
+
+   ⚠ **This is the LOWEST-specificity layer on purpose.** A bare element
+   selector loses to any class and to any inline style, so every control that
+   already dresses itself — the menu bar, the rail, the toolbar, `Select`,
+   `Toggle` — is completely unaffected. What it catches is the control nobody
+   styled, which is the one that was wrong.
+
+   ⚠ **It fixes the CLASS, not the instances.** There were 36 unstyled buttons
+   across six panels; a style constant copied into each is exactly what let
+   five fields sit wrong beside a sixth that was right, with nothing to compare
+   them against. It also means the next unstyled control is born correct rather
+   than born white.
+
+   ⚠ **Colours only — no padding, no sizing.** Changing the box would move
+   every one of those 36 buttons, and this is a bug fix, not a restyle.
+
+   ⚠ It reads the TOKENS, so it follows the theme in both directions; a light
+   theme flips it without a second rule or a `prefers-color-scheme` query.
+   ───────────────────────────────────────────────────────────────────────── */
+
+button,
+input,
+select,
+textarea {
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font: inherit;
+}
+
+/* ⚠⚠ **A `<select>` IGNORES the rule above until `appearance` is reset.** The
+   background, colour and border are all set for `select` immediately above, and
+   ✅ driven on the desktop build the Resources panel's kind picker still rendered
+   WHITE with black text in a dark panel: WebKitGTK paints the native control and
+   the declarations simply do not reach it. An `<input>` in the same row obeyed
+   them, which is what made this look like one panel's bug rather than every
+   native select in the app — there are **15, across 6 panels**.
+
+   ⚠ The app's own `common/Select` is a div, not a `<select>`, so the eleven
+   files using it were always right. That is why this was invisible: the correct
+   surfaces and the broken ones look the same in the source.
+
+   ⚠⚠ **The open dropdown LIST is drawn by GTK and no web CSS reaches it.** This
+   themes the closed control, which is what sits in the panel; the popup will
+   still follow the system. Said here so the next person does not go hunting for
+   a rule that cannot exist.
+
+   ⚠ The caret is a data URI because a stripped native control has no arrow, and
+   its grey is HARDCODED — a `var()` cannot be read inside a data URI. #8a8f98
+   is legible on both the dark and light presets; a theme with an unusual panel
+   colour is the one case that would want revisiting. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 3px 20px 3px 7px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 8px 5px;
+}
+
+/* ⚠ The popup's rows, for the engines that honour it. WebKitGTK largely does
+   not — see above — but Chromium does, and the web build is a real surface. */
+option {
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+/* Native checkboxes and radios paint their own box; `accent-color` is the one
+   property that themes them without rebuilding the control. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+  /* ⚠ These two draw their own box — a background and border here would put a
+     second box around the control. */
+  background: none;
+  border: none;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.5;
+}
+
+button:not(:disabled):hover {
+  border-color: var(--text-dim);
+}
+
+/**
+ * The timeline's focus ring — added 2026-08-27 when the Gantt became focusable.
+ *
+ * ⚠ `:focus-visible`, not `:focus`: clicking a bar focuses the surface, and a
+ * ring appearing on every click would read as a selection that is not one. A
+ * keyboard user tabbing in gets the ring, which is the case that needs it.
+ *
+ * ⚠ `outline-offset: -2px` so the ring is drawn INSIDE the scroller. Outside, it
+ * is clipped by the split pane and only two edges of it ever appear.
+ */
+.timeline-surface:focus-visible,
+[data-surface="timeline"]:focus-visible {
+  outline: 2px solid var(--accent, #4a9eff);
+  outline-offset: -2px;
+}
+
+/**
+ * Links, in the theme's accent. ⚠ Found by the accessibility pass, 2026-10-06: nothing styled `a`,
+ * so a link drew in the browser's default #0000ee — 1.88:1 on the dark theme's surfaces (Help ▸
+ * About, Settings ▸ Updates, About). Both of those are VENDORED views that style no link, so the
+ * colour comes from here, the host. `:where()` so any rule that colours its own link still wins.
+ */
+:where(a[href]) {
+  color: var(--accent);
+}
+
+/**
+ * §18.2's `theme.scale` — "Interface size. Scales the chrome … Not the schedule."
+ *
+ * ⚠⚠ ONE rule, and the surfaces opt IN by carrying the class. The inverse
+ * design — zoom the shell root and un-zoom the schedule — was rejected: it
+ * makes every new surface scale by default, so the one thing that must never
+ * scale depends on somebody remembering to exclude it. Opt-in fails safe.
+ *
+ * ⚠ `zoom`, not `transform: scale()`. `transform` does not reflow, so a scaled
+ * menubar would overlap the dock instead of making room for itself.
+ *
+ * ⚠ The `1` fallback matters: the property is written by `applyUiScale` after
+ * first paint, and without it the chrome would flash at zero-ish size on boot.
+ *
+ * ⚠⚠ Nothing under `src/render/` may ever carry this class — that is the
+ * schedule, and `ui/uiScale.test.ts` fails if it does.
+ */
+.ui-scaled {
+  zoom: var(--chrome-zoom, 1);
+}
+
+/**
+ * The portalled surfaces — and **only the one that can survive it.**
+ *
+ * ⚠⚠ **A `position: fixed` POPUP MUST NOT BE ZOOMED. MEASURED, NOT REASONED.**
+ * `zoom` scales an element's OWN lengths, and that includes the `left`/`top`
+ * it was positioned with. `Select` and `Tooltip` both place their portal from
+ * the trigger's rect in inline pixels, so at 1.75 a popup intended at
+ * `left: 900` rendered at **1575** — 675px of drift and 490px off the right
+ * edge of a 1400px viewport. It was briefly shipped that way today.
+ *
+ * ⚠ **The scoping note's "positioning needs no change" was half right and the
+ * half it got right is the misleading half.** `getBoundingClientRect` does
+ * return post-zoom coordinates, so reading the TRIGGER is correct — and then
+ * the popup's own zoom rescales the offsets you just computed from it.
+ *
+ * ⚠ `Select` and `Tooltip` are VENDORED, so the fix that would keep them
+ * scaling — an unzoomed positioned box wrapping a zoomed inner one, the same
+ * shape the chrome bars use — cannot be made from here. **They render at base
+ * size while the chrome scales.** That is a visible inconsistency and it is the
+ * correct trade against a menu 490px off-screen.
+ *
+ * ✅ **`.modal` IS safe and keeps scaling**: it carries no inline offsets and is
+ * centred by `.modal-backdrop`'s flex, which re-centres it at its zoomed size.
+ * Measured at 1.75 — 420 → 735 exactly, centre offset 0px on both axes, fully
+ * within the viewport.
+ * ⚠⚠ `.modal` and NOT `.modal-backdrop`: the backdrop is a full-viewport
+ * overlay, and zooming it makes it 1.75x the viewport and scrolls the page
+ * behind the dialog.
+ */
+.modal {
+  zoom: var(--chrome-zoom, 1);
+}
+
+/**
+ * The portalled popups scale through an INNER wrapper — `Select`, `ContextMenu`
+ * and `Tooltip` each put this inside their positioned box.
+ *
+ * ⚠⚠ **The box keeps its coordinates and this takes the zoom.** That is the
+ * whole fix: a zoomed `position: fixed` box has its own `left`/`top` rescaled,
+ * which is how a popup intended at `left: 900` rendered at 1575. The wrapper has
+ * no position of its own, so there is nothing to rescale, and the box sizes
+ * itself to the scaled content.
+ *
+ * ⚠ Deliberately NOT `.ui-scaled`. That class marks a CHROME SURFACE and is
+ * gated by `ui/uiScale.test.ts` against ever appearing under `render/`; this is
+ * a different job — a wrapper inside an already-positioned box — and giving the
+ * two the same name would make the boundary test's message a lie the first time
+ * one of these appeared somewhere unexpected.
+ */
+.uisel-scale {
+  zoom: var(--chrome-zoom, 1);
+}
+
+/**
+ * Copy formatting, ARMED (2026-10-07) — a paintbrush cursor over exactly the places a click
+ * applies the formatting: the grid's cells and the timeline. `FormatPainterBanner` sets the
+ * attribute on the root while the painter holds formatting and removes it when it is spent or
+ * stopped. ⚠ `!important` because the timeline sets its own cursor inline as the pointer moves.
+ */
+html[data-format-painter] [role="gridcell"],
+html[data-format-painter] [data-surface="timeline"],
+html[data-format-painter] [data-surface="timeline"] * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='white' stroke-width='4' fill='none' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='14' height='6' rx='1'/%3E%3Cpath d='M18 6h2v5h-8v3'/%3E%3Cpath d='M10.5 14h3v7h-3z'/%3E%3C/g%3E%3Cg stroke='black' stroke-width='2' fill='none' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='14' height='6' rx='1' fill='%23ffd54a'/%3E%3Cpath d='M18 6h2v5h-8v3'/%3E%3C/g%3E%3Cpath d='M10.5 14h3v7h-3z' fill='black'/%3E%3C/svg%3E") 12 22, copy !important;
+}

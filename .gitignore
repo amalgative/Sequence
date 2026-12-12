@@ -1,0 +1,37 @@
+node_modules/
+dist/
+build/
+target/
+.vite/
+*.log
+.env
+.env.*
+!.env.example
+# The hosting accounts, server and folders the publish and deploy tools use — one machine's
+# settings, never committed (tools/hostingConfig.mjs; the placeholders are tools/hosting.example.json).
+tools/hosting.local.json
+.DS_Store
+
+# ⛔ NO SCRATCH FIXTURE BELONGS AT THE REPO ROOT, AND NO IGNORE LINE HERE CAN FIX
+# ONE THAT DOES. Until 2026-09-07 `mutationControl.test.ts` and
+# `mutationSweepKill.test.ts` mkdtemp'd into the root and this file ignored the
+# result. `node --test` runs test files in PARALLEL and two walkers start at the
+# root and readFileSync everything they list -- `theme/popupStacking.test.ts`'s
+# `walkRepo`, and `tools/shared-ui-index.mjs`'s `walk(REPO)`, which
+# `sharedUiIndex.test.ts` spawns from inside that same parallel run. One `npm test`
+# could therefore list a fixture and then read it after its owner's `finally` had
+# removed it: ENOENT on a CLEAN TREE, at random, in a test unrelated to the change.
+# (An earlier note here blamed cross-session contention. It was wrong -- one writer
+# is enough. Ignoring the directory, and serialising the suite, both leave the race
+# untouched.)
+# ▶▶ FIXED by moving both fixtures under `node_modules/`, which every walker in the
+# tree already skips -- the precedent `commandRegisterBlockers.test.ts` set after the
+# same failure took `shared-ui-index --check` down. `src/fixtureIsolation.test.ts`
+# holds it shut. The ignore line is deliberately GONE: nothing writes there now, so a
+# `.mutation-*-fixture-*` at the root is a LEAK from a SIGKILLed old run, and it must
+# show up in `git status` rather than hide.
+
+# One machine's map from a sibling key to its checkout -- see `src/model/siblingRepo.ts`.
+# Untracked on purpose: it names local folders, which may carry an unreleased product's
+# name. `sibling-repos.example.json` is the committed shape.
+sibling-repos.local.json

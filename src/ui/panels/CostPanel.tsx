@@ -1,0 +1,310 @@
+/**
+ * §8.3's chart of accounts, and what the programme's money looks like through it.
+ *
+ * ⚠ Its own panel rather than a Settings section: §18.2.1's tree has no Cost
+ * group, and adding one would invent a section the spec does not list. `panels.ts`
+ * records the reasoning.
+ *
+ * ⚠ **The codes are WORKSPACE-level and the allocations are on the SHEET**, and
+ * the panel says so — that split is the confusing part of §8.3, and a surface
+ * showing both without naming which is which teaches the wrong model.
+ *
+ * ⚠⚠ Laid out for the rail's 220px floor, like `ResourcesPanel`: everything
+ * stacks, and there is no two-column form.
+ */
+
+import { useState } from "react";
+import { useSheetStore } from "../../store/sheetStore";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useCostCodeStore } from "../../state/costCodeStore";
+import { costReadersFor, rowCosts } from "../../engine/cost";
+import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
+import type { RowId } from "../../model/ids";
+import { specRef } from "../../specRef";
+
+export function CostPanel() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const derived = useSheetStore((s) => s.derived);
+  const selection = useSheetStore((s) => s.selection);
+  const pool = useResourcePoolStore((s) => s.pool);
+  const codes = useCostCodeStore((s) => s.codes);
+
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [parentId, setParentId] = useState<string>("");
+  const [addCodeId, setAddCodeId] = useState<string>("");
+
+  const selectedRowId = selection.rowId ? String(selection.rowId) : null;
+  const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
+  const rowNumber = selectedRow ? sheet.rows.indexOf(selectedRow) + 1 : null;
+
+  const costs =
+    derived && sheet.costingEnabled
+      ? rowCosts(derived, sheet.assignments, pool, costReadersFor(sheet))
+      : [];
+  const { totals, uncoded, unknownCode } = rollUpByCostCode(costs, sheet.costAllocations, codes);
+
+  const split = selectedRowId ? (sheet.costAllocations[selectedRowId] ?? []) : [];
+  const problem = allocationProblem(split);
+
+  const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  /** Indent by depth, so a chart of accounts reads as a tree in a narrow rail. */
+  const depthOf = (id: string): number => {
+    let d = 0;
+    let cur = codes.find((c) => c.id === id)?.parentId ?? null;
+    while (cur && d < 12) {
+      d++;
+      cur = codes.find((c) => c.id === cur)?.parentId ?? null;
+    }
+    return d;
+  };
+
+  /**
+   * ⚠ Set a share without normalising the rest. §8.3's splits are reported when
+   * they do not total 100, never scaled — a chart of accounts that always
+   * balances and is sometimes wrong is the worst combination available.
+   *
+   * ⚠ A non-numeric or negative entry leaves the split untouched rather than
+   * writing NaN, which would make the row's whole cost vanish from every code.
+   */
+  const setShare = (codeId: string, raw: string) => {
+    if (!selectedRowId) return;
+    const share = Number(raw);
+    if (!Number.isFinite(share) || share < 0 || share > 100) return;
+    useSheetStore
+      .getState()
+      .setCostAllocation(
+        selectedRowId as RowId,
+        split.map((a) => (a.codeId === codeId ? { ...a, share } : a)),
+      );
+  };
+
+  /**
+   * ⚠ A second code arrives at whatever is UNALLOCATED, or 0 when the row is
+   * already fully coded — never at 100, which would silently over-allocate every
+   * row somebody split.
+   */
+  const addToSplit = () => {
+    if (!selectedRowId || !addCodeId) return;
+    const used = split.reduce((sum, a) => sum + a.share, 0);
+    useSheetStore
+      .getState()
+      .setCostAllocation(selectedRowId as RowId, [
+        ...split,
+        { codeId: addCodeId, share: Math.max(0, 100 - used) },
+      ]);
+    setAddCodeId("");
+  };
+
+  const add = () => {
+    if (!code.trim()) return;
+    useCostCodeStore.getState().add(code, name, parentId || null);
+    setCode("");
+    setName("");
+  };
+
+  /** Code this row entirely to one code — the simple case §8.3 leads with. */
+  const allocateAll = (codeId: string) => {
+    if (!selectedRowId) return;
+    useSheetStore.getState().setCostAllocation(selectedRowId as RowId, [{ codeId, share: 100 }]);
+  };
+
+  return (
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      {!sheet.costingEnabled && (
+        <Note>
+          Costing is off for this project{specRef("§8.1")}. Codes can still be authored —
+          they are a workspace standard — but nothing will total until it is switched on in
+          the Resources panel.
+        </Note>
+      )}
+
+      {/* The chart of accounts. */}
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          COST CODES · SHARED ACROSS THE WORKSPACE
+        </div>
+        <input value={code} placeholder="Code, e.g. 01.100" onChange={(e) => setCode(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") add(); }} style={{ ...field, marginBottom: 4 }} />
+        <input value={name} placeholder="Name…" onChange={(e) => setName(e.target.value)}
+          style={{ ...field, marginBottom: 4 }} />
+        <select aria-label="Parent code" value={parentId} onChange={(e) => setParentId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
+          <option value="">No parent (top level)</option>
+          {codes.map((c) => (
+            <option key={c.id} value={c.id}>{c.code}{c.name ? ` — ${c.name}` : ""}</option>
+          ))}
+        </select>
+        {/* ⚠ Greyed until a code is typed: `add` refuses a blank code, and an enabled button that
+            does nothing when pressed was found driving every panel before 0.6.4. */}
+        <button onClick={add} disabled={!code.trim()} title={code.trim() ? undefined : "Type a code first, e.g. 01.100"}
+          style={{ ...field, cursor: code.trim() ? "pointer" : "default", opacity: code.trim() ? 1 : 0.5 }}>Add code</button>
+      </div>
+
+      {codes.length === 0 ? (
+        <Note>
+          No codes yet. Nothing is shipped seeded — there is no chart of accounts we could
+          guess at, and the chart of accounts is a firm's own standard{specRef("§8.3")}.
+        </Note>
+      ) : (
+        totals.map((t) => (
+          <div key={t.codeId} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 6, paddingLeft: depthOf(t.codeId) * 10 }}>
+              <span style={{ color: "var(--text)" }}>{t.code}</span>
+              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{t.name}</span>
+              <span style={{ flex: 1 }} />
+              {/* ⚠ The ROLLED total is the headline — a chart of accounts is read
+                  at its headings. `own` is shown only where it differs, so a leaf
+                  does not print the same number twice. */}
+              <span style={{ color: "var(--text)" }}>{money(t.rolled)}</span>
+            </div>
+            {t.own !== t.rolled && t.own !== 0 && (
+              <div style={{ paddingLeft: depthOf(t.codeId) * 10 + 4, color: "var(--text-dim)", fontSize: 10 }}>
+                {money(t.own)} directly
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 4, marginTop: 3, paddingLeft: depthOf(t.codeId) * 10 }}>
+              {selectedRowId && (
+                <button onClick={() => allocateAll(t.codeId)} style={ghost}>
+                  Code row {rowNumber} here
+                </button>
+              )}
+              <button onClick={() => useCostCodeStore.getState().remove(t.codeId)}
+                title="Remove from the workspace. Children move up to this code's parent; rows already coded to it read as “unknown”."
+                style={ghost}>✕</button>
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* ⚠⚠ Money with nowhere to go, stated rather than folded into a code. */}
+      {(uncoded > 0 || unknownCode > 0) && (
+        <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+          {uncoded > 0 && (
+            <div style={{ display: "flex", gap: 6 }}>
+              <span style={{ color: "var(--danger)" }}>Uncoded</span>
+              <span style={{ flex: 1 }} />
+              <span style={{ color: "var(--text)" }}>{money(uncoded)}</span>
+            </div>
+          )}
+          {unknownCode > 0 && (
+            <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+              <span style={{ color: "var(--danger)" }}>Unknown code</span>
+              <span style={{ flex: 1 }} />
+              <span style={{ color: "var(--text)" }}>{money(unknownCode)}</span>
+            </div>
+          )}
+          <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+            ⚠ Not folded into any code. The code tree is a chart of accounts{specRef("§8.3")},
+            and giving unclassified money a home is how a cost report balances while being
+            wrong.
+          </div>
+        </div>
+      )}
+
+      {/* This row's split. */}
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          {selectedRow ? `ROW ${rowNumber}'S SPLIT · ON THIS SHEET` : "NO ROW SELECTED"}
+        </div>
+        {split.length === 0 ? (
+          <Note>Not coded.</Note>
+        ) : (
+          split.map((a) => (
+            <div key={a.codeId} style={{ display: "flex", gap: 6, marginBottom: 2 }}>
+              <span style={{ color: "var(--text)" }}>
+                {codes.find((c) => c.id === a.codeId)?.code ?? "Unknown code"}
+              </span>
+              {/* ⚠ Editable in place. §8.3's "a row may split its cost across
+                  several" is unusable if every share is fixed at 100. */}
+              <input
+                value={String(a.share)}
+                inputMode="decimal"
+                aria-label={`share for ${codes.find((c) => c.id === a.codeId)?.code ?? "unknown code"}`}
+                onChange={(e) => setShare(a.codeId, e.target.value)}
+                style={{ ...field, width: 48, fontSize: 10, padding: "1px 3px" }}
+              />
+              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>%</span>
+              <span style={{ flex: 1 }} />
+              <button
+                onClick={() =>
+                  useSheetStore.getState().setCostAllocation(
+                    selectedRowId as RowId,
+                    split.filter((x) => x.codeId !== a.codeId),
+                  )
+                }
+                style={ghost}
+              >
+                ✕
+              </button>
+            </div>
+          ))
+        )}
+        {/* Add another code to this row's split — §8.3's "several". */}
+        {selectedRowId && codes.length > 0 && (
+          <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+            <select aria-label="Add a cost code to this row"
+              value={addCodeId}
+              onChange={(e) => setAddCodeId(e.target.value)}
+              style={{ ...field, fontSize: 10 }}
+            >
+              <option value="">Add a code…</option>
+              {codes
+                .filter((c) => !split.some((a) => a.codeId === c.id))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code}
+                  </option>
+                ))}
+            </select>
+            <button onClick={addToSplit} disabled={!addCodeId} style={ghost}>
+              +
+            </button>
+          </div>
+        )}
+        {/* ⚠ Reported, never corrected — §8.3's shares are not normalised. */}
+        {problem && (
+          <div style={{ color: "var(--danger)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+            ⚠ {problem}
+          </div>
+        )}
+      </div>
+
+      <Note>
+        The Budget, Committed and Actual columns are not built{specRef("§8.4")}. Budget
+        changes only through change control{specRef("§8.6")}, which needs a change SHEET,
+        and Sequence holds one sheet at a time. Actual stays direct entry until timesheets
+        exist{specRef("§9")}.
+      </Note>
+    </div>
+  );
+}
+
+const field: React.CSSProperties = {
+  width: "100%",
+  backgroundColor: "var(--bg-app)",
+  border: "1px solid var(--border)",
+  borderRadius: 3,
+  color: "var(--text)",
+  font: "inherit",
+  fontSize: 11,
+  padding: "3px 5px",
+};
+
+const ghost: React.CSSProperties = {
+  background: "transparent",
+  border: "1px solid var(--border)",
+  borderRadius: 3,
+  color: "var(--text-dim)",
+  cursor: "pointer",
+  font: "inherit",
+  fontSize: 10,
+  padding: "1px 5px",
+};
+
+function Note({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ padding: "8px 12px", fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5 }}>
+      {children}
+    </div>
+  );
+}

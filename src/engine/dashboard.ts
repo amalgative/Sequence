@@ -1,0 +1,587 @@
+import type { Column, Row, Sheet } from "../model";
+import { formatCell } from "../model/coerce";
+import type { ChartFn, ChartType, Dashboard, Widget } from "../model/dashboard";
+import type { ValueReader } from "../model/formatting";
+import { columnByName, runReport, summarise, type ReportResult } from "../model/reportRun";
+import type { ReportSummaryFn } from "../model/report";
+import { activeBaseline } from "../model/baseline";
+import { projectEarnedValue } from "./earnedValue";
+import { bucketLabel, type LoadUnit, type ResourceLoadResult } from "./resourceLoad";
+
+/**
+ * §12.2 — what each dashboard widget SHOWS, computed once for both renderers.
+ *
+ * ⛔ The screen (`ui/DashboardView.tsx`, Chart.js) and the page (`output/dashboardPage.ts`, the
+ * plotter's ops) draw from THIS, never from their own reading of the schedule. Two renderers each
+ * summing a column is how a printed dashboard comes to disagree with the one on screen.
+ *
+ * ⚠ Pure. The quality result and the S-curve come IN (`DashboardInputs`): the quality check reads
+ * the person's own thresholds (Settings ▸ Scheduling ▸ Quality), which this layer may not see, and
+ * one computation of it is shared by the check action, the panel and this — a dashboard grading
+ * the programme differently from the Quality panel beside it would be worse than no widget.
+ *
+ * ⚠ Rows come from the whole schedule's WORK rows (not the summary rows, which roll up their
+ * children and would count the same work twice — the report runner's rule), or from a saved
+ * report's rows when the widget names one.
+ */
+
+export interface QualitySummary {
+  passed: number;
+  failed: number;
+  notApplicable: number;
+  checks: { name: string; status: string; detail?: string }[];
+}
+
+/** §8.7's S-curve as the dashboard needs it — computed by `engine/cashflow.ts`. */
+export interface SCurveData {
+  periods: { label: string; end: string }[];
+  planned: (number | null)[];
+  baseline: (number | null)[];
+  earned: { date: string; value: number } | null;
+  actual: { date: string; value: number } | null;
+  /** §12.3 — earned and actual at the data dates of earlier SNAPSHOTS, oldest first. */
+  earnedHistory?: { date: string; value: number }[];
+  actualHistory?: { date: string; value: number }[];
+  notes: string[];
+}
+
+export interface DashboardInputs {
+  sheet: Sheet;
+  read: ValueReader;
+  quality: QualitySummary | null;
+  /** `null` when the schedule has no costing — the widget says so rather than drawing zeros. */
+  sCurve: (unit: "week" | "month" | "quarter") => SCurveData | null;
+  /** The views on this sheet, so a shortcut can say when its target is gone. */
+  viewIds: string[];
+  /**
+   * §12.3 — the LATEST snapshot of this dashboard, for §12.2's trend arrows. `undefined` when
+   * there is none, and the metric says so.
+   */
+  previous?: { data: DashboardData; name: string } | null;
+  /**
+   * §8.2 — the plan's total cost over the work rows (`engine/cost.ts`'s `scheduledCostTotal`, the
+   * grid's Total cost column summed). It needs the schedule result and the resource pool, which
+   * this pure layer does not hold, so it comes in. ⚠ Absent reads as "nothing priced", never 0.
+   */
+  scheduledCost?: { total: number | null; indeterminate: number };
+  /**
+   * §7.5 for this schedule — the resource-load reading (`engine/resourceLoad.ts`), or why there
+   * is none. It needs the schedule result, the pool and the person's first day of the week, none
+   * of which this pure layer holds, so it comes in. ⚠ Absent reads as "cannot be shown", never as
+   * an idle programme.
+   */
+  resourceLoad?: (unit: LoadUnit, resourceId: string | null) => { blocked: string } | { result: ResourceLoadResult };
+}
+
+/** The most periods a resource-load widget lays across — past this it says so and stops. */
+export const RESOURCE_LOAD_MAX_PERIODS = 104;
+
+/** One cell of the resource-load heatmap: a resource in a period. */
+export interface LoadCell {
+  /** The busiest day's load, in percent of one full-time unit. */
+  peak: number;
+  /** The period's lowest capacity, in percent. */
+  capacity: number;
+  /** Over capacity on at least one day — levelling's days. */
+  over: boolean;
+  overDays: number;
+  personDays: number;
+  /** Some day could not be measured (hours with no hours-per-day). */
+  indeterminate: boolean;
+}
+
+/**
+ * Said wherever costing is off — what it means AND how to turn it on, because a widget that only
+ * says "off" gets left off, and one that shows 0 says the programme cost nothing.
+ */
+export const COSTING_OFF_NOTE =
+  "Costing is not enabled on this schedule, so there is no cost to show. Turn it on in the Resources panel — tick “Costing on this project”.";
+
+/** One line of the cost summary. `raw` null is "cannot be measured", and `value` is then "". */
+export interface CostFigure {
+  key: "bac" | "scheduled" | "pv" | "ev" | "ac";
+  label: string;
+  value: string;
+  raw: number | null;
+}
+
+/** CPI or SPI: the ratio, and red below 1 (over cost / behind), green at or above. */
+export interface PerformanceIndex {
+  value: string;
+  raw: number | null;
+  status: "good" | "bad" | "neutral";
+}
+
+export type WidgetData =
+  | {
+      kind: "metric";
+      value: string;
+      raw: number | null;
+      status: "good" | "bad" | "neutral";
+      label: string;
+      /** §12.2's trend arrow — against the latest snapshot (§12.3), or none. */
+      /** `text` is the change written as the value is ("+14,300.00"); absent on a trend frozen before it existed. */
+      trend: { direction: "up" | "down" | "flat"; delta: number; since: string; text?: string } | null;
+      notes: string[];
+    }
+  | { kind: "chart"; chart: ChartType; labels: string[]; series: { name: string; values: number[] }[]; points: { x: number; y: number; label: string }[]; notes: string[] }
+  | { kind: "sCurve"; data: SCurveData | null; notes: string[] }
+  /**
+   * §8.1's cost widgets. ⚠ `off` is the costing-off explanation, and when it is set `figures` /
+   * every index is null — the widget says why instead of showing a confident zero.
+   */
+  | { kind: "costSummary"; off: string | null; dataDate: string | null; figures: CostFigure[] | null; notes: string[] }
+  | {
+      kind: "earnedValue";
+      off: string | null;
+      dataDate: string | null;
+      cpi: PerformanceIndex | null;
+      spi: PerformanceIndex | null;
+      /** The forecast at completion, and — ALWAYS, even when it is blank — the formula that makes it. */
+      eac: { value: string; raw: number | null } | null;
+      vac: { value: string; raw: number | null } | null;
+      formula: string;
+      formulaLabel: string;
+      notes: string[];
+    }
+  /**
+   * §7.5's heatmap, this schedule only. ⚠ `off` is why there is nothing to show (resourcing off,
+   * nothing assigned…) and how to fix it; then `resources` is empty and the widget says `off`.
+   */
+  | {
+      kind: "resourceLoad";
+      off: string | null;
+      unit: LoadUnit;
+      periods: { label: string; start: string; end: string }[];
+      resources: { id: string; name: string; peak: number; overDays: number; cells: LoadCell[] }[];
+      notes: string[];
+    }
+  | { kind: "report"; result: ReportResult | null; notes: string[] }
+  | { kind: "gantt"; templateId: string | null; notes: string[] }
+  | { kind: "quality"; summary: QualitySummary | null; notes: string[] }
+  | { kind: "shortcuts"; links: { label: string; target: Extract<Widget, { kind: "shortcuts" }>["links"][number]["target"]; broken: string | null }[]; notes: string[] }
+  | { kind: "text"; text: string; image: string | null; notes: string[] };
+
+export interface DashboardData {
+  name: string;
+  columns: number;
+  /** ⚠ Always said, as reports say it: one schedule's dashboard, never a portfolio's. */
+  scope: string;
+  widgets: { id: string; title: string; span: number; data: WidgetData }[];
+}
+
+export function dashboardData(dashboard: Dashboard, inputs: DashboardInputs): DashboardData {
+  const previousById = new Map((inputs.previous?.data.widgets ?? []).map((w) => [w.id, w.data]));
+  return {
+    name: dashboard.name,
+    columns: dashboard.columns,
+    scope: `This schedule only (${inputs.sheet.name || "untitled"}).`,
+    widgets: dashboard.widgets.map((w) => ({ id: w.id, title: w.title || defaultTitle(w), span: Math.min(w.span, dashboard.columns), data: withTrend(widgetData(w, inputs), previousById.get(w.id), inputs.previous?.name) })),
+  };
+}
+
+function defaultTitle(w: Widget): string {
+  switch (w.kind) {
+    case "metric":
+      return `${w.fn} of ${w.column}`;
+    case "chart":
+      return `${w.value} by ${w.category}`;
+    case "sCurve":
+      return "S-curve";
+    case "costSummary":
+      return "Cost";
+    case "earnedValue":
+      return "Cost and schedule performance";
+    case "resourceLoad":
+      return "Resource load";
+    case "report":
+      return "Report";
+    case "gantt":
+      return "Gantt";
+    case "quality":
+      return "Schedule quality";
+    case "shortcuts":
+      return "Shortcuts";
+    case "text":
+      return "";
+  }
+}
+
+/** The rows a widget reads — the schedule's work rows, or a report's rows. */
+function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[]): Row[] | null {
+  const { sheet, read } = inputs;
+  if (!reportId) {
+    const parents = new Set(sheet.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
+    return sheet.rows.filter((r) => !parents.has(String(r.id)));
+  }
+  const report = (sheet.reports ?? []).find((r) => r.id === reportId);
+  if (!report) {
+    notes.push("The report this widget reads is no longer on this schedule.");
+    return null;
+  }
+  const result = runReport(sheet, report, read);
+  if (!result.ok) {
+    notes.push(result.error);
+    return null;
+  }
+  const ids = new Set(result.lines.flatMap((l) => (l.kind === "row" ? [l.rowId] : [])));
+  return sheet.rows.filter((r) => ids.has(r.id));
+}
+
+export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
+  const notes: string[] = [];
+  const { sheet, read } = inputs;
+  switch (w.kind) {
+    case "metric": {
+      const col = columnByName(sheet, w.column);
+      const rows = sourceRows(w.source.reportId, inputs, notes);
+      if (!col) notes.push(`"${w.column}" is not a column in this schedule.`);
+      if (!col || !rows) return { kind: "metric", value: "", raw: null, status: "neutral", label: labelOf(w.fn, w.column), trend: null, notes };
+      const values = rows.map((r) => read(r.id, col.id));
+      const value = summarise(w.fn, col, values);
+      const raw = rawSummary(w.fn, col, values);
+      // ⚠ The trend arrow is added by `withTrend`, against the latest snapshot — see there.
+      return { kind: "metric", value, raw, status: statusOf(raw, w.good, w.bad), label: labelOf(w.fn, w.column), trend: null, notes };
+    }
+    case "chart":
+      return chartData(w, inputs, notes);
+    case "sCurve": {
+      const data = inputs.sCurve(w.unit);
+      if (!data) notes.push(COSTING_OFF_NOTE);
+      return { kind: "sCurve", data, notes: [...notes, ...(data?.notes ?? [])] };
+    }
+    case "costSummary":
+      return costSummaryData(inputs);
+    case "earnedValue":
+      return earnedValueData(inputs);
+    case "resourceLoad":
+      return resourceLoadData(w.unit, w.resourceId, inputs);
+    case "report": {
+      const report = (sheet.reports ?? []).find((r) => r.id === w.reportId);
+      if (!report) notes.push("The report this widget shows is no longer on this schedule.");
+      return { kind: "report", result: report ? runReport(sheet, report, read) : null, notes };
+    }
+    case "gantt":
+      return { kind: "gantt", templateId: w.templateId, notes };
+    case "quality":
+      if (!inputs.quality) notes.push("This sheet has no schedule, so there is nothing to check.");
+      return { kind: "quality", summary: inputs.quality, notes };
+    case "shortcuts":
+      return {
+        kind: "shortcuts",
+        links: w.links.map((l) => {
+          const t = l.target;
+          const broken =
+            t.kind === "report" && !(sheet.reports ?? []).some((r) => r.id === t.id)
+              ? "That report is no longer on this schedule."
+              : t.kind === "view" && !inputs.viewIds.includes(t.id)
+                ? "That view is no longer on this schedule."
+                : null;
+          return { label: l.label, target: t, broken };
+        }),
+        notes,
+      };
+    case "text":
+      return { kind: "text", text: w.text, image: w.image, notes };
+  }
+}
+
+/** Said on every resource-load widget: §7.5 is cross-project by default, and this is not. */
+export const LOAD_SCOPE_NOTE = "This schedule only — load from other projects sharing these people is not included.";
+
+/**
+ * §7.5's heatmap for this schedule. ⛔ Every cell is READ from the resource-load reading the chart
+ * under the Gantt and levelling use; nothing is summed here.
+ */
+function resourceLoadData(unit: LoadUnit, resourceId: string | null, inputs: DashboardInputs): WidgetData {
+  const empty = { kind: "resourceLoad" as const, unit, periods: [], resources: [] };
+  const got = inputs.resourceLoad?.(unit, resourceId) ?? { blocked: "Resource load cannot be shown here." };
+  if ("blocked" in got) return { ...empty, off: got.blocked, notes: [] };
+  const { result } = got;
+  const notes: string[] = [LOAD_SCOPE_NOTE];
+  if (resourceId && !result.series.length) notes.push("The resource this widget shows has no load on this schedule — it is assigned to no work still to do, or is no longer in the pool. Edit the widget to choose another.");
+  const all = result.series[0]?.buckets ?? [];
+  const shown = all.slice(0, RESOURCE_LOAD_MAX_PERIODS);
+  // ⚠ Invariant 8 — a widget that stops early says so, and how to see the rest.
+  if (all.length > shown.length) notes.push(`Showing the first ${shown.length} of ${all.length} periods — choose a longer period to see the whole programme.`);
+  if (result.series.some((s) => s.indeterminateDays > 0)) notes.push("Some days cannot be measured: an assignment is in hours and its resource has no hours per day. They are never shown as over capacity.");
+  return {
+    ...empty,
+    off: null,
+    periods: shown.map((b) => ({ label: bucketLabel(unit, b.start), start: b.start, end: b.end })),
+    resources: result.series.map((s) => ({
+      id: s.resourceId,
+      name: s.name ?? "Unknown resource",
+      peak: s.peak,
+      overDays: s.overDays,
+      cells: s.buckets.slice(0, shown.length).map((b) => ({
+        peak: b.peak,
+        capacity: b.capacity,
+        over: b.over,
+        overDays: b.overDays.length,
+        personDays: b.personDays,
+        indeterminate: b.indeterminateDays > 0,
+      })),
+    })),
+    notes,
+  };
+}
+
+/**
+ * A heatmap cell's shade, for both renderers: how far over (red, deeper the further) or how
+ * full (the neutral series colour, deeper the fuller). §7.5's "coloured by severity". `null` for
+ * an idle cell, which is left unpainted.
+ */
+export function loadSeverity(cell: Pick<LoadCell, "peak" | "capacity" | "over">): { tone: "over" | "load"; strength: number } | null {
+  if (cell.peak <= 0) return null;
+  const ratio = cell.capacity > 0 ? cell.peak / cell.capacity : 2;
+  if (cell.over) return { tone: "over", strength: Math.min(1, 0.45 + (ratio - 1) * 0.55) };
+  return { tone: "load", strength: Math.min(0.6, 0.12 + ratio * 0.45) };
+}
+
+/**
+ * Money as the grid writes it — through the Total cost column's own format, so the tile and the
+ * cell beside it print one figure the same way. A sheet without that column still gets a currency.
+ */
+function moneyOf(sheet: DashboardInputs["sheet"]): (v: number | null) => string {
+  const col = sheet.columns.find((c) => c.system === "cost") ?? ({ type: "currency", options: {} } as unknown as Column);
+  return (v) => (v === null ? "" : formatCell(v as never, col));
+}
+
+/**
+ * Why the programme's earned value has nothing to say, in words a person can act on — or nothing.
+ * ⚠ The rows' own reasons are per ROW ("this row is not in the baseline"); a tile needs the one
+ * that applies to the whole programme, so the two whole-programme causes are named here.
+ */
+function earnedValueBlockers(sheet: DashboardInputs["sheet"]): string[] {
+  const out: string[] = [];
+  if (!sheet.schedule?.dataDate) out.push("No data date is set, so nothing can be measured yet — set one from Schedule ▸ Set the data date….");
+  if (!activeBaseline(sheet)) out.push("No baseline has been taken, so there is no budget to measure against — take one from Schedule ▸ Baselines ▸ Take a baseline….");
+  return out;
+}
+
+/**
+ * §8.1's cost summary. ⛔ Every figure is READ: earned value from `projectEarnedValue` (the reader
+ * `cost.earnedValue` and the S-curve share) and the plan's total from the grid's own cost map.
+ */
+function costSummaryData(inputs: DashboardInputs): WidgetData {
+  const { sheet } = inputs;
+  const dataDate = sheet.schedule?.dataDate ?? null;
+  if (!sheet.costingEnabled) return { kind: "costSummary", off: COSTING_OFF_NOTE, dataDate, figures: null, notes: [] };
+  const money = moneyOf(sheet);
+  const p = projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project;
+  const scheduled = inputs.scheduledCost ?? { total: null, indeterminate: 0 };
+  const notes = earnedValueBlockers(sheet);
+  const blocked = notes.length > 0;
+  if (scheduled.total === null) notes.push("No row is priced yet — give rows a fixed cost, a quantity and a unit rate, or a resource with a rate.");
+  else if (scheduled.indeterminate > 0) {
+    notes.push(`${scheduled.indeterminate} row${scheduled.indeterminate === 1 ? "'s" : "s'"} cost could not be fully worked out, so the total cost is a minimum.`);
+  }
+  if (!blocked) {
+    if (p.bac === null) notes.push("The baseline captured no cost, so there is no budget at completion — take a new baseline once rows are priced.");
+    else if (p.ev === null) notes.push("No row has a % Physical yet, so nothing is earned — earned value is measured on % Physical, never on the duration percentage.");
+    if (p.ac === null) notes.push("No actual cost has been entered, so actual cost cannot be shown.");
+    notes.push(...p.missing);
+  }
+  // ⚠ Budget and Committed are Record's figures (approved budget, placed orders). Nothing here
+  //   reads Record, so they are SAID to be absent rather than shown as blanks that look like zero.
+  notes.push("Approved budget and committed cost are kept in Amalgative Record, which is not connected to this schedule, so neither is shown.");
+  const fig = (key: CostFigure["key"], label: string, raw: number | null): CostFigure => ({ key, label, value: money(raw), raw });
+  return {
+    kind: "costSummary",
+    off: null,
+    dataDate,
+    figures: [
+      fig("bac", "Budget at completion (baseline cost)", p.bac),
+      fig("scheduled", "Total cost (current plan)", scheduled.total),
+      fig("pv", "Planned value to the data date", p.pv),
+      fig("ev", "Earned value", p.ev),
+      fig("ac", "Actual cost", p.ac),
+    ],
+    notes,
+  };
+}
+
+/** A CPI or SPI: below 1 is over cost (or behind), and is red. */
+function indexOf(raw: number | null): PerformanceIndex {
+  return { value: raw === null ? "" : raw.toFixed(2), raw, status: raw === null ? "neutral" : raw < 1 ? "bad" : "good" };
+}
+
+/**
+ * §8.5's CPI and SPI with the EAC — and the formula NAMED, from the programme's own setting, on
+ * every result including a blank one ("an unlabelled EAC is a number three people will compute
+ * three ways").
+ */
+function earnedValueData(inputs: DashboardInputs): WidgetData {
+  const { sheet } = inputs;
+  const dataDate = sheet.schedule?.dataDate ?? null;
+  const pev = projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi");
+  const named = { formula: pev.formula, formulaLabel: pev.formulaLabel };
+  if (!sheet.costingEnabled) return { kind: "earnedValue", off: COSTING_OFF_NOTE, dataDate, cpi: null, spi: null, eac: null, vac: null, ...named, notes: [] };
+  const p = pev.project;
+  const money = moneyOf(sheet);
+  const notes = earnedValueBlockers(sheet);
+  if (!notes.length) {
+    if (p.cpi === null) {
+      notes.push(
+        p.ev === null
+          ? "Nothing is earned yet (no % Physical), so CPI cannot be worked out."
+          : p.ac === null
+            ? "No actual cost has been entered, so CPI cannot be worked out."
+            : "Nothing has been spent yet, so CPI cannot be worked out.",
+      );
+    }
+    if (p.spi === null) notes.push(p.ev === null ? "Nothing is earned yet (no % Physical), so SPI cannot be worked out." : "Nothing was planned by the data date, so SPI cannot be worked out.");
+    notes.push(...p.missing);
+  }
+  return {
+    kind: "earnedValue",
+    off: null,
+    dataDate,
+    cpi: indexOf(p.cpi),
+    spi: indexOf(p.spi),
+    eac: { value: money(p.eac), raw: p.eac },
+    vac: { value: money(p.vac), raw: p.vac },
+    ...named,
+    notes,
+  };
+}
+
+function labelOf(fn: ReportSummaryFn, column: string): string {
+  const word = { count: "Count", sum: "Total", average: "Average", min: "Lowest", max: "Highest", earliest: "Earliest", latest: "Latest", worst: "Worst" }[fn];
+  return `${word} ${column}`;
+}
+
+/** The metric as a NUMBER, for §12.2's conditional colour — or null for a date or text. */
+function rawSummary(fn: ReportSummaryFn, col: Column, values: unknown[]): number | null {
+  const present = values.filter((v) => v !== null && v !== undefined && v !== "");
+  if (fn === "count") return present.length;
+  const nums = present.map(Number).filter((n) => Number.isFinite(n));
+  if (!nums.length || fn === "earliest" || fn === "latest") return null;
+  switch (fn) {
+    case "sum":
+      return nums.reduce((a, b) => a + b, 0);
+    case "average":
+      return nums.reduce((a, b) => a + b, 0) / nums.length;
+    case "min":
+      return Math.min(...nums);
+    case "max":
+      return Math.max(...nums);
+    case "worst":
+      if (col.system === "totalFloat" || col.system === "freeFloat") return Math.min(...nums);
+      if (col.system === "startVariance" || col.system === "finishVariance") return Math.max(...nums);
+      return null;
+  }
+}
+
+/**
+ * §12.2's "conditional colour". `bad` and `good` are thresholds in the metric's own units, and
+ * which side is bad is read from their ORDER: `bad` above `good` means higher is worse (cost,
+ * variance); `bad` below `good` means lower is worse (float). One of them alone colours one side.
+ */
+export function statusOf(raw: number | null, good: number | null, bad: number | null): "good" | "bad" | "neutral" {
+  if (raw === null) return "neutral";
+  const higherIsWorse = good !== null && bad !== null ? bad > good : null;
+  if (bad !== null) {
+    if (higherIsWorse === false ? raw <= bad : raw >= bad) return "bad";
+  }
+  if (good !== null) {
+    if (higherIsWorse === false ? raw >= good : higherIsWorse === true ? raw <= good : raw >= good) return "good";
+  }
+  return "neutral";
+}
+
+function chartData(w: Extract<Widget, { kind: "chart" }>, inputs: DashboardInputs, notes: string[]): WidgetData {
+  const { sheet, read } = inputs;
+  const empty: WidgetData = { kind: "chart", chart: w.chart, labels: [], series: [], points: [], notes };
+  const rows = sourceRows(w.source.reportId, inputs, notes);
+  const cat = columnByName(sheet, w.category);
+  const val = columnByName(sheet, w.value);
+  if (!cat) notes.push(`"${w.category}" is not a column in this schedule.`);
+  if (!val && w.fn !== "count") notes.push(`"${w.value}" is not a column in this schedule.`);
+  if (!rows || !cat || (!val && w.fn !== "count")) return empty;
+
+  if (w.chart === "scatter") {
+    const points = rows.flatMap((r) => {
+      const x = numberOf(read(r.id, cat.id));
+      const y = val ? numberOf(read(r.id, val.id)) : NaN;
+      return Number.isFinite(x) && Number.isFinite(y) ? [{ x, y, label: String(r.cells[sheet.columns[0]?.id ?? ""] ?? "") }] : [];
+    });
+    const skipped = rows.length - points.length;
+    if (skipped > 0) notes.push(`${skipped} row${skipped === 1 ? "" : "s"} left out: a scatter needs a number on both axes.`);
+    return { ...empty, points };
+  }
+
+  const text = (row: Row, col: Column) => formatCell((read(row.id, col.id) ?? null) as never, col) || "(blank)";
+  const labels = [...new Set(rows.map((r) => text(r, cat)))];
+  const seriesCol = w.chart === "stacked" && w.series ? columnByName(sheet, w.series) : undefined;
+  if (w.chart === "stacked" && w.series && !seriesCol) notes.push(`"${w.series}" is not a column in this schedule.`);
+  const seriesNames = seriesCol ? [...new Set(rows.map((r) => text(r, seriesCol)))] : [w.value];
+  const series = seriesNames.map((name) => ({
+    name,
+    values: labels.map((label) =>
+      aggregate(
+        w.fn,
+        // ⚠ A chart's COUNT counts ROWS ("tasks by trade"), whatever the value column holds — a
+        //   row with a blank budget is still a task. (A report summary's count counts VALUES.)
+        rows.filter((r) => text(r, cat) === label && (!seriesCol || text(r, seriesCol) === name)).map((r) => (val && w.fn !== "count" ? read(r.id, val.id) : 1)),
+      ),
+    ),
+  }));
+  if (w.fn !== "count" && series.every((s) => s.values.every((v) => v === 0)) && rows.length > 0) {
+    notes.push(`"${w.value}" holds no numbers to ${w.fn} — every bar is zero.`);
+  }
+  return { ...empty, labels, series };
+}
+
+/**
+ * A cell as a number, or NaN when it holds none. ⚠ A CLEARED cell is `null` (the grid's `coerce` stores an emptied
+ * number as null) and `Number(null)` is 0 — so a bare `Number` plotted a cleared budget at zero and averaged it in as
+ * one, while a cell never typed in (`undefined` → NaN) was left out. Found by the 0.6.2 mutation sweep.
+ */
+const numberOf = (v: unknown): number => (v === null || v === undefined || v === "" ? NaN : Number(v));
+
+export function aggregate(fn: ChartFn, values: unknown[]): number {
+  if (fn === "count") return values.filter((v) => v !== null && v !== undefined && v !== "").length;
+  const nums = values.map(numberOf).filter((n) => Number.isFinite(n));
+  if (!nums.length) return 0;
+  switch (fn) {
+    case "sum":
+      return nums.reduce((a, b) => a + b, 0);
+    case "average":
+      return nums.reduce((a, b) => a + b, 0) / nums.length;
+    case "min":
+      return Math.min(...nums);
+    case "max":
+      return Math.max(...nums);
+  }
+}
+
+/**
+ * §12.2's trend arrow, against §12.3's latest snapshot of the SAME dashboard (matched by widget
+ * id). ⚠ No snapshot, or a widget the snapshot did not have, is SAID — an arrow drawn against
+ * nothing would be a trend invented from a single number.
+ */
+function withTrend(d: WidgetData, previous: WidgetData | undefined, since: string | undefined): WidgetData {
+  if (d.kind !== "metric") return d;
+  if (!since) return { ...d, notes: [...d.notes, "No trend yet — take a snapshot of this dashboard, and the next one shows the change since."] };
+  if (!previous || previous.kind !== "metric" || previous.raw === null || d.raw === null) {
+    return { ...d, notes: [...d.notes, `No trend — "${since}" has no comparable value for this widget.`] };
+  }
+  const delta = d.raw - previous.raw;
+  return { ...d, trend: { direction: delta > 0 ? "up" : delta < 0 ? "down" : "flat", delta, since, text: deltaText(delta, d.value) } };
+}
+
+/**
+ * The change, written the way the value above it is — its symbol, its grouping, its decimals.
+ * ⚠ Found by the docs capture: "26,900.00" over "▲ +14300" reads as two different numbers.
+ * Taken FROM the formatted value rather than re-derived from the column, so the two cannot disagree.
+ */
+export function deltaText(delta: number, value: string): string {
+  const decimals = value.match(/\.(\d+)\D*$/)?.[1].length ?? 0;
+  const symbol = value.match(/^[^\d-]*/)?.[0] ?? "";
+  // ⚠ A percent is stored 0–1 and SHOWN ×100 (`model/coerce.ts` formatCell) — the change must be too.
+  const percent = value.endsWith("%");
+  const body = Math.abs(percent ? delta * 100 : delta).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: value.includes(",") });
+  return `${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${symbol}${body}${percent ? "%" : ""}`;
+}

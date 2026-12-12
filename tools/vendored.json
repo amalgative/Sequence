@@ -1,0 +1,33 @@
+{
+  "$comment": "Assets vendored into this repository — files that SHIP and are not npm or cargo dependencies, so `npm ls` and `cargo metadata` cannot see them. tools/notices.mjs reads this and FAILS when a file under one of the roots below is not claimed by an entry, because an attribution obligation nobody recorded is one nobody meets.",
+  "roots": ["public/fonts"],
+  "assets": [
+    {
+      "name": "Liberation Sans",
+      "version": "2.1.5",
+      "license": "OFL-1.1",
+      "licenseFile": "public/fonts/LiberationSans-LICENSE.txt",
+      "note": "Embedded into plotted PDFs so text outside CP1252 prints (spec.md §12.11). ⚠ The SIL OFL RESERVES THE NAME \"Liberation\": the font may be embedded and redistributed freely, but a MODIFIED version may not carry that name. Nothing here modifies it — the file is embedded byte for byte, and the PDF's internal font name is a generated tag, not the reserved one.",
+      "files": [
+        "public/fonts/LiberationSans-Regular.ttf",
+        "public/fonts/LiberationSans-Bold.ttf"
+      ]
+    },
+    {
+      "name": "Rust standard library",
+      "version": "1.97.1",
+      "license": "MIT OR Apache-2.0",
+      "licenseFiles": [
+        "tools/notices-texts/rust-std@1.97.1/COPYRIGHT",
+        "tools/notices-texts/rust-std@1.97.1/COPYRIGHT-library.html",
+        "tools/notices-texts/rust-std@1.97.1/LICENSE-APACHE",
+        "tools/notices-texts/rust-std@1.97.1/LICENSE-MIT",
+        "tools/notices-texts/rust-std@1.97.1/Unicode-3.0.txt"
+      ],
+      "source": "The Rust standard library (std, core, alloc) is compiled into the application binary. These files are taken verbatim from the Rust toolchain in the sequence-build container — Fedora rust-1.97.1-1.fc44 (/usr/share/licenses/rust/COPYRIGHT, LICENSE-APACHE, LICENSE-MIT) and rust-std-static-1.97.1-1.fc44 (/usr/share/doc/rust/COPYRIGHT-library.html, licenses/Unicode-3.0.txt, the license of core's Unicode tables)",
+      "read": "2026-10-07",
+      "note": "Not in npm ls or cargo metadata: the standard library is part of the toolchain, not a dependency. Its terms do not change between releases; the version is the toolchain the texts were read from. ⚠ Fedora's COPYRIGHT-library.html lists no out-of-tree crates (rustup's does) — the crates std itself links (hashbrown, libc, miniz_oxide, adler2, addr2line, gimli, object, rustc-demangle, cfg-if, memchr) are MIT OR Apache-2.0 and are not separately listed here.",
+      "files": []
+    }
+  ]
+}

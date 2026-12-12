@@ -1,0 +1,92 @@
+{
+  "name": "elapsed-lag-over-a-weekend",
+  "proves": "An elapsed lag (FS+3ed, calendar days) counts the weekend in BOTH passes. Pour is Mon 2 to Fri 6 Mar; three calendar days of lag are Sat 7, Sun 8 and Mon 9, so Strip works Tue 10 Mar. Pour may finish Fri 6 and no later: float 0, critical. Read backwards in WORKING days, three days before Tue 10 is Thu 5, and Pour showed -2 float on a chain that is on time. The second chain shows an elapsed lag absorbing a weekend. Prime is Mon 2 to Tue 3, FS+2ed, Paint Fri 6, with 2 days of float to the Tue 10 finish (it may start Tue 10). Prime may finish as late as Fri 6: the lag then runs Sat 7 to Sun 8 and Paint can still start Mon 9. So Prime's float is 3 (Mon 2 to Thu 5 as its latest start), one more than Paint's, where a working-day reading gave 2. Found 2026-10-03 fixing the weekend-finish bug.",
+  "input": {
+    "tasks": [
+      {
+        "id": "Pour",
+        "durationDays": 5
+      },
+      {
+        "id": "Strip",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Pour",
+            "type": "FS",
+            "lagDays": 3,
+            "lagElapsed": true
+          }
+        ]
+      },
+      {
+        "id": "Prime",
+        "durationDays": 2
+      },
+      {
+        "id": "Paint",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Prime",
+            "type": "FS",
+            "lagDays": 2,
+            "lagElapsed": true
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-10",
+    "rows": [
+      {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Strip",
+        "start": "2026-03-10",
+        "finish": "2026-03-10",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Prime",
+        "start": "2026-03-02",
+        "finish": "2026-03-03",
+        "totalFloat": 3,
+        "freeFloat": 0,
+        "critical": false
+      },
+      {
+        "id": "Paint",
+        "start": "2026-03-06",
+        "finish": "2026-03-06",
+        "totalFloat": 2,
+        "freeFloat": 2,
+        "critical": false
+      }
+    ]
+  }
+}

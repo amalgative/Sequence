@@ -1,0 +1,88 @@
+import type { Sheet } from "../model";
+import { activeBaseline } from "../model/baseline";
+import { makeValueReader } from "../model/formatting";
+import type { ScheduleResult } from "../engine/schedule/types";
+import { qualityScore } from "../engine/schedule/quality";
+import { qualityChecksFor } from "../engine/schedule/qualityFor";
+import type { DashboardData, DashboardInputs, SCurveData } from "../engine/dashboard";
+import { earnedHistory, snapshotsOf } from "../engine/snapshot";
+import { useSettingsStore } from "../state/settingsStore";
+import { useResourcePoolStore } from "../state/resourcePoolStore";
+import { CASHFLOW_NOTES, sCurve } from "../engine/cashflow";
+import { scheduledCostTotal } from "../engine/cost";
+import { loadBlocker, programmeSpan, resourceLoad } from "../engine/resourceLoad";
+
+/**
+ * Everything a §12.2 dashboard reads, assembled ONCE — for the `dashboard.*` actions, the screen
+ * and the printed page alike, so the three cannot disagree about a number.
+ */
+export function dashboardInputsFor(sheet: Sheet, derived: ScheduleResult | null, dashboardId?: string): DashboardInputs {
+  const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality);
+  const score = checks ? qualityScore(checks) : null;
+  return {
+    sheet,
+    read: makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)),
+    quality:
+      checks && score
+        ? {
+            passed: score.passed,
+            failed: score.failed,
+            notApplicable: score.notApplicable,
+            checks: checks.map((c) => ({ name: `${c.ref} ${c.name}`, status: c.status, ...(c.note ? { detail: c.note } : {}) })),
+          }
+        : null,
+    sCurve: sCurveFor(sheet, derived),
+    viewIds: sheet.views.map((v) => v.id),
+    previous: latestSnapshotOf(sheet, dashboardId),
+    // §8.2 — the grid's own cost map, summed over the work rows; the cost tiles read it.
+    scheduledCost: scheduledCostTotal(sheet, derived, useResourcePoolStore.getState().pool),
+    // §7.5 for this schedule — the reading the load chart under the Gantt and levelling share.
+    resourceLoad: (unit, resourceId) => {
+      const pool = useResourcePoolStore.getState().pool;
+      const blocked = loadBlocker(sheet, pool, derived);
+      if (blocked || !derived) return { blocked: blocked ?? "This sheet does not schedule." };
+      const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
+      // ⚠ Across the whole programme, so a quiet month reads as quiet rather than being left out.
+      const span = programmeSpan(derived);
+      return { result: resourceLoad(derived, sheet.assignments, pool, { unit, weekStart, ...(span ?? {}), ...(resourceId ? { resourceIds: [resourceId] } : {}) }) };
+    },
+  };
+}
+
+/**
+ * §8.7's S-curve, from `engine/cashflow.ts`, shaped for the widget: the CUMULATIVE series, since
+ * an S-curve is a running total. ⚠ `null` only when costing is off — every other gap (no baseline,
+ * no data date, nothing priced) arrives as the engine's own notes, which the widget prints.
+ */
+function sCurveFor(sheet: Sheet, derived: ScheduleResult | null): (unit: "week" | "month" | "quarter") => SCurveData | null {
+  return (unit) => {
+    const c = sCurve(sheet, derived, useResourcePoolStore.getState().pool, unit);
+    if (c.notes.includes(CASHFLOW_NOTES.costingOff)) return null;
+    // §12.3 — earned and actual at the data dates earlier snapshots froze.
+    // ⛔ From EVERY dashboard's snapshots, not only this one's — owner's ruling, 2026-09-24: earned
+    // value at a data date is a fact about the SCHEDULE, whichever dashboard happened to freeze it. With any, the engine's
+    // "no history" note is no longer the whole truth, so it is replaced by what IS there.
+    const history = earnedHistory(sheet.snapshots ?? []);
+    const had = history.earned.length + history.actual.length > 0;
+    return {
+      periods: c.periods.map((p) => ({ label: p.label, end: p.end })),
+      planned: c.periods.map((p) => p.plannedCumulative),
+      baseline: c.periods.map((p) => p.baselineCumulative),
+      earned: c.earned,
+      actual: c.actual,
+      earnedHistory: history.earned,
+      actualHistory: history.actual,
+      notes: had
+        ? [...c.notes.filter((n) => n !== CASHFLOW_NOTES.noHistory), `Earned and actual before the data date come from ${history.earned.length || history.actual.length} snapshot${(history.earned.length || history.actual.length) === 1 ? "" : "s"}.`]
+        : c.notes,
+    };
+  };
+}
+
+/** The latest snapshot of a dashboard, for its trend arrows — or null. */
+function latestSnapshotOf(sheet: Sheet, dashboardId: string | undefined): { data: DashboardData; name: string } | null {
+  if (!dashboardId) return null;
+  const latest = snapshotsOf(sheet.snapshots ?? [], dashboardId)[0];
+  const data = (latest?.content as { data?: DashboardData } | undefined)?.data;
+  return latest && data ? { data, name: latest.name } : null;
+}

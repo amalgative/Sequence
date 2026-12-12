@@ -1,0 +1,4 @@
+{
+  "$comment": "Copy to sibling-repos.local.json (untracked) to point a sibling key at a checkout the folder-name fold cannot find. Keys: the sibling keys in src/model/siblingRepo.ts SIBLING_REPOS. Values: a path, absolute or relative to the folder this checkout sits in.",
+  "quantities": "path/to/the-quantities-app-checkout"
+}

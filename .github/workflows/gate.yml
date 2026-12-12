@@ -1,0 +1,74 @@
+# The gate — `npm run gate` equivalent on every push to main and every pull request, in the
+# PUBLIC repository (github.com/amalgative/Sequence).
+#
+# ## Rulings, newest first
+#
+# - Aligned with Draft's public-repository setup: the public repository is CI's home (Actions on
+#   a public repository cost nothing), so this runs on every push to main and every pull request.
+#   The private repository keeps this file but does not run it on a push (the job's `if:` below).
+#
+# ⛔ No secret is read here, and none may be: pull requests from forks run this with none.
+
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# ⚠ Least privilege: this job only reads the repository.
+permissions:
+  contents: read
+
+# ⚠ A newer push to the same pull request replaces the run in progress; a push to main is
+# never cancelled, because the signed builds and the web deploy wait for ITS verdict.
+concurrency:
+  group: gate-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    name: npm run gate
+    # ⛔ Only the public repository runs this unasked. In the private one a push to main would
+    # spend paid minutes; a dispatch is a choice.
+    if: github.repository == 'amalgative/Sequence' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # ⚠ No credentials left in .git/config: `npm ci` runs other people's install scripts.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Every half of the gate: Tauri 2 GTK/WebKitGTK development packages for cargo test/check.
+      # ⚠ `apt-get update` first, or packages can 404 on a stale runner image.
+      - name: System packages for the Rust half of the gate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      # ⚠ Keyed on the LOCKFILE, so a dependency change busts it and a source-only change does not.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-gate-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-gate-${{ runner.os }}-
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run audit
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: npm run notices:check

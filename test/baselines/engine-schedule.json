@@ -1,0 +1,2536 @@
+{
+  "calendar-exceptions": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-15",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20527,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "B",
+        "C"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-10",
+        "startDay": 20514,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 8,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_six",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 8
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "FS",
+            "andOthers": 1
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-12",
+        "finish": "2026-03-15",
+        "startDay": 20524,
+        "finishDay": 20527,
+        "earlyStart": "2026-03-12",
+        "earlyFinish": "2026-03-15",
+        "lateStart": "2026-03-12",
+        "lateFinish": "2026-03-15",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 4,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_six",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 4
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      },
+      "C": {
+        "id": "C",
+        "start": "2026-03-11",
+        "finish": "2026-03-13",
+        "startDay": 20523,
+        "finishDay": 20525,
+        "earlyStart": "2026-03-11",
+        "earlyFinish": "2026-03-13",
+        "lateStart": "2026-03-11",
+        "lateFinish": "2026-03-15",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "row"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "constraints": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-18",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20530,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "ALAP",
+        "ASAP",
+        "C0",
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5"
+      ],
+      "noSuccessor": [
+        "ALAP",
+        "ASAP",
+        "C0",
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "ALAP": {
+        "id": "ALAP",
+        "start": "2026-03-16",
+        "finish": "2026-03-18",
+        "startDay": 20528,
+        "finishDay": 20530,
+        "earlyStart": "2026-03-16",
+        "earlyFinish": "2026-03-18",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "ASAP": {
+        "id": "ASAP",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 10,
+        "freeFloat": 10,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C0": {
+        "id": "C0",
+        "start": "2026-03-16",
+        "finish": "2026-03-18",
+        "startDay": 20528,
+        "finishDay": 20530,
+        "earlyStart": "2026-03-16",
+        "earlyFinish": "2026-03-18",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "bindingConstraint": {
+            "type": "startNoEarlierThan",
+            "date": "2026-03-16",
+            "effect": "pushed the start forward to 2026-03-16"
+          },
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C1": {
+        "id": "C1",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 10,
+        "freeFloat": 10,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C2": {
+        "id": "C2",
+        "start": "2026-03-12",
+        "finish": "2026-03-16",
+        "startDay": 20524,
+        "finishDay": 20528,
+        "earlyStart": "2026-03-12",
+        "earlyFinish": "2026-03-16",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 2,
+        "freeFloat": 2,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-14",
+            "2026-03-15"
+          ],
+          "bindingConstraint": {
+            "type": "finishNoEarlierThan",
+            "date": "2026-03-16",
+            "effect": "pushed the finish out to 2026-03-16"
+          },
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C3": {
+        "id": "C3",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-12",
+        "lateFinish": "2026-03-16",
+        "totalFloat": 8,
+        "freeFloat": 10,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C4": {
+        "id": "C4",
+        "start": "2026-03-16",
+        "finish": "2026-03-18",
+        "startDay": 20528,
+        "finishDay": 20530,
+        "earlyStart": "2026-03-16",
+        "earlyFinish": "2026-03-18",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-18",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "bindingConstraint": {
+            "type": "mustStartOn",
+            "date": "2026-03-16",
+            "effect": "pinned the start to 2026-03-16"
+          },
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      },
+      "C5": {
+        "id": "C5",
+        "start": "2026-03-12",
+        "finish": "2026-03-16",
+        "startDay": 20524,
+        "finishDay": 20528,
+        "earlyStart": "2026-03-12",
+        "earlyFinish": "2026-03-16",
+        "lateStart": "2026-03-12",
+        "lateFinish": "2026-03-16",
+        "totalFloat": 0,
+        "freeFloat": 2,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-14",
+            "2026-03-15"
+          ],
+          "bindingConstraint": {
+            "type": "mustFinishOn",
+            "date": "2026-03-16",
+            "effect": "pinned the finish to 2026-03-16"
+          },
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      }
+    }
+  },
+  "deadline-and-imposed-finish": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-20",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20532,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "B"
+      ]
+    },
+    "warnings": [
+      "Row A finishes 2 working day(s) past its deadline."
+    ],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-13",
+        "totalFloat": 5,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "deadlineMissed": {
+            "deadline": "2026-03-04",
+            "byDays": 2
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-09",
+        "finish": "2026-03-13",
+        "startDay": 20521,
+        "finishDay": 20525,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-13",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-20",
+        "totalFloat": 5,
+        "freeFloat": 5,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "elapsed-and-fractions": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-09",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20521,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "D"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-03",
+        "startDay": 20514,
+        "finishDay": 20515,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-03",
+        "lateStart": "2026-03-04",
+        "lateFinish": "2026-03-05",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-04",
+        "finish": "2026-03-04",
+        "startDay": 20516,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-04",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-06",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 0.5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 0.5
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "C",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "C": {
+        "id": "C",
+        "start": "2026-03-05",
+        "finish": "2026-03-05",
+        "startDay": 20517,
+        "finishDay": 20517,
+        "earlyStart": "2026-03-05",
+        "earlyFinish": "2026-03-05",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 0.5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 0.5
+          },
+          "drivingPredecessor": {
+            "id": "B",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "D",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "D": {
+        "id": "D",
+        "start": "2026-03-06",
+        "finish": "2026-03-09",
+        "startDay": 20518,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-06",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 1,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 1.5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1.5
+          },
+          "drivingPredecessor": {
+            "id": "C",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "every-relationship": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-09",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20521,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "C",
+        "D",
+        "E"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "SS",
+            "andOthers": 2
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-03",
+        "finish": "2026-03-05",
+        "startDay": 20515,
+        "finishDay": 20517,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-05",
+        "lateStart": "2026-03-05",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "SS",
+            "lagDays": 1
+          },
+          "freeFloatBoundBy": {
+            "id": "D",
+            "type": "SF",
+            "andOthers": 0
+          }
+        }
+      },
+      "C": {
+        "id": "C",
+        "start": "2026-03-03",
+        "finish": "2026-03-06",
+        "startDay": 20515,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-04",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 1,
+        "freeFloat": 1,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 4,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 4
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FF",
+            "lagDays": 0
+          }
+        }
+      },
+      "D": {
+        "id": "D",
+        "start": "2026-03-02",
+        "finish": "2026-03-03",
+        "startDay": 20514,
+        "finishDay": 20515,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-03",
+        "lateStart": "2026-03-06",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 4,
+        "freeFloat": 4,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "drivingPredecessor": {
+            "id": "B",
+            "type": "SF",
+            "lagDays": 0
+          }
+        }
+      },
+      "E": {
+        "id": "E",
+        "start": "2026-03-05",
+        "finish": "2026-03-09",
+        "startDay": 20517,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-05",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-05",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": -2
+          }
+        }
+      }
+    }
+  },
+  "fs-chain": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-17",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20529,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "C"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-09",
+        "finish": "2026-03-11",
+        "startDay": 20521,
+        "finishDay": 20523,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-11",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-11",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "C",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "C": {
+        "id": "C",
+        "start": "2026-03-16",
+        "finish": "2026-03-17",
+        "startDay": 20528,
+        "finishDay": 20529,
+        "earlyStart": "2026-03-16",
+        "earlyFinish": "2026-03-17",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-17",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "drivingPredecessor": {
+            "id": "B",
+            "type": "FS",
+            "lagDays": 2
+          }
+        }
+      }
+    }
+  },
+  "manual-rows": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-04",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20516,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "auto"
+      ],
+      "noSuccessor": [
+        "manual"
+      ]
+    },
+    "warnings": [
+      "Row manual: Starts 3 working day(s) before its logic allows — its predecessors do not finish until 2026-03-05."
+    ],
+    "tasks": {
+      "auto": {
+        "id": "auto",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-02-25",
+        "lateFinish": "2026-02-27",
+        "totalFloat": -3,
+        "freeFloat": -3,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "freeFloatBoundBy": {
+            "id": "manual",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "manual": {
+        "id": "manual",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-04",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [
+            {
+              "id": "auto",
+              "type": "FS",
+              "slackDays": -3
+            }
+          ],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "manualConflict": "Starts 3 working day(s) before its logic allows — its predecessors do not finish until 2026-03-05.",
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          }
+        }
+      }
+    }
+  },
+  "progress-and-out-of-sequence": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-13",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20525,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "by-percent",
+        "by-percent-rounding",
+        "done"
+      ],
+      "noSuccessor": [
+        "by-percent",
+        "by-percent-rounding",
+        "waiting"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "by-percent": {
+        "id": "by-percent",
+        "start": "2026-03-03",
+        "finish": "2026-03-09",
+        "startDay": 20515,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-13",
+        "lateFinish": "2026-03-13",
+        "totalFloat": 4,
+        "freeFloat": 4,
+        "critical": false,
+        "status": "inProgress",
+        "remainingDays": 1,
+        "percentCompleteDuration": 75,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "inProgress",
+            "remainingDays": 1
+          }
+        }
+      },
+      "by-percent-rounding": {
+        "id": "by-percent-rounding",
+        "start": "2026-03-03",
+        "finish": "2026-03-09",
+        "startDay": 20515,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-13",
+        "lateFinish": "2026-03-13",
+        "totalFloat": 4,
+        "freeFloat": 4,
+        "critical": false,
+        "status": "inProgress",
+        "remainingDays": 0,
+        "percentCompleteDuration": 90,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "inProgress",
+            "remainingDays": 0
+          }
+        }
+      },
+      "done": {
+        "id": "done",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": null,
+        "freeFloat": null,
+        "critical": false,
+        "status": "complete",
+        "remainingDays": 0,
+        "percentCompleteDuration": 100,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "complete",
+            "remainingDays": 0,
+            "note": "Actual dates — complete."
+          }
+        }
+      },
+      "running": {
+        "id": "running",
+        "start": "2026-03-04",
+        "finish": "2026-03-10",
+        "startDay": 20516,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-04",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "inProgress",
+        "remainingDays": 2,
+        "percentCompleteDuration": 60,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [
+            {
+              "id": "done",
+              "type": "FS",
+              "slackDays": -3
+            }
+          ],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "inProgress",
+            "remainingDays": 2
+          },
+          "freeFloatBoundBy": {
+            "id": "waiting",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "waiting": {
+        "id": "waiting",
+        "start": "2026-03-11",
+        "finish": "2026-03-13",
+        "startDay": 20523,
+        "finishDay": 20525,
+        "earlyStart": "2026-03-11",
+        "earlyFinish": "2026-03-13",
+        "lateStart": "2026-03-11",
+        "lateFinish": "2026-03-13",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "running",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "summaries-and-milestones": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-13",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20525,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "kid-1"
+      ],
+      "noSuccessor": [
+        "after"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "after": {
+        "id": "after",
+        "start": "2026-03-12",
+        "finish": "2026-03-13",
+        "startDay": 20524,
+        "finishDay": 20525,
+        "earlyStart": "2026-03-12",
+        "earlyFinish": "2026-03-13",
+        "lateStart": "2026-03-12",
+        "lateFinish": "2026-03-13",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "drivingPredecessor": {
+            "id": "gate",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      },
+      "gate": {
+        "id": "gate",
+        "start": "2026-03-11",
+        "finish": "2026-03-11",
+        "startDay": 20523,
+        "finishDay": 20523,
+        "earlyStart": "2026-03-11",
+        "earlyFinish": "2026-03-11",
+        "lateStart": "2026-03-11",
+        "lateFinish": "2026-03-11",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 0,
+        "percentCompleteDuration": 0,
+        "role": "milestone",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 0
+          },
+          "drivingPredecessor": {
+            "id": "kid-2",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "after",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "kid-1": {
+        "id": "kid-1",
+        "start": "2026-03-02",
+        "finish": "2026-03-05",
+        "startDay": 20514,
+        "finishDay": 20517,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-05",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-05",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 4,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 4
+          },
+          "freeFloatBoundBy": {
+            "id": "kid-2",
+            "type": "SS",
+            "andOthers": 0
+          }
+        }
+      },
+      "kid-2": {
+        "id": "kid-2",
+        "start": "2026-03-03",
+        "finish": "2026-03-10",
+        "startDay": 20515,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-03",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 6,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 6
+          },
+          "drivingPredecessor": {
+            "id": "kid-1",
+            "type": "SS",
+            "lagDays": 1
+          },
+          "freeFloatBoundBy": {
+            "id": "gate",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "parent": {
+        "id": "parent",
+        "start": "2026-03-02",
+        "finish": "2026-03-10",
+        "startDay": 20514,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 10,
+        "percentCompleteDuration": 0,
+        "rollupBasis": "duration",
+        "spanDays": 7,
+        "role": "summary",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 10,
+            "note": "Rolled up from this summary's children."
+          },
+          "freeFloatBoundBy": {
+            "id": "kid-2",
+            "type": "SS",
+            "andOthers": 0
+          }
+        }
+      }
+    }
+  },
+  "fixture:cure-ends-on-a-weekend": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-16",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20528,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "Pour"
+      ],
+      "noSuccessor": [
+        "Strip"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "Cure": {
+        "id": "Cure",
+        "start": "2026-03-09",
+        "finish": "2026-03-15",
+        "startDay": 20521,
+        "finishDay": 20527,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-15",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-15",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 7,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-14",
+            "2026-03-15"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 7
+          },
+          "drivingPredecessor": {
+            "id": "Pour",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "Strip",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Pour": {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "Cure",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Strip": {
+        "id": "Strip",
+        "start": "2026-03-16",
+        "finish": "2026-03-16",
+        "startDay": 20528,
+        "finishDay": 20528,
+        "earlyStart": "2026-03-16",
+        "earlyFinish": "2026-03-16",
+        "lateStart": "2026-03-16",
+        "lateFinish": "2026-03-16",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Cure",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "fixture:cure-ignores-weekends": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-10",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20522,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "Pour"
+      ],
+      "noSuccessor": [
+        "Strip"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "Cure": {
+        "id": "Cure",
+        "start": "2026-03-03",
+        "finish": "2026-03-09",
+        "startDay": 20515,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-03",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-03",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 7,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 7
+          },
+          "drivingPredecessor": {
+            "id": "Pour",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "Strip",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Pour": {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-02",
+        "startDay": 20514,
+        "finishDay": 20514,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-02",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-02",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "freeFloatBoundBy": {
+            "id": "Cure",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Strip": {
+        "id": "Strip",
+        "start": "2026-03-10",
+        "finish": "2026-03-10",
+        "startDay": 20522,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-10",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-10",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Cure",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "fixture:elapsed-lag-lands-on-a-working-day": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-11",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20523,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "Lay",
+        "Prep"
+      ],
+      "noSuccessor": [
+        "Cure",
+        "Seal",
+        "Set"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "Cure": {
+        "id": "Cure",
+        "start": "2026-03-09",
+        "finish": "2026-03-11",
+        "startDay": 20521,
+        "finishDay": 20523,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-11",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-11",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "drivingPredecessor": {
+            "id": "Prep",
+            "type": "FS",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        }
+      },
+      "Lay": {
+        "id": "Lay",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-04",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "Seal",
+            "type": "FF",
+            "andOthers": 0
+          }
+        }
+      },
+      "Prep": {
+        "id": "Prep",
+        "start": "2026-03-02",
+        "finish": "2026-03-05",
+        "startDay": 20514,
+        "finishDay": 20517,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-05",
+        "lateStart": "2026-03-03",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 1,
+        "freeFloat": 1,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 4,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 4
+          },
+          "freeFloatBoundBy": {
+            "id": "Set",
+            "type": "FS",
+            "andOthers": 1
+          }
+        }
+      },
+      "Seal": {
+        "id": "Seal",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "startDay": 20521,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-11",
+        "lateFinish": "2026-03-11",
+        "totalFloat": 2,
+        "freeFloat": 2,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Lay",
+            "type": "FF",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        }
+      },
+      "Set": {
+        "id": "Set",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "startDay": 20521,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-11",
+        "lateFinish": "2026-03-11",
+        "totalFloat": 2,
+        "freeFloat": 2,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Prep",
+            "type": "FS",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        }
+      }
+    }
+  },
+  "fixture:elapsed-lag-over-a-weekend": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-10",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20522,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "Pour",
+        "Prime"
+      ],
+      "noSuccessor": [
+        "Paint",
+        "Strip"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "Paint": {
+        "id": "Paint",
+        "start": "2026-03-06",
+        "finish": "2026-03-06",
+        "startDay": 20518,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-06",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-10",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 2,
+        "freeFloat": 2,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Prime",
+            "type": "FS",
+            "lagDays": 2,
+            "lagElapsed": true
+          }
+        }
+      },
+      "Pour": {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "Strip",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Prime": {
+        "id": "Prime",
+        "start": "2026-03-02",
+        "finish": "2026-03-03",
+        "startDay": 20514,
+        "finishDay": 20515,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-03",
+        "lateStart": "2026-03-05",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 3,
+        "freeFloat": 0,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "freeFloatBoundBy": {
+            "id": "Paint",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Strip": {
+        "id": "Strip",
+        "start": "2026-03-10",
+        "finish": "2026-03-10",
+        "startDay": 20522,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-10",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-10",
+        "lateFinish": "2026-03-10",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Pour",
+            "type": "FS",
+            "lagDays": 3,
+            "lagElapsed": true
+          }
+        }
+      }
+    }
+  },
+  "fixture:lag-on-the-successors-calendar": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-09",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20521,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "Erect",
+        "Pour"
+      ],
+      "noSuccessor": [
+        "Dry",
+        "Inspect"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "Dry": {
+        "id": "Dry",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "startDay": 20521,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_7",
+            "source": "row"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Pour",
+            "type": "FS",
+            "lagDays": 2
+          }
+        }
+      },
+      "Erect": {
+        "id": "Erect",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "startDay": 20514,
+        "finishDay": 20516,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-04",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-04",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 3,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_7",
+            "source": "row"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 3
+          },
+          "freeFloatBoundBy": {
+            "id": "Inspect",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "Inspect": {
+        "id": "Inspect",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "startDay": 20521,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "Erect",
+            "type": "FS",
+            "lagDays": 2
+          }
+        }
+      },
+      "Pour": {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "Dry",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      }
+    }
+  },
+  "fixture:parallel-branch-float": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-23",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20535,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "D"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "startDay": 20514,
+        "finishDay": 20518,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-06",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          },
+          "freeFloatBoundBy": {
+            "id": "B",
+            "type": "FS",
+            "andOthers": 1
+          }
+        }
+      },
+      "B": {
+        "id": "B",
+        "start": "2026-03-09",
+        "finish": "2026-03-20",
+        "startDay": 20521,
+        "finishDay": 20532,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-20",
+        "lateStart": "2026-03-09",
+        "lateFinish": "2026-03-20",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 10,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-14",
+            "2026-03-15"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 10
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "D",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "C": {
+        "id": "C",
+        "start": "2026-03-09",
+        "finish": "2026-03-10",
+        "startDay": 20521,
+        "finishDay": 20522,
+        "earlyStart": "2026-03-09",
+        "earlyFinish": "2026-03-10",
+        "lateStart": "2026-03-19",
+        "lateFinish": "2026-03-20",
+        "totalFloat": 8,
+        "freeFloat": 8,
+        "critical": false,
+        "status": "notStarted",
+        "remainingDays": 2,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 2
+          },
+          "drivingPredecessor": {
+            "id": "A",
+            "type": "FS",
+            "lagDays": 0
+          },
+          "freeFloatBoundBy": {
+            "id": "D",
+            "type": "FS",
+            "andOthers": 0
+          }
+        }
+      },
+      "D": {
+        "id": "D",
+        "start": "2026-03-23",
+        "finish": "2026-03-23",
+        "startDay": 20535,
+        "finishDay": 20535,
+        "earlyStart": "2026-03-23",
+        "earlyFinish": "2026-03-23",
+        "lateStart": "2026-03-23",
+        "lateFinish": "2026-03-23",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 1,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [
+            {
+              "id": "C",
+              "type": "FS",
+              "slackDays": 8
+            }
+          ],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 1
+          },
+          "drivingPredecessor": {
+            "id": "B",
+            "type": "FS",
+            "lagDays": 0
+          }
+        }
+      }
+    }
+  },
+  "fixture:shutdown-exception": {
+    "projectStart": "2026-03-02",
+    "projectFinish": "2026-03-09",
+    "projectStartDay": 20514,
+    "projectFinishDay": 20521,
+    "cycles": [],
+    "openEnds": {
+      "noPredecessor": [
+        "A"
+      ],
+      "noSuccessor": [
+        "A"
+      ]
+    },
+    "warnings": [],
+    "tasks": {
+      "A": {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-09",
+        "startDay": 20514,
+        "finishDay": 20521,
+        "earlyStart": "2026-03-02",
+        "earlyFinish": "2026-03-09",
+        "lateStart": "2026-03-02",
+        "lateFinish": "2026-03-09",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true,
+        "status": "notStarted",
+        "remainingDays": 5,
+        "percentCompleteDuration": 0,
+        "role": "task",
+        "explanation": {
+          "otherPredecessors": [],
+          "calendar": {
+            "id": "cal_default",
+            "source": "project"
+          },
+          "nonWorkingDaysInSpan": [
+            "2026-03-04",
+            "2026-03-07",
+            "2026-03-08"
+          ],
+          "progress": {
+            "status": "notStarted",
+            "remainingDays": 5
+          }
+        }
+      }
+    }
+  }
+}

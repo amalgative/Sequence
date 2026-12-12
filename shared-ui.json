@@ -1,0 +1,58 @@
+{
+  "forks": [
+    {
+      "file": "mcp-server/server.mjs",
+      "originRepo": "Redline",
+      "originPath": "mcp-server/server.mjs",
+      "forkedOn": "2026-07-28"
+    },
+    {
+      "file": "src/common/ContextMenu.tsx",
+      "originRepo": "Redline",
+      "originPath": "src/ui/common/ContextMenu.tsx",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/common/Select.tsx",
+      "originRepo": "Redline",
+      "originPath": "src/ui/common/Select.tsx",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/common/Toggle.tsx",
+      "originRepo": "Redline",
+      "originPath": "src/ui/common/Toggle.tsx",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/common/Tooltip.tsx",
+      "originRepo": "Redline",
+      "originPath": "src/ui/common/Tooltip.tsx",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/conductor/conductor.ts",
+      "originRepo": "Redline",
+      "originPath": "src/engine/conductor/conductor.ts",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/conductor/mcpBridge.ts",
+      "originRepo": "Redline",
+      "originPath": "src/engine/conductor/mcpBridge.ts",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/theme/themes.ts",
+      "originRepo": "Redline",
+      "originPath": "src/theme/themes.ts",
+      "forkedOn": "2026-07-27"
+    },
+    {
+      "file": "src/theme/tokens.css",
+      "originRepo": "Redline",
+      "originPath": "src/theme/tokens.css",
+      "forkedOn": "2026-07-27"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "name": "cure-ignores-weekends",
+  "proves": "An elapsed duration ignores the calendar while the tasks either side of it do not. Pour is Mon 2 Mar. A 7ed cure runs Tue 3 to Mon 9 Mar inclusive, weekend included. Strip works the next working day, Tue 10 Mar. Read as WORKING days the cure would end Wed 11 Mar and the strip would be two days late.",
+  "input": {
+    "tasks": [
+      {
+        "id": "Pour",
+        "durationDays": 1
+      },
+      {
+        "id": "Cure",
+        "durationDays": 7,
+        "elapsed": true,
+        "predecessors": [
+          {
+            "from": "Pour",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      },
+      {
+        "id": "Strip",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Cure",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-10",
+    "rows": [
+      {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-02"
+      },
+      {
+        "id": "Cure",
+        "start": "2026-03-03",
+        "finish": "2026-03-09"
+      },
+      {
+        "id": "Strip",
+        "start": "2026-03-10",
+        "finish": "2026-03-10"
+      }
+    ]
+  }
+}

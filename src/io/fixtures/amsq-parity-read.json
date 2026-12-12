@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 8,
+  "writtenBy": "parity fixture",
+  "sheet": {
+    "id": "sheet_parity",
+    "name": "Parity — ✓ é 🚧",
+    "futureField": { "nested": [1, 2, { "deep": true }] },
+    "columns": [
+      { "id": "c1", "name": "Task", "type": "text" },
+      { "id": "c2", "name": "Duration", "type": "duration" }
+    ],
+    "rows": [
+      { "id": "r1", "parentId": null, "order": "a0", "cells": { "c1": "Dig ✓ é 🚧", "c2": "5d" } },
+      { "id": "r2", "parentId": "r1", "cells": { "c1": "No order key — a pre-D14 row" } },
+      { "id": "r3", "parentId": "r1", "order": "a2", "cells": null }
+    ]
+  },
+  "history": [
+    { "id": "h3", "at": 200, "rowId": "r1" },
+    { "id": "h2", "at": 200, "rowId": "r2" },
+    { "id": "h1", "at": 100, "rowId": "r1", "field": "c2", "from": "3d", "to": "5d" }
+  ],
+  "historyTotal": 3,
+  "comments": [
+    { "id": "k0", "at": 10, "rowId": "r2", "body": "tombstoned", "deleted": true },
+    { "id": "k1", "at": 50, "rowId": "r1", "body": "row thread" },
+    { "id": "k2", "at": 50, "rowId": null, "body": "sheet-level thread" }
+  ]
+}

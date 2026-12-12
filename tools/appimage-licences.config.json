@@ -1,0 +1,8 @@
+{
+  "_comment": "tools/appimage-licences.mjs FAILS when a library bundled in the AppImage belongs to a package with no licence file. docFallback, per PACKAGE ORIGIN (rpm %{VENDOR}, apt's Release Origin — never the host's os-release ID, which made these unreachable on a Fedora derivative), names a package whose ONLY licence statement is its own README/AUTHORS, with the reason — each entry is checked: one that no bundled library needs is refused wherever packages of that origin are bundled.",
+  "docFallback": {
+    "Fedora Project": {
+      "hyphen": "Fedora's hyphen package installs no COPYING (rpm -qL and rpm -qd list none); its README states the licence ('LibHnj is dual licensed under LGPL and MPL' — COPYING upstream adds GPL) and AUTHORS the authors. The LGPL texts themselves are in the glib2/gtk3 directories beside it. Debian/Ubuntu's libhyphen0 has a full copyright file, so CI does not need this."
+    }
+  }
+}

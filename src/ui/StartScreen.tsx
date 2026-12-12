@@ -1,0 +1,203 @@
+import { useState } from "react";
+import { conductor } from "../conductor/actions";
+import { useRecentFilesStore } from "../state/recentFilesStore";
+import { useTemplateDialogStore } from "../state/templateDialogStore";
+import { useUpdaterStore } from "../state/updaterStore";
+import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
+import { showUpdatePanel } from "./updatePanelSurface";
+import { VERSION } from "../version";
+
+/**
+ * What the window shows with NO DOCUMENT OPEN.
+ *
+ * ⛔⛔ **THE WORKED EXAMPLE USED TO BE THE STARTUP STATE** — every launch opened a programme nobody
+ * asked for, and closing a document dropped you back into it. Decided 2026-09-14: remove the default
+ * schedule and show New / Open / Recent instead. Draft was told the same thing (closing a drawing
+ * opened a new blank one) and this follows its shape.
+ *
+ * ⚠⚠ **EVERY BUTTON IS A DOOR ONTO A CONDUCTOR ACTION THAT ALREADY EXISTS** — `file.open`,
+ * `file.openDemo`, `file.openRecent`, and New schedule… through the chooser to `file.newFromTemplate`.
+ * That is Draft's rule for its start screen and it matters more here than anywhere: **a start
+ * screen that opened a file itself would be a second implementation of Open, reached only from the
+ * one state where nothing else can correct it.** It would also be invisible to `surface.mjs`,
+ * which censuses the register rather than the UI.
+ *
+ * ⚠⚠ **THE APP UI STAYS.** Draft hides its ribbon and panels in this state; Redline keeps its
+ * shell and puts the start screen where the document goes, and that shape was chosen for Sequence
+ * (2026-09-14): the app UI stays. `App` swaps only the DOCUMENT AREA — the menu bar, rail and
+ * status bar stay, so this is an additional door rather than the only one.
+ *
+ * ⚠ It reads the recent list from the store rather than taking a prop. Draft's first version took
+ * one and was silently broken — its panel closed over the empty array from the render before the
+ * list resolved, and nothing failed. Subscribing is what makes a later `hydrate()` show up.
+ */
+export function StartScreen() {
+  const recent = useRecentFilesStore((s) => s.recent);
+  const clear = useRecentFilesStore((s) => s.clear);
+  const remove = useRecentFilesStore((s) => s.remove);
+  const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
+
+  const [failure, setFailure] = useState<string | null>(null);
+
+  /**
+   * ⚠⚠ **NOT fire-and-forget, and that is a deliberate departure from how `App` dispatches.**
+   * `App` does `void conductor.dispatch(...)` because it always has a menu, a palette and a status
+   * bar to say what happened. **Here there is nothing else on screen.** A refused Open — a file that
+   * has moved, a cancelled dialog, a guard — would leave the reader looking at the same start
+   * screen with no indication anything was attempted.
+   *
+   * ⚠ Found by DRIVING, not by a test: the unit test asserts `dispatch` resolves `ok:true`, so a
+   * discarded rejection is invisible to it by construction.
+   */
+  const run = (name: string, params: Record<string, unknown> = {}) => {
+    setFailure(null);
+    void conductor.dispatch(name, params).then((r) => {
+      if (r.ok === false) setFailure(r.error);
+    });
+  };
+
+  /*
+   * ⛔ No "expires in N days" here any more. It was on screen because a beta build stopped running
+   * ~120 days after its release; Sequence is open source from 0.6.4 and its builds do not expire
+   * (decided 2026-10-10: no beta expiry), so `EXPIRES_AT_MS` is gone from `version.ts` and this line
+   * with it — `src/openSource.test.ts` holds that it does not come back.
+   */
+  /**
+   * ⛔⛔ **THE BUILD DATE IS ALWAYS SHOWN, AND THAT IS THE WHOLE POINT OF IT.**
+   *
+   * Decided 2026-09-14: the date updates itself with each new build. `builtOn` was made to
+   * refresh on every build the same day — and it was still INVISIBLE, because the rule inherited
+   * from the licence module only shows it when `isReleased` is false. Sequence's `isReleased` is
+   * TRUE (there is a `v0.5.0-beta.2` tag and a dated CHANGELOG heading), so a build made today read
+   * *"Released 2026-08-27"*. **A correct fix that changed nothing anybody could see.**
+   *
+   * ⚠ So the build date is unconditional here, and the release date joins it when there is one.
+   * (The About box and Settings ▸ Licence agree since the module's `buildDateRows`, 2026-09-14.)
+   */
+  const dateLine =
+    VERSION.builtOn === undefined
+      ? `Released ${VERSION.releasedOn}`
+      : VERSION.isReleased === false
+        ? `Built ${VERSION.builtOn}`
+        : `Released ${VERSION.releasedOn} · built ${VERSION.builtOn}`;
+
+  return (
+    <div
+      data-surface="start-screen"
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 28,
+        background: "var(--bg-app)",
+        color: "var(--text)",
+      }}
+    >
+      <div style={{ textAlign: "center" }}>
+        <div style={{ fontSize: 22, fontWeight: 600 }}>{VERSION.product}</div>
+        <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>
+          {VERSION.display} · {dateLine}
+        </div>
+      </div>
+
+      {failure !== null && (
+        // ⚠ The action's own words. A start screen that invented its own message would be a second
+        // place the same refusal is phrased, and the two would drift.
+        <div role="alert" style={{ fontSize: 12, color: "var(--danger, #e06c75)", maxWidth: 520, textAlign: "center" }}>
+          {failure}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 10 }}>
+        {/*
+          ⚠ Opens the New schedule chooser — Blank, the shipped starters and saved templates, with a
+          start date — the SAME dialog File ▸ New… opens, and it dispatches `file.newFromTemplate`.
+          Still a door onto a registered action, one step later; a second chooser here would drift.
+        */}
+        <button type="button" data-start-new onClick={() => (setFailure(null), useTemplateDialogStore.getState().show("new"))}>
+          New schedule…
+        </button>
+        <button type="button" onClick={() => run("file.open")}>
+          Open…
+        </button>
+        <button type="button" onClick={() => run("file.openDemo")}>
+          Worked example
+        </button>
+        {updateLabel !== null && (
+          /*
+           * ⛔ Decided 2026-10-01: the update offer is a BLUE button beside New / Open when there is a
+           * new version. `.btn` is the accent-filled affirming button (`--accent` is the blue). It
+           * opens the update panel — the same door as the status-bar indicator — and never installs
+           * by itself: §5's consent rule is the panel's, and a second install path would skip it.
+           */
+          <button type="button" className="btn" data-update-offer onClick={() => showUpdatePanel()}>
+            {updateLabel}
+          </button>
+        )}
+      </div>
+
+      <div style={{ minWidth: 380, maxWidth: 560 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
+          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Recent</span>
+          {/*
+            ⚠ Offered only when there is something to clear. A Clear that is always there, greyed,
+            is one more control to read in the emptiest state the app has. (Redline's note.)
+          */}
+          {recent.length > 0 && (
+            <button type="button" style={{ fontSize: 11 }} onClick={() => clear()}>
+              Clear
+            </button>
+          )}
+        </div>
+        {recent.length === 0 ? (
+          /*
+           * ⚠ A STATE, said plainly, rather than an empty box. A first run has no recents and that
+           * is not a fault; leaving the area blank reads as something that failed to load.
+           */
+          <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
+            Nothing opened yet — the schedules you open will be listed here.
+          </div>
+        ) : (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+            {recent.map((r) => (
+              <li key={r.path} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                {/*
+                  ⚠ The PATH is the TITLE, the name is the label. Two programmes from different
+                  jobs are routinely both `Programme.ammg`, and a list showing only the filename
+                  cannot tell them apart — which is the whole reason anyone reaches for a recent
+                  list. (Redline's note, and it applies unchanged here.)
+                */}
+                <button
+                  type="button"
+                  title={r.path}
+                  onClick={() => run("file.openRecent", { path: r.path })}
+                  style={{ flex: "1 1 auto", textAlign: "left", fontSize: 13 }}
+                >
+                  {r.name}
+                </button>
+                {/*
+                  ⚠⚠ A SIBLING, NEVER NESTED. A `<button>` inside a `<button>` is invalid HTML and
+                  the browser's repair — hoisting it out — puts it somewhere neither the layout nor
+                  the click handler expects. Two actions, two controls.
+                  ⚠ `aria-label` names the FILE, not the glyph: twelve controls all announcing
+                  "Remove" is a list nobody can navigate without sight of it.
+                */}
+                <button
+                  type="button"
+                  title={`Remove ${r.name} from this list`}
+                  aria-label={`Remove ${r.name} from this list`}
+                  onClick={() => remove(r.path)}
+                  style={{ fontSize: 12, lineHeight: 1 }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

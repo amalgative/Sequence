@@ -1,0 +1,111 @@
+{
+  "name": "elapsed-lag-lands-on-a-working-day",
+  "proves": "An elapsed lag counts calendar days and then lands on the SUCCESSOR's next working day, as a working-day lag always has. Prep is Mon 2 to Thu 5 Mar; FS+1ed is Fri 6, so the successor may start Sat 7, which the Mon-Fri calendar does not work: Set and the 3ed Cure both START Mon 9 (before the fix they read Sat 7). Cure runs Mon 9 to Wed 11 and sets the finish. Prep may finish Fri 6 (Fri 6 + 1ed is Sun 8, still a Monday start): 1 day of total and free float. Lay is Mon 2 to Fri 6; FF+1ed means Seal may finish no earlier than Sat 7, so Seal finishes Mon 9 (before the fix Saturday was snapped BACK and Seal finished Fri 6, a day before the link allowed). Lay may finish Tue 10 (+1ed is Wed 11, Seal's late finish): 2 days of float, and 0 free float because Seal's Monday finish is the first it can reach from Fri 6. Found 2026-10-03 after the backward-pass fix.",
+  "input": {
+    "tasks": [
+      {
+        "id": "Prep",
+        "durationDays": 4
+      },
+      {
+        "id": "Set",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Prep",
+            "type": "FS",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        ]
+      },
+      {
+        "id": "Cure",
+        "durationDays": 3,
+        "elapsed": true,
+        "predecessors": [
+          {
+            "from": "Prep",
+            "type": "FS",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        ]
+      },
+      {
+        "id": "Lay",
+        "durationDays": 5
+      },
+      {
+        "id": "Seal",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Lay",
+            "type": "FF",
+            "lagDays": 1,
+            "lagElapsed": true
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-11",
+    "rows": [
+      {
+        "id": "Prep",
+        "start": "2026-03-02",
+        "finish": "2026-03-05",
+        "totalFloat": 1,
+        "freeFloat": 1,
+        "critical": false
+      },
+      {
+        "id": "Set",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "totalFloat": 2,
+        "critical": false
+      },
+      {
+        "id": "Cure",
+        "start": "2026-03-09",
+        "finish": "2026-03-11",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Lay",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "totalFloat": 2,
+        "freeFloat": 0,
+        "critical": false
+      },
+      {
+        "id": "Seal",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "totalFloat": 2,
+        "critical": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,432 @@
+/**
+ * §5.6 — impact and recovery, in one place.
+ *
+ * ⚠⚠ **Built to close a gap that was accumulating rather than to add a feature.**
+ * §5.6's compression assistant, its fragnets and its impact records all shipped
+ * as engine modules reachable only by agent or command palette. Three
+ * capabilities with no surface is how a product ends up with more in it than
+ * anyone can find — so they are surfaced together, in the section that owns them.
+ *
+ * ⚠ Everything here is allowed on the web surface. §15.2 withholds nothing any more: XER
+ * interchange left its list 2026-09-17, and levelling apply, scenario merge (both behind
+ * confirmation), plot setup and "structural sheet administration" (never defined) 2026-09-23.
+ *
+ * ⚠ Laid out for the rail's 220px floor, like every panel since the Profiles
+ * section was found crushed there.
+ */
+
+import { useMemo, useState } from "react";
+import { useSheetStore } from "../../store/sheetStore";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { compressionCandidates } from "../../engine/compression";
+import { costMapFor, costReadersFor } from "../../engine/cost";
+import { compareBaselines } from "../../engine/windows";
+import { delayWindowsForSheet } from "../../engine/delayWindows";
+import { specRef } from "../../specRef";
+import { rowLabel } from "../../model/rowLabel";
+
+export function RecoveryPanel() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const derived = useSheetStore((s) => s.derived);
+  const selection = useSheetStore((s) => s.selection);
+  const pool = useResourcePoolStore((s) => s.pool);
+
+  const [scenarioId, setScenarioId] = useState("");
+  const [fragnetId, setFragnetId] = useState("");
+  const [fromBaseline, setFromBaseline] = useState("");
+  const [toBaseline, setToBaseline] = useState("");
+
+  const selectedRowId = selection.rowId ? String(selection.rowId) : null;
+  const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
+  const rowNumber = selectedRow ? sheet.rows.indexOf(selectedRow) + 1 : null;
+
+  const nameOf = (rowId: string) => rowLabel(sheet.rows, sheet.columns, rowId);
+
+  const costs =
+    derived && sheet.costingEnabled
+      ? costMapFor(derived, sheet.assignments, pool, costReadersFor(sheet))
+      : new Map();
+  const report = derived
+    ? compressionCandidates(derived, nameOf, sheet.assignments, pool, costs)
+    : null;
+
+  const a = sheet.baselines.find((b) => b.id === fromBaseline);
+  const b2 = sheet.baselines.find((b) => b.id === toBaseline);
+  const windows =
+    a && b2
+      ? compareBaselines(
+          a,
+          b2,
+          nameOf,
+          null,
+          // ⚠ Only when the sheet schedules — otherwise `critical` stays null,
+          // which says "nobody asked" rather than "off the critical path".
+          derived ? (rowId) => derived.tasks.get(rowId)?.critical ?? false : undefined,
+        )
+      : null;
+
+  /**
+   * §5.6's windows, baseline to baseline. ⚠ Through `delayWindowsForSheet`, the
+   * same seam `schedule.windows.finish` uses, so the panel and the action cannot
+   * read different calendars or links. Memoised on the sheet: it compiles a
+   * calendar, and the panel re-renders on every selection change.
+   */
+  const [measureTo, setMeasureTo] = useState("");
+  const milestones = useMemo(
+    () =>
+      derived
+        ? sheet.rows
+            .filter((r) => derived.tasks.get(String(r.id))?.role === "milestone")
+            .map((r) => ({ id: String(r.id), name: nameOf(String(r.id)) }))
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sheet, derived],
+  );
+  const series = useMemo(
+    () =>
+      sheet.scheduleEnabled
+        ? delayWindowsForSheet(sheet, nameOf, {
+            milestoneRowId: milestones.some((m) => m.id === measureTo) ? measureTo : null,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sheet, measureTo, milestones],
+  );
+  const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
+  const money = (v: number | null) =>
+    v === null ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+  const insert = () => {
+    if (!fragnetId || !scenarioId || !selectedRowId) return;
+    // ⚠ The instant is supplied here, at the edge — the model is clock-free.
+    useSheetStore
+      .getState()
+      .insertFragnet(fragnetId, scenarioId, selectedRowId, "", new Date().toISOString());
+  };
+
+  return (
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      {/* ── §5.6's compression assistant ───────────────────────────────── */}
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
+          WHERE TIME CAN BE TAKEN OUT · CRITICAL PATH ONLY
+        </div>
+        {/* ⚠ Says WHY the list is short. A compression list that silently omitted
+            everything with float would read as "nothing can be shortened". */}
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 3, lineHeight: 1.5 }}>
+          Rows with float are not listed — shortening one moves nothing.
+        </div>
+      </div>
+
+      {!report ? (
+        <Note>Enable the schedule on this sheet to look for compression.</Note>
+      ) : report.blocked ? (
+        <div style={{ padding: "8px 12px", color: "var(--danger)", fontSize: 11, lineHeight: 1.5 }}>
+          ⚠ {report.blocked}
+        </div>
+      ) : report.candidates.length === 0 ? (
+        <Note>No critical rows with duration to shorten.</Note>
+      ) : (
+        report.candidates.map((c) => (
+          <div key={c.rowId} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+              <span style={{ color: "var(--text)", wordBreak: "break-word" }}>{c.name}</span>
+              <span style={{ flex: 1 }} />
+              <span style={{ color: "var(--text)" }}>{c.durationDays}d</span>
+            </div>
+            <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+              {c.resources.length > 0 && <div>{c.resources.join(", ")}</div>}
+              {c.cost !== null && (
+                <div>
+                  {money(c.cost)} · {money(c.dailyCost)}/day
+                </div>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* ⚠⚠ The gap §5.6 names and does not define, stated where somebody is
+          deciding what to compress rather than buried in a module header. */}
+      {report && !report.blocked && report.candidates.length > 0 && (
+        <Note>⚠ {report.costToCrashNote}</Note>
+      )}
+
+      {/* ── §5.6's fragnets ────────────────────────────────────────────── */}
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          DELAY EVENTS · INSERTED INTO A SCENARIO, NEVER LIVE
+        </div>
+        {sheet.fragnets.length === 0 ? (
+          <Note>
+            No fragnets. One models a delay event as a small set of rows with logic, and
+            change records will carry them{specRef("§8.6")}. Authoring is by agent or
+            command palette — there is no editor here yet.
+          </Note>
+        ) : sheet.scenarios.length === 0 ? (
+          <Note>
+            {sheet.fragnets.length} fragnet(s), and no scenario to insert into. A delay
+            event goes into a scenario first{specRef("§5.6")}{specRef("§8.6")} — fork one
+            in the Scenarios panel.
+          </Note>
+        ) : (
+          <>
+            <select aria-label="Delay event" value={fragnetId} onChange={(e) => setFragnetId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
+              <option value="">Which delay event…</option>
+              {sheet.fragnets.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.rows.length} rows)
+                </option>
+              ))}
+            </select>
+            <select aria-label="Scenario" value={scenarioId} onChange={(e) => setScenarioId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
+              <option value="">Into which scenario…</option>
+              {sheet.scenarios.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={insert}
+              disabled={!fragnetId || !scenarioId || !selectedRowId}
+              style={{ ...field, cursor: fragnetId && scenarioId && selectedRowId ? "pointer" : "default" }}
+            >
+              {selectedRowId ? `Hang it off row ${rowNumber}` : "Select the row it delays"}
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* ── §5.6's impact records ──────────────────────────────────────── */}
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          IMPACT RECORDS
+        </div>
+        {sheet.impacts.length === 0 ? (
+          <Note>None. Inserting a delay event records one.</Note>
+        ) : (
+          sheet.impacts.map((i) => (
+            <div key={i.id} style={{ marginBottom: 6 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                <span style={{ color: "var(--text)", wordBreak: "break-word" }}>{i.name}</span>
+                <span style={{ flex: 1 }} />
+                {/* ⚠ A delta of 0 that is REAL — the delay absorbed into float —
+                    is a finding, and reads differently from one the engine could
+                    not measure. `blocked` below is what tells them apart. */}
+                <span style={{ color: i.deltaDays > 0 ? "var(--danger)" : "var(--text)" }}>
+                  {i.deltaDays > 0 ? `+${i.deltaDays}d` : `${i.deltaDays}d`}
+                </span>
+              </div>
+              <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+                {i.projectFinishBefore && (
+                  <div>
+                    {i.projectFinishBefore} → {i.projectFinishAfter} · {i.insertedRowIds.length} rows
+                  </div>
+                )}
+                {i.blocked && <div style={{ color: "var(--danger)" }}>⚠ {i.blocked}</div>}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* ── §5.6's windows analysis, window by window ──────────────────── */}
+      <div data-recovery-windows style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          WINDOWS · HOW THE FINISH MOVED, BASELINE TO BASELINE
+        </div>
+        {!series ? (
+          <Note>Enable the schedule on this sheet to analyse its windows.</Note>
+        ) : series.blocked ? (
+          <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>{series.blocked}</div>
+        ) : (
+          <>
+            {milestones.length > 0 && (
+              <select
+                value={measureTo}
+                onChange={(e) => setMeasureTo(e.target.value)}
+                style={{ ...field, marginBottom: 6 }}
+                aria-label="Measure the finish of"
+              >
+                <option value="">Measure to: the project finish</option>
+                {milestones.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    Measure to: {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {series.windows.map((w) => (
+              <div key={`${w.from.baselineId}>${w.to.baselineId}`} data-window style={{ marginBottom: 8 }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                  <span style={{ color: "var(--text)", wordBreak: "break-word" }}>
+                    {w.from.name} → {w.to.name}
+                  </span>
+                  <span style={{ flex: 1 }} />
+                  {!w.blocked && (
+                    <span
+                      data-window-movement
+                      style={{ color: w.movementWorkingDays > 0 ? "var(--danger)" : "var(--text)" }}
+                    >
+                      {signed(w.movementWorkingDays)} wd
+                    </span>
+                  )}
+                </div>
+                <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+                  {w.from.takenOn} → {w.to.takenOn}
+                  {w.finishBefore && w.finishAfter && (
+                    <>
+                      {" "}· finish {w.finishBefore.date} → {w.finishAfter.date} ({signed(w.movementCalendarDays)} calendar days)
+                    </>
+                  )}
+                </div>
+                {w.blocked ? (
+                  <div style={{ color: "var(--danger)", fontSize: 10, lineHeight: 1.5 }}>⚠ {w.blocked}</div>
+                ) : (
+                  <>
+                    {w.charges.length === 0 ? (
+                      <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+                        Nothing on the driving rows moved the finish in this window.
+                      </div>
+                    ) : (
+                      w.charges.map((c) => (
+                        <div
+                          key={c.rowIds.join(",")}
+                          data-window-charge
+                          style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 11 }}
+                        >
+                          <span style={{ color: c.days > 0 ? "var(--danger)" : "var(--text-dim)", fontSize: 10 }}>●</span>
+                          <span style={{ color: "var(--text)", wordBreak: "break-word" }}>
+                            {c.kind === "addedScope" ? `Added: ${c.names.join(", ")}` : c.names.join(", ")}
+                          </span>
+                          <span style={{ flex: 1 }} />
+                          <span style={{ color: c.days > 0 ? "var(--danger)" : "var(--text)" }}>{signed(c.days)} wd</span>
+                        </div>
+                      ))
+                    )}
+                    {w.unchargedDays !== 0 && (
+                      <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+                        {signed(w.unchargedDays)} wd not charged to a row: {w.finishBefore?.name} held the finish
+                        when the window opened.
+                      </div>
+                    )}
+                    {/* ⚠ The driving rows themselves, not only the charged ones — a
+                        window that charged nothing still had a path, and the reader
+                        checking the answer needs to see which. */}
+                    <div data-window-path style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5, marginTop: 2 }}>
+                      Driving at close: {w.drivingPath.map((p) => p.name).join(" → ")}
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+            {series.skipped.length > 0 && (
+              <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+                Left out: {series.skipped.map((s) => s.name).join(", ")} — partial baselines do not hold the
+                project's finish.
+              </div>
+            )}
+            <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+              ⚠ A negative charge is time recovered on that row, or float it had in hand when the window
+              opened. {series.caveat}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* ── §5.6's windows analysis ─────────────────────────────────── */}
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          WHAT MOVED BETWEEN TWO BASELINES
+        </div>
+        {sheet.baselines.length < 2 ? (
+          <Note>
+            Needs two baselines; this schedule has {sheet.baselines.length}. Comparing two
+            points in HISTORY{specRef("§5.6")} is not built, because the activity log
+            {specRef("§13.4")} records cell-level deltas, and rebuilding a past schedule
+            from a trimmed one would compare against a schedule that never existed.
+          </Note>
+        ) : (
+          <>
+            <select aria-label="From baseline" value={fromBaseline} onChange={(e) => setFromBaseline(e.target.value)} style={{ ...field, marginBottom: 4 }}>
+              <option value="">From baseline…</option>
+              {sheet.baselines.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+            <select aria-label="To baseline" value={toBaseline} onChange={(e) => setToBaseline(e.target.value)} style={{ ...field, marginBottom: 4 }}>
+              <option value="">To baseline…</option>
+              {sheet.baselines.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </>
+        )}
+
+        {windows && (
+          windows.blocked ? (
+            <div style={{ color: "var(--danger)", fontSize: 10, lineHeight: 1.5 }}>⚠ {windows.blocked}</div>
+          ) : (
+            <>
+              <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>
+                {windows.summary.slipped} slipped · {windows.summary.pulledEarlier} pulled earlier ·{" "}
+                {windows.unchangedCount} unchanged
+              </div>
+              {windows.moved.slice(0, 12).map((m) => (
+                <div key={m.rowId} style={{ display: "flex", gap: 6, alignItems: "baseline", marginBottom: 2 }}>
+                  {/* ⚠⚠ Critical is MARKED, because a ranked slip list otherwise
+                      reads as blame — and a row that slipped inside its float
+                      caused nothing. */}
+                  <span style={{ color: m.critical ? "var(--danger)" : "var(--text-dim)", fontSize: 10 }}>
+                    {m.critical ? "●" : "○"}
+                  </span>
+                  <span style={{ color: "var(--text)", wordBreak: "break-word" }}>{m.name}</span>
+                  <span style={{ flex: 1 }} />
+                  <span style={{ color: "var(--text)" }}>
+                    {m.finishDeltaDays > 0 ? `+${m.finishDeltaDays}d` : `${m.finishDeltaDays}d`}
+                  </span>
+                </div>
+              ))}
+              {(windows.addedRows.length > 0 || windows.removedRows.length > 0) && (
+                <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4 }}>
+                  Scope: {windows.addedRows.length} added, {windows.removedRows.length} removed
+                </div>
+              )}
+              {/* ⚠⚠ The caveat, where the slip list is — not in a source file. */}
+              <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+                ⚠ {windows.summary.caveat}
+              </div>
+            </>
+          )
+        )}
+      </div>
+
+      <Note>
+        Solving for a target date{specRef("§5.6")} is undecided, and the spec says it
+        probably should not exist — automatic compression produces schedules nobody
+        believes.
+      </Note>
+    </div>
+  );
+}
+
+const field: React.CSSProperties = {
+  width: "100%",
+  backgroundColor: "var(--bg-app)",
+  border: "1px solid var(--border)",
+  borderRadius: 3,
+  color: "var(--text)",
+  font: "inherit",
+  fontSize: 11,
+  padding: "3px 5px",
+};
+
+function Note({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ padding: "8px 12px", fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5 }}>
+      {children}
+    </div>
+  );
+}

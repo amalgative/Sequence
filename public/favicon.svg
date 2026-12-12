@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Amalgative Sequence">
+  <title>Amalgative Sequence</title>
+  <rect width="100" height="100" rx="22" fill="#000000"/>
+  <!-- ⚠⚠ THE S IS BUILT FROM REDLINE'S BOWL, which is what finally made it read.
+       Design decision, 2026-08-26: make the S like the upper part of the R.
+
+       Same vocabulary, not an approximation of it: centreline radius 10.25,
+       wall 12 (the system stem weight), so the offsets land on outer 16.25 and
+       inner 4.25 — EXACTLY the R's two radii. Two tangent semicircles, centres
+       (74,39.75) and (74,60.25), 20.5 apart = 2 x 10.25.
+
+       ⚠⚠ −18.47: THE S'S WIDEST POINT SITS ON THE A'S OUTER LEFT LEG, x 39.28.
+       Chosen from a four-up of rasterised positions, 2026-08-27. The
+       S's leftmost point is its upper bowl's outer arc at x 57.75, and the A's
+       outer left diagonal is at x 39.28 where the S is widest (y 39.75), so
+       39.28 − 57.75 = −18.47.
+
+       ⚠ This is the LEFTMOST position with a real landmark. Above the counter
+       the A's left leg has no inner edge — it is solid from the outer diagonal
+       across to the stem — so the only two anchors are the stem's left edge
+       (42, −15.75) and the leg's outer face (39.28, this one). −17 lands on
+       nothing and −20 emerges the far side of the diagonal.
+
+       Every BLOCKY S failed anywhere near here, because an S needs a lower-left
+       counter and the A's white stem — x 42..54, painted ON TOP, full cap
+       height — filled it, so the letter closed and read "AG"/"A6". A CURVED S
+       has no counter behind the stem: its identity is the two curves. That is
+       the mechanism _shape-notes.md records, and it predicted this before it
+       was drawn.
+
+       ⚠ The S's upper bowl now passes LEFT of the stem, so a green crescent
+       shows in the gap between the A's diagonal and its stem. That is the S
+       reading as BEHIND the A, and it extends the weave the bottom bar already
+       does rather than introducing a new idea. It is deliberate.
+
+       ⚠ The S's bowl is more swallowed here than at 42, which is the trade the
+       design took: the two letters interlock hardest and the mark reads as one unit.
+       Checked at 40px before shipping, not only large.
+
+       ⚠ FILLED OUTLINE, not a stroke. The prototype was stroked and the rest of
+       the set is filled; converting was checked rather than assumed — rasterised
+       at 880px against the stroked version, 89 differing pixels of 774,400, and
+       ZERO after a one-pixel erode. Anti-aliasing only.
+
+       ⚠ The outer translate is DERIVED, never copied: the S spans 57.75..94, so
+       at −18.47 the union with the A is 6..75.53, width 69.53, needing 15.235
+       clear each side → 9.235. Re-derive on any overlap change. -->
+  <g transform="translate(9.235,0)">
+    <g transform="translate(-18.47,0)">
+      <path d="M 88 23.5 L 74 23.5 A 16.25 16.25 0 0 0 74 56 A 4.25 4.25 0 0 1 74 64.5 L 60 64.5 L 60 76.5 L 74 76.5 A 16.25 16.25 0 0 0 74 44 A 4.25 4.25 0 0 1 74 35.5 L 88 35.5 Z" fill="#22C55E"/>
+    </g>
+    <!-- The reference A, unaltered — the same path as every -small variant and
+         as amalgative-redline.svg. Painted ON TOP, so it owns the shared stem. -->
+    <path d="M 6 76.5 L 54 23.5 L 54 76.5 L 42 76.5 L 42 54.6 L 22.2 76.5 Z" fill="#ffffff"/>
+    <!-- The S's bottom bar passes back OVER the A's stem, so the two letters
+         weave rather than one simply occluding the other — the intent the mark
+         has had since V1. ⚠ A RECTANGLE, not a re-drawn arc: it only has to
+         cover x 60..66 where the A's stem actually crosses, and a straight
+         region cannot disagree with the outline's curvature. -->
+    <g transform="translate(-18.47,0)"><path d="M 60 64.5 L 74 64.5 L 74 76.5 L 60 76.5 Z" fill="#22C55E"/></g>
+  </g>
+</svg>

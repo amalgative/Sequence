@@ -1,0 +1,100 @@
+{
+  "name": "parallel-branch-float",
+  "proves": "Total float on a parallel branch, and that only the longer path is critical. Worked by hand: A finishes Fri 6 Mar; B (10d) runs 9-20 Mar; C (2d) runs 9-10 Mar but is not needed until 23 Mar, so it carries 8 working days of float.",
+  "input": {
+    "tasks": [
+      {
+        "id": "A",
+        "durationDays": 5
+      },
+      {
+        "id": "B",
+        "durationDays": 10,
+        "predecessors": [
+          {
+            "from": "A",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      },
+      {
+        "id": "C",
+        "durationDays": 2,
+        "predecessors": [
+          {
+            "from": "A",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      },
+      {
+        "id": "D",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "B",
+            "type": "FS",
+            "lagDays": 0
+          },
+          {
+            "from": "C",
+            "type": "FS",
+            "lagDays": 0
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-23",
+    "rows": [
+      {
+        "id": "A",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "B",
+        "start": "2026-03-09",
+        "finish": "2026-03-20",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "C",
+        "start": "2026-03-09",
+        "finish": "2026-03-10",
+        "totalFloat": 8,
+        "freeFloat": 8,
+        "critical": false
+      },
+      {
+        "id": "D",
+        "start": "2026-03-23",
+        "finish": "2026-03-23",
+        "totalFloat": 0,
+        "critical": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "name": "lag-on-the-successors-calendar",
+  "proves": "A link's lag runs on the SUCCESSOR's calendar, in both passes. That is the rule spec 4.4 states. Erect works a 7-day calendar, Mon 2 to Wed 4 Mar; FS+2d is two of Inspect's Mon-Fri days, Thu 5 and Fri 6, so Inspect works Mon 9. Erect finishing any later pushes Inspect: float 0, critical. Read backwards on Erect's own calendar the lag was Sat 7 and Sun 8, and Erect showed 2 days of phantom float. The mirror case: Pour (Mon-Fri) is Mon 2 to Fri 6; FS+2d on Dry's 7-day calendar is Sat 7 and Sun 8, so Dry works Mon 9 and Pour has float 0, where reading the lag on Pour's Mon-Fri calendar showed -2. Found 2026-10-03 fixing the weekend-finish bug.",
+  "input": {
+    "tasks": [
+      {
+        "id": "Erect",
+        "durationDays": 3,
+        "calendarId": "cal_7"
+      },
+      {
+        "id": "Inspect",
+        "durationDays": 1,
+        "predecessors": [
+          {
+            "from": "Erect",
+            "type": "FS",
+            "lagDays": 2
+          }
+        ]
+      },
+      {
+        "id": "Pour",
+        "durationDays": 5
+      },
+      {
+        "id": "Dry",
+        "durationDays": 1,
+        "calendarId": "cal_7",
+        "predecessors": [
+          {
+            "from": "Pour",
+            "type": "FS",
+            "lagDays": 2
+          }
+        ]
+      }
+    ],
+    "calendars": [
+      {
+        "id": "cal_default",
+        "name": "Standard 5-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hoursPerDay": 8
+      },
+      {
+        "id": "cal_7",
+        "name": "7-day",
+        "workdays": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday",
+          "sunday"
+        ],
+        "hoursPerDay": 8
+      }
+    ],
+    "projectCalendarId": "cal_default",
+    "projectStart": "2026-03-02"
+  },
+  "expect": {
+    "projectFinish": "2026-03-09",
+    "rows": [
+      {
+        "id": "Erect",
+        "start": "2026-03-02",
+        "finish": "2026-03-04",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Inspect",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "totalFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Pour",
+        "start": "2026-03-02",
+        "finish": "2026-03-06",
+        "totalFloat": 0,
+        "freeFloat": 0,
+        "critical": true
+      },
+      {
+        "id": "Dry",
+        "start": "2026-03-09",
+        "finish": "2026-03-09",
+        "totalFloat": 0,
+        "critical": true
+      }
+    ]
+  }
+}

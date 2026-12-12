@@ -1,0 +1,5 @@
+{
+  "maxBytes": 26214400,
+  "allowStrings": {},
+  "_comment": "allowStrings is EMPTY as of 2026-08-18. It held two menu labels that named the vendors of the Schedule XML and XER formats, both justified as labels a scheduler would search for. The labels are gone — XER was ruled out entirely and the XML importer is labelled by its format — so both exemptions covered nothing. An exemption that covers nothing is a hole the next mention lands in silently; bundle-audit now fails on one. Still empty on 2026-08-19, checked against the UNION mark list rather than this repo's old twelve — PLAN.md section 7 O-h, settled in Draft that day. Worth noting about the two entries above: the Schedule XML one named a mark this repo's own trademarks list did not then carry, so it could never have fired here in the first place. Three rules apply to any future entry — it must COVER the mark it silences rather than merely sit within 60 characters of it, it must still match something in the bundle, and it must itself contain a term from the trademarks list. Source text and the published documents are scanned too, by tools/trademarkSource.mjs (2026-10-10), against the same list."
+}

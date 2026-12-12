@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { useSheetStore } from "../store/sheetStore";
+import { isTopModalNow, useModalFocus } from "../common/modalFocus";
+
+/**
+ * Closing a window with unsaved changes — **Save**, **Don't save**, **Cancel**.
+ *
+ * ## ⛔⛔ THE TWO-WAY QUESTION WAS THE DEFECT, NOT A SIMPLIFICATION
+ *
+ * This used to be `ask("Close without saving?")` — yes or no. Decided 2026-09-15: answering yes
+ * brings up the save dialog. A two-way prompt offers **no way to keep the work**: the
+ * person who wants to save has to cancel, find Save themselves, and close again, and the one who
+ * misreads it loses their schedule. Tauri's `ask()` cannot express three answers, which is why this
+ * is the app's own dialog rather than the platform's.
+ *
+ * ## ⚠⚠ "SAVED" IS `dirty`, NOT A RETURN VALUE
+ *
+ * `save()` resolves whether or not anything was written: a cancelled Save-As is **not an error**
+ * and deliberately leaves `dirty` true (`sheetStore`: *"telling someone their work is saved when
+ * they cancelled is the worst possible lie for a file to tell"*). So this asks the store afterwards
+ * instead of trusting the call to have worked. That one check covers three different endings —
+ * saved, cancelled at the file dialog, and failed to write — without this file having to tell them
+ * apart, and it is the difference between closing on a cancelled save and not.
+ *
+ * ⚠ A schedule with no path routes through Save-As inside `save()`, so **Save** reaches the file
+ * dialog by itself. There is no second path here that could disagree with the File menu's.
+ */
+export function UnsavedCloseDialog({ onDiscard, onStay }: { onDiscard: () => void; onStay: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+
+  /*
+   * ⚠ CAPTURE phase, the same hazard the update panel records: a bubble-phase listener never saw a
+   * real Escape here, because something earlier in the order consumes key events. ⚠ Escape means
+   * CANCEL — the safe answer. A dialog about losing work must never treat the dismiss key as
+   * consent to lose it.
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // ⚠ Only while it is the modal on top — `isTopModalNow`; else the key is left for the one that is.
+      if (!isTopModalNow(frameRef.current)) return;
+      if (e.key === "Escape" && !busy) onStay();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy, onStay]);
+
+  // ⚠ Focus lands on Save, not on the destructive button. The Enter-presser keeps their work.
+  // ⚠ Kept in by Tab and given back on close — `modalFocus.ts`. Declared first so it remembers the
+  // opener before the line below moves focus.
+  const frameRef = useRef<HTMLDivElement>(null);
+  useModalFocus(frameRef, { initial: saveRef });
+  useEffect(() => saveRef.current?.focus(), []);
+
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await useSheetStore.getState().save();
+      const { dirty, ioError } = useSheetStore.getState();
+      if (!dirty) {
+        onDiscard();
+        return;
+      }
+      /*
+       * ⚠⚠ STILL DIRTY, SO STILL OPEN. Two ways to arrive here and they read differently: a write
+       * that FAILED has an `ioError` worth showing, and a CANCELLED Save-As has none — that person
+       * pressed Cancel a moment ago and does not need to be told what they just did.
+       */
+      setError(ioError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const name = useSheetStore.getState().path?.split(/[\\/]/).pop();
+  /*
+   * ## ⛔⛔ AN OPEN EDITOR IS WORK A SAVE WILL NOT WRITE, AND SAYING SO IS THE WHOLE POINT
+   *
+   * `pendingEdit` means a cell is being typed into and nothing has committed it. The guard now sees
+   * it — that is why this dialog is on screen at all — but **`save()` still writes only the
+   * document**, so pressing Save here keeps the sheet and drops the half-typed cell.
+   *
+   * ⚠⚠ The honest move is to TELL them rather than to guess. Committing the draft on their behalf
+   * writes a value they never confirmed — in a schedule that is a date or a duration somebody was
+   * mid-thought about — and discarding it silently is the loss this whole guard exists to stop.
+   * ▶ So it names the situation and the one action that keeps it: Cancel, then Enter.
+   */
+  const pendingEdit = useSheetStore((s) => s.pendingEdit);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onStay()}>
+      <div ref={frameRef} className="modal" role="dialog" aria-modal="true" aria-label="Unsaved changes" data-unsaved-close>
+        <div className="modal-head">
+          <strong>Unsaved changes</strong>
+        </div>
+        <div className="modal-body">
+          {/* ⚠ Name the FILE when there is one. "This schedule" is ambiguous the moment somebody has
+              two windows open, and this is the message where being sure matters most. */}
+          {/* ⚠ A sheet that is clean apart from an open editor must not be told it "has changes you
+              have not saved" — it has none; it has a cell somebody is typing into. The dialog is
+              open for a real reason either way, and the reason has to be the true one. */}
+          <p style={{ margin: 0 }}>
+            {useSheetStore.getState().dirty
+              ? name
+                ? `“${name}” has changes you have not saved.`
+                : "This schedule has changes you have not saved."
+              : "A cell is still being edited."}
+          </p>
+          {pendingEdit && (
+            <p style={{ margin: "8px 0 0" }}>
+              A cell is still being edited. <strong>Saving will not include it</strong> — press
+              Cancel, then Enter, to keep what you have typed.
+            </p>
+          )}
+          {error && (
+            <p style={{ margin: "8px 0 0", color: "var(--danger)" }}>
+              It could not be saved: {error}
+            </p>
+          )}
+        </div>
+        {/* ⚠ nowrap: Draft saw "Install and restart" break inside its button, and these are longer. */}
+        <div className="modal-foot" style={{ whiteSpace: "nowrap" }}>
+          <span className="hint" style={{ whiteSpace: "normal" }}>
+            Nothing is discarded unless you say so.
+          </span>
+          <span className="spacer" style={{ flex: 1 }} />
+          <button className="tool" onClick={onStay} disabled={busy}>
+            Cancel
+          </button>
+          {/*
+            ⚠⚠ `tool`, the RECEDING class — never the accent. This is the one button in the product
+            that throws work away, and the update panel's own note records what happens when the two
+            look alike: a footer that reads as two equal choices when one of them is destructive.
+          */}
+          <button className="tool" onClick={onDiscard} disabled={busy}>
+            Don&apos;t save
+          </button>
+          <button ref={saveRef} className="btn" onClick={() => void save()} disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

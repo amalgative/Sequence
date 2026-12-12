@@ -1,0 +1,37 @@
+{
+  // Typechecks the TEST files, which `tsconfig.json` excludes.
+  //
+  // ⚠ It did not exist until 2026-07-31, and `tsconfig.json`'s comment had been
+  // deferring to it by name the whole time — so `src/**/*.test.ts` was typechecked by
+  // NOTHING. `npm test` ran `tsc --noEmit` against the app config, which excludes
+  // exactly these files, then ran them under `tsx`, which strips types rather than
+  // checking them. A fixture with a wrong field name passed every gate on 2026-07-31.
+  //
+  // ⚠⚠ **`exclude` MUST be reset, and this is the whole trick.** `extends` inherits
+  // `exclude` from the base, and setting `include` here does not override it — so a
+  // config that merely said `"include": ["src"]` would inherit
+  // `"exclude": ["src/**/*.test.ts"]` and check everything EXCEPT the files it exists
+  // for. It would pass, look right, and change nothing.
+  //
+  // ⚠ It covers ALL of `src`, not just the tests — so this is a strict superset of
+  // `npm run typecheck` and there is no way to be green here and red there. That is
+  // deliberately unlike the editor's `tsconfig.test.json`, which sees only test files
+  // and their imports; `../CLAUDE.md` warns that that one is NOT a full typecheck and
+  // most of `src/ui` goes unchecked under it. Sequence has no reason to inherit the
+  // trap.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // ⚠ **ES2022 because these run under NODE, not in the browser.** The app config
+    // says ES2020 because that is the build target, and tests legitimately use
+    // `Array.prototype.at` and friends — which node has and the ES2020 lib does not.
+    // Reporting those as errors would be the config lying about the runtime.
+    //
+    // ⚠ **This does NOT weaken the app's floor.** `npm run typecheck` still checks
+    // `src/` against ES2020 with the tests excluded, and it is in the same gate — so
+    // app code reaching for an ES2022 method is still caught there. Both commands
+    // have to be run, and `package.json`'s `test` script runs this one.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src", "tools/gateLiveness.test.ts"],
+  "exclude": []
+}

@@ -1,0 +1,169 @@
+# Build the Linux bundles — AppImage, .deb and .rpm — sign them, and on a release tag
+# publish them to that tag's GitHub Release with the Linux update feed.
+#
+# ## Two jobs, so the write token never meets the build
+#
+# `build` runs `npm ci` and the Rust build — other people's code — with a READ-ONLY token and
+# the signing key. `publish` runs only this repository's own `tools/publish.mjs`, with
+# `contents: write`, on the artefacts `build` uploaded, and only after `tools/ciChecks.mjs`
+# has seen the GATE pass on this exact commit. It never runs for a dispatch with `ref` set
+# (a build of a branch or SHA is a test build, not a release).
+#
+# ⚠ Like the Windows build, the bundle upload runs on `always()` — the bundles are written
+# BEFORE signing, so an unsigned run still produces something testable.
+# ⛔ But an unsigned run must stay RED: a `.sig` is what the updater verifies, and `publish.mjs`
+# refuses an update target without one.
+#
+# ⛔ Secrets read: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD — never on a
+# pull request.
+
+name: linux bundles
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or SHA to build without publishing (default: the ref this run is on; a tag publishes)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build AppImage, deb, rpm
+    if: github.repository == 'amalgative/Sequence' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-linux-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-linux-${{ runner.os }}-
+
+      # ⚠ `libwebkit2gtk-4.1-dev` and `libjavascriptcoregtk-4.1-dev` are the Tauri 2 names.
+      # ⚠ ubuntu-22.04 is pinned rather than `latest` so the AppImage glibc floor stays compatible
+      # with older distributions.
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
+            build-essential patchelf file desktop-file-utils rpm
+
+      - run: npm ci
+
+      # ⛔⛔ AN UNSET SECRET IS NOT AN ABSENT ENV VAR. `${{ secrets.X }}` for a secret that
+      # does not exist expands to the EMPTY STRING, and Tauri reads an empty key as a MALFORMED
+      # one. Unsetting restores the honest message.
+      - name: Build the Linux bundles
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
+                 "The bundles are still built and uploaded; only the updater signature is missing."
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          elif [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+            unset TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          # `npm run tauri build` runs `tools/tauri.mjs`, which sets NO_STRIP=1 on Linux and runs
+          # `tools/appimage-licences.mjs --appimage` to pack system-library licences and re-sign.
+          npm run tauri build -- --bundles appimage,deb,rpm
+
+      - name: What was produced
+        if: always()
+        run: |
+          find src-tauri/target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.sig' \) \
+            -printf '  %10s  %p\n' | sort -k2 || true
+          if ! ls src-tauri/target/release/bundle/appimage/*.AppImage >/dev/null 2>&1; then
+            echo "::error::no AppImage was produced — this is not a signing failure, the build did not get that far"
+            exit 1
+          elif ! ls src-tauri/target/release/bundle/appimage/*.AppImage.sig >/dev/null 2>&1; then
+            echo "::error::no .sig beside the AppImage — the updater cannot install an unsigned build"
+            exit 1
+          fi
+
+      - name: Upload the bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amalgative-sequence-linux
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+
+      # ⚠ The build's own `src/version.ts` (regenerated by the build): `publish.mjs` reads the
+      # `builtOn` the artefacts carry from it, not today's date.
+      - name: Upload what the publish reads
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish-inputs-linux
+          if-no-files-found: error
+          path: src/version.ts
+
+  publish:
+    name: publish to the GitHub Release
+    needs: build
+    if: github.repository == 'amalgative/Sequence' && github.ref_type == 'tag' && !inputs.ref
+    runs-on: ubuntu-latest
+    # ⚠ The ONLY job with a write token: it uploads release assets (`contents: write`) and
+    # reads the gate's runs (`actions: read`). It installs nothing.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: The gate passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ciChecks.mjs gate-passed "$GITHUB_SHA"
+
+      # ⚠ AFTER the checkout: `publish.mjs` refuses an artefact older than version.json.
+      - uses: actions/download-artifact@v4
+        with:
+          name: amalgative-sequence-linux
+          path: src-tauri/target/release/bundle
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: publish-inputs-linux
+          path: src
+
+      - run: node tools/publish.mjs --dry-run
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/publish.mjs

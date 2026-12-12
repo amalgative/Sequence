@@ -1,0 +1,357 @@
+/* Styling for the portable file chooser (`FileChooser.tsx`).
+ *
+ * ⚠⚠ CO-LOCATED WITH THE COMPONENT ON PURPOSE, and this is a CORRECTION to the
+ * porting instructions rather than a copy of them. Draft keeps these rules in
+ * its `theme/tokens.css`, and `FileDialog.tsx` lists what a porting app must
+ * supply as three things — an fs adapter, a prefs object, and ten CSS TOKENS.
+ * ⚠ The 44 rules below are a FOURTH requirement that list does not mention, and
+ * without them the chooser renders as unstyled markup: name and date columns
+ * collapse into each other, the places row runs together. ✅ Observed exactly
+ * that on Manage's desktop build on 2026-08-13, with all ten tokens present.
+ *
+ * ⚠ Kept in `common/` so the folder is self-contained: copying `common/` now
+ * carries its own appearance. ⚠ It is imported by MANAGE'S ADAPTER, not by
+ * `FileChooser.tsx`, so that file stays byte-identical to the copy it tracks and
+ * the two can still be diffed.
+ *
+ * ⚠⚠ **It tracks Redline's copy as of 2026-08-13, not Draft's** —
+ * decided because Editor's chooser was the more mature version of Draft's. The
+ * footer block at the bottom of this file came with it. Both upstreams keep
+ * their chooser rules in `theme/tokens.css`; only here are they a file of their
+ * own, which is why the count above is Draft's original 44 and the file is
+ * longer than that now.
+ *
+ * ⚠ Every colour is a theme token, so the chooser follows the theme the way the
+ * rest of the app does and there is nothing to keep in step by hand.
+ */
+
+.filedlg {
+  /* ⚠ Positioned so the overwrite question can be an overlay INSIDE the dialog.
+     `.modal` is static, so without this the overlay would size itself against
+     the viewport and cover the whole app. */
+  position: relative;
+  width: min(900px, 92vw);
+  height: min(620px, 86vh);
+  display: flex;
+  flex-direction: column;
+}
+
+.filedlg-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.filedlg-crumb {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font: inherit;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.filedlg-crumb:hover { color: var(--text); background: var(--bg-elev); }
+.filedlg-crumb:last-child { color: var(--text); font-weight: 600; }
+
+.filedlg-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The host's preview of the selected file — Draft puts a version tree here.
+   ⚠ A fixed width and its OWN scroll: the file list must not reflow as the
+   selection moves between a drawing with ten versions and one with none.
+   ⚠⚠ **264, not 210, because the graph is drawn INSIDE this width.** A version
+   tree spends a lane-width per branch before the first letter of a name, so at
+   210 a drawing with six branches left ~85px for the names and every one of
+   them ellipsised — two branches' marks both read "option …". Found by driving
+   the chooser; the History panel showed the same graph in full, which is why
+   nothing failed. */
+.filedlg-preview {
+  width: 264px;
+  flex: 0 0 auto;
+  border-left: 1px solid var(--border);
+  overflow: auto;
+  padding: 8px 10px;
+}
+
+.filedlg-places {
+  width: 160px;
+  flex: 0 0 auto;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.filedlg-place {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.filedlg-place:hover { background: var(--bg-elev); }
+.filedlg-place.is-current { background: var(--bg-elev); color: var(--accent); }
+
+.filedlg-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.filedlg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  cursor: default;
+  user-select: none;
+}
+.filedlg-row:hover { background: var(--bg-elev); }
+/* ⚠ The selected row uses the accent as a FILL with auto-contrasting text, the
+   same pairing every other selected surface here uses — a border alone is easy
+   to lose against a long list. */
+.filedlg-row.is-selected { background: var(--accent); color: var(--accent-fg); }
+.filedlg-row.is-dir .filedlg-name { font-weight: 600; }
+
+.filedlg-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filedlg-size { flex: 0 0 auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.filedlg-row.is-selected .filedlg-size { color: var(--accent-fg); opacity: 0.8; }
+
+.filedlg-empty, .filedlg-error { padding: 12px; color: var(--text-dim); }
+.filedlg-error { color: var(--danger); }
+
+.filedlg-foot { display: flex; align-items: center; gap: 8px; }
+.filedlg-nameinput { flex: 1 1 auto; min-width: 200px; }
+.filedlg-filter { color: var(--text-dim); }
+.filedlg-hidden { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
+
+/* ⚠ An overlay rather than a second modal: it is a question ABOUT this dialog,
+   and a stacked backdrop would let a click land on the chooser behind it. */
+.filedlg-confirm {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+.filedlg-confirm-actions { display: flex; gap: 8px; }
+
+/* ⚠ A DESTRUCTIVE button, distinct from the primary one. "Replace" and "Keep
+   it" were both accent-filled and indistinguishable, which on a confirm about
+   overwriting a drawing is the one place that must not be a coin-toss. */
+.btn.btn-danger {
+  background: var(--danger);
+  color: var(--accent-fg);
+  border-color: var(--danger);
+}
+.btn.btn-danger:hover { filter: brightness(1.1); }
+
+/* The file chooser's added surfaces. */
+.filedlg-path {
+  flex: 1 1 220px;
+  min-width: 140px;
+  font: inherit;
+}
+.filedlg-when {
+  flex: 0 0 auto;
+  width: 92px;
+  text-align: right;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.filedlg-row.is-selected .filedlg-when { color: var(--accent-fg); opacity: 0.8; }
+.filedlg-format { min-width: 200px; }
+.filedlg-place-head {
+  display: block;
+  padding: 8px 12px 2px;
+  color: var(--text-dim);
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.filedlg-recent { color: var(--text-dim); font-size: 0.95em; }
+.filedlg-recent:hover { color: var(--text); }
+
+/* Favourites: the folder button and its unpin, on one row. */
+.filedlg-fav-row { display: flex; align-items: center; }
+.filedlg-fav-row .filedlg-place { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filedlg-unpin {
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0 8px;
+  /* ⚠ Only on hover of the ROW, so a sidebar of favourites is not a column of
+     delete buttons — the common act is going there, not un-pinning. */
+  opacity: 0;
+}
+.filedlg-fav-row:hover .filedlg-unpin { opacity: 1; }
+.filedlg-unpin:hover { color: var(--danger); }
+
+/* The delete confirmation's warning line — said plainly, because there is no
+   trash and no undo for anything on disk. */
+.filedlg-warn { color: var(--danger); }
+
+/**
+ * ⚠⚠ **The name field must not GROW inside a confirm overlay.**
+ * `.filedlg-nameinput` carries `flex: 1 1 auto` so it fills the footer, which is
+ * a ROW. The overlays are flex COLUMNS, so the same rule made it grow downward —
+ * Rename opened with a 470px-tall text box, and New folder and New file had the
+ * identical fault. Found by driving; nothing about it is visible in the markup,
+ * because the property is right and only its axis is wrong.
+ */
+.filedlg-confirm .filedlg-nameinput {
+  flex: 0 0 auto;
+  width: min(360px, 80%);
+}
+
+/* A confirmation's supporting line when it is reassurance rather than a warning
+   — trash is recoverable, and colouring it like danger would overstate it. */
+.filedlg-note { color: var(--text-dim); }
+
+/* --- New Drawing: a FORM, not a chooser ---------------------------------- */
+.newfile { width: min(680px, 92vw); }
+.newfile-body { display: flex; flex-direction: column; gap: 18px; }
+.newfile-group { display: flex; flex-direction: column; gap: 8px; }
+.newfile-head {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+}
+.newfile-label { display: block; }
+.newfile-template { display: inline-flex; align-items: center; gap: 6px; }
+.newfile-value { color: var(--text-dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.newfile-foot { display: flex; align-items: center; gap: 8px; }
+/* ⚠ The summary and the refusal occupy the SAME line: a drafter reading "what
+   will happen" and a drafter reading "why it will not" are looking in one
+   place, and a message that appears somewhere new is a message that is missed. */
+.newfile-summary { color: var(--text-dim); }
+.newfile-problem { color: var(--danger); }
+
+/* What the host has to say about the selected file — Draft puts §18's branch
+   and latest version here. Dim, because it is context rather than an action.
+ *
+ * ⚠⚠ **THIS RULE'S BODY AND ITS CLOSING BRACE WERE MISSING**, and the file ended
+ * on the open brace above. Under CSS NESTING that is not a parse error — it is a
+ * valid open block — so every rule bundled AFTER this file became a descendant
+ * of `.filedlg-detail`. In the production bundle that was **989 selectors**: 554
+ * of the app's own (`.modal-backdrop`, `.modal`, `.context-menu`, `.btn`, `body`,
+ * `*`) and 435 of dockview's theme.
+ *
+ * ⚠ It presented as *"the chooser's modal is misplaced on the desktop build and
+ * correct on web"*, and the engine was never the variable: `npm run dev` serves
+ * each imported stylesheet as its OWN `<style>`, so the open block can only
+ * swallow the rest of this file, while `vite build` CONCATENATES, so it swallows
+ * everything after it. Chromium against the built bundle fails identically.
+ * ⚠ Measured in WebKitGTK before the fix: `.modal-backdrop` computed
+ * `position: static`, and its rule was in no stylesheet at all.
+ *
+ * ⚠ A missing `}` used to be self-punishing — the parser dropped the next rule
+ * and you saw it immediately. Nesting made it silent and made its blast radius
+ * everything downstream. `theme/cssBalance.test.ts` now balances every `.css`
+ * under `src/`, and says why there rather than here. */
+.filedlg-detail {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+/* ── Editor's footer layout ──────────────────────────────────────────────────
+ *
+ * ⚠⚠ **Taken from Editor on 2026-08-13 with the chooser itself**,
+ * on the owner's instruction that Editor's is the more mature version.
+ * ⚠ **That repo is Redline NOW, and the old name above is
+ * deliberate**: "taken from X on <date>" is a RECORD of where this came from,
+ * while "tracks X" further up is a LIVE pointer and says Redline.
+ * Same file, two names, on purpose — do not "fix" one to match the other.
+ * Redline keeps these in its `theme/tokens.css`; they live here for the reason the
+ * header gives — copying `common/` carries its own appearance.
+ *
+ * ⚠ Editor's `chooserDrift.test.ts` records this layout as the OWNER'S TASTE
+ * rather than a fix: the footer stacks (name bar, then format, then buttons)
+ * where Draft's original packed all three into one strip. It is here because
+ * the whole component came here, not because Draft's was wrong.
+ *
+ * ⚠ **Order is the cascade.** Several selectors below are restated — Editor's
+ * own file restates them, later rules correcting earlier ones — so these are
+ * kept in Editor's sequence rather than merged. Merging them by hand would be a
+ * second opinion about which correction won.
+ *
+ * ⚠ **`.filedlg-thumb*` and `.filedlg-zoom` are deliberately NOT here.** They
+ * style `ChooserThumbnail`, which Sequence does not render: `FileDialog.tsx`
+ * omits the `preview` node because "inventing one to fill a slot would be
+ * building a feature because a prop exists". Rules for markup nothing emits are
+ * the same claim in CSS. */
+.filedlg-foot { flex-direction: row; align-items: stretch; gap: 8px; }
+.filedlg-foot-fields { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.filedlg-foot-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.filedlg-foot-row .filedlg-nameinput { flex: 1 1 auto; min-width: 0; }
+.filedlg-foot-row .filedlg-format { flex: 1 1 auto; width: 100%; min-width: 0; }
+.filedlg-foot-actions { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; justify-content: flex-start; }
+.filedlg-foot-actions .btn { flex: 0 0 auto; min-width: 120px; }
+/* The address is the whole bar now that the read-only crumbs are gone. */
+.filedlg-crumbs .filedlg-path { flex: 1 1 auto; min-width: 0; }
+
+/* ⚠ One control HEIGHT across the chooser, so a button sits on the same line as
+   the field it acts on. The buttons were the app's default size — fine in a
+   toolbar, oversized beside a text input — and the mismatch read as two
+   different dialogs stitched together. Set on the shared height rather than per
+   button, so a control added later inherits it instead of drifting. */
+.filedlg-crumbs .btn,
+.filedlg-foot .btn,
+.filedlg-nameinput,
+.filedlg-path,
+.filedlg-format > * {
+  min-height: 28px;
+  height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 26px;
+}
+.filedlg-crumbs .btn, .filedlg-foot .btn { padding-left: 10px; padding-right: 10px; }
+.filedlg-foot-actions .btn { min-width: 96px; }
+/* Square corners on the chooser's fields — the app's own edge. */
+.filedlg-nameinput, .filedlg-path, .filedlg-format > * { border-radius: 0; }
+/* No drop shadow on the chooser's fields. */
+.filedlg-nameinput, .filedlg-path, .filedlg-format > * { box-shadow: none; }
+/* ⚠ The action column's rows line up with the FIELD rows beside them: Open with
+   the name bar, Cancel with the format row. Same 28px height and same 8px gap,
+   so the two columns read as one grid rather than two lists that happen to be
+   adjacent. */
+.filedlg-foot-actions .btn { height: 28px; line-height: 26px; padding: 0 10px; }
+
+/* ── Chooser control geometry ────────────────────────────────────────────────
+   ⚠ One 28px row EVERYWHERE, set on the rows rather than per control, so the
+   two footer columns line up structurally instead of by coincidence: Open with
+   the name bar, Cancel with the format row. They were ~7px out because each
+   column sized itself from its own contents. */
+.filedlg-foot-fields > *,
+.filedlg-foot-actions > * { height: 28px; flex: 0 0 28px; }
+.filedlg-foot-fields, .filedlg-foot-actions { align-items: stretch; }
+
+/* Square, identical navigation buttons. */
+.filedlg-crumbs .btn { width: 28px; min-width: 28px; padding: 0; text-align: center; }
+/* …except the two that carry words. */
+.filedlg-crumbs .btn.filedlg-wide { width: auto; min-width: 0; padding: 0 10px; }
