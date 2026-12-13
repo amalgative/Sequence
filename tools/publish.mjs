@@ -2,8 +2,8 @@
 /**
  * Publish a built release to GitHub Releases, and write the update feeds.
  *
- *   github.com/amalgative/Sequence/releases/download/v<canonical>/<artifact>            immutable
- *   github.com/amalgative/Sequence/releases/download/feed-<channel>/<target>-<arch>.json   rewritten
+ *   github.com/amalgative/Sequence/releases/download/v<canonical>/<artifact>               immutable
+ *   github.com/amalgative/Sequence/releases/download/updates-<channel>/<target>-<arch>.json   rewritten
  *
  * ⚠⚠ **MOVED TO GITHUB RELEASES (matching Draft's layout).** Previously this targeted
  * dl.amalgative.com (DreamHost web hosting over SSH, and before that DreamObjects). The

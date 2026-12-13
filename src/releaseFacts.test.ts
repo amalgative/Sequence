@@ -456,7 +456,7 @@ test("⛔⛔ THE COMPILED-IN UPDATER ENDPOINT IS REGENERATED FROM version.json's
     assert.equal(r.status, 0, `version-sync refused the ${channel} channel: ${r.out}`);
     assert.equal(
       r.conf.plugins.updater.endpoints[0],
-      `https://github.com/amalgative/Sequence/releases/download/feed-${channel}/{{target}}-{{arch}}.json`,
+      `https://github.com/amalgative/Sequence/releases/download/updates-${channel}/{{target}}-{{arch}}.json`,
       `a ${channel} build must poll the ${channel} feed`,
     );
   }
@@ -467,10 +467,10 @@ test("⛔⛔ THE COMPILED-IN UPDATER ENDPOINT IS REGENERATED FROM version.json's
    * would silently repair the endpoints `updaterConfig.test.ts` exists to refuse — a hardcoded
    * target, another product's path — and the gate would go green on a build nothing can update.
    */
-  const hardcoded = drive2("https://github.com/amalgative/Sequence/releases/download/feed-beta/linux-x86_64.json");
+  const hardcoded = drive2("https://github.com/amalgative/Sequence/releases/download/updates-beta/linux-x86_64.json");
   assert.equal(
     hardcoded.conf.plugins.updater.endpoints[0],
-    "https://github.com/amalgative/Sequence/releases/download/feed-beta/linux-x86_64.json",
+    "https://github.com/amalgative/Sequence/releases/download/updates-beta/linux-x86_64.json",
     "an endpoint that is not in the expected shape is left exactly as written, for the guard to refuse",
   );
 });

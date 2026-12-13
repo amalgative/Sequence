@@ -22,7 +22,7 @@
  * These are pure functions so the test runner can be the thing that catches it.
  *
  * ⚠ Sequence moved its update feeds to GitHub Releases on `github.com/amalgative/Sequence`
- * (`feed-<channel>/<target>-<arch>.json`), matching Draft's `releaseLayout.mjs`.
+ * (`updates-<channel>/<target>-<arch>.json`), matching Draft's `releaseLayout.mjs`.
  */
 import { PUBLIC_REPOSITORY, assetUrl, feedTag } from "./releaseLayout.mjs";
 
@@ -89,7 +89,7 @@ export function updaterProblems(conf, expect) {
       problems.push(`endpoint does not name this channel (${expectedFeed}): ${e}`);
     }
     /**
-     * ⚠⚠ `publish.mjs` writes the feed at `releases/download/feed-<channel>/<target>.json`
+     * ⚠⚠ `publish.mjs` writes the feed at `releases/download/updates-<channel>/<target>.json`
      * where `target` is one of ITS OWN table's names. Tauri expands `{{target}}-{{arch}}` to the
      * same strings — `linux-x86_64`, `windows-x86_64`, `darwin-aarch64`. If the two ever disagree
      * the updater fetches a URL nobody writes and reports "up to date" forever.

@@ -12,15 +12,15 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /**
  * THE UPDATER CONFIGURATION — GUARDED AGAINST WRONG KEYS AND STALE ENDPOINTS.
  *
- * Since moving releases to GitHub Releases (`feed-<channel>/<target>-<arch>.json`),
- * `tauri.conf.json` polls `https://github.com/amalgative/Sequence/releases/download/feed-<channel>/{{target}}-{{arch}}.json`.
+ * Since moving releases to GitHub Releases (`updates-<channel>/<target>-<arch>.json`),
+ * `tauri.conf.json` polls `https://github.com/amalgative/Sequence/releases/download/updates-<channel>/{{target}}-{{arch}}.json`.
  */
 
 const PRODUCT = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).name.replace(/^amalgative-/, "");
 const CHANNEL = JSON.parse(readFileSync(join(REPO, "version.json"), "utf8")).channel;
 const OTHER_CHANNEL = CHANNEL === "release" ? "beta" : "release";
 const EXPECT = { product: PRODUCT, channel: CHANNEL, targets: ["linux-x86_64", "windows-x86_64", "darwin-aarch64"] };
-const GOOD_ENDPOINT = `https://github.com/amalgative/Sequence/releases/download/feed-${CHANNEL}/{{target}}-{{arch}}.json`;
+const GOOD_ENDPOINT = `https://github.com/amalgative/Sequence/releases/download/updates-${CHANNEL}/{{target}}-{{arch}}.json`;
 const conf = (updater: unknown, artifacts = false) => ({
   plugins: updater === undefined ? {} : { updater },
   bundle: { createUpdaterArtifacts: artifacts },
@@ -34,7 +34,7 @@ test("⛔⛔ THE REAL FILE: Sequence's updater config is clean, and points at Gi
   const updater = real.plugins?.updater;
   assert.ok(updater, "control: there IS an updater block now, so the above is not the empty case");
   assert.ok(updater.pubkey && updater.pubkey.length > 100, "and it carries a real key, not a placeholder");
-  assert.match(updater.endpoints[0], new RegExp(`github\\.com/amalgative/Sequence/releases/download/feed-${CHANNEL}/`));
+  assert.match(updater.endpoints[0], new RegExp(`github\\.com/amalgative/Sequence/releases/download/updates-${CHANNEL}/`));
   assert.equal(real.bundle?.createUpdaterArtifacts, true, "the release workflows require a .sig beside every installer");
   assert.ok(updater.pubkey && !Object.values(FOREIGN_PUBKEYS).includes(updater.pubkey), "signed with OUR key, never a sibling's");
 });
@@ -74,31 +74,31 @@ test("⛔⛔ signed artefacts demanded with nothing to sign them is refused, in 
 
 test("⛔⛔ an endpoint that publish.mjs does not write is refused — the silent 'up to date' forever", () => {
   const wrongProduct = updaterProblems(
-    conf({ ...ok, endpoints: ["https://github.com/amalgative/Draft/releases/download/feed-beta/{{target}}-{{arch}}.json"] }),
+    conf({ ...ok, endpoints: ["https://github.com/amalgative/Draft/releases/download/updates-beta/{{target}}-{{arch}}.json"] }),
     EXPECT,
   );
   assert.match(wrongProduct.join(), /does not name this product/, "another product's path must be caught");
 
   const wrongChannel = updaterProblems(
-    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/feed-${OTHER_CHANNEL}/{{target}}-{{arch}}.json`] }),
+    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/updates-${OTHER_CHANNEL}/{{target}}-{{arch}}.json`] }),
     EXPECT,
   );
   assert.match(wrongChannel.join(), /does not name this channel/);
 
   const hardcoded = updaterProblems(
-    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/feed-${CHANNEL}/linux-x86_64.json`] }),
+    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/updates-${CHANNEL}/linux-x86_64.json`] }),
     EXPECT,
   );
   assert.match(hardcoded.join(), /\{\{target\}\}-\{\{arch\}\}/);
 
   const wrongSuffix = updaterProblems(
-    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/feed-${CHANNEL}/{{target}}-{{arch}}.manifest`] }),
+    conf({ ...ok, endpoints: [`https://github.com/amalgative/Sequence/releases/download/updates-${CHANNEL}/{{target}}-{{arch}}.manifest`] }),
     EXPECT,
   );
   assert.match(wrongSuffix.join(), /publish\.mjs does not write/);
 
   const httpUrl = updaterProblems(
-    conf({ ...ok, endpoints: [`http://github.com/amalgative/Sequence/releases/download/feed-${CHANNEL}/{{target}}-{{arch}}.json`] }),
+    conf({ ...ok, endpoints: [`http://github.com/amalgative/Sequence/releases/download/updates-${CHANNEL}/{{target}}-{{arch}}.json`] }),
     EXPECT,
   );
   assert.match(httpUrl.join(), /https:\/\//);

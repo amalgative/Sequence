@@ -21,7 +21,7 @@ const NUM = V.version as string;
 const CANON = V.channel === "release" ? NUM : `${NUM}-${V.channel}`;
 const TAG = `v${CANON}`;
 const FEEDS: string[] = feedsFor(V.channel);
-const FEED_TAGS = FEEDS.map((f) => `feed-${f}`);
+const FEED_TAGS = FEEDS.map((f) => `updates-${f}`);
 
 const LINUX: Record<string, string> = {
   [`appimage/${P}_${NUM}_amd64.AppImage`]: "appimage",

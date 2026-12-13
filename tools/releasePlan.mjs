@@ -315,9 +315,9 @@ export function uploadNameFor(name, version) {
   return name.replace(`_${version}_`, "_");
 }
 
-/** The updater endpoint with its CHANNEL segment set — GitHub Releases `feed-<channel>` (or legacy `dl.amalgative.com/<product>/<channel>`). Anything else is returned unchanged. */
+/** The updater endpoint with its CHANNEL segment set — GitHub Releases `updates-<channel>` (or legacy `dl.amalgative.com/<product>/<channel>`). Anything else is returned unchanged. */
 export function endpointForChannel(endpoint, channel) {
-  const gh = /^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/feed-)[^/]+(\/\{\{target\}\}-\{\{arch\}\}\.json)$/;
+  const gh = /^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/updates-)[^/]+(\/\{\{target\}\}-\{\{arch\}\}\.json)$/;
   if (gh.test(endpoint)) return endpoint.replace(gh, `$1${channel}$2`);
   return endpoint.replace(/^(https:\/\/[^/]+\/[^/]+\/)[^/]+(\/\{\{target\}\}-\{\{arch\}\}\.json)$/, `$1${channel}$2`);
 }

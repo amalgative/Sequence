@@ -21,6 +21,21 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.6.5 — 2026-12-13
+### Added
+
+### Changed
+
+- Desktop update feeds on GitHub Releases now use the `updates-<channel>` release tags (`updates-release`, `updates-rc`, `updates-beta`).
+
+### Fixed
+
+- Linux AppImage packaging now normalizes directory and runner permissions before repacking so builds succeed with current `appimagetool`.
+
+### Removed
+
+---
+
 ## 0.6.4 — 2026-12-12
 ### Added
 

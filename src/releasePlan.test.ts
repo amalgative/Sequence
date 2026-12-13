@@ -110,9 +110,9 @@ test("⛔⛔ AN RC IS WRITTEN INTO THE BETA FEED TOO — the other half of the s
 });
 
 test("⛔ the compiled-in endpoint follows the channel, and an unrecognised one is left alone", () => {
-  const ghBeta = "https://github.com/amalgative/Sequence/releases/download/feed-beta/{{target}}-{{arch}}.json";
-  assert.equal(endpointForChannel(ghBeta, "rc"), "https://github.com/amalgative/Sequence/releases/download/feed-rc/{{target}}-{{arch}}.json");
-  assert.equal(endpointForChannel(ghBeta, "release"), "https://github.com/amalgative/Sequence/releases/download/feed-release/{{target}}-{{arch}}.json");
+  const ghBeta = "https://github.com/amalgative/Sequence/releases/download/updates-beta/{{target}}-{{arch}}.json";
+  assert.equal(endpointForChannel(ghBeta, "rc"), "https://github.com/amalgative/Sequence/releases/download/updates-rc/{{target}}-{{arch}}.json");
+  assert.equal(endpointForChannel(ghBeta, "release"), "https://github.com/amalgative/Sequence/releases/download/updates-release/{{target}}-{{arch}}.json");
   assert.equal(endpointForChannel(ghBeta, "beta"), ghBeta, "already right — unchanged, so version-sync reports no diff");
 
   const beta = "https://dl.amalgative.com/sequence/beta/{{target}}-{{arch}}.json";
@@ -126,7 +126,7 @@ test("⛔ the compiled-in endpoint follows the channel, and an unrecognised one 
    * looked right, it would REPAIR the endpoint that guard exists to reject — and publish would keep
    * writing a manifest nobody polls. Anything not exactly in the expected shape comes back as-is.
    */
-  const hardcoded = "https://github.com/amalgative/Sequence/releases/download/feed-beta/linux-x86_64.json";
+  const hardcoded = "https://github.com/amalgative/Sequence/releases/download/updates-beta/linux-x86_64.json";
   assert.equal(endpointForChannel(hardcoded, "rc"), hardcoded, "a hardcoded target is NOT quietly fixed");
   assert.equal(endpointForChannel("", "rc"), "");
   const http = "http://example.test/a/b/{{target}}-{{arch}}.json";

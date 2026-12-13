@@ -16,7 +16,7 @@ const NUMBER = JSON.parse(readFileSync(join(REPO, "version.json"), "utf8")).vers
 const V = JSON.parse(readFileSync(join(REPO, "version.json"), "utf8"));
 const CANONICAL = V.channel === "release" ? V.version : `${V.version}-${V.channel}`;
 const TAG = `v${CANONICAL}`;
-const FEED_TAG = `feed-${V.channel}`;
+const FEED_TAG = `updates-${V.channel}`;
 const BASE = `https://github.com/amalgative/Sequence/releases/download/${TAG}`;
 
 const LINUX = {
