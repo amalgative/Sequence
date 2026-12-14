@@ -1,8 +1,7 @@
-import type { FidelityReport } from "../io/fidelity";
-import { isImportResult, type ImportResultValue } from "./importResult";
-import { artifactByteLength } from "./artifactBytes";
 import { UI_SCALE_CLASS, applyUiScale } from "./uiScale";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ActionResult, sameResult } from "./ActionResult";
+import { WhyPanel } from "./panels/WhyPanel";
 import { bindingFor, commandFor } from "../keys";
 import { describeWhen } from "../keys/when";
 import { DockviewReact, themeAbyss, type DockviewReadyEvent } from "dockview-react";
@@ -24,6 +23,9 @@ import { startSilentUpdateChecks } from "./silentUpdateCheck";
 import { useUpdaterStore } from "../state/updaterStore";
 import { detailPaneOnDemand, detailPanePlacement } from "./detailPane";
 import { useOutputStore } from "../state/outputStore";
+import { useReportViewStore } from "../state/reportViewStore";
+import { useDashboardViewStore } from "../state/dashboardViewStore";
+import { useSnapshotViewStore } from "../state/snapshotViewStore";
 import { usePermissionsStore } from "../state/permissionsStore";
 import { useRuleSetsStore } from "../state/ruleSetsStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
@@ -34,64 +36,65 @@ import { startHistoryRecorder, startPermissionsRecorder, startRetentionWatch, us
 import { entriesForRow } from "../model/history";
 import { useCollabStore } from "../state/collabStore";
 import { newId } from "../model/ids";
-import { formatLag } from "../model/predecessorCell";
 import { ScheduleView } from "../render/ScheduleView";
-import { CalendarView } from "../render/calendar/CalendarView";
-import { BoardView } from "../render/board/BoardView";
-import { MilestoneMapView } from "../render/milestoneMap/MilestoneMapView";
-import { MediaModal } from "../render/milestoneMap/MediaModal";
 import { MenuBar, openMenuSurface } from "./MenuBar";
 import { setShellRunner } from "../state/shellActions";
 import { AppToolbar } from "./AppToolbar";
 import { ColumnDialogHost } from "./ColumnDialog";
-import { GanttImageDialogHost } from "./GanttImageDialog";
+import { useGanttImageDialogStore } from "./ganttImageForm";
 import { TemplateDialogHost } from "./TemplateDialogs";
 import { useTemplatesStore } from "../state/templatesStore";
 import { CommandPalette } from "./CommandPalette";
-import { OutputPreview } from "./OutputPreview";
 import { ActivityBar } from "./panels/ActivityBar";
 import { RailResizer } from "./shell/RailResizer";
-import { QualityPanel } from "./panels/QualityPanel";
-import { ResourcesPanel } from "./panels/ResourcesPanel";
-import { LookaheadPanel } from "./panels/LookaheadPanel";
-import { CostPanel } from "./panels/CostPanel";
-import { ScenariosPanel } from "./panels/ScenariosPanel";
-import { RecoveryPanel } from "./panels/RecoveryPanel";
-import { BaselinesPanel } from "./panels/BaselinesPanel";
-import { ViewsPanel } from "./panels/ViewsPanel";
-import { ReportsPanel } from "./panels/ReportsPanel";
-import { ReportView } from "./ReportView";
-import { DashboardsPanel } from "./panels/DashboardsPanel";
-import { PacksPanel } from "./panels/PacksPanel";
 import { escapeBelongsToMenuBar, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
 import { hydrateLayout } from "../state/layoutPersistence";
-import { AutomationPanel } from "./panels/AutomationPanel";
 import { AutomationQuestions } from "./AutomationQuestions";
 import { automationActor, startAutomation } from "../conductor/automation";
-import { BackupsPanel } from "./panels/BackupsPanel";
 import { SearchPanel } from "./SearchPanel";
 import { FindReplacePanel } from "./FindReplacePanel";
 import { useSearchStore } from "../state/searchStore";
-import { DashboardView } from "./DashboardView";
-import { SnapshotView } from "./SnapshotView";
-import { RulesPanel } from "./panels/RulesPanel";
-import { NotificationsPanel } from "./panels/NotificationsPanel";
-import { HistoryPanel } from "./panels/HistoryPanel";
-import { CommentsPanel } from "./panels/CommentsPanel";
 import { useNotificationsStore, startAlertRecorder } from "../state/notificationsStore";
 import { matchesFilter } from "../model/arrange";
-import { PermissionsPanel } from "./panels/PermissionsPanel";
-import { SettingsPanel } from "./SettingsPanel";
 import { UpdatePanel } from "./UpdatePanel";
-import { WelcomeTour } from "./WelcomeTour";
 import { TOUR_CLOSED, shouldAutoShow, tourTransition, type TourEvent, type TourState } from "./tour";
 import { setOpenTour, useTourStore } from "../state/tourStore";
 import { UnsavedCloseDialog } from "./UnsavedCloseDialog";
 import { setShowUpdatePanel } from "./updatePanelSurface";
-import { RowDetailFields, RowDetailStubs, DetailSectionTitle, RowFormatProvenance, RowActivity, RowComments, RowEarnedValue, RowSplits } from "./panels/RowDetailPanel";
 import type { PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
+
+const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
+const BoardView = lazy(() => import("../render/board/BoardView").then((m) => ({ default: m.BoardView })));
+const MilestoneMapView = lazy(() => import("../render/milestoneMap/MilestoneMapView").then((m) => ({ default: m.MilestoneMapView })));
+const MediaModal = lazy(() => import("../render/milestoneMap/MediaModal").then((m) => ({ default: m.MediaModal })));
+const GanttImageDialogHost = lazy(() => import("./GanttImageDialog").then((m) => ({ default: m.GanttImageDialogHost })));
+const OutputPreview = lazy(() => import("./OutputPreview").then((m) => ({ default: m.OutputPreview })));
+const ReportView = lazy(() => import("./ReportView").then((m) => ({ default: m.ReportView })));
+const DashboardView = lazy(() => import("./DashboardView").then((m) => ({ default: m.DashboardView })));
+const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default: m.SnapshotView })));
+const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
+const WelcomeTour = lazy(() => import("./WelcomeTour").then((m) => ({ default: m.WelcomeTour })));
+
+const QualityPanel = lazy(() => import("./panels/QualityPanel").then((m) => ({ default: m.QualityPanel })));
+const ResourcesPanel = lazy(() => import("./panels/ResourcesPanel").then((m) => ({ default: m.ResourcesPanel })));
+const LookaheadPanel = lazy(() => import("./panels/LookaheadPanel").then((m) => ({ default: m.LookaheadPanel })));
+const CostPanel = lazy(() => import("./panels/CostPanel").then((m) => ({ default: m.CostPanel })));
+const ScenariosPanel = lazy(() => import("./panels/ScenariosPanel").then((m) => ({ default: m.ScenariosPanel })));
+const RecoveryPanel = lazy(() => import("./panels/RecoveryPanel").then((m) => ({ default: m.RecoveryPanel })));
+const BaselinesPanel = lazy(() => import("./panels/BaselinesPanel").then((m) => ({ default: m.BaselinesPanel })));
+const ViewsPanel = lazy(() => import("./panels/ViewsPanel").then((m) => ({ default: m.ViewsPanel })));
+const ReportsPanel = lazy(() => import("./panels/ReportsPanel").then((m) => ({ default: m.ReportsPanel })));
+const DashboardsPanel = lazy(() => import("./panels/DashboardsPanel").then((m) => ({ default: m.DashboardsPanel })));
+const PacksPanel = lazy(() => import("./panels/PacksPanel").then((m) => ({ default: m.PacksPanel })));
+const AutomationPanel = lazy(() => import("./panels/AutomationPanel").then((m) => ({ default: m.AutomationPanel })));
+const BackupsPanel = lazy(() => import("./panels/BackupsPanel").then((m) => ({ default: m.BackupsPanel })));
+const RulesPanel = lazy(() => import("./panels/RulesPanel").then((m) => ({ default: m.RulesPanel })));
+const NotificationsPanel = lazy(() => import("./panels/NotificationsPanel").then((m) => ({ default: m.NotificationsPanel })));
+const HistoryPanel = lazy(() => import("./panels/HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
+const CommentsPanel = lazy(() => import("./panels/CommentsPanel").then((m) => ({ default: m.CommentsPanel })));
+const PermissionsPanel = lazy(() => import("./panels/PermissionsPanel").then((m) => ({ default: m.PermissionsPanel })));
 
 /**
  * The `when` context every SHELL key listener evaluates against.
@@ -156,14 +159,12 @@ const shellContext = () => {
  */
 const VIEW_CHORD_COMMANDS = ["view.splitRatio", "view.board", "view.calendar", "view.dashboard", "view.milestoneMap"];
 import { openPanel, setDockBridge, setOpenBoard, setOpenCalendar, setOpenMilestoneMap, setOpenPanel, setShowCalendar } from "../model/viewSurfaces";
-import { describe, type FileToSave } from "./resultSentence";
+import { describe } from "./resultSentence";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { DOCK_PANELS, type DockPanelId } from "../model/workspace";
 import { hydrateRecentFiles, useRecentFilesStore } from "../state/recentFilesStore";
 import { useKeybindingsStore } from "../state/keybindingsStore";
 import { useWorkspaceSettingsStore } from "../state/workspaceSettingsStore";
-import { drivingPathForward, drivingPathSummary } from "../engine/schedule/drivingPath";
-import { freeFloatConsumer, totalFloatConsumer } from "../engine/schedule/floatConsumers";
 import { focusComposer } from "./composerFocus";
 import { hasTauri, setUnsaved } from "../ipc/commands";
 import { launchAction } from "./startup";
@@ -171,670 +172,7 @@ import { shouldAutosave } from "./autosave";
 import { canSaveInPlace } from "../platform/file";
 import { isWebFileKey } from "../platform/webHandles";
 import { isDesktopSurface } from "../state/surface";
-import { DataDateProposal } from "./panels/DataDateProposal";
-import { isDateProposal } from "./panels/dataDateProposalModel";
-import { ConvertTypeProposal } from "./panels/ConvertTypeProposal";
-import { isConversionProposal } from "./panels/convertTypeProposalModel";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
-import { hasSubDayDuration } from "../model/scheduleSettings";
-import { SpecRef } from "./specRef";
-
-/**
- * Phase 0 shell (plan.md §8).
- *
- * This is the chassis forked from the editor with the PDF domain removed — it
- * proves the theme engine, the settings/profile system, the dockview layout and
- * both shells (Tauri and browser) work before any Sequence feature exists.
- *
- * The panels below are placeholders. render/grid and render/gantt (plan.md §5)
- * replace them in phases 2 and 3; nothing here is a design for either.
- */
-
-function Placeholder({ title, note }: { title: string; note: string }) {
-  return (
-    <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 13 }}>
-      <div style={{ color: "var(--text)", fontSize: 15, marginBottom: 8 }}>{title}</div>
-      <div style={{ maxWidth: 460, lineHeight: 1.6 }}>{note}</div>
-    </div>
-  );
-}
-
-/**
- * The row detail panel — `spec.md` §3.7, with §4.9 inside it.
- *
- * ⚠ This WAS §4.9's "Why is this date?" panel and still is, as a section: §3.7
- * says the detail panel *contains* it. The dock id, the rail icon and
- * `Ctrl+Shift+Y` are unchanged, so everything that opened Detail still lands on
- * the same answer with the row's fields above it.
- *
- * Every §4.9 field below is read straight off the engine's explanation
- * (invariant 3); nothing here is recomputed, which is the whole reason the
- * passes emit it as they go.
- */
-function WhyPanel() {
-  const selection = useSheetStore((s) => s.selection);
-  const derived = useSheetStore((s) => s.derived);
-  const sheet = useSheetStore((s) => s.sheet);
-  const select = useSheetStore((s) => s.select);
-  const r = selection.rowId ? derived?.tasks.get(selection.rowId) : undefined;
-  const rowNumber = (id: string) => sheet.rows.findIndex((x) => x.id === id) + 1;
-  const name = (id: string) => String(sheet.rows.find((x) => x.id === id)?.cells[sheet.columns[0].id] ?? id);
-
-  /**
-   * §4.2's hour precision is OFF by default, and a sub-day duration is then
-   * accepted, echoed here, and ignored by the schedule — see
-   * `hasSubDayDuration`, which carries the reasoning and the two wrong ways to
-   * key this.
-   */
-  const durationCol = sheet.columns.find((c) => c.system === "duration");
-  const durationCell =
-    durationCol && selection.rowId
-      ? sheet.rows.find((x) => x.id === selection.rowId)?.cells[durationCol.id]
-      : undefined;
-  const subDayDuration = hasSubDayDuration(sheet.schedule, durationCell);
-
-  // §3.7 — the panel exists for ANY row; §4.9's explanation is the part that
-  // needs a scheduled one. A row with no schedule result still shows its fields,
-  // which on a plain table (§1.2) is the whole panel.
-  if (!r) {
-    return (
-      <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
-        {selection.rowId ? (
-          <>
-            <RowDetailFields />
-            <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
-            <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-              Not scheduled — this row has no computed dates to explain.
-            </div>
-            {/* ⚠ Shown on an UNSCHEDULED row too. §3.5's rules are not a
-                scheduling feature — a plain table (§1.2) can be formatted, and
-                "why is this row amber" is just as answerable there. */}
-            <RowFormatProvenance />
-            {/* §13.4's log, on the unscheduled branch too — a plain table's rows
-                are edited exactly as often, and history is not a scheduling
-                feature any more than §3.5's rules are. */}
-            <RowEarnedValue />
-            <RowComments />
-            <RowActivity />
-            <RowDetailStubs />
-          </>
-        ) : (
-          <Placeholder title="Row detail" note="Select a row." />
-        )}
-      </div>
-    );
-  }
-  const e = r.explanation;
-
-  /** §4.9 item 1: "Named, and clickable." A named row you cannot jump to is a
-   *  reference the reader has to go and find by hand. */
-  const RowLink = ({ id, children }: { id: string; children: React.ReactNode }) => (
-    <button
-      onClick={() => select(id as never, selection.columnId)}
-      style={{
-        background: "transparent",
-        border: 0,
-        padding: 0,
-        font: "inherit",
-        color: "var(--accent, #4a9eff)",
-        cursor: "pointer",
-        textAlign: "left",
-      }}
-    >
-      {children}
-    </button>
-  );
-  const freeConsumer = derived && selection.rowId ? freeFloatConsumer(derived, selection.rowId) : null;
-  const totalConsumer = derived && selection.rowId ? totalFloatConsumer(derived, selection.rowId) : null;
-
-  /**
-   * §4.9 item 4's second half, as one clause after the number.
-   *
-   * ⚠ It reads as a CONSEQUENCE — "spend it and X starts late" — rather than as a
-   * label. A reviewer is asking what happens if this slips, and a noun phrase
-   * ("bound by row 12") makes them do the last step of the reasoning themselves.
-   * ⚠⚠ A row with nothing waiting on it gets a DIFFERENT sentence, not a blank:
-   * "0d and something would eat it" and "nothing depends on this row" are opposite
-   * readings and the panel must never print one for the other.
-   */
-  const FloatSpent = ({ consumer }: { consumer: ReturnType<typeof freeFloatConsumer> }) => {
-    if (!consumer) return null;
-    const a = consumer.against;
-    /*
-     * ⛔ "SPEND IT" IS THE WRONG VERB AT ZERO, and zero is the commonest case in a
-     * real programme — every critical row has it. Seen on the first driven run:
-     * "0d — spend it and Row 3 — Blinding starts late" asks the reader to spend
-     * something they have none of. ▶ A row with no float has nothing to spend and
-     * everything to lose, so it gets the sentence that says that.
-     */
-    const lead = consumer.days === 0 ? "any slip at all and " : "spend it and ";
-    if (a.kind === "projectFinish") {
-      return <span style={{ color: "var(--text-dim)" }}>{` — ${lead}the project finish moves`}</span>;
-    }
-    const others = a.kind === "successor" && a.andOthers > 0 ? ` and ${a.andOthers} other${a.andOthers > 1 ? "s" : ""}` : "";
-    const how = a.kind === "successor" ? ` (${a.type})` : a.hops > 1 ? `, ${a.hops} hops on` : "";
-    return (
-      <span style={{ color: "var(--text-dim)" }}>
-        {` — ${lead}`}
-        <RowLink id={a.id}>{`Row ${rowNumber(a.id)} — ${name(a.id)}`}</RowLink>
-        {how}
-        {others}
-        {a.kind === "successor" ? " starts late" : " is pushed"}
-      </span>
-    );
-  };
-
-  const Item = ({ label, children }: { label: string; children: React.ReactNode }) => (
-    <div style={{ display: "flex", gap: 10, padding: "3px 0", fontSize: 12 }}>
-      <div style={{ width: 150, flex: "0 0 auto", color: "var(--text-dim)" }}>{label}</div>
-      <div style={{ color: "var(--text)" }}>{children}</div>
-    </div>
-  );
-  return (
-    <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
-      {/* §3.7's own first clause — every column, hidden ones marked. */}
-      <RowDetailFields />
-      <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
-      <div style={{ fontSize: 14, marginBottom: 10, color: "var(--text)" }}>
-        {r.start} → {r.finish}
-      </div>
-      <Item label="Driven by">
-        {e.drivingPredecessor ? (
-          <RowLink id={e.drivingPredecessor.id}>
-            {`Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)})`}
-          </RowLink>
-        ) : (
-          "Nothing — this row starts as early as the project allows."
-        )}
-      </Item>
-      {e.otherPredecessors.length > 0 && (
-        <Item label="Other predecessors">
-          {e.otherPredecessors.map((p) => `Row ${rowNumber(p.id)} (${p.slackDays}d slack)`).join(", ")}
-        </Item>
-      )}
-      {e.bindingConstraint && (
-        <Item label="Constraint">{`${e.bindingConstraint.type} — ${e.bindingConstraint.effect}`}</Item>
-      )}
-      <Item label="Calendar">{`${e.calendar.id} (from the ${e.calendar.source})`}</Item>
-      {/*
-        * §4.9 item 4 is "Total and free float, AND WHAT WOULD CONSUME THEM". The
-        * two numbers alone were the least actionable lines in this panel: `7d`
-        * says how much room there is and nothing about what holds the other end,
-        * which is the half a reviewer came to find out.
-        *
-        * ⚠⚠ The two floats have DIFFERENT subjects and that is the point — free
-        * float against this row's own successor, total float against the far end
-        * of the chain it drives, often a row it has no link to. Both come from
-        * the engine's own arithmetic rather than being derived a second time here.
-        */}
-      {/*
-        * ⚠ BLANK on a finished row — the engine gives `null`, no float, as the established
-        * schedulers show it (ruled 2026-10-02; it read `0d`).
-        * The consumers are null too, so no "spend it and…" clause follows.
-        */}
-      <Item label="Total float">
-        {r.totalFloat !== null && (
-          <span style={{ color: r.totalFloat < 0 ? "var(--danger)" : undefined }}>
-            {r.totalFloat}d{r.critical ? " — critical" : ""}
-          </span>
-        )}
-        <FloatSpent consumer={totalConsumer} />
-      </Item>
-      <Item label="Free float">
-        {r.freeFloat !== null && `${r.freeFloat}d`}
-        <FloatSpent consumer={freeConsumer} />
-      </Item>
-      {e.nonWorkingDaysInSpan.length > 0 && (
-        <Item label="Non-working days">
-          {e.nonWorkingDaysInSpan.length} inside the span ({e.nonWorkingDaysInSpan.slice(0, 4).join(", ")}
-          {e.nonWorkingDaysInSpan.length > 4 ? "…" : ""})
-        </Item>
-      )}
-      {e.progress && (
-        <Item label="Progress">
-          {`${e.progress.status}, ${e.progress.remainingDays}d remaining`}
-          {subDayDuration && " — planned as a whole day (hour precision is off)"}
-        </Item>
-      )}
-      {e.manualConflict && (
-        <Item label="⚠ Manual conflict">
-          <span style={{ color: "var(--danger)" }}>{e.manualConflict}</span>
-        </Item>
-      )}
-      {e.deadlineMissed && (
-        <Item label="⚠ Deadline">
-          <span style={{ color: "var(--danger)" }}>
-            {`${e.deadlineMissed.byDays}d past ${e.deadlineMissed.deadline}`}
-          </span>
-        </Item>
-      )}
-
-      {/* §4.9 item 5 — "the chain to the project finish, walkable one hop at a
-          time". Items 1–4 say why this row sits where it does; this says what a
-          day lost here costs, which is the sentence that ends the argument. */}
-      {(() => {
-        if (!derived || !selection.rowId) return null;
-        const path = drivingPathForward(derived, selection.rowId);
-        const s = drivingPathSummary(path);
-        if (s.hops === 0) {
-          return (
-            <Item label="Chain forward">
-              <span style={{ color: "var(--text-dim)" }}>
-                Nothing is driven by this row — it is the end of its chain.
-              </span>
-            </Item>
-          );
-        }
-        return (
-          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
-            <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 4 }}>
-              Chain forward — {s.hops} hop{s.hops === 1 ? "" : "s"} to {s.endDate}
-              {s.criticalThroughout ? (
-                <span style={{ color: "var(--danger)" }}>
-                  {" "}· critical throughout, so a day lost here is a day lost at the end
-                </span>
-              ) : (
-                <span> · there is float on this route</span>
-              )}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 12 }}>
-              {path.map((h, i) => (
-                <span key={h.id} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  {i > 0 && (
-                    <span style={{ color: "var(--text-dim)" }}>
-                      {`→${h.type ?? ""}${formatLag(h.lagDays ?? 0, h.lagElapsed)}→`}
-                    </span>
-                  )}
-                  <RowLink id={h.id}>
-                    <span style={{ color: h.critical ? "var(--danger)" : undefined }}>
-                      {rowNumber(h.id)} {name(h.id)}
-                    </span>
-                  </RowLink>
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* §4.2's split task — the row's pauses, each to lengthen, shorten or remove. */}
-      <RowSplits />
-
-      {/* §3.8's other half. §4.9 above answers "why is this DATE"; this answers
-          "why does this row LOOK like this", and the spec asks for both in the
-          same breath — "the same question §4.9 answers for dates". */}
-      <RowFormatProvenance />
-
-      {/* §8.5's earned value, above the conversation: it is a fact about the row
-          and belongs with the other facts, not among the discussion of them. */}
-      <RowEarnedValue />
-
-      {/* §13.1's thread, above the log: a conversation is what somebody opens
-          the panel for, and the audit trail is what they consult. */}
-      <RowComments />
-
-      {/* §13.4's activity log — D16's local half. */}
-      <RowActivity />
-
-      {/* §3.7's remaining three parts, each naming what blocks it. */}
-      <RowDetailStubs />
-    </div>
-  );
-}
-
-/**
- * Where a dispatched action's RESULT goes.
- *
- * A menu that runs `schedule.checkQuality` and shows nothing is a menu that
- * appears broken. Read actions return data, so something has to display it —
- * and until §12's report surfaces exist, honest JSON beats a silent no-op.
- */
-/**
- * A result that IS a file — §12.11's CSV and ICS exports.
- *
- * ⚠⚠ **The action returns text and does NOT write the file**, deliberately:
- * `file.exportCsv` is dispatchable by an agent, and an action that opens a file
- * chooser cannot be. So the saving lives here, on the surface where a person is.
- *
- * ⚠ Without this the menu item would dispatch, a wall of CSV would appear in
- * this panel, and nothing would be written — which is how `output.exportPdf`
- * still behaves from the menu today (it renders base64). A menu item ending in
- * "…" promises a chooser.
- */
-type Saveable = {
-  filename: string;
-  mime: string;
-  artifact: "csv" | "ics" | "xlsx" | "schedulexml" | "xer" | "pdf" | "svg" | "png" | "json" | "zip" | "amsq";
-  /** Text formats. ⚠ Exactly one of `text` and `base64` is ever present. */
-  text?: string;
-  /** Binary formats — a workbook is bytes, and JSON is not. */
-  base64?: string;
-  /**
-   * §17.3's fidelity report — "what came across, what was approximated, and what
-   * has no equivalent".
-   *
-   * ⚠⚠ **Optional on the TYPE and required in practice**, because an export
-   * action that stops attaching one would otherwise fail nowhere: this panel is
-   * the only place a PERSON sees it. The action tests in
-   * `conductor/exportFidelity.test.ts` are what actually hold the three
-   * exporters to it.
-   */
-  summary?: string;
-  fidelity?: FidelityReport;
-};
-
-function isSaveable(v: unknown): v is Saveable {
-  if (typeof v !== "object" || v === null) return false;
-  const r = v as Record<string, unknown>;
-  return (
-    typeof r.filename === "string" &&
-    typeof r.mime === "string" &&
-    (typeof r.text === "string" || typeof r.base64 === "string") &&
-    (r.artifact === "csv" || r.artifact === "ics" || r.artifact === "xlsx" || r.artifact === "schedulexml" || r.artifact === "xer")
-  );
-}
-
-/** base64 → bytes, so a workbook is written as the bytes it is. */
-function fromBase64(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-/**
- * §17.3's report, as a person reads it — shared by EXPORT and IMPORT.
- *
- * ⛔⛔ **EXTRACTED 2026-09-23, BECAUSE ONLY EXPORTS HAD IT.** This JSX lived inside
- * `SaveableResult`, so a report reached a person only when the result was a
- * FILE. All four importers — CSV, Schedule XML, spreadsheet and XER — return
- * `{ summary, report }`, matched none of `ActionResult`'s renderers, and fell
- * through to a raw `JSON.stringify` dump. §17.3 says "Import AND export both
- * produce a fidelity report"; both produced one, and only one was ever shown.
- *
- * ⚠ The 2026-09-17 handoff recorded the XER import's report as rendering —
- * *"91 rows from [vendor] XER · 1 approximated · 81 dropped"*. That line is the
- * `summary` FIELD, the first string inside the JSON. Quoting it made a dump read
- * like a report.
- *
- * ⚠ Moved verbatim, so an export renders exactly as before: `carried` entries are
- * not listed, because a list of everything that went fine is what trains people
- * to stop reading it.
- */
-function FidelityEntries({ summary, report }: { summary?: string; report: FidelityReport }) {
-  return (
-    <div style={{ marginTop: 8, fontSize: 11 }}>
-      <div style={{ color: "var(--text-dim)" }}>{summary}</div>
-      {report.entries
-        .filter((e) => e.level !== "carried")
-        .map((e) => (
-          <div key={`${e.level}:${e.what}`} style={{ marginTop: 4, lineHeight: 1.45 }}>
-            <span style={{ color: e.level === "dropped" ? "var(--danger)" : "var(--warning, #f5b301)" }}>
-              {e.level === "dropped" ? "✕" : "≈"}
-            </span>{" "}
-            <span style={{ color: "var(--text)" }}>
-              {e.what}
-              {e.count > 1 ? ` (${e.count})` : ""}
-            </span>
-            <div style={{ color: "var(--text-dim)", paddingLeft: 14 }}>{e.detail}</div>
-          </div>
-        ))}
-    </div>
-  );
-}
-
-/** How many unreadable values to list before summarising the rest. */
-const FAILURES_SHOWN = 12;
-
-/**
- * What an import brought across — the same report an export shows, plus the two
- * things only an import has.
- *
- * ⚠ **VALUES that could not be read** (`report.failures`). The row is still
- * imported — `fidelity.ts` records that choice and why — so each line says WHICH
- * value, on which line, and why, rather than implying a missing row. That wording
- * has shipped wrong once already: "2 could not be read" beside "5 rows" sent a
- * scheduler hunting for two rows that had all landed.
- *
- * ⚠⚠ **A CLEAN IMPORT SAYS SO.** When nothing is listed and nothing failed, an
- * empty box under a summary reads as a report that failed to load. So it states the
- * positive claim instead of drawing nothing.
- */
-function ImportResult({ value }: { value: ImportResultValue }) {
-  const { report } = value;
-  const shown = report.failures.slice(0, FAILURES_SHOWN);
-  /*
-   * ⚠⚠ "Clean" is judged by WHAT IS ON SCREEN, not by `needsAttention`, and not
-   * only because `ui` may not import `io`'s values (plan.md §5 — the first version
-   * did, and `architecture.test.ts` refused it). `needsAttention` counts a
-   * `preserved` entry as clean, but `FidelityEntries` LISTS it — so that condition
-   * could print "everything came across" directly under a line saying otherwise.
-   * The sentence is true exactly when nothing above it is.
-   */
-  const nothingListed = report.entries.every((e) => e.level === "carried") && report.failures.length === 0;
-  return (
-    <div style={{ padding: "8px 10px", fontSize: 12 }}>
-      <FidelityEntries summary={value.summary} report={report} />
-      {nothingListed && (
-        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-dim)" }}>
-          Everything in the file came across.
-        </div>
-      )}
-      {shown.length > 0 && (
-        <div style={{ marginTop: 6, fontSize: 11 }}>
-          {/* ⚠ No heading: the summary line directly above already says how many
-              values could not be read AND that the rows were kept. A first version
-              repeated both in a second sentence — found by looking at it, not by a test. */}
-          {shown.map((f, i) => (
-            <div key={`${f.line}:${i}`} style={{ color: "var(--text-dim)", paddingLeft: 14, marginTop: 2 }}>
-              line {f.line}: {f.reason}
-            </div>
-          ))}
-          {report.failures.length > shown.length && (
-            <div style={{ color: "var(--text-dim)", paddingLeft: 14, marginTop: 2 }}>
-              …and {report.failures.length - shown.length} more
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SaveableResult({ value }: { value: Saveable }) {
-  const [note, setNote] = useState<string | null>(null);
-  const save = async () => {
-    let written: string | null;
-    try {
-      written = await saveArtifact({
-        defaultName: value.filename,
-        data: value.base64 !== undefined ? fromBase64(value.base64) : (value.text ?? ""),
-        mime: value.mime,
-        format: ARTIFACT_FORMATS[value.artifact],
-        title: "Export",
-      });
-    } catch (e) {
-      return setNote(`Could not write the file: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    // ⚠ Cancelling is not exporting, and must not report success.
-    // ⚠ On the web the file is a DOWNLOAD — `saveArtifact` returns its name, not a path it wrote
-    //   (WEB_PARITY.md #10) — so the note says where it actually went.
-    setNote(written ? (hasTauri() ? `Written to ${written}` : `Downloaded ${written}.`) : "Export cancelled.");
-  };
-  // ⚠⚠ **Measured in BYTES, not string length** — see `ui/artifactBytes.ts`.
-  // `(text).length` counts UTF-16 code units, so an em-dash in the schedule's
-  // name made this read 4,181 beside a file of 4,185.
-  const size = artifactByteLength(value);
-  return (
-    <div style={{ padding: "8px 10px", fontSize: 12 }}>
-      <button onClick={save} style={{ font: "inherit", padding: "4px 10px", cursor: "pointer" }}>
-        Save {value.filename}…
-      </button>
-      <span style={{ marginLeft: 10, color: "var(--text-dim)" }}>
-        {size.toLocaleString()} bytes
-      </span>
-      {note && <div style={{ marginTop: 6, color: "var(--text-dim)" }}>{note}</div>}
-      {/**
-        * §17.3 — "Import and export both produce a fidelity report: what came
-        * across, what was approximated, and what has no equivalent."
-        *
-        * ⚠⚠ **Export produced none until 2026-08-21.** The report module was
-        * built, correct, and wired only to the two importers, so a scheduler
-        * sending a workbook to a client was never told that it carries no
-        * formulas — or, worse, that an .ics file will never update itself.
-        *
-        * ⚠ ABOVE the preview and below the Save button, deliberately. What was
-        * lost is the thing to read before deciding to send the file, and putting
-        * it under 2,000 characters of CSV is the same as not showing it.
-        *
-        * ⚠ `carried` entries are NOT listed. A reader scanning this needs what
-        * changed; a list of everything that went fine is what trains people to
-        * stop reading it — the same judgement the gutter comment badge makes by
-        * not drawing a zero.
-        */}
-      {value.fidelity && <FidelityEntries summary={value.summary} report={value.fidelity} />}
-      {/* ⚠ No preview for a binary artifact: a <pre> of workbook bytes is
-          noise, and worse, it looks like corruption. */}
-      {/* ⚠ Only formats a PERSON reads as text. An SVG's text is markup and the
-          schedule-status file's is JSON — previewing either puts back exactly the raw
-          dump `resultSentence.ts` exists to remove. */}
-      {value.text !== undefined && value.artifact !== "svg" && value.artifact !== "json" && (
-        <pre style={{ marginTop: 8, maxHeight: 160, overflow: "auto", fontSize: 11 }}>
-          {value.text.slice(0, 2000)}
-          {value.text.length > 2000 ? "\n…" : ""}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-/** A finished action, as the sentence `resultSentence.ts` wrote for it. */
-function DescribedMessage({ text, lines, error }: { text: string; lines?: string[]; error?: boolean }) {
-  return (
-    <div style={{ padding: "8px 10px", fontSize: 12, color: error ? "var(--danger)" : "var(--text)" }}>
-      {error && <span aria-hidden>⚠ </span>}
-      {text}
-      {lines && lines.length > 0 && (
-        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-dim)", whiteSpace: "pre-wrap" }}>
-          {lines.join("\n")}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** A file `resultSentence.ts` found in a result, in the shape the Save renderer takes. */
-function toSaveable(f: FileToSave): Saveable {
-  return { filename: f.filename, mime: f.mime, artifact: f.artifact, text: f.text, base64: f.base64 };
-}
-
-function ActionResult({
-  title,
-  value,
-  action,
-  onClose,
-}: {
-  title: string;
-  value: unknown;
-  action: string;
-  onClose: () => void;
-}) {
-  const described = describe(action, value);
-  return (
-    <div
-      style={{
-        flex: "0 0 auto",
-        maxHeight: "34%",
-        overflow: "auto",
-        borderTop: "1px solid var(--border)",
-        background: "var(--bg-panel)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "5px 10px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-        }}
-      >
-        <strong style={{ color: "var(--text)" }}>{title}</strong>
-        <span style={{ flex: 1 }} />
-        <button
-          onClick={onClose}
-          style={{ background: "transparent", border: 0, color: "var(--text-dim)", cursor: "pointer", font: "inherit" }}
-        >
-          ✕
-        </button>
-      </div>
-      {/* ⚠ §4.7 before the generic JSON. `schedule.setDataDate` is guarded and
-          returns a diff that MUST be acceptable — the consent copy promises it
-          — so it gets invariant 4's renderer rather than a <pre>. */}
-      {/* §12.11's exports are FILES, so they get a Save rather than a <pre>. */}
-      {isSaveable(value) ? (
-        <SaveableResult value={value} />
-      ) : isDateProposal(value) ? (
-        <DataDateProposal value={value} />
-      ) : /* ⚠ §2.2's conversion, for the same reason as the data date one
-             above: `column.convertType` is guarded and its consent copy
-             promises an acceptable proposal, so it gets a renderer with an
-             accept rather than a <pre>. */
-        isConversionProposal(value) ? (
-        <ConvertTypeProposal value={value} />
-      ) : isShortcuts(value) ? (
-        <ShortcutsTable value={value} />
-      ) : /* ⚠ All four importers return `{ summary, report }` and this is the only
-             place a person sees it — before 2026-09-23 it fell to the <pre>. */
-        isImportResult(value) ? (
-        <ImportResult value={value} />
-      ) : described?.kind === "message" ? (
-        <DescribedMessage text={described.text} lines={described.lines} />
-      ) : described?.kind === "error" ? (
-        <DescribedMessage text={described.text} error />
-      ) : described?.kind === "files" ? (
-        <div>
-          {described.note && <DescribedMessage text={described.note} />}
-          {described.files.map((f) => (
-            <SaveableResult key={f.filename} value={toSaveable(f)} />
-          ))}
-        </div>
-      ) : (
-        <pre
-          style={{
-            margin: 0,
-            padding: "8px 10px",
-            fontSize: 11,
-            lineHeight: 1.5,
-            color: "var(--text)",
-            whiteSpace: "pre-wrap",
-          }}
-        >
-          {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-/**
- * Whether two action results say the same thing.
- *
- * Structural rather than referential: a handler that rebuilds its return value
- * every call — which is all of them — would never compare equal by identity,
- * and the toggle above would never fire.
- */
-function sameResult(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    // A cyclic or unserialisable result is not a reference document; treat it as
-    // changed so it is shown rather than silently swallowed.
-    return false;
-  }
-}
 
 interface ShortcutsValue {
   bound: { chord: string; title: string; when: string }[];
@@ -926,19 +264,35 @@ const components = {
       <WhyPanel />
     </div>
   ),
-  calendar: () => <CalendarView />,
-  board: () => <BoardView />,
+  calendar: () => (
+    <Suspense fallback={null}>
+      <CalendarView />
+    </Suspense>
+  ),
+  board: () => (
+    <Suspense fallback={null}>
+      <BoardView />
+    </Suspense>
+  ),
   // §6.5 — `render/`, so like the three above it never takes `theme.scale`. Its exports are
   // written through `platform/`'s one save path, handed in because `render/` may not import it.
   map: () => (
-    <MilestoneMapView
-      save={(kind, defaultName, data, mime) => saveArtifact({ defaultName, data, mime, format: ARTIFACT_FORMATS[kind], title: "Export milestone map" })}
-    />
+    <Suspense fallback={null}>
+      <MilestoneMapView
+        save={(kind, defaultName, data, mime) => saveArtifact({ defaultName, data, mime, format: ARTIFACT_FORMATS[kind], title: "Export milestone map" })}
+      />
+    </Suspense>
   ),
 };
 
 export default function App() {
   const theme = useSettingsStore((s) => s.settings.theme);
+  const ganttImageOpen = useGanttImageDialogStore((s) => s.open);
+  const outputPreviewOpen = useOutputStore((s) => s.previewOpen);
+  const reportViewOpen = useReportViewStore((s) => s.openId !== null);
+  const dashboardViewOpen = useDashboardViewStore((s) => s.openId !== null);
+  const snapshotViewOpen = useSnapshotViewStore((s) => s.openId !== null || s.compare !== null);
+  const mediaModalOpen = useMilestoneMapViewStore((s) => s.mediaId !== null);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
    * theme and profile pickers. Keyed on INSTALLED rather than the platform, for the reason
@@ -2228,7 +1582,11 @@ export default function App() {
           header's menu and the "+" after the last header all open it (`columnDialogStore.ts`). */}
       <ColumnDialogHost />
       {/* File ▸ Export ▸ Gantt as PNG… — size, dates, rows and colours, then Save or Copy. */}
-      <GanttImageDialogHost onResult={showResult} />
+      {ganttImageOpen && (
+        <Suspense fallback={null}>
+          <GanttImageDialogHost onResult={showResult} />
+        </Suspense>
+      )}
       {/* §18.4's New schedule chooser and Save as template — the File menu and the start screen
           both open them (`templateDialogStore.ts`). */}
       <TemplateDialogHost />
@@ -2298,24 +1656,26 @@ export default function App() {
                 background: "var(--bg-panel)",
               }}
             >
-              {panel === "quality" && <QualityPanel />}
-              {panel === "resources" && <ResourcesPanel />}
-              {panel === "lookahead" && <LookaheadPanel />}
-              {panel === "cost" && <CostPanel />}
-              {panel === "scenarios" && <ScenariosPanel />}
-              {panel === "recovery" && <RecoveryPanel />}
-              {panel === "baselines" && <BaselinesPanel />}
-              {panel === "views" && <ViewsPanel />}
-              {panel === "reports" && <ReportsPanel />}
-              {panel === "dashboards" && <DashboardsPanel />}
-              {panel === "packs" && <PacksPanel />}
-              {panel === "automation" && <AutomationPanel />}
-              {panel === "backups" && <BackupsPanel onResult={showResult} />}
-              {panel === "rules" && <RulesPanel />}
-              {panel === "notifications" && <NotificationsPanel />}
-              {panel === "history" && <HistoryPanel />}
-              {panel === "comments" && <CommentsPanel />}
-              {panel === "permissions" && <PermissionsPanel />}
+              <Suspense fallback={null}>
+                {panel === "quality" && <QualityPanel />}
+                {panel === "resources" && <ResourcesPanel />}
+                {panel === "lookahead" && <LookaheadPanel />}
+                {panel === "cost" && <CostPanel />}
+                {panel === "scenarios" && <ScenariosPanel />}
+                {panel === "recovery" && <RecoveryPanel />}
+                {panel === "baselines" && <BaselinesPanel />}
+                {panel === "views" && <ViewsPanel />}
+                {panel === "reports" && <ReportsPanel />}
+                {panel === "dashboards" && <DashboardsPanel />}
+                {panel === "packs" && <PacksPanel />}
+                {panel === "automation" && <AutomationPanel />}
+                {panel === "backups" && <BackupsPanel onResult={showResult} />}
+                {panel === "rules" && <RulesPanel />}
+                {panel === "notifications" && <NotificationsPanel />}
+                {panel === "history" && <HistoryPanel />}
+                {panel === "comments" && <CommentsPanel />}
+                {panel === "permissions" && <PermissionsPanel />}
+              </Suspense>
             </div>
             <RailResizer
               width={railWidth}
@@ -2373,7 +1733,9 @@ export default function App() {
         surfaces rather than inside the rail column, so the backdrop covers the
         application rather than one drawer.
       */}
-      {panel === "settings" && <SettingsPanel onClose={() => closePanel()} />}
+      <Suspense fallback={null}>
+        {panel === "settings" && <SettingsPanel onClose={() => closePanel()} />}
+      </Suspense>
 
       {/*
         §5's update panel, over the shell like Settings. ⚠ `prepareToRestart` is the SAME
@@ -2386,7 +1748,11 @@ export default function App() {
       )}
 
       {/* The welcome tour — over the shell and its dialogs, under the palette and transient popups. */}
-      {tour.open && <WelcomeTour index={tour.index} onEvent={onTourEvent} />}
+      {tour.open && (
+        <Suspense fallback={null}>
+          <WelcomeTour index={tour.index} onEvent={onTourEvent} />
+        </Suspense>
+      )}
 
       {/*
         ⚠⚠ Rust has already PREVENTED this close (`closeguard.rs`); the window stays open until this
@@ -2405,16 +1771,18 @@ export default function App() {
         />
       )}
 
-      {/* §12 — the artifact, over everything. Opened by `output.preview`. */}
-      <OutputPreview />
-      {/* §12.1 — an open report, over everything like the output preview. */}
-      <ReportView />
-      {/* §12.2 — an open dashboard, at the report view's layer. */}
-      <DashboardView />
-      {/* §6.6 — a picture opened full size, from the Milestone Map or the Gantt. */}
-      <MediaModal />
-      {/* §12.3 — a frozen snapshot, or two compared; after the live views so it sits over them. */}
-      <SnapshotView />
+      <Suspense fallback={null}>
+        {/* §12 — the artifact, over everything. Opened by `output.preview`. */}
+        {outputPreviewOpen && <OutputPreview />}
+        {/* §12.1 — an open report, over everything like the output preview. */}
+        {reportViewOpen && <ReportView />}
+        {/* §12.2 — an open dashboard, at the report view's layer. */}
+        {dashboardViewOpen && <DashboardView />}
+        {/* §6.6 — a picture opened full size, from the Milestone Map or the Gantt. */}
+        {mediaModalOpen && <MediaModal />}
+        {/* §12.3 — a frozen snapshot, or two compared; after the live views so it sits over them. */}
+        {snapshotViewOpen && <SnapshotView />}
+      </Suspense>
 
       {actionResult && (
         <ActionResult
@@ -2422,6 +1790,7 @@ export default function App() {
           value={actionResult[1]}
           action={actionResult[2]}
           onClose={() => setActionResult(null)}
+          renderShortcuts={(v) => (isShortcuts(v) ? <ShortcutsTable value={v} /> : null)}
         />
       )}
       <StatusBar />

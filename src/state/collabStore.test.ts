@@ -531,7 +531,8 @@ test("⚠⚠ the files that see BOTH the sheet store and sync/ are listed, not c
    * of the three files below that it never accounted for.
    */
   const SEES_BOTH = [
-    "conductor/actions.ts", // sync/permissionsApi, sync/publish
+    "conductor/actions/searchShellActions.ts", // sync/publish
+    "conductor/actions/workspaceCollabActions.ts", // sync/permissionsApi, sync/publish
     "render/grid/Grid.tsx", // sync/presence
     "ui/ConflictBanner.tsx", // sync/client
   ];

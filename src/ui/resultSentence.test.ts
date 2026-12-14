@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, DESCRIBED_ACTIONS, forPeople } from "./resultSentence";
@@ -217,7 +217,11 @@ test("⛔ no text a person reads cites the repository — measured on the REAL a
    * prominent only once the dump was readable. So every person-visible string in
    * actions.ts is put through `forPeople` here, not a hand-picked sample.
    */
-  const actionsSrc = readFileSync(join(here, "..", "conductor", "actions.ts"), "utf8");
+  const actionsDir = join(here, "..", "conductor", "actions");
+  const actionsSrc = readdirSync(actionsDir)
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => readFileSync(join(actionsDir, f), "utf8"))
+    .join("\n");
   const visible = [...actionsSrc.matchAll(/(?:error|reason|note|unchanged):\s*[`"]([^`"]{1,300})[`"]/g)].map((m) => m[1]);
   /*
    * ⚠ Since 2026-10-02 (ruled: all internal refs out of the next release) the action

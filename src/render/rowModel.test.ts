@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { buildRowModel } from "./rowModel";
 import { createColumn, createRow, createScheduleSheet } from "../model/factory";
 import type { Column, Sheet } from "../model";
@@ -500,8 +500,17 @@ test("the app measures the header band with real metrics, not the estimator", ()
  * looked like when the family was ignored.
  */
 test("the app plots through the font LIBRARY, not a single face set", () => {
-  for (const path of ["src/conductor/actions.ts", "src/ui/OutputPreview.tsx"]) {
-    const src = readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const readSurface = (rel: string): string => {
+    const target = new URL(`../../${rel}`, import.meta.url);
+    return rel.endsWith("/")
+      ? readdirSync(target)
+          .filter((f) => f.endsWith(".ts"))
+          .map((f) => readFileSync(new URL(f, target), "utf8"))
+          .join("\n")
+      : readFileSync(target, "utf8");
+  };
+  for (const path of ["src/conductor/actions/", "src/ui/OutputPreview.tsx"]) {
+    const src = readSurface(path);
     assert.match(
       src,
       /pagesToPdf\([^)]*\{\s*library:/,

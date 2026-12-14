@@ -23,7 +23,8 @@
  * ⚠⚠ **THIS ALSO SAID "THIS MODULE IS THE ONLY PLACE THAT HAS SEEN BOTH", AND IT
  * IS WRONG IN TWO DIRECTIONS AT ONCE.**
  *
- * It was never the only one: `conductor/actions.ts` (`sync/permissionsApi`,
+ * It was never the only one: `conductor/actions/searchShellActions.ts` (`sync/publish`),
+ * `conductor/actions/workspaceCollabActions.ts` (`sync/permissionsApi`,
  * `sync/publish`), `render/grid/Grid.tsx` (`sync/presence`) and
  * `ui/ConflictBanner.tsx` (`sync/client`) all import the sheet store and `sync/`.
  *

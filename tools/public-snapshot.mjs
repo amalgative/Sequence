@@ -269,8 +269,6 @@ export const PLACEHOLDER_USERS = {
   x: "a one-letter example",
   user: "the generic example",
   runner: "the GitHub-hosted runner's own home directory",
-  dh_web: "a made-up hosting user in deploy-web's tests",
-  dl_user: "a made-up hosting user in publishSsh's tests",
   qvole: "the owner-name guard's made-up user, in its own tests",
 };
 

@@ -1,0 +1,309 @@
+import type React from "react";
+import { drivingPathForward, drivingPathSummary } from "../../engine/schedule/drivingPath";
+import { freeFloatConsumer, totalFloatConsumer } from "../../engine/schedule/floatConsumers";
+import { formatLag } from "../../model/predecessorCell";
+import { hasSubDayDuration } from "../../model/scheduleSettings";
+import { useSheetStore } from "../../store/sheetStore";
+import { SpecRef } from "../specRef";
+import {
+  DetailSectionTitle,
+  RowActivity,
+  RowComments,
+  RowDetailFields,
+  RowDetailStubs,
+  RowEarnedValue,
+  RowFormatProvenance,
+  RowSplits,
+} from "./RowDetailPanel";
+
+function Placeholder({ title, note }: { title: string; note: string }) {
+  return (
+    <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 13 }}>
+      <div style={{ color: "var(--text)", fontSize: 15, marginBottom: 8 }}>{title}</div>
+      <div style={{ maxWidth: 460, lineHeight: 1.6 }}>{note}</div>
+    </div>
+  );
+}
+
+/**
+ * The row detail panel — `spec.md` §3.7, with §4.9 inside it.
+ *
+ * ⚠ This WAS §4.9's "Why is this date?" panel and still is, as a section: §3.7
+ * says the detail panel *contains* it. The dock id, the rail icon and
+ * `Ctrl+Shift+Y` are unchanged, so everything that opened Detail still lands on
+ * the same answer with the row's fields above it.
+ *
+ * Every §4.9 field below is read straight off the engine's explanation
+ * (invariant 3); nothing here is recomputed, which is the whole reason the
+ * passes emit it as they go.
+ */
+export function WhyPanel() {
+  const selection = useSheetStore((s) => s.selection);
+  const derived = useSheetStore((s) => s.derived);
+  const sheet = useSheetStore((s) => s.sheet);
+  const select = useSheetStore((s) => s.select);
+  const r = selection.rowId ? derived?.tasks.get(selection.rowId) : undefined;
+  const rowNumber = (id: string) => sheet.rows.findIndex((x) => x.id === id) + 1;
+  const name = (id: string) => String(sheet.rows.find((x) => x.id === id)?.cells[sheet.columns[0].id] ?? id);
+
+  /**
+   * §4.2's hour precision is OFF by default, and a sub-day duration is then
+   * accepted, echoed here, and ignored by the schedule — see
+   * `hasSubDayDuration`, which carries the reasoning and the two wrong ways to
+   * key this.
+   */
+  const durationCol = sheet.columns.find((c) => c.system === "duration");
+  const durationCell =
+    durationCol && selection.rowId
+      ? sheet.rows.find((x) => x.id === selection.rowId)?.cells[durationCol.id]
+      : undefined;
+  const subDayDuration = hasSubDayDuration(sheet.schedule, durationCell);
+
+  // §3.7 — the panel exists for ANY row; §4.9's explanation is the part that
+  // needs a scheduled one. A row with no schedule result still shows its fields,
+  // which on a plain table (§1.2) is the whole panel.
+  if (!r) {
+    return (
+      <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
+        {selection.rowId ? (
+          <>
+            <RowDetailFields />
+            <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
+            <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
+              Not scheduled — this row has no computed dates to explain.
+            </div>
+            {/* ⚠ Shown on an UNSCHEDULED row too. §3.5's rules are not a
+                scheduling feature — a plain table (§1.2) can be formatted, and
+                "why is this row amber" is just as answerable there. */}
+            <RowFormatProvenance />
+            {/* §13.4's log, on the unscheduled branch too — a plain table's rows
+                are edited exactly as often, and history is not a scheduling
+                feature any more than §3.5's rules are. */}
+            <RowEarnedValue />
+            <RowComments />
+            <RowActivity />
+            <RowDetailStubs />
+          </>
+        ) : (
+          <Placeholder title="Row detail" note="Select a row." />
+        )}
+      </div>
+    );
+  }
+  const e = r.explanation;
+
+  /** §4.9 item 1: "Named, and clickable." A named row you cannot jump to is a
+   *  reference the reader has to go and find by hand. */
+  const RowLink = ({ id, children }: { id: string; children: React.ReactNode }) => (
+    <button
+      onClick={() => select(id as never, selection.columnId)}
+      style={{
+        background: "transparent",
+        border: 0,
+        padding: 0,
+        font: "inherit",
+        color: "var(--accent, #4a9eff)",
+        cursor: "pointer",
+        textAlign: "left",
+      }}
+    >
+      {children}
+    </button>
+  );
+  const freeConsumer = derived && selection.rowId ? freeFloatConsumer(derived, selection.rowId) : null;
+  const totalConsumer = derived && selection.rowId ? totalFloatConsumer(derived, selection.rowId) : null;
+
+  /**
+   * §4.9 item 4's second half, as one clause after the number.
+   *
+   * ⚠ It reads as a CONSEQUENCE — "spend it and X starts late" — rather than as a
+   * label. A reviewer is asking what happens if this slips, and a noun phrase
+   * ("bound by row 12") makes them do the last step of the reasoning themselves.
+   * ⚠⚠ A row with nothing waiting on it gets a DIFFERENT sentence, not a blank:
+   * "0d and something would eat it" and "nothing depends on this row" are opposite
+   * readings and the panel must never print one for the other.
+   */
+  const FloatSpent = ({ consumer }: { consumer: ReturnType<typeof freeFloatConsumer> }) => {
+    if (!consumer) return null;
+    const a = consumer.against;
+    /*
+     * ⛔ "SPEND IT" IS THE WRONG VERB AT ZERO, and zero is the commonest case in a
+     * real programme — every critical row has it. Seen on the first driven run:
+     * "0d — spend it and Row 3 — Blinding starts late" asks the reader to spend
+     * something they have none of. ▶ A row with no float has nothing to spend and
+     * everything to lose, so it gets the sentence that says that.
+     */
+    const lead = consumer.days === 0 ? "any slip at all and " : "spend it and ";
+    if (a.kind === "projectFinish") {
+      return <span style={{ color: "var(--text-dim)" }}>{` — ${lead}the project finish moves`}</span>;
+    }
+    const others = a.kind === "successor" && a.andOthers > 0 ? ` and ${a.andOthers} other${a.andOthers > 1 ? "s" : ""}` : "";
+    const how = a.kind === "successor" ? ` (${a.type})` : a.hops > 1 ? `, ${a.hops} hops on` : "";
+    return (
+      <span style={{ color: "var(--text-dim)" }}>
+        {` — ${lead}`}
+        <RowLink id={a.id}>{`Row ${rowNumber(a.id)} — ${name(a.id)}`}</RowLink>
+        {how}
+        {others}
+        {a.kind === "successor" ? " starts late" : " is pushed"}
+      </span>
+    );
+  };
+
+  const Item = ({ label, children }: { label: string; children: React.ReactNode }) => (
+    <div style={{ display: "flex", gap: 10, padding: "3px 0", fontSize: 12 }}>
+      <div style={{ width: 150, flex: "0 0 auto", color: "var(--text-dim)" }}>{label}</div>
+      <div style={{ color: "var(--text)" }}>{children}</div>
+    </div>
+  );
+  return (
+    <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
+      {/* §3.7's own first clause — every column, hidden ones marked. */}
+      <RowDetailFields />
+      <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
+      <div style={{ fontSize: 14, marginBottom: 10, color: "var(--text)" }}>
+        {r.start} → {r.finish}
+      </div>
+      <Item label="Driven by">
+        {e.drivingPredecessor ? (
+          <RowLink id={e.drivingPredecessor.id}>
+            {`Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)})`}
+          </RowLink>
+        ) : (
+          "Nothing — this row starts as early as the project allows."
+        )}
+      </Item>
+      {e.otherPredecessors.length > 0 && (
+        <Item label="Other predecessors">
+          {e.otherPredecessors.map((p) => `Row ${rowNumber(p.id)} (${p.slackDays}d slack)`).join(", ")}
+        </Item>
+      )}
+      {e.bindingConstraint && (
+        <Item label="Constraint">{`${e.bindingConstraint.type} — ${e.bindingConstraint.effect}`}</Item>
+      )}
+      <Item label="Calendar">{`${e.calendar.id} (from the ${e.calendar.source})`}</Item>
+      {/*
+        * §4.9 item 4 is "Total and free float, AND WHAT WOULD CONSUME THEM". The
+        * two numbers alone were the least actionable lines in this panel: `7d`
+        * says how much room there is and nothing about what holds the other end,
+        * which is the half a reviewer came to find out.
+        *
+        * ⚠⚠ The two floats have DIFFERENT subjects and that is the point — free
+        * float against this row's own successor, total float against the far end
+        * of the chain it drives, often a row it has no link to. Both come from
+        * the engine's own arithmetic rather than being derived a second time here.
+        */}
+      {/*
+        * ⚠ BLANK on a finished row — the engine gives `null`, no float, as the established
+        * schedulers show it (ruled 2026-10-02; it read `0d`).
+        * The consumers are null too, so no "spend it and…" clause follows.
+        */}
+      <Item label="Total float">
+        {r.totalFloat !== null && (
+          <span style={{ color: r.totalFloat < 0 ? "var(--danger)" : undefined }}>
+            {r.totalFloat}d{r.critical ? " — critical" : ""}
+          </span>
+        )}
+        <FloatSpent consumer={totalConsumer} />
+      </Item>
+      <Item label="Free float">
+        {r.freeFloat !== null && `${r.freeFloat}d`}
+        <FloatSpent consumer={freeConsumer} />
+      </Item>
+      {e.nonWorkingDaysInSpan.length > 0 && (
+        <Item label="Non-working days">
+          {e.nonWorkingDaysInSpan.length} inside the span ({e.nonWorkingDaysInSpan.slice(0, 4).join(", ")}
+          {e.nonWorkingDaysInSpan.length > 4 ? "…" : ""})
+        </Item>
+      )}
+      {e.progress && (
+        <Item label="Progress">
+          {`${e.progress.status}, ${e.progress.remainingDays}d remaining`}
+          {subDayDuration && " — planned as a whole day (hour precision is off)"}
+        </Item>
+      )}
+      {e.manualConflict && (
+        <Item label="⚠ Manual conflict">
+          <span style={{ color: "var(--danger)" }}>{e.manualConflict}</span>
+        </Item>
+      )}
+      {e.deadlineMissed && (
+        <Item label="⚠ Deadline">
+          <span style={{ color: "var(--danger)" }}>
+            {`${e.deadlineMissed.byDays}d past ${e.deadlineMissed.deadline}`}
+          </span>
+        </Item>
+      )}
+
+      {/* §4.9 item 5 — "the chain to the project finish, walkable one hop at a
+          time". Items 1–4 say why this row sits where it does; this says what a
+          day lost here costs, which is the sentence that ends the argument. */}
+      {(() => {
+        if (!derived || !selection.rowId) return null;
+        const path = drivingPathForward(derived, selection.rowId);
+        const s = drivingPathSummary(path);
+        if (s.hops === 0) {
+          return (
+            <Item label="Chain forward">
+              <span style={{ color: "var(--text-dim)" }}>
+                Nothing is driven by this row — it is the end of its chain.
+              </span>
+            </Item>
+          );
+        }
+        return (
+          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 4 }}>
+              Chain forward — {s.hops} hop{s.hops === 1 ? "" : "s"} to {s.endDate}
+              {s.criticalThroughout ? (
+                <span style={{ color: "var(--danger)" }}>
+                  {" "}· critical throughout, so a day lost here is a day lost at the end
+                </span>
+              ) : (
+                <span> · there is float on this route</span>
+              )}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 12 }}>
+              {path.map((h, i) => (
+                <span key={h.id} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  {i > 0 && (
+                    <span style={{ color: "var(--text-dim)" }}>
+                      {`→${h.type ?? ""}${formatLag(h.lagDays ?? 0, h.lagElapsed)}→`}
+                    </span>
+                  )}
+                  <RowLink id={h.id}>
+                    <span style={{ color: h.critical ? "var(--danger)" : undefined }}>
+                      {rowNumber(h.id)} {name(h.id)}
+                    </span>
+                  </RowLink>
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* §4.2's split task — the row's pauses, each to lengthen, shorten or remove. */}
+      <RowSplits />
+
+      {/* §3.8's other half. §4.9 above answers "why is this DATE"; this answers
+          "why does this row LOOK like this", and the spec asks for both in the
+          same breath — "the same question §4.9 answers for dates". */}
+      <RowFormatProvenance />
+
+      {/* §8.5's earned value, above the conversation: it is a fact about the row
+          and belongs with the other facts, not among the discussion of them. */}
+      <RowEarnedValue />
+
+      {/* §13.1's thread, above the log: a conversation is what somebody opens
+          the panel for, and the audit trail is what they consult. */}
+      <RowComments />
+
+      {/* §13.4's activity log — D16's local half. */}
+      <RowActivity />
+
+      {/* §3.7's remaining three parts, each naming what blocks it. */}
+      <RowDetailStubs />
+    </div>
+  );
+}

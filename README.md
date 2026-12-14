@@ -27,6 +27,10 @@ or ask for a feature in its
 under Help. Releases and update feeds are published to GitHub Releases on this
 repository, and the web version is at <https://sequence.amalgative.com>.
 
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local development, architecture
+rules, and release gates, and [`SECURITY.md`](SECURITY.md) for reporting
+security issues.
+
 ## License
 
 Copyright 2026 Amalgative LLC. Licensed under the Apache License, Version 2.0

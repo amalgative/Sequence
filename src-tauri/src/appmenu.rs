@@ -26,7 +26,7 @@
 
 use serde::Deserialize;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 // ⚠ Concrete `AppHandle` (the default `Wry` runtime), not a generic `R: Runtime`. The menu builders
 // want `M: Manager<R>`, which a bare `R` cannot satisfy, and this application has exactly one

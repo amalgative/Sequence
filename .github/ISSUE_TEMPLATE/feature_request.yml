@@ -1,0 +1,24 @@
+name: Feature Request
+description: Suggest an improvement or new capability for Amalgative Sequence
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow
+      description: Describe the scheduling, plotting, or interchange workflow this would solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: Describe how you would expect it to work in the grid, Gantt, menus, or exports.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or context
+      description: Any current workarounds you use today.

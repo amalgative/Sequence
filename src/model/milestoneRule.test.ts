@@ -139,7 +139,7 @@ test("⚠⚠ the rule has ONE encoding — no site writes it out again", () => {
      * ⚠ A milestone is a row of zero DURATION; this is a row of zero SLACK, and
      * the two coincide on plenty of rows without being the same question.
      */
-    join("ui", "App.tsx"),
+    join("ui", "panels", "WhyPanel.tsx"),
   ];
 
   const files: string[] = [];

@@ -192,7 +192,7 @@ test("ONE wall sheet carries no sheet caption — and nothing else on it is drop
 test("the wall-print action builds its PDF through wallPrintPages", () => {
   // ⚠ Read as SOURCE: the action returns the PDF as bytes, and its text is drawn in embedded glyphs
   // a test cannot read back. Weaker than driving it, and said so; the sweep's export probe looks.
-  const src = readFileSync(fileURLToPath(new URL("./actions.ts", import.meta.url)), "utf8");
+  const src = readFileSync(fileURLToPath(new URL("./actions/outputLookaheadActions.ts", import.meta.url)), "utf8");
   const start = src.indexOf('name: "schedule.exportLookAheadPdf"');
   assert.ok(start > 0, "the action is where this test looks for it");
   const body = src.slice(start, src.indexOf("\n});", start));

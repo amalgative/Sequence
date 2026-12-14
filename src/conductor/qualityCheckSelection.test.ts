@@ -287,7 +287,7 @@ test("⛔⛔ the panel says SWITCHED OFF where it says n/a for a check that coul
 test("⛔ the action, the panel and the dashboard all grade through the ONE helper", () => {
   // Without this the single remaining caller proves nothing: a surface that went back to calling
   // `checkQuality` itself would fail the count above, but one that skipped grading entirely would not.
-  for (const rel of ["conductor/actions.ts", "ui/panels/QualityPanel.tsx", "conductor/dashboardInputs.ts"]) {
+  for (const rel of ["conductor/actions/editScheduleActions.ts", "ui/panels/QualityPanel.tsx", "conductor/dashboardInputs.ts"]) {
     const code = codeOnly(readFileSync(join(SRC, rel), "utf8"));
     assert.ok(code.includes("qualityChecksFor("), `${rel} does not grade through qualityChecksFor`);
   }

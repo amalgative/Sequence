@@ -37,7 +37,7 @@ import { fileURLToPath } from "node:url";
  */
 
 const STATE = dirname(fileURLToPath(import.meta.url));
-const MOD_RS = join(STATE, "..", "..", "src-tauri", "src", "commands", "mod.rs");
+const MOD_RS = join(STATE, "..", "..", "src-tauri", "src", "commands", "config.rs");
 
 /** `const CONFIG_NAME = "…";` in any store. */
 const DECL = /const\s+CONFIG_NAME\s*=\s*["']([^"']*)["']/g;

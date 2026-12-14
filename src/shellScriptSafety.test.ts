@@ -26,7 +26,7 @@ const SCRIPTS = readdirSync(TOOLS).filter((f) => f.endsWith(".sh")).sort();
 
 test("⚠ there are scripts to check at all", () => {
   // ⛔ Everything below iterates. An empty list would make all of it pass vacuously.
-  assert.ok(SCRIPTS.length >= 2, `expected several tools/*.sh, found ${JSON.stringify(SCRIPTS)}`);
+  assert.ok(SCRIPTS.length >= 1, `expected at least one tools/*.sh, found ${JSON.stringify(SCRIPTS)}`);
 });
 
 for (const name of SCRIPTS) {

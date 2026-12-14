@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-// ⛔⛔ Required, not decorative — see `publishSsh.test.ts`: without it `npm test` is RED at `tsc`.
+// ⛔⛔ Required, not decorative: without it `npm test` is RED at `tsc` (untyped .mjs tool module).
 // @ts-expect-error — untyped build module, imported so the REAL plugin is tested
 import { offlineManifest } from "../tools/offline-manifest.mjs";
 

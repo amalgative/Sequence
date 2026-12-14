@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a defect in Amalgative Sequence (desktop or web)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Version shown in Help ▸ About (or on the web app)
+      placeholder: "0.6.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (AppImage)
+        - Linux (.deb / .rpm)
+        - macOS (Apple silicon)
+        - Windows (.exe / .msi)
+        - Web (sequence.amalgative.com)
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open or create a schedule...
+        2. Run action / edit cell...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Sample file format (.amsq, .xml, .xlsx, .csv, .xer), console output, or screenshots if helpful.

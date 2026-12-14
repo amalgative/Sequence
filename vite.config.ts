@@ -16,6 +16,32 @@ const port = Number(process.env.PORT) || 1420;
 export default defineConfig(async () => ({
   plugins: [react(), offlineManifest()],
 
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (id.includes("/node_modules/dockview/") || id.includes("/node_modules/dockview-react/")) {
+            return "vendor-dockview";
+          }
+          if (id.includes("/node_modules/chart.js/") || id.includes("/node_modules/@kurkle/")) {
+            return "vendor-chart";
+          }
+          if (id.includes("/node_modules/zod/") || id.includes("/node_modules/zod-to-json-schema/")) {
+            return "vendor-zod";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

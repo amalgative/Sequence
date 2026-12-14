@@ -232,20 +232,20 @@ const READERS: Record<string, readonly Link[]> = {
   ],
 
   "collab.serverUrl": [
-    ["conductor/actions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions.ts", /const serverUrl = url \?\? settings\.serverUrl/],
+    ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
+    ["conductor/actions/workspaceCollabActions.ts", /const serverUrl = url \?\? settings\.serverUrl/],
   ],
   "collab.identity": [
-    ["conductor/actions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions.ts", /identity: settings\.identity,/],
+    ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
+    ["conductor/actions/workspaceCollabActions.ts", /identity: settings\.identity,/],
   ],
   "collab.displayName": [
-    ["conductor/actions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions.ts", /name: settings\.displayName \|\| settings\.identity/],
+    ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
+    ["conductor/actions/workspaceCollabActions.ts", /name: settings\.displayName \|\| settings\.identity/],
   ],
   "collab.color": [
-    ["conductor/actions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions.ts", /color: settings\.color,/],
+    ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
+    ["conductor/actions/workspaceCollabActions.ts", /color: settings\.color,/],
   ],
 };
 
@@ -299,11 +299,11 @@ test("⛔⛔ every link in every reader's chain is present in CODE, not in a com
 });
 
 test("control — the comment stripper is what stops a comment counting as a reader", () => {
-  // `actions.ts` quotes the four backup paths in a comment. Raw, the text is
+  // `searchShellActions.ts` quotes the four backup paths in a comment. Raw, the text is
   // there; stripped, it must not be — otherwise a comment could wire a setting.
-  const raw = readFileSync(join(SRC, "conductor/actions.ts"), "utf8");
+  const raw = readFileSync(join(SRC, "conductor/actions/searchShellActions.ts"), "utf8");
   assert.match(raw, /`backups\.keepLast`/);
-  assert.doesNotMatch(code("conductor/actions.ts"), /`backups\.keepLast`/);
+  assert.doesNotMatch(code("conductor/actions/searchShellActions.ts"), /`backups\.keepLast`/);
 
   assert.equal(codeOnly("a(); // settings.x.y\nb();"), "a(); \nb();");
   assert.equal(codeOnly("/** settings.x.y */ go(settings.x.z);"), " go(settings.x.z);");

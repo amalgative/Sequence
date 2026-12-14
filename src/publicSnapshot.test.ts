@@ -248,7 +248,7 @@ test("⚠ the controls: placeholders, the support address, reserved domains, a P
   assert.deepEqual(rulesHit("support@amalgative.com, ann@example.com, bob@site.test, git@github.com, icon-128x128@2x.png"), []);
   assert.deepEqual(rulesHit(`"pubkey": "${MINISIGN_PUBLIC_B64}"`), [], "a minisign PUBLIC key is meant to ship");
   assert.deepEqual(rulesHit('const LS_SECRETS = "amalgative-secrets";'), []);
-  assert.deepEqual(rulesHit("amalgative-sequence is the npm name; dh_web is made up; 10.0.19041.0 is a Windows build"), []);
+  assert.deepEqual(rulesHit("amalgative-sequence is the npm name; qvole is made up; 10.0.19041.0 is a Windows build"), []);
   assert.deepEqual(rulesHit(`Authors: Jo <${"jo"}@realfirm.com>`, "tools/notices-texts/dep@1.0/LICENSE"), [], "other people's licence text ships verbatim");
 });
 

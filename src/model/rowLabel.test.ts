@@ -126,7 +126,13 @@ test("⛔⛔ NOBODY writes this rule out again — the source guard", () => {
   );
 
   // ⚠ And every caller reaches the shared function rather than merely importing it.
-  for (const caller of ["src/conductor/actions.ts", "src/state/notificationsStore.ts", "src/ui/panels/RecoveryPanel.tsx"]) {
+  for (const caller of [
+    "src/conductor/actions/editScheduleActions.ts",
+    "src/conductor/actions/viewFormatActions.ts",
+    "src/conductor/actions/mapReportPackActions.ts",
+    "src/state/notificationsStore.ts",
+    "src/ui/panels/RecoveryPanel.tsx",
+  ]) {
     assert.match(readFileSync(caller, "utf8"), /rowLabel\(/, `${caller} imports rowLabel but never calls it`);
   }
 });

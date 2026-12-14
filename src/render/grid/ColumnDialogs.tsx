@@ -1,0 +1,242 @@
+import { useState } from "react";
+import { Dialog, DialogField } from "../../common/Dialog";
+import { conductor } from "../../conductor/actions";
+import type { Column } from "../../model";
+import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
+import { valuesFor } from "../../model/dropdownValues";
+
+/**
+ * §2.2's column validation dialog — edits `required`, `unique`, `min`, `max`, `pattern`, and
+ * `'restrict to list values'`. The three that need a typed value.
+ *
+ * ⚠ The parsing and every refusal live in `model/columnRules.ts`, which the
+ * ACTION calls too. There is no React test harness here, so logic left in this
+ * component is logic no test can reach — and a rule the dialog refused while the
+ * conductor accepted it would be a limit on the person, not on the data.
+ */
+export function ColumnRulesDialog({ column, onClose }: { column: Column; onClose: () => void }) {
+  const [form, setForm] = useState(() => formFromValidation(column.validation, column.options.values));
+  /**
+   * ⚠ A SYSTEM dropdown already offers a vocabulary, so the box shows what it
+   * would be overriding rather than an empty field that reads as "no list". An
+   * author narrowing `scheduling` to `auto` needs to see the two it has.
+   */
+  const inherited = column.type === "dropdown" ? valuesFor({ ...column, options: {} }) : [];
+  const [error, setError] = useState<string | null>(null);
+  const parsed = rulesParams(form);
+  const set = <K extends keyof ColumnRulesForm>(k: K, v: ColumnRulesForm[K]) =>
+    setForm((f) => ({ ...f, [k]: v }));
+
+  const confirm = async () => {
+    if (!parsed.ok) return;
+    /**
+     * ⚠ The VALUES first, then the rules. `restrictToListValues` refuses
+     * against the list, and `column.setValidation` re-checks the merged rules —
+     * so writing the flag before the list it depends on would refuse a value
+     * that is about to become legal.
+     */
+    if (column.type === "dropdown") {
+      const values = parseValues(form.values);
+      const current = Array.isArray(column.options.values) ? column.options.values.map(String) : [];
+      // ⚠ Only when it actually changed: `setColumnValues` commits, so writing
+      // an identical list would put an empty step on the undo stack.
+      if (values.join("\n") !== current.join("\n")) {
+        const v = await conductor.dispatch("column.setValues", { columnId: column.id, values });
+        if (!v.ok) {
+          setError(v.error);
+          return;
+        }
+      }
+    }
+    const res = await conductor.dispatch("column.setValidation", {
+      columnId: column.id,
+      ...parsed.params,
+    });
+    // ⚠ The action is the authority and may still refuse — it re-runs the same
+    // check against the MERGED rules. Shown rather than swallowed, or the OK
+    // button would appear to work and change nothing.
+    if (res.ok) onClose();
+    else setError(res.error);
+  };
+
+  const tick = (k: "required" | "unique" | "restrictToListValues", label: string) => (
+    <DialogField label={label}>
+      <input type="checkbox" checked={form[k]} onChange={(e) => set(k, e.target.checked)} />
+    </DialogField>
+  );
+
+  return (
+    <Dialog
+      title={`Validation — ${column.name}`}
+      onConfirm={confirm}
+      onCancel={onClose}
+      error={error ?? (parsed.ok ? null : parsed.error)}
+    >
+      {tick("required", "Required")}
+      {tick("unique", "Must be unique")}
+      {/* ⚠ Only meaningful on a dropdown — `validate()` reads it against the
+          column's own choices. Hidden elsewhere rather than shown dead, because
+          a dialog has the room to be specific where a menu did not. */}
+      {column.type === "dropdown" && (
+        <DialogField
+          label="List values"
+          hint={inherited.length > 0 ? `built in: ${inherited.join(", ")}` : "one per line"}
+        >
+          <textarea
+            aria-label={`${column.name} list values`}
+            value={form.values}
+            rows={4}
+            placeholder={inherited.length > 0 ? inherited.join("\n") : "Steel\nConcrete\nGroundworks"}
+            onChange={(e) => set("values", e.target.value)}
+            style={{
+              background: "var(--bg-input, transparent)",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: "var(--text)",
+              flex: 1,
+              font: "inherit",
+              fontSize: 11,
+              minWidth: 0,
+              padding: "2px 5px",
+              resize: "vertical",
+            }}
+          />
+        </DialogField>
+      )}
+      {column.type === "dropdown" && tick("restrictToListValues", "Restrict to list values")}
+      <DialogField label="Minimum" hint="blank for none">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={form.min}
+          onChange={(e) => set("min", e.target.value)}
+          style={{ width: 90 }}
+        />
+      </DialogField>
+      <DialogField label="Maximum" hint="blank for none">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={form.max}
+          onChange={(e) => set("max", e.target.value)}
+          style={{ width: 90 }}
+        />
+      </DialogField>
+      <DialogField label="Pattern" hint="regular expression">
+        <input
+          type="text"
+          value={form.pattern}
+          onChange={(e) => set("pattern", e.target.value)}
+          style={{ flex: "1 1 auto", minWidth: 0 }}
+        />
+      </DialogField>
+    </Dialog>
+  );
+}
+
+/**
+ * §3.6's column formula — *"a formula set on the column applies to every row and to new rows
+ * automatically"*.
+ *
+ * ⚠⚠ THE DIALOG REFUSES NOTHING ITSELF. `column.setFormula` parses the formula and returns the
+ * parser's own message, and that message is shown here. A second validator in the dialog would be a
+ * second answer to "is this a formula" — and the one a person sees would be the one that never ran
+ * against the engine.
+ *
+ * ⚠ The hint says what a column formula does NOT do, because that is the surprising half: it never
+ * overwrites a cell somebody has already filled in.
+ */
+export function ColumnFormulaDialog({ column, onClose }: { column: Column; onClose: () => void }) {
+  const [formula, setFormula] = useState(column.formula ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const confirm = async () => {
+    const text = formula.trim();
+    // ⚠ Emptying the box CLEARS it, rather than being refused as "not a formula". Deleting the
+    // contents is what somebody does when they mean "stop computing this column".
+    const res = await conductor.dispatch(
+      "column.setFormula",
+      text === "" ? { columnId: column.id, clear: true } : { columnId: column.id, formula: text },
+    );
+    const result = (res as { result?: { error?: string } }).result;
+    if (res.ok && !result?.error) onClose();
+    else setError(result?.error ?? (res as { error?: string }).error ?? "Refused.");
+  };
+
+  return (
+    <Dialog title={`Column formula — ${column.name}`} onConfirm={confirm} onCancel={onClose} error={error}>
+      <DialogField
+        label="Formula"
+        hint="applies to every row, and to rows added later. A cell you have already filled in keeps its own value."
+      >
+        <input
+          type="text"
+          value={formula}
+          onChange={(e) => setFormula(e.target.value)}
+          placeholder="=[Cost]@row * 2"
+          style={{ width: 320 }}
+        />
+      </DialogField>
+    </Dialog>
+  );
+}
+
+/**
+ * §12.7's header angle at any value in the range, with its alignment.
+ *
+ * *"Any angle from 0° to 90° is allowed, not a fixed set… a header tuned to
+ * exactly fill its band is a legitimate thing to want, and refusing it would be
+ * an arbitrary limit dressed as a design."*
+ */
+export function HeaderAngleDialog({ column, onClose }: { column: Column; onClose: () => void }) {
+  const [angle, setAngle] = useState(String(column.headerAngle ?? 0));
+  const [align, setAlign] = useState<string>(column.headerAlign ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const n = Number(angle.trim());
+  const bad =
+    angle.trim() === "" || !Number.isFinite(n) || n < 0 || n > 90
+      ? "The angle must be a number from 0 to 90 degrees."
+      : null;
+
+  const confirm = async () => {
+    if (bad) return;
+    const res = await conductor.dispatch("column.setHeaderStyle", {
+      columnId: column.id,
+      angle: n,
+      // ⚠ "" is the ABSENT alignment, not a value — §12.7's default depends on
+      // the angle (a level header starts, a rotated one centres), so unset is a
+      // state of its own. `null` is how the action is told to drop it.
+      align: align === "" ? null : (align as "start" | "middle" | "end"),
+    });
+    if (res.ok) onClose();
+    else setError(res.error);
+  };
+
+  return (
+    <Dialog
+      title={`Header angle — ${column.name}`}
+      onConfirm={confirm}
+      onCancel={onClose}
+      error={error ?? bad}
+    >
+      <DialogField label="Angle" hint="degrees from horizontal, 0–90">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={angle}
+          onChange={(e) => setAngle(e.target.value)}
+          style={{ width: 70 }}
+        />
+      </DialogField>
+      <DialogField label="Alignment">
+        <select value={align} onChange={(e) => setAlign(e.target.value)}>
+          <option value="">Whichever suits the angle</option>
+          <option value="start">Start of the column</option>
+          <option value="middle">Middle</option>
+          <option value="end">End</option>
+        </select>
+      </DialogField>
+    </Dialog>
+  );
+}

@@ -92,9 +92,9 @@ const STORED_OR_INPUT: readonly string[] = [
   // A BASELINE snapshot — stored dates, genuinely strings on disk.
   "engine/earnedValue.ts: baselineRow.finish",
   "engine/earnedValue.ts: baselineRow.start",
-  "output/plot.ts: bl.finish",
-  "output/plot.ts: bl.start",
-  "output/plot.ts: bl.start",
+  "output/plotGantt.ts: bl.finish",
+  "output/plotGantt.ts: bl.start",
+  "output/plotGantt.ts: bl.start",
   // `before`/`after` row SNAPSHOTS, not results — `windows.ts` compares two
   // stored spans and never sees a TaskResult.
   "engine/windows.ts: a.finish",
@@ -132,7 +132,7 @@ const STORED_OR_INPUT: readonly string[] = [
   "engine/schedule/schedule.ts: input.projectStart",
   "engine/schedule/schedule.ts: input.projectStart",
   // A sheet SETTING, authored and stored.
-  'store/sheetStore.ts: sheet.schedule.projectStart ?? "2026-01-01"',
+  'store/sheetHelpers.ts: sheet.schedule.projectStart ?? "2026-01-01"',
   // §18.4 — the start date a person TYPED into the New schedule chooser; nothing has been scheduled.
   "model/scheduleTemplate.ts: opts.start",
 ];
