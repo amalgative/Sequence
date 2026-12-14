@@ -653,5 +653,52 @@ mod tests {
             serde_json::from_str(&amsq_read(theirs.to_string_lossy().into()).unwrap().unwrap()).unwrap();
         assert_eq!(web, expected, "the desktop reads the web's file differently");
     }
+
+    #[test]
+    fn multi_sheet_and_project_settings_round_trip() {
+        let p = tmp("multi_sheet_proj");
+        let doc = serde_json::json!({
+            "schemaVersion": 9,
+            "writtenAt": "2026-12-01T00:00:00Z",
+            "writtenBy": "Tester",
+            "sheet": {
+                "id": "s1",
+                "name": "Phase 1",
+                "columns": [{ "id": "c1", "name": "Task", "type": "text" }],
+                "rows": [{ "id": "r1", "order": 1, "indent": 0, "cells": { "c1": "Kickoff" } }]
+            },
+            "sheets": [
+                {
+                    "id": "s1",
+                    "name": "Phase 1",
+                    "columns": [{ "id": "c1", "name": "Task", "type": "text" }],
+                    "rows": [{ "id": "r1", "order": 1, "indent": 0, "cells": { "c1": "Kickoff" } }]
+                },
+                {
+                    "id": "s2",
+                    "name": "Phase 2",
+                    "columns": [{ "id": "c1", "name": "Task", "type": "text" }],
+                    "rows": [{ "id": "r2", "order": 1, "indent": 0, "cells": { "c1": "Handover" } }]
+                }
+            ],
+            "projectSettings": {
+                "quality.highDays": {
+                    "value": 18,
+                    "by": "Planner",
+                    "at": "2026-12-01T00:00:00Z",
+                    "policy": false
+                }
+            },
+            "history": [],
+            "comments": []
+        });
+        amsq_write(p.to_string_lossy().into(), doc.to_string()).unwrap();
+        let back: serde_json::Value =
+            serde_json::from_str(&amsq_read(p.to_string_lossy().into()).unwrap().unwrap()).unwrap();
+        let sheets = back.get("sheets").and_then(|v| v.as_array()).expect("sheets array missing");
+        assert_eq!(sheets.len(), 2);
+        assert_eq!(sheets[1]["name"], "Phase 2");
+        assert_eq!(back["projectSettings"]["quality.highDays"]["value"], 18);
+    }
 }
 

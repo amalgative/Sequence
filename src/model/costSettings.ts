@@ -48,6 +48,73 @@ export const EAC_FORMULAS = ["cpi", "spiCpi", "remainingAtBudget"] as const;
 export type EacFormula = (typeof EAC_FORMULAS)[number];
 
 
+export const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
+
+export const ExchangeRateSchema = z
+  .object({
+    currency: z.string().regex(CURRENCY_CODE_RE),
+    rateToBase: z.number().positive(),
+    effectiveFrom: z.string().nullable().default(null),
+  })
+  .strict();
+export type ExchangeRate = z.infer<typeof ExchangeRateSchema>;
+
+/**
+ * Resolve the exchange rate converting `currency` into `baseCurrency` at `date`.
+ * Effective-dated entries take the latest `effectiveFrom <= date`, falling back
+ * to undated entries (`effectiveFrom: null`). Returns `null` if no rate applies.
+ */
+export function exchangeRateAt(
+  rates: readonly ExchangeRate[],
+  currency: string,
+  baseCurrency: string,
+  date: string,
+): number | null {
+  const cur = currency.trim().toUpperCase();
+  const base = baseCurrency.trim().toUpperCase();
+  if (!CURRENCY_CODE_RE.test(cur) || !CURRENCY_CODE_RE.test(base)) return null;
+  if (cur === base) return 1;
+
+  let best: ExchangeRate | null = null;
+  for (const r of rates) {
+    if (r.currency.toUpperCase() !== cur) continue;
+    if (r.effectiveFrom !== null && r.effectiveFrom > date) continue;
+    if (!best) {
+      best = r;
+    } else if (best.effectiveFrom === null) {
+      if (r.effectiveFrom !== null) best = r;
+    } else if (r.effectiveFrom !== null && r.effectiveFrom >= best.effectiveFrom) {
+      best = r;
+    }
+  }
+  return best ? best.rateToBase : null;
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  JPY: "¥",
+  AUD: "A$",
+  CAD: "C$",
+  NZD: "NZ$",
+  CHF: "CHF ",
+  CNY: "¥",
+  INR: "₹",
+  SGD: "S$",
+  HKD: "HK$",
+  SEK: "kr ",
+  NOK: "kr ",
+  DKK: "kr ",
+  ZAR: "R ",
+};
+
+/** Display prefix/symbol for an ISO 4217 currency code. */
+export function currencySymbol(code: string): string {
+  const upper = code.trim().toUpperCase();
+  return CURRENCY_SYMBOLS[upper] ?? `${upper} `;
+}
+
 export const CostSettingsSchema = z
   .object({
     /**
@@ -59,6 +126,8 @@ export const CostSettingsSchema = z
      * thing a forecast must never do.
      */
     eacFormula: z.enum(EAC_FORMULAS).default("cpi"),
+    baseCurrency: z.string().regex(CURRENCY_CODE_RE).default("USD"),
+    exchangeRates: z.array(ExchangeRateSchema).default([]),
   })
   .strict();
 

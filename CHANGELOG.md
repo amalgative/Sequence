@@ -13,7 +13,24 @@ names they were published under. See `versioning.md`.
 
 ### Added
 
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.7.0 — 2026-12-13
+### Added
+
+- **Editable PPTX slide export.** Added a pure OOXML presentation exporter generating native editable slide shapes, connectors, curves, text boxes, and images across `output.exportPptx`, the File/Export menu, and the Output preview.
+- **Multi-currency costing.** Schedules now support configurable `baseCurrency` and effective-dated `exchangeRates`, resource rates in foreign currencies, column currency conversion across cost totals, cash flow S-curves, and earned value, plus `cost.currencies`, `cost.setBaseCurrency`, `cost.setExchangeRate`, and `cost.removeExchangeRate` actions.
+- **Multi-sheet projects, cross-sheet links, & project settings.** Projects now support multiple schedule sheets via a bottom tab strip and `project.*` actions, cross-sheet predecessor links (`Sheetname:row` and `'Quoted Name':row`) evaluated across all sibling sheets by the scheduling engine, and project-scope overrides for scheduling quality thresholds (`quality.highDays`, `quality.tolerancePercent`, `quality.checksSkipped`) beneath workspace policy locks.
 - **Hammock / level-of-effort rows.** Bind a row's start and finish to any two endpoints on the sheet in **Row detail** or the hidden **Hammock** column (`2S..6F`): its span stretches and shrinks automatically with its endpoints, calculates calendar-aware read-only working duration on its own calendar, carries resources and cost normally, stays driven rather than driving (cycles rejected cleanly), and keeps its last span with a visible broken-hammock warning if an endpoint is deleted.
+- **Blank output templates & default page size.** Added **Report ▸ New template…** (and Settings ▸ Output ▸ Templates creation) seeded from **Default page size** in **Settings ▸ Output ▸ Export**.
+- **Workspace calendar library.** Added **Settings ▸ Scheduling ▸ Calendars** to save working calendars to the shared workspace library and apply them to any programme as its project calendar or as named per-row calendars.
+- **Developer diagnostics logging.** Added **Verbose logging** in **Settings ▸ Advanced ▸ Developer** to capture opt-in action dispatch timings and read/clear them via `developer.diagnostics`.
 
 ### Changed
 

@@ -21,6 +21,7 @@ import type { HistoryEntry } from "../model/history";
 import { initialOrders } from "../model/order";
 import { compactOrders } from "../model/rowOrder";
 import { reconcileSystemColumns } from "../model/factory";
+import type { ScopedValue } from "../model/settingScope";
 
 /**
  * Bumped only when the *shape* changes in a way an older build cannot read.
@@ -151,6 +152,10 @@ export interface AmsqDocument {
    * exists to prevent.
    */
   comments?: Comment[];
+  /** Multi-sheet project sibling sheets (§1.1, D20); omitted on single-sheet documents. */
+  sheets?: Sheet[];
+  /** Per-project settings overrides (§18.1); omitted when empty. */
+  projectSettings?: Record<string, ScopedValue>;
 }
 
 export class AmsqError extends Error {}
@@ -160,13 +165,21 @@ export function serialize(
   writtenBy = "amalgative-sequence 0.1.0",
   history: HistoryEntry[] = [],
   comments: Comment[] = [],
+  project?: { sheets?: Sheet[]; projectSettings?: Record<string, ScopedValue> },
 ): string {
+  const sheets = project?.sheets && project.sheets.length > 1 ? project.sheets : undefined;
+  const projectSettings =
+    project?.projectSettings && Object.keys(project.projectSettings).length > 0
+      ? project.projectSettings
+      : undefined;
   const doc: AmsqDocument = {
     schemaVersion: AMSQ_SCHEMA_VERSION,
     writtenBy,
     sheet,
     history,
     comments,
+    ...(sheets ? { sheets } : {}),
+    ...(projectSettings ? { projectSettings } : {}),
   };
   return JSON.stringify(doc);
 }
@@ -250,6 +263,46 @@ export function deserialize(json: string): Sheet {
   // never reaches a programme written by the previous one. Additive only — the
   // file's own order, widths and visibility are untouched.
   return compactOnOpen(reconcileSystemColumns(parsed.data));
+}
+
+/**
+ * Deserialize a full multi-sheet project document (backwards-compatible with
+ * single-sheet `.amsq` / `.ammg` files).
+ */
+export function deserializeProject(json: string): {
+  sheet: Sheet;
+  sheets: Sheet[];
+  projectSettings: Record<string, ScopedValue>;
+} {
+  const primary = deserialize(json);
+  const doc = JSON.parse(json) as Partial<AmsqDocument>;
+
+  const sheets: Sheet[] = [];
+  if (Array.isArray(doc.sheets)) {
+    for (const rawSheet of doc.sheets) {
+      const parsed = SheetSchema.safeParse(migrateRowOrder(rawSheet));
+      if (parsed.success) {
+        sheets.push(compactOnOpen(reconcileSystemColumns(parsed.data)));
+      }
+    }
+  }
+  const idx = sheets.findIndex((s) => s.id === primary.id);
+  if (idx >= 0) sheets[idx] = primary;
+  else sheets.unshift(primary);
+
+  const projectSettings: Record<string, ScopedValue> = {};
+  if (doc.projectSettings && typeof doc.projectSettings === "object" && !Array.isArray(doc.projectSettings)) {
+    for (const [k, v] of Object.entries(doc.projectSettings)) {
+      if (v && typeof v === "object" && "value" in v) {
+        projectSettings[k] = {
+          value: (v as { value: unknown }).value,
+          ...((v as { locked?: unknown }).locked === true ? { locked: true } : {}),
+        };
+      }
+    }
+  }
+
+  return { sheet: primary, sheets, projectSettings };
 }
 
 /**

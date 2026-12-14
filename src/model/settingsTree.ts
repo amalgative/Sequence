@@ -21,6 +21,7 @@
 import type { UserSettings } from "../engine/settings/schema";
 import { LAUNCH_CHOICES, LAUNCH_LABELS } from "./launch";
 import { QUALITY_CHECKS } from "./qualityChecks";
+import { PAGE_SIZE_IDS, PAGE_SIZE_LABELS } from "./pageSize";
 
 export const SETTING_SCOPES = ["user", "workspace", "project", "sheet", "view"] as const;
 export type SettingScope = (typeof SETTING_SCOPES)[number];
@@ -110,6 +111,7 @@ export type SettingSurface =
   | "shortcuts"
   | "license"
   | "updates"
+  | "calendarLibrary"
   /**
    * §18.2.1's Output ▸ Templates. ⚠ The FIFTH, and the first added since the
    * clause was widened on 2026-08-30 from *"Licence"* to *"the test is whether
@@ -608,6 +610,12 @@ export const SETTINGS_TREE: SettingGroup[] = [
     id: "scheduling",
     label: "Scheduling",
     sections: [
+      {
+        id: "calendars",
+        label: "Calendars",
+        settings: [],
+        surface: "calendarLibrary",
+      },
       /**
        * §18.2.1: *"Defaults — New rows auto or manual (§4.6), default constraint
        * behaviour, default duration"*.
@@ -757,7 +765,7 @@ export const SETTINGS_TREE: SettingGroup[] = [
             // check alike, and a hint naming only one would be a hint that is
             // half wrong on the row it sits beside.
             hint: "Days above which the quality report calls a float or a duration high. The DCMA standard is 44.",
-            scope: "workspace",
+            scope: "project",
             type: { kind: "number", min: 1, max: 365, step: 1 },
           },
           {
@@ -767,7 +775,7 @@ export const SETTINGS_TREE: SettingGroup[] = [
             // its result (`≤ 5%`). The engine's option is the fraction; see
             // `QualitySchema` for why the stored field is not.
             hint: "How many rows a check may fail before the check itself fails. The DCMA standard is 5%.",
-            scope: "workspace",
+            scope: "project",
             type: { kind: "number", min: 0, max: 100, step: 1 },
           },
           {
@@ -788,7 +796,7 @@ export const SETTINGS_TREE: SettingGroup[] = [
              * every list saved before it existed.
              */
             hint: "Tick a check to stop it being graded. It still appears in the report, marked as switched off, so nothing disappears from the assessment without saying so.",
-            scope: "workspace",
+            scope: "project",
             type: {
               kind: "multi",
               // ⚠ From `model/qualityChecks.ts`, which is also what the engine's
@@ -852,6 +860,16 @@ export const SETTINGS_TREE: SettingGroup[] = [
         id: "export",
         label: "Export",
         settings: [
+          {
+            path: "output.defaultPageSize",
+            label: "Default page size",
+            hint: "Page size given to a new blank output template. Duplicating an existing template keeps that template's own size.",
+            scope: "user",
+            type: {
+              kind: "enum",
+              options: PAGE_SIZE_IDS.map((id) => ({ value: id, label: PAGE_SIZE_LABELS[id] })),
+            },
+          },
           {
             path: "output.rasterScale",
             label: "Image resolution",
@@ -1100,6 +1118,19 @@ export const SETTINGS_TREE: SettingGroup[] = [
           },
         ],
       },
+      {
+        id: "developer",
+        label: "Developer",
+        settings: [
+          {
+            path: "developer.verboseLogging",
+            label: "Verbose logging",
+            hint: "Records action dispatches and timings in the diagnostics log and developer console.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+        ],
+      },
     ],
   },
 ];
@@ -1329,12 +1360,7 @@ export const PLANNED_SECTIONS: PlannedSection[] = [
     waitingOn: "Waiting on column sets, which decide what columns a new sheet starts with.",
     note: "§2.4 column sets",
   },
-  {
-    group: "Scheduling",
-    section: "Calendars",
-    waitingOn: "A calendar belongs to a single sheet today. There is no shared library of them to manage here.",
-    note: "§4.1 calendars are per-sheet; no workspace library yet",
-  },
+  // ⚠ "Scheduling ▸ Calendars" was here; shipped as the shared workspace calendar library (`calendarLibrary`).
   /**
    * ⚠⚠ **BOTH FIELDS ON THIS ROW AND THE NEXT WERE FALSE, AND THE REFUTATION WAS
    * THE NEXT ENTRY IN THIS ARRAY.** They said *"§18.1's scope ladder has only
@@ -1466,12 +1492,7 @@ export const PLANNED_SECTIONS: PlannedSection[] = [
   // the tree above. Its customer sentence promised "an administrator's choice";
   // a LOCKED workspace standard is that, and the tree's note says what is not
   // checked (that the person locking it is an administrator).
-  {
-    group: "Advanced",
-    section: "Developer",
-    waitingOn: "Diagnostics and verbose logging cannot be turned on from here yet.",
-    note: "no diagnostics or verbose-logging setting exists",
-  },
+  // ⚠ "Advanced ▸ Developer" was here; shipped via `developer.verboseLogging` and `developer.diagnostics`.
   // ⚠ "Collaboration ▸ Server" was here, waiting on Phase 4. It is BUILT now and
   // lives in the tree above — a planned row that outlives its feature is a promise
   // the product keeps making after it has kept it.

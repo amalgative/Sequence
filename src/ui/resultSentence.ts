@@ -49,7 +49,7 @@ export type Described =
 export type FileToSave = {
   filename: string;
   mime: string;
-  artifact: "pdf" | "svg" | "png" | "json" | "csv" | "zip" | "amsq";
+  artifact: "pdf" | "pptx" | "svg" | "png" | "json" | "csv" | "zip" | "amsq";
   text?: string;
   base64?: string;
 };
@@ -189,6 +189,21 @@ const RULES: Record<string, Rule> = {
   "output.exportPdf": (r) =>
     str(r.base64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.template) ?? "plot")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }], ...noteOf(r) }
+      : null,
+  "output.exportPptx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.template) ?? "plot")}.pptx`,
+              mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              artifact: "pptx",
+              base64: str(r.base64),
+            },
+          ],
+          ...noteOf(r),
+        }
       : null,
   "output.exportPng": (r) => {
     const b64 = str(r.dataUrl)?.split("base64,")[1];
@@ -630,6 +645,96 @@ const RULES: Record<string, Rule> = {
     str(r.applied)
       ? { kind: "message", text: `Applied the standard "${str(r.applied)}"${str(r.position) ? ` as rules ${str(r.position)}` : ""}.` }
       : null,
+  "output.newTemplate": (r) => ({
+    kind: "message",
+    text: `Created template${str(r.name) ? ` "${str(r.name)}"` : ""}${str(r.pageSize) ? ` (${str(r.pageSize)})` : ""}.`,
+  }),
+  "developer.diagnostics": (r) => {
+    const count = num(r.count) ?? 0;
+    const enabled = r.verboseLogging === true;
+    if (r.cleared === true) return { kind: "message", text: `Cleared ${plural(count, "diagnostic entry")}.` };
+    if (!enabled && count === 0) {
+      return { kind: "message", text: "Verbose logging is off. Enable it in Settings ▸ Advanced ▸ Developer." };
+    }
+    return {
+      kind: "message",
+      text: plural(count, "diagnostic entry"),
+      lines: Array.isArray(r.entries)
+        ? r.entries.slice(-10).map((e) => {
+            const x = rec(e);
+            return `${str(x?.name) ?? "?"} (${num(x?.durationMs) ?? 0}ms, ${x?.ok === false ? "error" : "ok"})`;
+          })
+        : undefined,
+    };
+  },
+  "calendar.listLibrary": (r) => {
+    const cals = Array.isArray(r.calendars) ? r.calendars.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    return {
+      kind: "message",
+      text: plural(cals.length, "saved calendar"),
+      lines: cals.map((c) => `${str(c.name) ?? str(c.id) ?? "?"} (${str(c.id) ?? ""})`),
+    };
+  },
+  "calendar.saveToLibrary": (r) => ({
+    kind: "message",
+    text: str(r.saved) ? `Saved "${str(r.saved)}" to workspace calendar library.` : "Calendar saved to library.",
+  }),
+  "calendar.applyFromLibrary": (r) => ({
+    kind: "message",
+    text: str(r.applied)
+      ? `Applied "${str(r.applied)}" as ${r.target === "row" ? "a per-row calendar" : "the project calendar"}${
+          str(r.projectFinish) ? `. Project finishes ${str(r.projectFinish)}.` : "."
+        }`
+      : "Calendar applied.",
+  }),
+  "calendar.removeFromLibrary": (r) => ({
+    kind: "message",
+    text: str(r.removed) ? `Removed "${str(r.removed)}" from workspace calendar library.` : "Calendar removed.",
+  }),
+  "project.listSheets": (r) => {
+    const sheets = Array.isArray(r.sheets) ? r.sheets.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    return {
+      kind: "message",
+      text: plural(sheets.length, "project sheet"),
+      lines: sheets.map((sh) => `${sh.active === true ? "● " : "  "}${str(sh.name) ?? "?"} (${num(sh.rows) ?? 0} rows)`),
+    };
+  },
+  "project.addSheet": (r) => ({
+    kind: "message",
+    text: `Added sheet "${str(r.name) ?? "Sheet"}".`,
+  }),
+  "project.switchSheet": (r) => ({
+    kind: "message",
+    text: `Switched to "${str(r.name) ?? "sheet"}".`,
+  }),
+  "project.renameSheet": (r) => ({
+    kind: "message",
+    text: `Renamed sheet to "${str(r.name) ?? ""}".`,
+  }),
+  "project.deleteSheet": (r) => ({
+    kind: "message",
+    text: `Removed sheet "${str(r.deleted) ?? ""}".`,
+  }),
+  "project.settings": (r) => {
+    const items = Array.isArray(r.overrides) ? r.overrides.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    return {
+      kind: "message",
+      text: plural(items.length, "project override"),
+      lines: items.map((x) => `${str(x.path) ?? "?"}: ${String(x.applies ?? x.projectValue ?? "")}`),
+    };
+  },
+  "project.setSetting": (r) => ({
+    kind: "message",
+    text: r.ignored === true
+      ? `Saved project override for ${str(r.path) ?? ""}, overruled by a locked workspace policy.`
+      : `Set project override for ${str(r.path) ?? "setting"}.`,
+  }),
+  "project.clearSetting": (r) => ({
+    kind: "message",
+    text: r.cleared === false
+      ? str(r.note) ?? "Nothing was overridden at project level."
+      : `Cleared project override for ${str(r.path) ?? "setting"}.`,
+  }),
   "output.duplicateTemplate": () => ({ kind: "message", text: "Template duplicated." }),
   "output.listTemplates": (r) => {
     const t = Array.isArray(r.templates) ? r.templates.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
@@ -828,6 +933,36 @@ const RULES: Record<string, Rule> = {
     kind: "message",
     text: num(r.codes) !== undefined ? `Allocated across ${plural(num(r.codes)!, "cost code")}.` : "Cost allocated.",
   }),
+  "cost.currencies": (r) => {
+    const base = str(r.baseCurrency) ?? "USD";
+    const rates = Array.isArray(r.exchangeRates) ? r.exchangeRates.length : 0;
+    const missing = Array.isArray(r.missingRates) ? r.missingRates.filter((x): x is string => typeof x === "string") : [];
+    const lines = missing.length > 0 ? [`Missing rates for: ${missing.join(", ")}`] : undefined;
+    return {
+      kind: "message",
+      text: `Base currency is ${base} with ${plural(rates, "exchange rate")}.`,
+      ...(lines ? { lines } : {}),
+    };
+  },
+  "cost.setBaseCurrency": (r) =>
+    str(r.baseCurrency) ? { kind: "message", text: `Base currency set to ${str(r.baseCurrency)}.` } : null,
+  "cost.setExchangeRate": (r) =>
+    str(r.currency) && num(r.rateToBase) !== undefined
+      ? {
+          kind: "message",
+          text: `Set rate: 1 ${str(r.currency)} = ${num(r.rateToBase)} ${str(r.baseCurrency) ?? "base"}${str(r.effectiveFrom) ? ` from ${str(r.effectiveFrom)}` : ""}.`,
+        }
+      : null,
+  "cost.removeExchangeRate": (r) =>
+    str(r.currency)
+      ? {
+          kind: "message",
+          text:
+            num(r.removed) === 0
+              ? `No matching exchange rates found for ${str(r.currency)}.`
+              : `Removed ${plural(num(r.removed) ?? 0, "exchange rate")} for ${str(r.currency)}.`,
+        }
+      : null,
   "file.forgetRecent": (r) => ({
     kind: "message",
     text: `Removed from recent files${num(r.remaining) !== undefined ? ` — ${num(r.remaining)} left` : ""}.`,

@@ -45,6 +45,7 @@
 import type { ScheduleResult } from "./schedule/types";
 import { toDayIndex, fromDayIndex } from "../model/dates";
 import { capacityAt, rateAt, resolveResource, type Resource } from "../model/resource";
+import { exchangeRateAt, type ExchangeRate } from "../model/costSettings";
 import { assignmentsFor, type Assignment, type AssignmentsByRow } from "../model/assignment";
 import { spanOf } from "./allocation";
 import { ACCRUALS, type Accrual } from "../model/accrual";
@@ -76,6 +77,11 @@ export interface RowCost {
   priced: boolean;
 }
 
+export interface CurrencyContext {
+  baseCurrency: string;
+  exchangeRates: readonly ExchangeRate[];
+}
+
 export interface CostReaders {
   /** §8.2's fixed amount on the row. */
   fixedCostOf?: (rowId: string) => number | null;
@@ -86,6 +92,12 @@ export interface CostReaders {
   unitRateOf?: (rowId: string) => number | null;
   /** Working days in an inclusive span — the project calendar's, from the caller. */
   workingDaysBetween?: (fromDay: number, toDay: number) => number;
+  /** Optional multi-currency conversion context (§8.7). */
+  currency?: CurrencyContext;
+  /** Optional ISO 4217 currency code for the Fixed cost column. */
+  fixedCostCurrency?: string;
+  /** Optional ISO 4217 currency code for the Unit rate column. */
+  unitRateCurrency?: string;
 }
 
 /**
@@ -98,6 +110,7 @@ export function assignmentCost(
   workingDays: number,
   /** The date the rate is resolved at — §7.1's rates are effective-dated. */
   date: string,
+  currency?: CurrencyContext,
 ): number | null {
   if (!resource) return null;
   const rate = rateAt(resource, assignment.rateName, date);
@@ -108,22 +121,30 @@ export function assignmentCost(
 
   const hoursPerDay = capacityAt(resource, date)?.hoursPerDay ?? null;
 
+  let raw: number | null;
   // A consumable: `units` is a quantity, not a rate of effort over time.
-  if (rate.unit === "unit") return assignment.units * rate.amount;
-
-  if (assignment.unitKind === "hours") {
+  if (rate.unit === "unit") {
+    raw = assignment.units * rate.amount;
+  } else if (assignment.unitKind === "hours") {
     // ⚠ The hours are the TOTAL for the assignment — never multiplied by the
     // span. See the header.
-    if (rate.unit === "hour") return assignment.units * rate.amount;
-    if (hoursPerDay === null || hoursPerDay <= 0) return null;
-    return (assignment.units / hoursPerDay) * rate.amount;
+    if (rate.unit === "hour") raw = assignment.units * rate.amount;
+    else if (hoursPerDay === null || hoursPerDay <= 0) raw = null;
+    else raw = (assignment.units / hoursPerDay) * rate.amount;
+  } else {
+    const heads = assignment.unitKind === "percent" ? assignment.units / 100 : assignment.units;
+    if (rate.unit === "day") raw = heads * rate.amount * workingDays;
+    else if (hoursPerDay === null || hoursPerDay <= 0) raw = null;
+    else raw = heads * rate.amount * hoursPerDay * workingDays;
   }
 
-  const heads = assignment.unitKind === "percent" ? assignment.units / 100 : assignment.units;
-  if (rate.unit === "day") return heads * rate.amount * workingDays;
-  // rate.unit === "hour"
-  if (hoursPerDay === null || hoursPerDay <= 0) return null;
-  return heads * rate.amount * hoursPerDay * workingDays;
+  if (raw === null) return null;
+  if (rate.currency && currency) {
+    const fx = exchangeRateAt(currency.exchangeRates, rate.currency, currency.baseCurrency, date);
+    if (fx === null) return null;
+    return raw * fx;
+  }
+  return raw;
 }
 
 /**
@@ -213,20 +234,58 @@ export function rowCosts(
       // ⚠ Rates resolve at the row's START, not at "now". §7.1's non-retroactive
       // rule means a task running in June is costed at June's rate even if a
       // change lands in July — the same question `rateAt` exists to answer.
-      const cost = assignmentCost(assignment, res, assignmentDays, task.start);
+      const cost = assignmentCost(assignment, res, assignmentDays, task.start, readers.currency);
       if (cost === null) indeterminate = true;
       else resource += cost;
     }
 
-    const fixed = readers.fixedCostOf?.(rowId) ?? 0;
+    const rawFixed = readers.fixedCostOf?.(rowId) ?? null;
+    let fixed = rawFixed ?? 0;
+    if (rawFixed !== null && readers.fixedCostCurrency && readers.currency) {
+      const fx = exchangeRateAt(
+        readers.currency.exchangeRates,
+        readers.fixedCostCurrency,
+        readers.currency.baseCurrency,
+        task.start,
+      );
+      if (fx === null) {
+        indeterminate = true;
+        fixed = 0;
+      } else {
+        fixed = rawFixed * fx;
+      }
+    }
+
     const qty = readers.quantityOf?.(rowId);
     const unitRate = readers.unitRateOf?.(rowId);
     // ⚠ BOTH are needed. A quantity with no rate is not a zero-cost quantity, it
     // is an unpriced one — and §16.2's quantities arrive from Build without any
     // price at all, so this is the common case rather than the odd one.
-    const quantity = qty !== null && qty !== undefined && unitRate !== null && unitRate !== undefined
-      ? qty * unitRate
-      : 0;
+    let quantity =
+      qty !== null && qty !== undefined && unitRate !== null && unitRate !== undefined
+        ? qty * unitRate
+        : 0;
+    if (
+      qty !== null &&
+      qty !== undefined &&
+      unitRate !== null &&
+      unitRate !== undefined &&
+      readers.unitRateCurrency &&
+      readers.currency
+    ) {
+      const fx = exchangeRateAt(
+        readers.currency.exchangeRates,
+        readers.unitRateCurrency,
+        readers.currency.baseCurrency,
+        task.start,
+      );
+      if (fx === null) {
+        indeterminate = true;
+        quantity = 0;
+      } else {
+        quantity *= fx;
+      }
+    }
     if ((qty ?? null) !== null && (unitRate ?? null) === null) indeterminate = true;
 
     out.push({
@@ -303,14 +362,21 @@ export function accrue(
  * to disagree about a baseline — the failure `model/derived.ts`'s header records.
  */
 export function costReadersFor(sheet: {
-  columns: { id: string; system?: string | null }[];
+  cost?: { baseCurrency?: string; exchangeRates?: readonly ExchangeRate[] };
+  columns: { id: string; system?: string | null; options?: Record<string, unknown> }[];
   rows: { id: string; cells: Record<string, unknown> }[];
 }): CostReaders {
-  const col = (system: string) => sheet.columns.find((c) => c.system === system)?.id;
-  const fixed = col("fixedCost");
-  const rate = col("unitRate");
-  const accrualCol = col("fixedCostAccrual");
-  const quantity = col("quantity");
+  const findCol = (system: string) => sheet.columns.find((c) => c.system === system);
+  const fixedCol = findCol("fixedCost");
+  const rateCol = findCol("unitRate");
+  const fixed = fixedCol?.id;
+  const rate = rateCol?.id;
+  const accrualCol = findCol("fixedCostAccrual")?.id;
+  const quantity = findCol("quantity")?.id;
+  const currencyOf = (c: { options?: Record<string, unknown> } | undefined): string | undefined => {
+    const raw = c?.options?.currency;
+    return typeof raw === "string" && /^[A-Z]{3}$/i.test(raw.trim()) ? raw.trim().toUpperCase() : undefined;
+  };
   /**
    * ⚠⚠ **The rows by id, indexed once and only when first asked.** This was a `rows.find` per
    * cell read, and `rowCosts` reads four per row — quadratic, and the single largest cost of an
@@ -345,6 +411,16 @@ export function costReadersFor(sheet: {
         ? (String(raw) as Accrual)
         : "prorated";
     },
+    ...(sheet.cost?.baseCurrency
+      ? {
+          currency: {
+            baseCurrency: sheet.cost.baseCurrency,
+            exchangeRates: sheet.cost.exchangeRates ?? [],
+          },
+        }
+      : {}),
+    ...(currencyOf(fixedCol) ? { fixedCostCurrency: currencyOf(fixedCol) } : {}),
+    ...(currencyOf(rateCol) ? { unitRateCurrency: currencyOf(rateCol) } : {}),
   };
 }
 
@@ -364,8 +440,9 @@ export function costReadersFor(sheet: {
 export function costOfFor(
   sheet: {
     costingEnabled?: boolean;
+    cost?: { baseCurrency?: string; exchangeRates?: readonly ExchangeRate[] };
     assignments?: AssignmentsByRow;
-    columns: { id: string; system?: string | null }[];
+    columns: { id: string; system?: string | null; options?: Record<string, unknown> }[];
     rows: { id: string; cells: Record<string, unknown> }[];
   },
   result: ScheduleResult | null | undefined,
@@ -394,8 +471,9 @@ export function costOfFor(
 export function scheduledCostTotal(
   sheet: {
     costingEnabled?: boolean;
+    cost?: { baseCurrency?: string; exchangeRates?: readonly ExchangeRate[] };
     assignments?: AssignmentsByRow;
-    columns: { id: string; system?: string | null }[];
+    columns: { id: string; system?: string | null; options?: Record<string, unknown> }[];
     rows: { id: string; parentId?: string | null; cells: Record<string, unknown> }[];
   },
   result: ScheduleResult | null | undefined,
@@ -417,7 +495,12 @@ export function scheduledCostTotal(
   return { total: priced > 0 ? total : null, priced, indeterminate };
 }
 
-const CACHE = new WeakMap<ScheduleResult, Map<string, RowCost>>();
+const CACHE = new WeakMap<ScheduleResult, Map<string, Map<string, RowCost>>>();
+
+function readerCacheKey(readers: CostReaders): string {
+  if (!readers.currency && !readers.fixedCostCurrency && !readers.unitRateCurrency) return "";
+  return JSON.stringify([readers.currency ?? null, readers.fixedCostCurrency ?? null, readers.unitRateCurrency ?? null]);
+}
 
 export function costMapFor(
   result: ScheduleResult,
@@ -425,10 +508,16 @@ export function costMapFor(
   pool: Resource[],
   readers: CostReaders = {},
 ): Map<string, RowCost> {
-  const hit = CACHE.get(result);
+  const key = readerCacheKey(readers);
+  let byKey = CACHE.get(result);
+  const hit = byKey?.get(key);
   if (hit) return hit;
   const map = new Map(rowCosts(result, assignments, pool, readers).map((c) => [c.rowId, c]));
-  CACHE.set(result, map);
+  if (!byKey) {
+    byKey = new Map();
+    CACHE.set(result, byKey);
+  }
+  byKey.set(key, map);
   return map;
 }
 

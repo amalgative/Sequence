@@ -28,6 +28,7 @@ import { regionHandles, moveRegion, type RegionId } from "./output/regions";
 import type { OutputTemplate } from "../output/template";
 import type { Anchor } from "../output/annotation";
 import { pagesToPdf } from "../output/pdf";
+import { pagesToPptx } from "../output/pptx";
 import { faceLibrary, faceMeasurer, fallbackNote } from "../output/faceStore";
 import { hasTauri } from "../ipc/commands";
 import { pageToPng } from "../output/png";
@@ -528,6 +529,30 @@ export function OutputPreview() {
               style={navStyle}
             >
               Export PDF
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Every page as an editable slide deck">
+            <button
+              onClick={async () => {
+                if (!pages.length) return;
+                setExportError(null);
+                try {
+                  await saveArtifact({
+                    defaultName: `${stem(template.name)}.pptx`,
+                    data: pagesToPptx(pages, { title: template.name }),
+                    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    format: ARTIFACT_FORMATS.pptx,
+                    title: "Export as PPTX",
+                  });
+                } catch (e) {
+                  setExportError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+              disabled={!pages.length}
+              style={navStyle}
+            >
+              Export PPTX
             </button>
           </Tooltip>
 

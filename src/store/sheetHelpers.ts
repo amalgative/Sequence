@@ -2,7 +2,7 @@ import { type SheetState, type CommitListener } from "./sheetTypes";
 import { survivingSelection } from "./rowSelection";
 import { displayOrder } from "./displayOrder";
 import { childrenOf, descendantsOf, insertionIndexFor, type CellValue, type ColumnId, type Row, type RowId, type Sheet } from "../model";
-import { scheduleSheet } from "../engine/bridge";
+import { scheduleProject, scheduleSheet } from "../engine/bridge";
 import { fillValues } from "../model/fill";
 import { isDerivedColumn } from "../model/column";
 import { toDayIndex } from "../model/dates";
@@ -75,8 +75,35 @@ export function workingDayPredicate(
   return cal ? (d: number) => cal.isWorking(d) : undefined;
 }
 
-export function recompute(sheet: Sheet): ScheduleResult | null {
-  return scheduleSheet(sheet);
+export function recompute(sheet: Sheet, sheets?: readonly Sheet[]): ScheduleResult | null {
+  return sheets && sheets.length > 1 ? scheduleProject(sheets, sheet.id) : scheduleSheet(sheet);
+}
+
+/**
+ * Keep the project's sheet list synced with the edited active sheet, and propagate
+ * §1.1 shared project-level schedule settings (`projectStart`, `dataDate`, `projectCalendar`,
+ * thresholds, out-of-sequence, progress basis, hour precision) onto sibling sheets.
+ */
+export function syncProjectSheets(sheets: Sheet[], active: Sheet): Sheet[] {
+  const exists = sheets.some((s) => s.id === active.id);
+  const base = exists ? sheets.map((s) => (s.id === active.id ? active : s)) : [...sheets, active];
+  return base.map((s) =>
+    s.id === active.id
+      ? s
+      : {
+          ...s,
+          schedule: {
+            ...s.schedule,
+            projectStart: active.schedule.projectStart,
+            dataDate: active.schedule.dataDate,
+            projectCalendar: active.schedule.projectCalendar,
+            hourPrecision: active.schedule.hourPrecision,
+            criticalThresholdDays: active.schedule.criticalThresholdDays,
+            outOfSequence: active.schedule.outOfSequence,
+            progressBasis: active.schedule.progressBasis,
+          },
+        },
+  );
 }
 
 /**
@@ -103,11 +130,12 @@ export function recompute(sheet: Sheet): ScheduleResult | null {
 export function gated(
   sheet: Sheet,
   previous: ScheduleResult | null,
+  sheets?: readonly Sheet[],
 ): { derived: ScheduleResult | null; scheduleStale: boolean; blockedByCycles: Cycle[] | null } {
   if (!sheet.schedule.autoCalculate && previous) {
     return { derived: previous, scheduleStale: true, blockedByCycles: null };
   }
-  const next = recompute(sheet);
+  const next = recompute(sheet, sheets);
 
   /**
    * §4.4 — *"the affected rows are highlighted and **the last-valid dates

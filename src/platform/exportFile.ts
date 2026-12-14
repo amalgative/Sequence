@@ -49,6 +49,7 @@ import {
  */
 export const ARTIFACT_FORMATS = {
   pdf: { label: "PDF document", extensions: ["pdf"] },
+  pptx: { label: "PPTX presentation", extensions: ["pptx"] },
   svg: { label: "SVG image", extensions: ["svg"] },
   png: { label: "PNG image", extensions: ["png"] },
   csv: { label: "CSV", extensions: ["csv"] },

@@ -11,6 +11,7 @@ import { LAUNCH_CHOICES } from "../../model/launch";
 // ⚠ The auto/manual vocabulary comes from the module that OWNS it — a list
 // restated here could offer a mode `sheet.schedule` cannot store.
 import { SchedulingModeSchema } from "../../model/scheduleSettings";
+import { PAGE_SIZE_IDS } from "../../model/pageSize";
 import { DEFAULT_RETENTION } from "../backupRetention";
 
 /**
@@ -596,6 +597,9 @@ export const StatusBarSchema = z
  * way to reach it. That is the same shape as §5.4's quality thresholds, which
  * the engine took and nothing supplied.
  *
+ * - **Default page size** is seeded into new blank templates created via `output.newTemplate`.
+ *   Duplicating an existing template keeps the source template's own size.
+ *
  * ⛔ **"What a quick export produces" is NOT here and cannot be.** §18.2.1's
  * cell cites §12.11 for it; §12.11 is *Fidelity, binding and export* and defines
  * no quick export, and none exists in the product. Raised in `spec.md` as an
@@ -603,6 +607,8 @@ export const StatusBarSchema = z
  */
 export const OutputSchema = z
   .object({
+    /** Page size seeded when creating a blank output template. */
+    defaultPageSize: z.enum(PAGE_SIZE_IDS).catch("a3"),
     /**
      * Pixels per page pixel when a page is rasterised to PNG.
      *
@@ -690,6 +696,13 @@ export const HistorySchema = z
   })
   .default({});
 
+/** §18.2.1's Advanced ▸ Developer — opt-in verbose diagnostics capture. */
+export const DeveloperSchema = z
+  .object({
+    verboseLogging: z.boolean().catch(false),
+  })
+  .default({});
+
 const UserSettingsObject = z.object({
   /**
    * ⚠ Kept through the prune. It is the marker that says which shape a stored
@@ -714,6 +727,7 @@ const UserSettingsObject = z.object({
   sharing: SharingSchema,
   updates: UpdatesSchema,
   history: HistorySchema,
+  developer: DeveloperSchema,
 });
 
 export const UserSettingsSchema = UserSettingsObject.default({});

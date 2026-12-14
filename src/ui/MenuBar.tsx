@@ -247,6 +247,7 @@ export const MENUS: Menu[] = [
         label: "Export",
         items: [
           { action: "output.exportPdf", label: "PDF…" },
+          { action: "output.exportPptx", label: "PPTX…" },
           { action: "file.exportXlsx", label: "Spreadsheet…" },
           // \u26a0 Labelled by the FORMAT and matching the IMPORT entry above word for
           // word, per the 2026-08-18 ruling. The row below it is the still-unbuilt
@@ -1034,9 +1035,15 @@ export const MENUS: Menu[] = [
       { action: null },
       { action: "output.preview", label: "Preview output…" },
       { action: "output.exportPdf", label: "Export as PDF…" },
+      { action: "output.exportPptx", label: "Export as PPTX…" },
       { action: "output.exportSvg", label: "Export as SVG…" },
       { action: null },
       { action: "output.listTemplates", label: "Output templates…" },
+      {
+        action: "output.newTemplate",
+        label: "New template…",
+        prompt: { message: "Name for the new blank output template:", param: "name" },
+      },
       {
         action: "output.duplicateTemplate",
         label: "Duplicate template…",

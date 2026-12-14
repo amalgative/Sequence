@@ -23,6 +23,7 @@ import { startSilentUpdateChecks } from "./silentUpdateCheck";
 import { useUpdaterStore } from "../state/updaterStore";
 import { detailPaneOnDemand, detailPanePlacement } from "./detailPane";
 import { useOutputStore } from "../state/outputStore";
+import { useCalendarLibraryStore } from "../state/calendarLibraryStore";
 import { useReportViewStore } from "../state/reportViewStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
 import { useSnapshotViewStore } from "../state/snapshotViewStore";
@@ -38,6 +39,7 @@ import { useCollabStore } from "../state/collabStore";
 import { newId } from "../model/ids";
 import { ScheduleView } from "../render/ScheduleView";
 import { MenuBar, openMenuSurface } from "./MenuBar";
+import { SheetTabs } from "./SheetTabs";
 import { setShellRunner } from "../state/shellActions";
 import { AppToolbar } from "./AppToolbar";
 import { ColumnDialogHost } from "./ColumnDialog";
@@ -556,6 +558,7 @@ export default function App() {
 
   useEffect(() => {
     void useOutputStore.getState().hydrate();
+    void useCalendarLibraryStore.getState().hydrate();
     // §14's authored rules are workspace assets too, and hydrate the same way.
     void usePermissionsStore.getState().hydrate();
     // §3.8 / §18.4's named standards, likewise. ⚠ Nothing is seeded for these,
@@ -1793,6 +1796,7 @@ export default function App() {
           renderShortcuts={(v) => (isShortcuts(v) ? <ShortcutsTable value={v} /> : null)}
         />
       )}
+      <SheetTabs />
       <StatusBar />
     </div>
   );

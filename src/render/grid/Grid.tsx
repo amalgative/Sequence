@@ -30,7 +30,7 @@ import type { DisplayModel } from "../rowModel";
 import { type GroupHeader } from "../../model/group";
 import { ColumnRulesDialog, ColumnFormulaDialog, HeaderAngleDialog } from "./ColumnDialogs";
 import { PasteReportStrip } from "./GridSubcomponents";
-import { encodeLink, formatPredecessorCell, parsePredecessorCell, readLinks } from "../../model/predecessorCell";
+import { encodeLink, formatPredecessorCell, parsePredecessorCell, readLinks, type SheetRef } from "../../model/predecessorCell";
 import { formatHammockRaw, isHammockRow, parseHammockCell } from "../../model/hammockCell";
 import { planSetHammock } from "../../engine/hammockEdit";
 import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/linkEdit";
@@ -1114,6 +1114,7 @@ export function Grid({
   headerHeight?: number;
 }) {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const compareBaselineId = useSheetStore((s) => s.view.compareBaselineId);
   const derived = useSheetStore((s) => s.derived);
   // Find and replace — the cells its dialog is highlighting, and the one it last stepped to.
@@ -1323,6 +1324,10 @@ export function Grid({
    */
   const parentIds = useMemo(() => new Set<string | null>(sheet.rows.map((r) => r.parentId)), [sheet.rows]);
   const rowIds = useMemo(() => sheet.rows.map((r) => r.id), [sheet.rows]);
+  const otherSheets = useMemo<SheetRef[]>(
+    () => sheets.filter((s) => s.id !== sheet.id).map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => r.id) })),
+    [sheets, sheet.id],
+  );
 
   const virtualizer = useVirtualizer({
     // ⚠ LINES, not rows. Grouped, the two differ by the number of group headers,
@@ -1447,7 +1452,7 @@ export function Grid({
       const backed = backedText(row.id, col.id);
       if (backed !== null) return backed;
       if (col.type === "predecessors") {
-        return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds);
+        return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds, otherSheets);
       }
       if (col.system === "hammock") {
         return formatHammockRaw(row.cells[col.id], rowIds);
@@ -1470,21 +1475,21 @@ export function Grid({
       }
       return formatCell(raw ?? null, col, displayFormat);
     },
-    [rowIds, formulas, backedText, displayFormat],
+    [rowIds, otherSheets, formulas, backedText, displayFormat],
   );
 
   /** What the editor opens with — the raw value, never the formatted one. */
   const editSeed = useCallback(
     (row: Row, col: Column): string => {
       if (col.type === "predecessors") {
-        return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds);
+        return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds, otherSheets);
       }
       if (col.system === "hammock") {
         return formatHammockRaw(row.cells[col.id], rowIds);
       }
       return editText(row.cells[col.id] ?? null, col);
     },
-    [rowIds],
+    [rowIds, otherSheets],
   );
 
   /**
@@ -1655,7 +1660,7 @@ export function Grid({
             store.setCell(row.id, col.id, plan.value);
           }
         } else if (col.type === "predecessors") {
-          const { links, errors } = parsePredecessorCell(text, rowIds, row.id);
+          const { links, errors } = parsePredecessorCell(text, rowIds, row.id, otherSheets, sheet.name);
           if (links.length > 0 && isHammockRow(sheet, row.id)) {
             setCellError(HAMMOCK_TARGET_REFUSAL);
             store.setEditing(false);

@@ -29,6 +29,8 @@ import {
   type OutputTemplate,
 } from "../output/template";
 import { configLoad, configSave } from "../ipc/commands";
+import { useSettingsStore } from "./settingsStore";
+import type { PageSizeId } from "../model/pageSize";
 
 /** The workspace-level blob name. Lowercase slug — the Rust side validates it. */
 const CONFIG_NAME = "output-templates";
@@ -156,6 +158,7 @@ interface OutputState {
   openPreview: (id?: string) => void;
   closePreview: () => void;
   setPage: (page: number) => void;
+  create: (name: string, pageSizeId?: PageSizeId) => string;
   duplicate: (id: string, name: string) => string;
   update: (id: string, patch: Partial<OutputTemplate>) => void;
   /** Delete a user template. Refuses the last one — a list with nothing in it
@@ -212,6 +215,14 @@ export const useOutputStore = create<OutputState>((set, get) => ({
   openPreview: (id) => set(id ? { previewOpen: true, activeId: id, page: 0 } : { previewOpen: true }),
   closePreview: () => set({ previewOpen: false }),
   setPage: (page) => set({ page: Math.max(0, page) }),
+
+  create: (name, pageSizeId) => {
+    const size = pageSizeId ?? useSettingsStore.getState().settings.output.defaultPageSize;
+    const created = createTemplate(name, undefined, size);
+    set((s) => ({ templates: [...s.templates, created], activeId: created.id, page: 0 }));
+    void persist(get().templates);
+    return created.id;
+  },
 
   duplicate: (id, name) => {
     const from = get().templates.find((t) => t.id === id);

@@ -82,10 +82,10 @@ test("⛔⛔ the setting EXISTS, at a path the register's predicate recognises",
     ["quality.checksSkipped"],
     "the register closes `scheduling-quality-check-selection` on this path — if it moved, the item is closed by something that no longer exists",
   );
-  // §18.2.1 scopes Scheduling ▸ Quality "Workspace, project override", and the
-  // two thresholds beside it are workspace. A selection at `user` scope would
-  // put half of one row on a different rung of §18.1's ladder.
-  assert.equal(matching[0].scope, "workspace");
+  // §18.2.1 scopes Scheduling ▸ Quality "Workspace, project override", matching
+  // the two thresholds beside it (all three moved from "workspace" to "project"
+  // when project-scope settings shipped).
+  assert.equal(matching[0].scope, "project");
 });
 
 test("⛔⛔ the control offers ALL SEVENTEEN checks — as ruled, not the fourteen", () => {

@@ -30,6 +30,9 @@ import { HISTORY_LIMIT, useHistoryStore } from "../../state/historyStore";
 import { cellsAt, deletedRow, displayAuthor, recoverableRows, restorePoints, retentionCutoff } from "../../model/history";
 import { filterHistory, toCsv } from "../../model/historyExport";
 import { drawnRail } from "../../model/railOrder";
+import { clearDiagnostics, getDiagnostics } from "../../state/diagnosticsStore";
+import { CALENDAR_APPLY_TARGETS, type ProjectCalendar } from "../../model/scheduleSettings";
+import { useCalendarLibraryStore } from "../../state/calendarLibraryStore";
 
 // ---------------------------------------------------------------------------
 // Permissions — spec.md §14, plan.md D12. ⚠ AUTHORING ONLY (invariant 6).
@@ -1792,5 +1795,142 @@ register({
       deletedAt: new Date(found.at).toISOString(),
       note: "Recovered as a new row at the end of the sheet, with the values it held when deleted.",
     };
+  },
+});
+
+register({
+  name: "developer.diagnostics",
+  title: "Diagnostics log",
+  summary: "Read or clear recent verbose action diagnostics",
+  description:
+    "Return recent entries recorded while Settings ▸ Advanced ▸ Developer ▸ Verbose logging is enabled. Pass `clear: true` to empty the buffer.",
+  kind: "read",
+  params: z.object({ clear: z.boolean().optional().describe("When true, clear buffered diagnostics after reading") }),
+  handler: ({ clear }) => {
+    const verboseLogging = useSettingsStore.getState().settings.developer.verboseLogging;
+    const entries = getDiagnostics();
+    if (clear) clearDiagnostics();
+    return { verboseLogging, count: entries.length, cleared: Boolean(clear), entries };
+  },
+});
+
+register({
+  name: "calendar.listLibrary",
+  title: "List workspace calendar library",
+  summary: "List working calendars saved in the shared workspace library",
+  description:
+    "Return all reusable working calendars saved in the workspace calendar library (`Settings ▸ Scheduling ▸ Calendars`).",
+  kind: "read",
+  params: z.object({}),
+  handler: () => {
+    const calendars = useCalendarLibraryStore.getState().calendars;
+    return {
+      count: calendars.length,
+      calendars: calendars.map((c) => ({
+        id: c.id,
+        name: c.name,
+        workdays: c.workdays,
+        hoursPerDay: c.hoursPerDay ?? null,
+        exceptions: c.exceptions?.length ?? 0,
+      })),
+    };
+  },
+});
+
+register({
+  name: "calendar.saveToLibrary",
+  title: "Save calendar to workspace library",
+  summary: "Save the sheet's project calendar or a named calendar to the workspace library",
+  description:
+    "Save a working calendar from the active sheet into the shared workspace calendar library so other programmes can reuse it. Defaults to the sheet's project calendar; pass `calendarId` to save a per-row calendar instead.",
+  kind: "mutate",
+  params: z.object({
+    calendarId: z.string().optional().describe("Per-row calendar id on the active sheet; omit to save the project calendar"),
+    name: z.string().min(1).optional().describe("Optional display name in the workspace library"),
+  }),
+  handler: ({ calendarId, name }) => {
+    const s = store();
+    let source: ProjectCalendar;
+    if (calendarId) {
+      const found = (s.sheet.schedule.calendars ?? []).find((c) => c.id === calendarId);
+      if (!found) return { error: `No calendar on this sheet with id "${calendarId}".` };
+      source = found;
+    } else {
+      const project = s.sheet.schedule.projectCalendar;
+      source = project ?? {
+        id: DEFAULT_CALENDAR.id,
+        name: DEFAULT_CALENDAR.name,
+        workdays: [...DEFAULT_CALENDAR.workdays],
+        hoursPerDay: DEFAULT_CALENDAR.hoursPerDay,
+      };
+    }
+    const lib = useCalendarLibraryStore.getState();
+    const id = source.id === DEFAULT_CALENDAR.id && name ? newId("row").replace("row_", "cal_") : source.id;
+    const saved: ProjectCalendar = {
+      ...source,
+      id,
+      name: name ?? source.name,
+    };
+    lib.upsert(saved);
+    return { saved: saved.name, id: saved.id, count: useCalendarLibraryStore.getState().calendars.length };
+  },
+});
+
+register({
+  name: "calendar.applyFromLibrary",
+  title: "Apply calendar from workspace library",
+  summary: "Apply a saved workspace calendar as the project calendar or a per-row calendar",
+  description:
+    "Copy a calendar from the workspace calendar library onto the active sheet — either as its project calendar (`target: \"project\"`, default) or into its named per-row calendars (`target: \"row\"`).",
+  kind: "mutate",
+  params: z.object({
+    id: z.string().min(1).describe("Workspace calendar id to apply"),
+    target: z.enum(CALENDAR_APPLY_TARGETS).default("project").describe("Apply as the sheet's project calendar or as a named per-row calendar"),
+  }),
+  handler: ({ id, target }) => {
+    const cal = useCalendarLibraryStore.getState().calendars.find((c) => c.id === id);
+    if (!cal) return { error: `No workspace calendar with id "${id}".` };
+    const s = store();
+    if (target === "project") {
+      s.setProjectCalendar({ ...cal, id: s.sheet.schedule.projectCalendar?.id ?? DEFAULT_CALENDAR.id });
+      const after = store();
+      return {
+        applied: cal.name,
+        id: cal.id,
+        target,
+        projectFinish: after.derived?.projectFinish ?? null,
+      };
+    }
+    const projectId = s.sheet.schedule.projectCalendar?.id ?? DEFAULT_CALENDAR.id;
+    const rowId = cal.id === projectId ? `cal_${newId("row").slice(4)}` : cal.id;
+    const existing = s.sheet.schedule.calendars ?? [];
+    const entry: ProjectCalendar = { ...cal, id: rowId };
+    const idx = existing.findIndex((c) => c.id === rowId);
+    const next = idx >= 0 ? existing.map((c, i) => (i === idx ? entry : c)) : [...existing, entry];
+    s.setCalendars(next);
+    const after = store();
+    return {
+      applied: cal.name,
+      id: rowId,
+      target,
+      projectFinish: after.derived?.projectFinish ?? null,
+    };
+  },
+});
+
+register({
+  name: "calendar.removeFromLibrary",
+  title: "Remove calendar from workspace library",
+  summary: "Delete a saved working calendar from the shared workspace library",
+  description:
+    "Remove a saved working calendar from the workspace calendar library by `id`. Programmes that already applied a copy keep theirs.",
+  kind: "mutate",
+  params: z.object({ id: z.string().min(1).describe("Workspace calendar id to remove") }),
+  handler: ({ id }) => {
+    const lib = useCalendarLibraryStore.getState();
+    const found = lib.calendars.find((c) => c.id === id);
+    if (!found) return { error: `No workspace calendar with id "${id}".` };
+    lib.remove(id);
+    return { removed: found.name, id, count: useCalendarLibraryStore.getState().calendars.length };
   },
 });

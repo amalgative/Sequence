@@ -97,14 +97,14 @@ const NOT_BUILDABLE = [
   "interchange-hosted-spreadsheet-import",
   "interface-layout-panel-visibility",
   "network-diagram",
-  "output-default-page-size",
+  // `output-default-page-size` shipped with `output.defaultPageSize` + `output.newTemplate`.
   // ⚠⚠ `per-row-calendar-column` WAS HERE UNTIL 2026-09-10, when §4.1's per-row calendars shipped
   // and the register stamped it (`CHECKED OFF 1 newly shipped`). A shipped row skips the blocker
   // validation entirely — `for (const x of tracked) { if (x.done) continue; }` — so it belongs in
   // neither bucket here. It is named rather than silently deleted, because a row vanishing from a
   // pinned list with no note reads as somebody trimming a failing test.
   "progress-data-date-cadence",
-  "scheduling-quality-project-override",
+  // `scheduling-quality-project-override` shipped with multi-sheet projects & `project.*` settings scope.
   "sharing-external-comments",
 ] as const;
 /** The one whose blocker is a statement about prose and cannot be a predicate. */
@@ -190,7 +190,7 @@ function checkoffRow(html: string, id: string): string {
   return rows[0];
 }
 
-test("the register generates cleanly and reports the two buckets as 0 buildable now and 8 not buildable", () => {
+test("the register generates cleanly and reports the two buckets as 0 buildable now and 6 not buildable", () => {
   const r = clean();
   assert.equal(r.status, 0, `the unmutated tool must succeed. output:\n${r.out}`);
   const html = r.html;
@@ -198,10 +198,10 @@ test("the register generates cleanly and reports the two buckets as 0 buildable 
 
   // ⚠ The rail tiles, by their LABEL — a bare "2" appears all over the page.
   assert.match(html, /<span class="n">0<\/span><span class="l">buildable now<\/span>/);
-  assert.match(html, /<span class="n">8<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">6<\/span><span class="l">not buildable<\/span>/);
   // ⛔ And the old single number is gone, not merely joined by two new ones.
   assert.ok(!html.includes("tracked open"), 'the page must no longer report one "tracked open" count');
-  assert.match(html, /0 buildable now, 8 not buildable, \d+ shipped/);
+  assert.match(html, /0 buildable now, 6 not buildable, \d+ shipped/);
 });
 
 test("each tracked row is in the bucket ruled for it, named row by row", () => {
@@ -366,7 +366,7 @@ test("an unshipped row that declares no state at all is refused, by name", () =>
  * cannot see its own subject is still the older and quieter failure.
  */
 test("the existing control-predicate failure still refuses to run, and still names its row", () => {
-  const id = "scheduling-quality-project-override";
+  const id = "agent-ai-settings";
   const r = runProbe(controlFalse(id));
   assert.equal(r.status, 1, `the tool must exit 1. output:\n${r.out}`);
   assert.equal(r.html, null);
@@ -387,7 +387,7 @@ test("the committed COMMAND_REGISTER.html carries the two counts, not one open c
   // ⚠ 10 → 9: `interchange-xer-import` shipped 2026-09-17 and left the tracked
   // buckets for the shipped one. The count is asserted, not derived, on purpose —
   // a number that moves silently is how a page stops describing the product.
-  assert.match(html, /<span class="n">8<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">6<\/span><span class="l">not buildable<\/span>/);
   assert.ok(!html.includes("tracked open"));
 });
 

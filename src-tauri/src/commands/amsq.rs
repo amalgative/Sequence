@@ -203,6 +203,24 @@ pub fn amsq_write(path: String, doc_json: String) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    if let Some(sheets) = doc.get("sheets").and_then(|s| s.as_array()) {
+        if sheets.len() > 1 {
+            tx.execute(
+                "INSERT INTO document (key, value) VALUES (?1, ?2)",
+                params!["projectSheets", serde_json::Value::Array(sheets.clone()).to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(ps) = doc.get("projectSettings").and_then(|p| p.as_object()) {
+        if !ps.is_empty() {
+            tx.execute(
+                "INSERT INTO document (key, value) VALUES (?1, ?2)",
+                params!["projectSettings", serde_json::Value::Object(ps.clone()).to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
 
     if let Some(cols) = sheet.get("columns").and_then(|c| c.as_array()) {
         for (i, col) in cols.iter().enumerate() {
@@ -454,16 +472,27 @@ pub fn amsq_read(path: String) -> Result<Option<String>, String> {
         Vec::new()
     };
 
-    Ok(Some(
-        serde_json::json!({
-            "schemaVersion": version,
-            "writtenBy": get("writtenBy").unwrap_or(serde_json::json!("")),
-            "sheet": sheet,
-            "history": history,
-            "historyTotal": history_total,
-            "comments": comments,
-        })
-        .to_string(),
-    ))
+    let mut out = serde_json::json!({
+        "schemaVersion": version,
+        "writtenBy": get("writtenBy").unwrap_or(serde_json::json!("")),
+        "sheet": sheet,
+        "history": history,
+        "historyTotal": history_total,
+        "comments": comments,
+    });
+    if let Some(out_obj) = out.as_object_mut() {
+        if let Some(serde_json::Value::Array(sheets)) = get("projectSheets") {
+            if sheets.len() > 1 {
+                out_obj.insert("sheets".into(), serde_json::Value::Array(sheets));
+            }
+        }
+        if let Some(serde_json::Value::Object(ps)) = get("projectSettings") {
+            if !ps.is_empty() {
+                out_obj.insert("projectSettings".into(), serde_json::Value::Object(ps));
+            }
+        }
+    }
+
+    Ok(Some(out.to_string()))
 }
 

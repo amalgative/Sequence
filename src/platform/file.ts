@@ -25,16 +25,21 @@ import {
   requestFilePath,
   type FileFormat,
 } from "../common/fileDialogRequest";
-import { commentsOf, deserialize, historyOf, serialize, suggestedFilename, AmsqError } from "../io/amsq";
+import { commentsOf, deserializeProject, historyOf, serialize, suggestedFilename, AmsqError } from "../io/amsq";
 import { isSqlite, readAmsqSqlite, writeAmsqSqlite } from "../io/amsqSqlite";
 import { loadSqlite } from "./sqlite";
 import { forgetHandle, handleFor, isWebFileKey, keepHandle } from "./webHandles";
 import type { Sheet } from "../model";
 import type { HistoryEntry } from "../model/history";
 import type { Comment } from "../model/comment";
+import type { ScopedValue } from "../model/settingScope";
 
 export interface OpenedFile {
   sheet: Sheet;
+  /** All sheets in the project (includes `sheet`). */
+  sheets?: Sheet[];
+  /** Per-project settings overrides (§18.1). */
+  projectSettings?: Record<string, ScopedValue>;
   /** Absolute path on desktop; the filename on the web, which has no paths. */
   path: string;
   /** True when the container was JSON rather than sqlite (web, or hand-edited). */
@@ -145,8 +150,9 @@ export async function saveAs(
   sheet: Sheet,
   history: HistoryEntry[] = [],
   comments: Comment[] = [],
+  project?: { sheets?: Sheet[]; projectSettings?: Record<string, ScopedValue> },
 ): Promise<string | null> {
-  const json = serialize(sheet, undefined, history, comments);
+  const json = serialize(sheet, undefined, history, comments, project);
   if (hasTauri()) {
     const { invoke } = await tauri();
     /**
@@ -227,6 +233,7 @@ export async function saveTo(
   path: string,
   history: HistoryEntry[] = [],
   comments: Comment[] = [],
+  project?: { sheets?: Sheet[]; projectSettings?: Record<string, ScopedValue> },
 ): Promise<string | null> {
   if (!hasTauri()) {
     const h = webHandleFor(sheet);
@@ -239,19 +246,19 @@ export async function saveTo(
       const onDisk = new Uint8Array(await (await h.handle.getFile()).arrayBuffer());
       const bytes = writeAmsqSqlite(
         await loadSqlite(),
-        serialize(sheet, undefined, history, comments),
+        serialize(sheet, undefined, history, comments, project),
         isSqlite(onDisk) ? onDisk : webBaseFor(sheet),
       );
       await writeHandle(h.handle, bytes);
       rememberWebBase(sheet, bytes);
       return path;
     }
-    return await saveAs(sheet, history, comments);
+    return await saveAs(sheet, history, comments, project);
   }
   const { invoke } = await tauri();
   await invoke("amsq_write", {
     path,
-    docJson: serialize(sheet, undefined, history, comments),
+    docJson: serialize(sheet, undefined, history, comments, project),
   });
   return path;
 }
@@ -275,12 +282,16 @@ export async function open(): Promise<OpenedFile | null> {
     if (!path) return null;
     if (isJsonContainerPath(path)) {
       const text = await invoke<string>("read_text_file", { path });
-      return { sheet: deserialize(text), path, json: true, ...historyOf(text), comments: commentsOf(text) };
+      const { sheet, sheets, projectSettings } = deserializeProject(text);
+      return { sheet, sheets, projectSettings, path, json: true, ...historyOf(text), comments: commentsOf(text) };
     }
     const json = await invoke<string | null>("amsq_read", { path });
     if (!json) throw new AmsqError("That file could not be read.");
+    const { sheet, sheets, projectSettings } = deserializeProject(json);
     return {
-      sheet: deserialize(json),
+      sheet,
+      sheets,
+      projectSettings,
       path,
       json: false,
       ...historyOf(json),
@@ -352,8 +363,11 @@ export async function openPath(path: string, opts: { canAsk?: boolean } = {}): P
   // A path that no longer resolves is ordinary — a moved or deleted job — and
   // the caller drops it from the list rather than showing a failure.
   if (!json) return null;
+  const { sheet, sheets, projectSettings } = deserializeProject(json);
   return {
-    sheet: deserialize(json),
+    sheet,
+    sheets,
+    projectSettings,
     path,
     json: false,
     ...historyOf(json),
@@ -387,13 +401,15 @@ export async function openWebFile(name: string, bytes: Uint8Array): Promise<Open
     } catch (e) {
       throw new AmsqError(e instanceof Error ? e.message : String(e));
     }
-    const opened = { sheet: deserialize(json), path: name, json: false, ...historyOf(json), comments: commentsOf(json) };
+    const { sheet, sheets, projectSettings } = deserializeProject(json);
+    const opened = { sheet, sheets, projectSettings, path: name, json: false, ...historyOf(json), comments: commentsOf(json) };
     rememberWebBase(opened.sheet, bytes);
     return opened;
   }
   const text = new TextDecoder().decode(bytes);
   // ⚠ The JSON container carries everything in the document, so it is no base to save over.
-  return { sheet: deserialize(text), path: name, json: true, ...historyOf(text), comments: commentsOf(text) };
+  const { sheet, sheets, projectSettings } = deserializeProject(text);
+  return { sheet, sheets, projectSettings, path: name, json: true, ...historyOf(text), comments: commentsOf(text) };
 }
 
 /**

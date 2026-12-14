@@ -122,9 +122,17 @@ export interface ActionAlias {
   description: string;
 }
 
+export type DispatchObserver = (event: { name: string; ok: boolean; durationMs: number; error?: string }) => void;
+
 class Conductor {
   private readonly actions = new Map<string, ActionDef>();
   private readonly aliasMap = new Map<string, ActionAlias>();
+  private observer: DispatchObserver | null = null;
+
+  /** Attach an optional dispatch observer (diagnostics, telemetry). */
+  setObserver(observer: DispatchObserver | null): void {
+    this.observer = observer;
+  }
 
   /** Register an action. Throws on duplicate names (they must be unique ids). */
   register<P extends z.ZodTypeAny>(def: ActionDef<P>): void {
@@ -226,11 +234,15 @@ class Conductor {
             : `${name} is outward-facing and requires explicit human approval — pass consent:"confirm".`,
       };
     }
+    const startedAt = performance.now();
     try {
       const result = await action.handler(parsed.data);
+      this.observer?.({ name, ok: true, durationMs: performance.now() - startedAt });
       return { ok: true, result: result ?? null };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      const message = e instanceof Error ? e.message : String(e);
+      this.observer?.({ name, ok: false, durationMs: performance.now() - startedAt, error: message });
+      return { ok: false, error: message };
     }
   }
 }

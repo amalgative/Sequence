@@ -67,6 +67,7 @@ export const RateSchema = z
     amount: z.number(),
     unit: z.enum(RATE_UNITS).default("day"),
     effectiveFrom: z.string().nullable().default(null),
+    currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   })
   .strict();
 export type Rate = z.infer<typeof RateSchema>;

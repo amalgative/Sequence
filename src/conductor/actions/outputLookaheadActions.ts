@@ -16,6 +16,7 @@ import { bytesToBase64 } from "../../sync/publish";
 import type { GanttImagePlan, GanttImageRequest } from "../ganttImage";
 import { timelineVisible } from "../../model/timelineSurface";
 import { imageSummary, IMAGE_WIDTH_PRESETS } from "../../output/ganttImage";
+import { PAGE_SIZE_IDS } from "../../model/pageSize";
 
 /** The presets in words — "1, 2, 3, 4, 6, 8 and 12". */
 const PRESET_WORDS = `${LOOKAHEAD_PRESETS.slice(0, -1).join(", ")} and ${LOOKAHEAD_PRESETS[LOOKAHEAD_PRESETS.length - 1]}`;
@@ -447,6 +448,24 @@ register({
 });
 
 register({
+  name: "output.newTemplate",
+  title: "New output template…",
+  summary: "Create a new blank output template using the default page size",
+  description:
+    "Create a new blank custom output template. Uses `pageSize` when given, otherwise `output.defaultPageSize` from Settings ▸ Output ▸ Export.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1).describe("Name for the new output template"),
+    pageSize: z.enum(PAGE_SIZE_IDS).optional().describe("Optional page size id override; defaults to Settings"),
+  }),
+  handler: ({ name, pageSize }) => {
+    const id = useOutputStore.getState().create(name, pageSize);
+    const created = useOutputStore.getState().templates.find((t) => t.id === id);
+    return { id, name: created?.name ?? name, pageSize: created?.page.sizeId ?? null };
+  },
+});
+
+register({
   name: "output.duplicateTemplate",
   title: "Duplicate output template…",
   summary: "Copy an output template under a new name",
@@ -737,6 +756,33 @@ register({
       bytes: bytes.length,
       // ⚠ Named so nobody mistakes it for text. It is a PDF, base64-encoded.
       base64: btoa(binary),
+      ...fontNoteOf(ctx.template),
+    };
+  },
+});
+
+register({
+  name: "output.exportPptx",
+  title: "Export as PPTX…",
+  summary: "Plot every page to an editable slide deck",
+  description:
+    "Plot every page of the selected output template into a multi-slide presentation archive with native editable shapes, lines, curves, and text boxes, returned base64-encoded.",
+  kind: "read",
+  params: z.object({ templateId: z.string().optional() }),
+  handler: async ({ templateId }) => {
+    const ctx = await readyPlotContext(templateId);
+    if ("error" in ctx) return ctx;
+    const [{ plot }, { pagesToPptx }] = await Promise.all([
+      import("../../output/plot"),
+      import("../../output/pptx"),
+    ]);
+    const out = plot(ctx.input);
+    const bytes = pagesToPptx(out.pages, { title: ctx.template.name });
+    return {
+      template: ctx.template.name,
+      pages: out.pageCount,
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
       ...fontNoteOf(ctx.template),
     };
   },

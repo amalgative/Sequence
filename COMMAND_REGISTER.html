@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.6.5 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.7.0 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,17 +210,17 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">331</span><span class="l">actions</span></div>
+  <div><span class="n">350</span><span class="l">actions</span></div>
   <div><span class="n">59</span><span class="l">shipped chords</span></div>
   <div><span class="n">21</span><span class="l">panels shipped</span></div>
-  <div><span class="n">47</span><span class="l">settings</span></div>
+  <div><span class="n">49</span><span class="l">settings</span></div>
   <div><span class="n">16</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
-  <div><span class="n">8</span><span class="l">not buildable</span></div>
+  <div><span class="n">6</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>132 read</strong> / <strong>199 mutate</strong>. Consent guards: 324 none, 5 proposal,
+<p class="meta">Actions split <strong>138 read</strong> / <strong>212 mutate</strong>. Consent guards: 343 none, 5 proposal,
 2 confirm. Wire schema v1.0.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -254,25 +254,25 @@ must be absent, and a keyword that must match against one that must not.</p>
 <div class="scroll"><table>
 <thead><tr><th>Expected capability</th><th>Actions</th><th>Matched</th></tr></thead>
 <tbody>
-<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.setFormula</code> <code>file.exportScheduleXml</code> <code>output.copyImage</code> <code>resource.load</code> <span class="none">+17 more</span></td></tr>
+<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.setFormula</code> <code>cost.currencies</code> <code>file.exportScheduleXml</code> <code>output.copyImage</code> <span class="none">+19 more</span></td></tr>
 <tr><td>Set durations</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+15 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>column.insert</code> <code>file.exportIcs</code> <code>map.connect</code> <code>map.save</code> <code>publish.link</code> <code>publish.list</code> <span class="none">+23 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>column.insert</code> <code>file.exportIcs</code> <code>map.connect</code> <code>map.save</code> <code>project.renameSheet</code> <code>publish.link</code> <span class="none">+24 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">15</span></td><td class="desc"><code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <span class="none">+9 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.scenario.new</code> <code>schedule.setAutoCalculate</code> <code>view.board</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.read</code> <code>schedule.setCriticalThreshold</code> <code>schedule.windows</code> <span class="none">+5 more</span></td></tr>
 <tr><td>Total float</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>edit.replace</code> <code>report.run</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.constraint</code> <span class="none">+8 more</span></td></tr>
-<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.save</code> <code>file.exportIcs</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importScheduleXml</code> <span class="none">+16 more</span></td></tr>
+<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">27</span></td><td class="desc"><code>automation.save</code> <code>calendar.applyFromLibrary</code> <code>calendar.listLibrary</code> <code>calendar.removeFromLibrary</code> <code>calendar.saveToLibrary</code> <code>file.exportIcs</code> <span class="none">+21 more</span></td></tr>
 <tr><td>Constraints</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>row.nudge</code> <code>rows.move</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>schedule.deadline</code> <code>template.save</code></td></tr>
 <tr><td>Milestones</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>file.exportIcs</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <code>map.disconnect</code> <code>map.exportPdf</code> <span class="none">+23 more</span></td></tr>
 <tr><td>Outline hierarchy / WBS</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>cost.byCode</code> <code>file.exportCsv</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importScheduleXml</code> <span class="none">+10 more</span></td></tr>
 <tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>panel.baselines</code> <code>rows.duplicate</code> <code>schedule.listBaselines</code> <span class="none">+7 more</span></td></tr>
 <tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>help.tour</code> <span class="none">+7 more</span></td></tr>
-<tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">15</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>row.markComplete</code> <code>row.nudge</code> <code>rows.move</code> <span class="none">+9 more</span></td></tr>
-<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.insert</code> <code>column.setFormula</code> <code>dashboard.save</code> <span class="none">+20 more</span></td></tr>
-<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">18</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <code>file.exportXlsx</code> <span class="none">+12 more</span></td></tr>
-<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">12</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.earnedValue</code> <code>dashboard.save</code> <code>panel.cost</code> <code>quantity.import</code> <span class="none">+6 more</span></td></tr>
-<tr><td>Earned value</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code></td></tr>
+<tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>row.markComplete</code> <code>row.nudge</code> <span class="none">+10 more</span></td></tr>
+<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">27</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.insert</code> <code>column.setFormula</code> <code>cost.currencies</code> <span class="none">+21 more</span></td></tr>
+<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <code>file.exportXlsx</code> <span class="none">+14 more</span></td></tr>
+<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.removeExchangeRate</code> <code>cost.setBaseCurrency</code> <span class="none">+10 more</span></td></tr>
+<tr><td>Earned value</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
 <tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">35</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.setValues</code> <code>file.exportXlsx</code> <code>history.export</code> <span class="none">+29 more</span></td></tr>
 <tr><td>Saved views</td><td class="chord"><span class="tag tag-read">64</span></td><td class="desc"><code>media.pdfPages</code> <code>notifications.follow</code> <code>output.copyImage</code> <code>output.exportImage</code> <code>panel.views</code> <code>permission.assign</code> <span class="none">+58 more</span></td></tr>
 <tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">34</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+28 more</span></td></tr>
@@ -280,18 +280,18 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <code>history.export</code> <span class="none">+2 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+19 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+20 more</span></td></tr>
 <tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">63</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.run</code> <span class="none">+57 more</span></td></tr>
 <tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">55</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.convertType</code> <code>column.insert</code> <code>column.setFormula</code> <span class="none">+49 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>format.copy</code> <code>format.paste</code> <code>format.stop</code> <code>panel.rules</code> <code>rows.duplicate</code> <span class="none">+5 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.list</code> <code>comment.resolve</code> <span class="none">+8 more</span></td></tr>
 <tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">10</span></td><td class="desc"><code>collab.connect</code> <code>collab.createRoom</code> <code>collab.disconnect</code> <code>collab.setRoom</code> <code>collab.status</code> <code>permission.list</code> <span class="none">+4 more</span></td></tr>
-<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>comment.add</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <code>file.openRecent</code> <code>panel.permissions</code> <span class="none">+20 more</span></td></tr>
+<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">28</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <code>file.openRecent</code> <span class="none">+22 more</span></td></tr>
 <tr><td>Revision history</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>panel.scenarios</code> <code>schedule.fragnet.insert</code> <code>schedule.scenario.diff</code> <code>schedule.scenario.merge</code> <code>schedule.scenario.new</code> <code>schedule.scenario.remove</code> <span class="none">+1 more</span></td></tr>
 <tr><td>Notifications</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>notifications.follow</code> <code>notifications.following</code> <code>notifications.list</code> <code>notifications.open</code> <code>notifications.read</code> <code>notifications.unfollow</code> <span class="none">+1 more</span></td></tr>
-<tr><td>Schedule quality check</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>automation.describe</code> <code>automation.run</code> <code>automation.save</code> <code>dashboard.save</code> <code>pack.save</code> <code>panel.quality</code> <span class="none">+2 more</span></td></tr>
+<tr><td>Schedule quality check</td><td class="chord"><span class="tag tag-read">9</span></td><td class="desc"><code>automation.describe</code> <code>automation.run</code> <code>automation.save</code> <code>dashboard.save</code> <code>pack.save</code> <code>panel.quality</code> <span class="none">+3 more</span></td></tr>
 <tr><td>Impact and recovery</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>history.recoverRow</code> <code>panel.recovery</code> <code>schedule.fragnet.insert</code> <code>schedule.setCriticalThreshold</code> <code>template.save</code></td></tr>
 </tbody></table></div>
 
@@ -332,20 +332,20 @@ wrong about four of them.</p>
 </div>
 
 <h2>Checkoff</h2>
-<p><strong>0 buildable now, 8 not buildable, 11 shipped.</strong>
+<p><strong>0 buildable now, 6 not buildable, 13 shipped.</strong>
 Every row below carries a predicate evaluated against the live product, not a box somebody remembers
 to tick. When the capability ships the predicate flips, this page changes, <code>npm test</code>
 fails, and regenerating stamps the row with the version that shipped it. <strong>A feature cannot
 land without checking itself off.</strong></p>
 <div class="note warn">
-  <h4>Why this is two counts and not one &ldquo;8 open&rdquo;</h4>
-  <p>One number invited someone to <em>work through the open items</em> when 8 of
-  the 8 cannot be worked by anybody today &mdash; they are recorded decisions, or they
+  <h4>Why this is two counts and not one &ldquo;6 open&rdquo;</h4>
+  <p>One number invited someone to <em>work through the open items</em> when 6 of
+  the 6 cannot be worked by anybody today &mdash; they are recorded decisions, or they
   need a concept the product does not have. Only <strong>0</strong>
   are startable. The decided/blocked difference is real and it
   stays in each row&rsquo;s <em>why</em>; it is deliberately not a third state here.</p>
-  <p><strong>And a not-buildable row is re-checked, not asserted once.</strong> 7 of
-  the 8 carry a <code>blockedBy</code> predicate that must read <em>true</em>
+  <p><strong>And a not-buildable row is re-checked, not asserted once.</strong> 5 of
+  the 6 carry a <code>blockedBy</code> predicate that must read <em>true</em>
   while the blocker still stands; if one reads <em>false</em> the generator refuses to run and names
   the row, because a blocker that has lifted means the row may now be buildable and nothing else
   would say so. A hand-set flag would keep saying &ldquo;blocked&rdquo; forever.</p>
@@ -388,15 +388,9 @@ land without checking itself off.</strong></p>
 <tr class="st st-absent"><td>Network diagram / PERT view</td><td><span class="tag tag-gap">not buildable</span></td>
 <td><span class="tag tag-checked">checked</span> <code>() =&gt; anyAction(/^schedule\.explain$/)</code></td>
 <td class="desc">REFUSED 2026-08-31: what is not carried over is the diagram, not the reading it exists for &#8212; the row detail's &quot;why is this date?&quot; names the driving predecessor, its lag and slack, and walks the chain to project finish. Open here because a refusal says what is intended and only this predicate says what is built.</td><td><code class="when">network-diagram</code></td></tr>
-<tr class="st st-absent"><td>A default page size for new output templates</td><td><span class="tag tag-gap">not buildable</span></td>
-<td><span class="tag tag-checked">checked</span> <code>() =&gt; anyAction(/^output\.duplicateTemplate$/) &amp;&amp; !anyAction(/^output\.(new|create)Template$/)</code></td>
-<td class="desc">A &quot;default page size&quot; is planned for Output &#9656; Export. Page setup belongs to the output template, and every new template is a DUPLICATE of an existing one, so there is no creation path a default could seed. The resolution half of that row IS built &#8212; it was a literal in the preview, not a template field.</td><td><code class="when">output-default-page-size</code></td></tr>
 <tr class="st st-absent"><td>A cadence for advancing the data date</td><td><span class="tag tag-gap">not buildable</span></td>
 <td><span class="tag tag-checked">checked</span> <code>() =&gt; anyAction(/^schedule\.setDataDate$/)</code></td>
 <td class="desc">A &quot;data-date cadence&quot; is planned for Scheduling &#9656; Progress. The data date is set EXPLICITLY and nothing in the schedule has a cadence &#8212; the only ones in the product are the notification digests. A setting for it would configure nothing, so the reader comes first.</td><td><code class="when">progress-data-date-cadence</code></td></tr>
-<tr class="st st-absent"><td>A project override for the quality thresholds</td><td><span class="tag tag-gap">not buildable</span></td>
-<td><span class="tag tag-checked">checked</span> <code>() =&gt; settings.some((s) =&gt; s.scope === &quot;workspace&quot;) &amp;&amp; !anyAction(/^project\./)</code></td>
-<td class="desc">Scheduling &#9656; Quality is planned at &quot;Workspace, project override&quot; scope. The workspace half is built and is this product's first setting authored above `user`; project scope has no storage &#8212; `state/workspaceSettingsStore.ts` says a project is not an object this product has yet.</td><td><code class="when">scheduling-quality-project-override</code></td></tr>
 <tr class="st st-absent"><td>Say whether external people may comment</td><td><span class="tag tag-gap">not buildable</span></td>
 <td><span class="tag tag-asserted">asserted</span> <span class="desc">Published links do not distinguish an external commenter from an internal one. Lifts when the product design does, which no predicate can see.</span></td>
 <td class="desc">Planned for Collaboration &#9656; Sharing. Nothing in published links distinguishes an external commenter from an internal one, so the switch would configure nothing. &#9888; A default PASSWORD is NOT tracked and is not a gap &#8212; settings travel inside profiles and a secret must not; see `model/shareDefaults.ts`.</td><td><code class="when">sharing-external-comments</code></td></tr>
@@ -427,12 +421,18 @@ land without checking itself off.</strong></p>
 <tr class="st st-built"><td>Import XLSX</td><td><span class="tag tag-read">shipped 0.5.0 B2</span></td>
 <td><span class="none">&mdash;</span></td>
 <td class="desc">XLSX is among the formats Sequence promises to read. Only delimited text is imported.</td><td><code class="when">interchange-xlsx-import</code></td></tr>
+<tr class="st st-built"><td>A default page size for new output templates</td><td><span class="tag tag-read">shipped 0.6.5 R</span></td>
+<td><span class="none">&mdash;</span></td>
+<td class="desc">A &quot;default page size&quot; is planned for Output &#9656; Export. Page setup belongs to the output template, and every new template is a DUPLICATE of an existing one, so there is no creation path a default could seed. The resolution half of that row IS built &#8212; it was a literal in the preview, not a template field.</td><td><code class="when">output-default-page-size</code></td></tr>
 <tr class="st st-built"><td>A per-row calendar column</td><td><span class="tag tag-read">shipped 0.5.0 B2</span></td>
 <td><span class="none">&mdash;</span></td>
 <td class="desc">bridge.ts reads a calendarId on every row and no column has ever existed to hold one. Calendars are promised as assignable per row. Blocked until a sheet can hold a calendar definition.</td><td><code class="when">per-row-calendar-column</code></td></tr>
 <tr class="st st-built"><td>Choose which DCMA checks run</td><td><span class="tag tag-read">shipped 0.5.0 B2</span></td>
 <td><span class="none">&mdash;</span></td>
 <td class="desc">Scheduling &#9656; Quality is planned as &quot;Which DCMA checks run and their thresholds&quot;. The thresholds are authored now; `checkQuality` runs all fourteen and has no selection.</td><td><code class="when">scheduling-quality-check-selection</code></td></tr>
+<tr class="st st-built"><td>A project override for the quality thresholds</td><td><span class="tag tag-read">shipped 0.6.5 R</span></td>
+<td><span class="none">&mdash;</span></td>
+<td class="desc">Scheduling &#9656; Quality is planned at &quot;Workspace, project override&quot; scope. The workspace half is built and is this product's first setting authored above `user`; project scope has no storage &#8212; `state/workspaceSettingsStore.ts` says a project is not an object this product has yet.</td><td><code class="when">scheduling-quality-project-override</code></td></tr>
 </tbody></table></div>
 <p class="meta">The ledger lives in <code>register-ledger.json</code> beside this page and is the
 only part of the register that is remembered rather than re-derived.</p>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 331, grouped by namespace, with the chord that reaches each one where there is
+<p>All 350, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>32 have a chord;
-299 are reached by menu, panel or agent only.</strong></p>
+318 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -612,6 +612,39 @@ one. <strong>32 have a chord;
 <td class="desc">Open one of backup.list's backups as a NEW, UNSAVED document named &quot;&lt;name&gt; (restored &lt;when&gt;)&quot;: it has no file, so Save asks where and autosave leaves it alone, and the schedule's own file is never overwritten. &#9888; It REPLACES what is on screen, so a schedule with unsaved changes is refused unless `replaceUnsaved: true` &#8212; save first, or say so. Pass `key` for another schedule's backup (from backup.list all: true); it defaults to the open schedule.</td>
 </tr>
 </tbody></table></div>
+<h3 id="ns-calendar"><code>calendar</code> <span class="count">4</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>calendar.applyFromLibrary</code></td>
+<td>Apply calendar from workspace library</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Copy a calendar from the workspace calendar library onto the active sheet &#8212; either as its project calendar (`target: &quot;project&quot;`, default) or into its named per-row calendars (`target: &quot;row&quot;`).</td>
+</tr>
+<tr>
+<td><code>calendar.listLibrary</code></td>
+<td>List workspace calendar library</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Return all reusable working calendars saved in the workspace calendar library (`Settings &#9656; Scheduling &#9656; Calendars`).</td>
+</tr>
+<tr>
+<td><code>calendar.removeFromLibrary</code></td>
+<td>Remove calendar from workspace library</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a saved working calendar from the workspace calendar library by `id`. Programmes that already applied a copy keep theirs.</td>
+</tr>
+<tr>
+<td><code>calendar.saveToLibrary</code></td>
+<td>Save calendar to workspace library</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Save a working calendar from the active sheet into the shared workspace calendar library so other programmes can reuse it. Defaults to the sheet's project calendar; pass `calendarId` to save a per-row calendar instead.</td>
+</tr>
+</tbody></table></div>
 <h3 id="ns-collab"><code>collab</code> <span class="count">5</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -732,7 +765,7 @@ one. <strong>32 have a chord;
 <td class="desc">Resolve or unresolve a comment thread. &#9888; A thread is resolved when its ROOT is, not when every reply is &#8212; resolving a reply is meaningless and is refused. &#9888; Resolved threads are RETAINED and collapsed, never deleted.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-cost"><code>cost</code> <span class="count">3</span></h3>
+<h3 id="ns-cost"><code>cost</code> <span class="count">7</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -751,11 +784,39 @@ one. <strong>32 have a chord;
 <td class="desc">The cost breakdown structure &#8212; the same money as the WBS rollup, read up the cost-code tree instead. Returns each code's own and rolled-up total, plus the cost that is UNCODED and the cost coded to a code this workspace does not hold. Neither is folded into a code: inventing a home for unclassified money is how a cost report comes to balance while being wrong.</td>
 </tr>
 <tr>
+<td><code>cost.currencies</code></td>
+<td>Show programme currencies &amp; exchange rates</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Show the active schedule's base currency, its configured exchange rates (including effective dates), foreign currencies referenced in the workspace resource pool, and any missing conversions that leave task costs indeterminate.</td>
+</tr>
+<tr>
 <td><code>cost.earnedValue</code></td>
 <td>Earned value</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">The eleven metrics at the data date &#8212; PV, EV, AC, CV, SV, CPI, SPI, EAC, ETC, VAC and TCPI &#8212; per row and rolled up for the project. EV is measured on % Complete (PHYSICAL), never the duration percentage: they are separate columns, and a CPI computed from duration progress looks exactly like a CPI and is not one. Every EAC names the formula that produced it, and anything that could not be computed says why.</td>
+</tr>
+<tr>
+<td><code>cost.removeExchangeRate</code></td>
+<td>Remove currency exchange rate</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a specific dated/undated exchange rate entry, or all exchange rates for a currency when no date is specified.</td>
+</tr>
+<tr>
+<td><code>cost.setBaseCurrency</code></td>
+<td>Set programme base currency</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Set the three-letter currency code used as the programme's reporting base currency for cost totals, cash flow, and earned value.</td>
+</tr>
+<tr>
+<td><code>cost.setExchangeRate</code></td>
+<td>Set currency exchange rate</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Store or update a positive exchange rate converting one foreign currency into the programme base currency, optionally effective from a given date.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-dashboard"><code>dashboard</code> <span class="count">6</span></h3>
@@ -803,6 +864,18 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Create or replace a dashboard: a grid of widgets &#8212; metric, chart (bar, column, stacked, line, area, pie, donut, scatter), sCurve, costSummary (budget at completion, the plan's total cost, planned value, earned value and actual cost at the data date &#8212; the figures cost.earnedValue reports), earnedValue (CPI and SPI, with the EAC and the programme's EAC formula named), resourceLoad (a heatmap of each resource's load by day, week or month against capacity, over-allocation in red with the figure &#8212; `unit`, and `resourceId` for one resource or null for all; the same reading as resource.load and levelling), report (an embedded saved report), gantt (a live Gantt through an output template), quality, shortcuts, text. Widgets read the schedule's work rows or a saved report's rows (`source.reportId`), columns by NAME. Saved with the schedule; one undo step. &#9888; This schedule only.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-developer"><code>developer</code> <span class="count">1</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>developer.diagnostics</code></td>
+<td>Diagnostics log</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Return recent entries recorded while Settings &#9656; Advanced &#9656; Developer &#9656; Verbose logging is enabled. Pass `clear: true` to empty the buffer.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-edit"><code>edit</code> <span class="count">4</span></h3>
@@ -1368,7 +1441,7 @@ one. <strong>32 have a chord;
 <td class="desc">Remove one subscription. &#9888; It does NOT stop @mentions reaching you, and it does not leave a thread you have spoken in &#8212; both are unconditional.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-output"><code>output</code> <span class="count">10</span></h3>
+<h3 id="ns-output"><code>output</code> <span class="count">12</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1408,6 +1481,13 @@ one. <strong>32 have a chord;
 <td class="desc">Rasterise one plotted page to PNG (the drop-into-a-deck path). Returns the image as a base64 data URL, so an agent gets the artifact rather than a path it cannot read. One page per call &#8212; a raster is large, and PNG is meant for any single output.</td>
 </tr>
 <tr>
+<td><code>output.exportPptx</code></td>
+<td>Export as PPTX&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Plot every page of the selected output template into a multi-slide presentation archive with native editable shapes, lines, curves, and text boxes, returned base64-encoded.</td>
+</tr>
+<tr>
 <td><code>output.exportSvg</code></td>
 <td>Export as SVG&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
@@ -1420,6 +1500,13 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">The output templates available. A template owns page setup, columns, timescale, styles and its own filter, and owns NO data &#8212; which is why one sheet yields a 40-page A3 working schedule and a one-page board slide that cannot disagree.</td>
+</tr>
+<tr>
+<td><code>output.newTemplate</code></td>
+<td>New output template&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Create a new blank custom output template. Uses `pageSize` when given, otherwise `output.defaultPageSize` from Settings &#9656; Output &#9656; Export.</td>
 </tr>
 <tr>
 <td><code>output.preview</code></td>
@@ -1715,6 +1802,67 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Set a dynamic view's exposed columns, editable columns or name, and report what it would then expose. &#9888; An editable column that is NOT exposed is reported back as `editableButHidden` rather than silently accepted &#8212; it reads as 'they can edit it' while the field is not on their screen.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-project"><code>project</code> <span class="count">8</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>project.addSheet</code></td>
+<td>Add project sheet</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Add a new sheet inside the active project. Sibling sheets share the project calendar, data date, and project-scope settings, and tasks on one sheet can depend on tasks on another as Sheetname:12.</td>
+</tr>
+<tr>
+<td><code>project.clearSetting</code></td>
+<td>Clear a project setting override</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Clear a project-level setting override stored on the active project.</td>
+</tr>
+<tr>
+<td><code>project.deleteSheet</code></td>
+<td>Delete project sheet</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Delete a sheet from the project by `sheetId`. Refuses deleting the only remaining sheet.</td>
+</tr>
+<tr>
+<td><code>project.listSheets</code></td>
+<td>List project sheets</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">List all sheets in the open project, showing each sheet's id, name, schedule status, row count, and whether it is active.</td>
+</tr>
+<tr>
+<td><code>project.renameSheet</code></td>
+<td>Rename project sheet</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Rename the active sheet (or `sheetId` when given). Stored cross-sheet predecessor ids are preserved across renames.</td>
+</tr>
+<tr>
+<td><code>project.setSetting</code></td>
+<td>Set a project setting override</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Store a project-level override on the active project, such as quality.highDays, quality.tolerancePercent, or quality.checksSkipped. Validates against Settings' declared schema; refused if the path is unknown or invalid, and reports when a locked workspace policy overrules it.</td>
+</tr>
+<tr>
+<td><code>project.settings</code></td>
+<td>Show project setting overrides</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Return all project-scoped settings overrides stored with the active project, together with effective resolution against any workspace standard or policy.</td>
+</tr>
+<tr>
+<td><code>project.switchSheet</code></td>
+<td>Switch project sheet</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Switch the active sheet in the open project by `sheetId` or case-insensitive `name`.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-publish"><code>publish</code> <span class="count">3</span></h3>
@@ -3226,9 +3374,9 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 </tbody></table></div>
 
 <h2>Settings</h2>
-<p>47 settings across 8 groups.
+<p>49 settings across 8 groups.
 <strong>0 are authored and read by nothing</strong>, and
-say so on screen. A further 4 sections are specified and not built.</p>
+say so on screen. A further 2 sections are specified and not built.</p>
 <div class="scroll"><table>
 <thead><tr><th>Path</th><th>Where</th><th>Label</th><th>Scope</th><th>What it does</th></tr></thead>
 <tbody>
@@ -3289,11 +3437,13 @@ say so on screen. A further 4 sections are specified and not built.</p>
 <tr><td><code>progress.statedProgressWins</code></td><td>Scheduling &#9656; Progress</td><td>When both are stated</td>
 <td>workspace</td><td class="desc">Which number wins on a row that carries both a remaining duration and a percentage complete. The other is worked out from it.</td></tr>
 <tr><td><code>quality.highDays</code></td><td>Scheduling &#9656; Quality</td><td>High float and duration cut-off</td>
-<td>workspace</td><td class="desc">Days above which the quality report calls a float or a duration high. The DCMA standard is 44.</td></tr>
+<td>project</td><td class="desc">Days above which the quality report calls a float or a duration high. The DCMA standard is 44.</td></tr>
 <tr><td><code>quality.tolerancePercent</code></td><td>Scheduling &#9656; Quality</td><td>Tolerance</td>
-<td>workspace</td><td class="desc">How many rows a check may fail before the check itself fails. The DCMA standard is 5%.</td></tr>
+<td>project</td><td class="desc">How many rows a check may fail before the check itself fails. The DCMA standard is 5%.</td></tr>
 <tr><td><code>quality.checksSkipped</code></td><td>Scheduling &#9656; Quality</td><td>Checks to leave out</td>
-<td>workspace</td><td class="desc">Tick a check to stop it being graded. It still appears in the report, marked as switched off, so nothing disappears from the assessment without saying so.</td></tr>
+<td>project</td><td class="desc">Tick a check to stop it being graded. It still appears in the report, marked as switched off, so nothing disappears from the assessment without saying so.</td></tr>
+<tr><td><code>output.defaultPageSize</code></td><td>Output &#9656; Export</td><td>Default page size</td>
+<td>user</td><td class="desc">Page size given to a new blank output template. Duplicating an existing template keeps that template's own size.</td></tr>
 <tr><td><code>output.rasterScale</code></td><td>Output &#9656; Export</td><td>Image resolution</td>
 <td>user</td><td class="desc">How many image pixels are drawn per page pixel when a page is saved as an image. Two doubles the template's own resolution, so a 150 dpi page saves at 300.</td></tr>
 <tr><td><code>ai.mcpBridge.enabled</code></td><td>Agent &#9656; MCP</td><td>Local MCP bridge</td>
@@ -3326,6 +3476,8 @@ say so on screen. A further 4 sections are specified and not built.</p>
 <td>user</td><td class="desc">Rings the cell you are working in, on everybody else's screen. Any CSS colour.</td></tr>
 <tr><td><code>history.retentionDays</code></td><td>Advanced &#9656; Data</td><td>Keep activity for (days)</td>
 <td>workspace</td><td class="desc">How long a change stays in the activity log, where it can be restored, recovered and exported. Zero keeps the newest 5,000 changes however old. Older changes are not deleted from the saved file.</td></tr>
+<tr><td><code>developer.verboseLogging</code></td><td>Advanced &#9656; Developer</td><td>Verbose logging</td>
+<td>user</td><td class="desc">Records action dispatches and timings in the diagnostics log and developer console.</td></tr>
 </tbody></table></div>
 
 <h2>Deliberately not carried over</h2>

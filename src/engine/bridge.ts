@@ -29,6 +29,7 @@ import {
   type ConstraintType,
   type Row,
   type Sheet,
+  type SheetId,
 } from "../model";
 
 // ---------------------------------------------------------------------------
@@ -320,6 +321,112 @@ export function scheduleSheet(sheet: Sheet, calendars?: CalendarDef[]): Schedule
        * test in `bridge.test.ts` asserts the index/string agreement only where
        * tasks exist, for exactly this reason.
        */
+      projectStartDay: 0,
+      projectFinishDay: 0,
+      cycles: [],
+      openEnds: { noPredecessor: [], noSuccessor: [] },
+      warnings: [e instanceof Error ? e.message : String(e)],
+    };
+  }
+}
+
+/**
+ * Schedule the active sheet in the context of every scheduled sheet in its project
+ * (`spec.md` §4.4, `plan.md` D20), resolving `Sheetname:12` cross-sheet predecessors
+ * across the unified project task graph while returning the active sheet's slice.
+ */
+export function scheduleProject(
+  sheets: readonly Sheet[],
+  activeSheetId: SheetId,
+  calendars?: CalendarDef[],
+): ScheduleResult | null {
+  const active = sheets.find((s) => s.id === activeSheetId) ?? sheets[0];
+  if (!active || !active.scheduleEnabled || active.rows.length === 0) return null;
+  if (sheets.length <= 1) return scheduleSheet(active, calendars);
+
+  try {
+    const scheduledSheets = sheets.filter((s) => s.id === active.id || (s.scheduleEnabled && s.rows.length > 0));
+    const scheduledIds = new Set<string>(scheduledSheets.map((s) => String(s.id)));
+    const sheetNameById = new Map<string, string>(sheets.map((s) => [String(s.id), s.name]));
+
+    const combinedCals: CalendarDef[] = [...(calendars ?? calendarsFor(active))];
+    for (const s of scheduledSheets) {
+      for (const c of s.schedule.calendars ?? []) {
+        if (!combinedCals.some((x) => x.id === c.id)) combinedCals.push(c);
+      }
+    }
+
+    const crossWarnings: string[] = [];
+    const combinedTasks: TaskInput[] = [];
+    for (const s of scheduledSheets) {
+      // §1.1: siblings share project schedule conventions (calendar, data date, start).
+      const aligned: Sheet =
+        s.id === active.id
+          ? s
+          : {
+              ...s,
+              schedule: {
+                ...s.schedule,
+                projectStart: active.schedule.projectStart,
+                dataDate: active.schedule.dataDate,
+                projectCalendar: active.schedule.projectCalendar,
+                hourPrecision: active.schedule.hourPrecision,
+                criticalThresholdDays: active.schedule.criticalThresholdDays,
+                outOfSequence: active.schedule.outOfSequence,
+                progressBasis: active.schedule.progressBasis,
+              },
+            };
+      const sheetInput = sheetToScheduleInput(aligned, combinedCals);
+      for (const t of sheetInput.tasks) {
+        if (!t.predecessors || t.predecessors.length === 0) {
+          combinedTasks.push(t);
+          continue;
+        }
+        const filtered = [];
+        for (const l of t.predecessors) {
+          if (l.fromSheetId && !scheduledIds.has(l.fromSheetId)) {
+            const targetName = sheetNameById.get(l.fromSheetId) ?? l.fromSheetId;
+            crossWarnings.push(
+              `Row ${t.id} on "${s.name}" references sheet "${targetName}", which is unscheduled or missing.`,
+            );
+            continue;
+          }
+          filtered.push(l.fromSheetId ? { from: l.from, type: l.type, lagDays: l.lagDays, ...(l.lagElapsed ? { lagElapsed: true } : {}) } : l);
+        }
+        combinedTasks.push({ ...t, predecessors: filtered });
+      }
+    }
+
+    const activeInput = sheetToScheduleInput(active, combinedCals);
+    const full = schedule({ ...activeInput, tasks: combinedTasks, calendars: combinedCals });
+    const activeRowIds = new Set<string>(active.rows.map((r) => String(r.id)));
+
+    if (full.cycles.length > 0) {
+      return {
+        ...full,
+        warnings: [...crossWarnings, ...full.warnings],
+      };
+    }
+
+    const tasks = new Map<string, ReturnType<typeof full.tasks.get> & {}>();
+    for (const [id, tr] of full.tasks) {
+      if (activeRowIds.has(id)) tasks.set(id, tr);
+    }
+
+    return {
+      ...full,
+      tasks,
+      openEnds: {
+        noPredecessor: full.openEnds.noPredecessor.filter((id) => activeRowIds.has(id)),
+        noSuccessor: full.openEnds.noSuccessor.filter((id) => activeRowIds.has(id)),
+      },
+      warnings: [...crossWarnings, ...full.warnings],
+    };
+  } catch (e) {
+    return {
+      tasks: new Map(),
+      projectStart: active.schedule.dataDate ?? "",
+      projectFinish: "",
       projectStartDay: 0,
       projectFinishDay: 0,
       cycles: [],

@@ -24,6 +24,7 @@ import { AnnotationSchema } from "./annotation";
 import { PeriodBandSchema } from "../model/periodBand";
 import { isSolidFill, type BarFill } from "../model/barFill";
 import { BAR_SHAPES } from "../model/barShape";
+import type { PageSizeId } from "../model/pageSize";
 
 // ---------------------------------------------------------------------------
 // Page sizes — §12.6
@@ -1016,9 +1017,10 @@ export function writeTemplatePath(
   return clone as unknown as OutputTemplate;
 }
 
-export function createTemplate(name: string, from?: OutputTemplate): OutputTemplate {
+export function createTemplate(name: string, from?: OutputTemplate, pageSizeId?: PageSizeId): OutputTemplate {
   return OutputTemplateSchema.parse({
     ...(from ?? {}),
+    ...(!from && pageSizeId ? { page: { sizeId: pageSizeId } } : {}),
     // After the spread, so duplicating an OLD template produces a CURRENT one.
     // A copy inherits the original's fields, not its version — the copy is being
     // written now, by this build, and its `bar.fill` has already been migrated.

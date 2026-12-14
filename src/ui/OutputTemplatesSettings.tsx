@@ -25,10 +25,13 @@
  * guards on — and the old refusal was right about that half.
  */
 
+import { useState } from "react";
 import { useOutputStore } from "../state/outputStore";
+import { useSettingsStore } from "../state/settingsStore";
+import { PAGE_SIZE_LABELS } from "../model/pageSize";
 import { pageSize } from "../output/template";
 import { heading, hint, label, metaBtn } from "./settingsType";
-import { specRef } from "../specRef";
+import { specRef } from "./specRef";
 
 /** Shared with `ProfilesSettings`, which lists records the same way. */
 const row: React.CSSProperties = {
@@ -43,6 +46,8 @@ const row: React.CSSProperties = {
 export function OutputTemplatesSettings() {
   const templates = useOutputStore((s) => s.templates);
   const defaultId = useOutputStore((s) => s.defaultId);
+  const defaultPageSize = useSettingsStore((s) => s.settings.output.defaultPageSize);
+  const [newName, setNewName] = useState("");
 
   /**
    * ⚠ **`null` is rendered as the first template, not as "none".** That is what
@@ -112,6 +117,38 @@ export function OutputTemplatesSettings() {
       )}
       <div style={{ ...hint, marginTop: 8 }}>
         With none chosen, a session opens on the first template in the list.
+      </div>
+
+      <div style={{ display: "flex", gap: 6, marginTop: 12, alignItems: "center" }}>
+        <input
+          type="text"
+          value={newName}
+          placeholder="New template name…"
+          aria-label="New blank template name"
+          onChange={(e) => setNewName(e.target.value)}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            background: "var(--bg-input, transparent)",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            color: "var(--text)",
+            font: "inherit",
+            fontSize: 12,
+            padding: "4px 8px",
+          }}
+        />
+        <button
+          style={metaBtn}
+          aria-label="New blank template"
+          onClick={() => {
+            const name = newName.trim() || `Template ${templates.length + 1}`;
+            useOutputStore.getState().create(name);
+            setNewName("");
+          }}
+        >
+          New ({PAGE_SIZE_LABELS[defaultPageSize]})
+        </button>
       </div>
     </div>
   );

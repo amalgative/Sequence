@@ -31,10 +31,17 @@
 import type { Link } from "../engine/schedule/types";
 import type { RelationshipType } from "./sheet";
 
+export interface SheetRef {
+  id: string;
+  name: string;
+  rowIds: readonly string[];
+}
+
 /**
- * One link, encoded `<rowId>:<type>:<lag>`. Row *numbers* are what the user reads
- * and types; ids are what is stored, which is why reordering a sheet never
- * rewires its logic.
+ * One link, encoded `<rowId>:<type>:<lag>`, or `<sheetId>/<rowId>:<type>:<lag>`
+ * when linking across sheets within a project (§4.4). Row *numbers* (and
+ * `Sheetname:12`) are what the user reads and types; ids are what is stored,
+ * which is why reordering or renaming never rewires logic.
  *
  * ⚠ An ELAPSED lag (calendar days, §4.4) is stored with the cell's own suffix:
  * `r12:FS:3ed`. A working-day lag stays a bare number, so every link written
@@ -43,7 +50,8 @@ import type { RelationshipType } from "./sheet";
  * same dates either way), and `+0ed` would only be noise to round-trip.
  */
 export function encodeLink(l: Link): string {
-  return `${l.from}:${l.type}:${l.lagDays}${isElapsedLag(l) ? "ed" : ""}`;
+  const target = l.fromSheetId ? `${l.fromSheetId}/${l.from}` : l.from;
+  return `${target}:${l.type}:${l.lagDays}${isElapsedLag(l) ? "ed" : ""}`;
 }
 
 /** An elapsed lag that changes anything — a non-zero one. */
@@ -54,12 +62,22 @@ function isElapsedLag(l: Pick<Link, "lagDays" | "lagElapsed">): boolean {
 export function decodeLink(s: string): Link | null {
   const parts = s.split(":");
   if (parts.length !== 3) return null;
-  const [from, type, lag] = parts;
+  const [fromPart, type, lag] = parts;
   if (!["FS", "SS", "FF", "SF"].includes(type)) return null;
   const elapsed = lag.endsWith("ed");
   const lagDays = Number(elapsed ? lag.slice(0, -2) : lag);
   if (!Number.isFinite(lagDays)) return null;
-  const link: Link = { from, type: type as RelationshipType, lagDays };
+  let from = fromPart;
+  let fromSheetId: string | undefined;
+  const slash = fromPart.indexOf("/");
+  if (slash !== -1) {
+    fromSheetId = fromPart.slice(0, slash);
+    from = fromPart.slice(slash + 1);
+    if (!fromSheetId || !from) return null;
+  } else if (!from) {
+    return null;
+  }
+  const link: Link = { from, ...(fromSheetId ? { fromSheetId } : {}), type: type as RelationshipType, lagDays };
   return isElapsedLag({ lagDays, lagElapsed: elapsed }) ? { ...link, lagElapsed: true } : link;
 }
 
@@ -69,10 +87,12 @@ export function readLinks(value: unknown): Link[] {
 }
 
 /**
- * `12FS+3d, 18SS, 24, 12FS+3ed` — `FS` implied, lag optional. Row numbers are 1-based.
+ * `12FS+3d, 18SS, 24, 12FS+3ed, Sheetname:12FS+2d` — `FS` implied, lag optional.
+ * Row numbers are 1-based.
  * ⚠ `ed` makes the lag ELAPSED — calendar days, the same suffix as an elapsed duration (§4.2).
  */
 const CELL_RE = /^\s*(\d+)\s*(FS|SS|FF|SF)?\s*([+-]\s*\d+)?\s*(e?d)?\s*$/i;
+const CROSS_SHEET_RE = /^\s*(?:'([^']+)'|"([^"]+)"|([^:,]+?))\s*:\s*(\d+)\s*(FS|SS|FF|SF)?\s*([+-]\s*\d+)?\s*(e?d)?\s*$/i;
 
 export interface ParseResult {
   links: Link[];
@@ -81,15 +101,70 @@ export interface ParseResult {
 }
 
 /** Parse what the user typed into a Predecessors cell. `rowIds` is in sheet order. */
-export function parsePredecessorCell(text: string, rowIds: string[], selfId: string): ParseResult {
+export function parsePredecessorCell(
+  text: string,
+  rowIds: string[],
+  selfId: string,
+  otherSheets: readonly SheetRef[] = [],
+  selfSheetName?: string,
+): ParseResult {
   const links: Link[] = [];
   const errors: string[] = [];
   for (const part of text.split(",")) {
     const frag = part.trim();
     if (!frag) continue;
+    if (frag.includes(":")) {
+      const xm = CROSS_SHEET_RE.exec(frag);
+      if (!xm) {
+        errors.push(`"${frag}" is not a valid cross-sheet predecessor — try "Sheetname:12" or "Sheetname:12FS+3d"`);
+        continue;
+      }
+      const rawSheet = (xm[1] ?? xm[2] ?? xm[3] ?? "").trim();
+      const rowNumber = Number(xm[4]);
+      const type = (xm[5]?.toUpperCase() as RelationshipType) ?? "FS";
+      const lagDays = xm[6] ? Number(xm[6].replace(/\s+/g, "")) : 0;
+      const elapsed = xm[7]?.toLowerCase() === "ed";
+      const needle = rawSheet.toLowerCase();
+
+      if (selfSheetName && selfSheetName.trim().toLowerCase() === needle) {
+        const from = rowIds[rowNumber - 1];
+        if (!from) {
+          errors.push(`Row ${rowNumber} does not exist`);
+          continue;
+        }
+        if (from === selfId) {
+          errors.push(`Row ${rowNumber} cannot depend on itself`);
+          continue;
+        }
+        links.push(isElapsedLag({ lagDays, lagElapsed: elapsed }) ? { from, type, lagDays, lagElapsed: true } : { from, type, lagDays });
+        continue;
+      }
+
+      const target = otherSheets.find((s) => s.name.trim().toLowerCase() === needle);
+      if (!target) {
+        errors.push(`No sheet named "${rawSheet}" in this project`);
+        continue;
+      }
+      const from = target.rowIds[rowNumber - 1];
+      if (!from) {
+        errors.push(`Row ${rowNumber} does not exist on "${target.name}"`);
+        continue;
+      }
+      if (from === selfId) {
+        errors.push(`Row ${rowNumber} cannot depend on itself`);
+        continue;
+      }
+      links.push(
+        isElapsedLag({ lagDays, lagElapsed: elapsed })
+          ? { from, fromSheetId: target.id, type, lagDays, lagElapsed: true }
+          : { from, fromSheetId: target.id, type, lagDays },
+      );
+      continue;
+    }
+
     const m = CELL_RE.exec(frag);
     if (!m) {
-      errors.push(`"${frag}" is not a predecessor — try "12", "12FS+3d", "12FS+3ed" or "18SS"`);
+      errors.push(`"${frag}" is not a predecessor — try "12", "12FS+3d", "12FS+3ed", "18SS" or "Sheetname:12"`);
       continue;
     }
     const rowNumber = Number(m[1]);
@@ -112,13 +187,29 @@ export function parsePredecessorCell(text: string, rowIds: string[], selfId: str
   return { links, errors };
 }
 
-/** Render links back as row numbers, for display in the cell. */
-export function formatPredecessorCell(links: Link[], rowIds: string[]): string {
+function formatSheetPrefix(name: string): string {
+  return /[,:'"]/.test(name) ? `'${name.replace(/'/g, "")}'` : name;
+}
+
+/** Render links back as row numbers (or `Sheetname:row` for cross-sheet links), for display in the cell. */
+export function formatPredecessorCell(
+  links: Link[],
+  rowIds: string[],
+  otherSheets: readonly SheetRef[] = [],
+): string {
   return links
     .map((l) => {
+      const suffix = `${l.type === "FS" ? "" : l.type}${formatLag(l.lagDays, l.lagElapsed)}`;
+      if (l.fromSheetId) {
+        const target = otherSheets.find((s) => s.id === l.fromSheetId);
+        if (!target) return `?:?${suffix}`;
+        const n = rowNumberOf(target.rowIds, l.from);
+        if (n === 0) return `${formatSheetPrefix(target.name)}:?${suffix}`;
+        return `${formatSheetPrefix(target.name)}:${n}${suffix}`;
+      }
       const n = rowNumberOf(rowIds, l.from);
       if (n === 0) return "?";
-      return `${n}${l.type === "FS" ? "" : l.type}${formatLag(l.lagDays, l.lagElapsed)}`;
+      return `${n}${suffix}`;
     })
     .join(", ");
 }

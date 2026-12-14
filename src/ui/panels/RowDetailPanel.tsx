@@ -78,6 +78,7 @@ const sectionTitle: React.CSSProperties = {
 
 export function RowDetailFields() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const row = selection.rowId ? sheet.rows.find((r) => r.id === selection.rowId) : undefined;
@@ -105,6 +106,7 @@ export function RowDetailFields() {
      * written about, repeated within the hour.
      */
     sheetBackedReader(sheet, pool),
+    sheets.filter((s) => s.id !== sheet.id).map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => r.id) })),
   );
   const rowNumber = sheet.rows.findIndex((r) => r.id === row.id) + 1;
   const hiddenCount = fields.filter((f) => f.hidden).length;

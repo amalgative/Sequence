@@ -33,6 +33,12 @@
     },
     "hammock-tasks": {
       "in": "0.6.5 R"
+    },
+    "output-default-page-size": {
+      "in": "0.6.5 R"
+    },
+    "scheduling-quality-project-override": {
+      "in": "0.6.5 R"
     }
   }
 }

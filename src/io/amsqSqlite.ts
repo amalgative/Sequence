@@ -135,6 +135,12 @@ export function writeAmsqSqlite(SQL: SqlJsStatic, docJson: string, base?: Uint8A
     put("schemaVersion", doc.schemaVersion ?? AMSQ_SCHEMA_VERSION);
     put("writtenBy", doc.writtenBy ?? "");
     put("sheetMeta", meta);
+    if (Array.isArray(doc.sheets) && doc.sheets.length > 1) {
+      put("projectSheets", doc.sheets);
+    }
+    if (doc.projectSettings && typeof doc.projectSettings === "object" && Object.keys(doc.projectSettings).length > 0) {
+      put("projectSettings", doc.projectSettings);
+    }
 
     if (Array.isArray(columns)) {
       columns.forEach((col, i) => {
@@ -254,6 +260,9 @@ export function readAmsqSqlite(SQL: SqlJsStatic, bytes: Uint8Array): string {
           .filter((c) => c !== undefined)
       : [];
 
+    const projectSheets = get("projectSheets");
+    const projectSettings = get("projectSettings");
+
     return JSON.stringify({
       schemaVersion: version,
       writtenBy: ((w) => (w === undefined ? "" : w))(get("writtenBy")),
@@ -261,6 +270,10 @@ export function readAmsqSqlite(SQL: SqlJsStatic, bytes: Uint8Array): string {
       history,
       historyTotal,
       comments,
+      ...(Array.isArray(projectSheets) && projectSheets.length > 1 ? { sheets: projectSheets } : {}),
+      ...(projectSettings && typeof projectSettings === "object" && !Array.isArray(projectSettings)
+        ? { projectSettings }
+        : {}),
     });
   } finally {
     db.close();

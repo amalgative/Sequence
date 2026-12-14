@@ -27,8 +27,23 @@ import "./actions/mapReportPackActions";
 import "./actions/outputLookaheadActions";
 import "./actions/searchShellActions";
 import "./actions/workspaceCollabActions";
+import "./actions/projectActions";
 import "./actions/tailActions";
 
-export { conductor } from "./conductor";
+import { conductor } from "./conductor";
+import { recordDiagnostic } from "../state/diagnosticsStore";
+
+conductor.setObserver((e) => {
+  if (e.name === "developer.diagnostics") return;
+  recordDiagnostic({
+    kind: "action",
+    name: e.name,
+    durationMs: Math.round(e.durationMs * 10) / 10,
+    ok: e.ok,
+    detail: e.error,
+  });
+});
+
+export { conductor };
 export { ganttImageRequest } from "./actions/outputLookaheadActions";
 export { summarizeLink, type PublishedLinkSummary } from "./actions/workspaceCollabActions";

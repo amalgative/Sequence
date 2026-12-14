@@ -14,7 +14,7 @@
  */
 
 import { type TraceState, type LookAheadViewState, type SheetState } from "./sheetTypes";
-import { UNDO_LIMIT, frozenOnUndo, frozenOnRedo, recompute, gated, rememberFile, recomputeFormulas, placeRemoteRow, isDescendant, notifyCommitted, carryRuns, keepSelectionOnRows } from "./sheetHelpers";
+import { UNDO_LIMIT, frozenOnUndo, frozenOnRedo, recompute, gated, syncProjectSheets, rememberFile, recomputeFormulas, placeRemoteRow, isDescendant, notifyCommitted, carryRuns, keepSelectionOnRows } from "./sheetHelpers";
 import { createArtifactsSlice } from "./slices/artifactsSlice";
 import { createClipboardFillSlice } from "./slices/clipboardFillSlice";
 import { hoursPerDayOf } from "../model/scheduleSettings";
@@ -296,9 +296,12 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
   const openNewDocument = (seeded: Sheet) => {
     useHistoryStore.getState().load([], 0);
     useCommentsStore.getState().load([]);
+    useSettingsStore.getState().applyProject({});
     replacingDocument(seeded);
     set({
       sheet: seeded,
+      sheets: [seeded],
+      projectSettings: {},
       // ⚠ File ▸ New opens a document — the start screen must go.
       documentOpen: true,
       /**
@@ -369,11 +372,13 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     // rows before it were already proved settled — see `SETTLED` in `model/rowOrder.ts`.
     const rows = reconcileOrders(mutated.rows, sheet.rows);
     const next = rows === mutated.rows ? mutated : { ...mutated, rows };
+    const nextSheets = syncProjectSheets(get().sheets, next);
     set({
       sheet: next,
+      sheets: nextSheets,
       // §4.3's gate — see `gated`. In manual mode this HOLDS the last result and
       // flags it, rather than recomputing.
-      ...gated(next, get().derived),
+      ...gated(next, get().derived, nextSheets),
       formulas: recomputeFormulas(next),
       // ⚠ Inside `runAsOneStep` this push is provisional: the step's end REPLACES the stack with one entry.
       past: [...past, sheet].slice(-UNDO_LIMIT),
@@ -445,6 +450,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
   const initial = createScheduleSheet();
   return {
     sheet: initial,
+    sheets: [initial],
+    projectSettings: {},
     documentOpen: false,
     documentEpoch: 0,
     ...gated(initial, null),
@@ -1164,10 +1171,11 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       }
       if (!changed) return;
       const next = { ...sheet, rows };
+      const nextSheets = syncProjectSheets(get().sheets, next);
       // ⚠ No `past`, no `future` — see the declaration. Everything else a commit
       // does still happens: the engine must recompute, or a remote duration change
       // leaves this client showing dates derived from the old one.
-      set({ sheet: next, ...gated(next, get().derived), formulas: recomputeFormulas(next), dirty: true });
+      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next), dirty: true });
     },
 
     applyRemoteRow: (op) => {
@@ -1175,7 +1183,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const rows = placeRemoteRow(sheet.rows, op);
       if (rows === sheet.rows) return;
       const next = { ...sheet, rows };
-      set({ sheet: next, ...gated(next, get().derived), formulas: recomputeFormulas(next), dirty: true });
+      const nextSheets = syncProjectSheets(get().sheets, next);
+      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next), dirty: true });
     },
 
     applyRemoteRows: (ops) => {
@@ -1189,7 +1198,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       for (const op of ops) rows = placeRemoteRow(rows, op);
       if (rows === sheet.rows) return;
       const next = { ...sheet, rows };
-      set({ sheet: next, ...gated(next, get().derived), formulas: recomputeFormulas(next), dirty: true });
+      const nextSheets = syncProjectSheets(get().sheets, next);
+      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next), dirty: true });
     },
 
     applyRemoteRowDelete: (rowId) => {
@@ -1198,7 +1208,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const doomed = new Set<RowId>([rowId, ...descendantsOf(sheet.rows, rowId).map((r) => r.id)]);
       const snapshotted = snapshotBrokenHammocks(sheet, derived, doomed);
       const next = { ...sheet, rows: snapshotted.filter((r) => !doomed.has(r.id)) };
-      set({ sheet: next, ...gated(next, derived), formulas: recomputeFormulas(next), dirty: true });
+      const nextSheets = syncProjectSheets(get().sheets, next);
+      set({ sheet: next, sheets: nextSheets, ...gated(next, derived, nextSheets), formulas: recomputeFormulas(next), dirty: true });
     },
 
     addRow: (refRowId, position = "below") => {
@@ -1517,24 +1528,19 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     setSheet: (sheet) => {
       // ⚠ Only when it is a DIFFERENT schedule: `setSheet` is also how a whole-sheet edit commits —
       // moving the data date, accepting a levelling — and those must not throw you out of the mode.
-      if (sheet.id !== get().sheet.id) replacingDocument(sheet);
+      if (sheet.id !== get().sheet.id) {
+        replacingDocument(sheet);
+        useSettingsStore.getState().applyProject({});
+        set({ sheets: [sheet], projectSettings: {} });
+      }
       commit(() => sheet);
       set({ documentOpen: true });
     },
 
-    // ⚠ `previous` is null: a new document inherits no dates from the old one.
-    // Deliberately NOT `commit` — this is the same shape as `open`, which
-    // carries the same warning.
-    /**
-     * ⛔ `documentOpen: true` IN THE SAME `set()`. Every caller is an importer, and an import opens a
-     * document. It was missing, so an import made from the start screen installed the rows BEHIND
-     * it and the screen stayed up over them — found 2026-09-28 making the amalgative.com hero, and
-     * missed by `documentOpenDoors.test.ts`, whose source pin anchors on `sheet: opened.sheet` and
-     * never saw this door. It is now driven there through all four importers.
-     */
     replaceSheet: (sheet) => {
       replacingDocument(sheet);
-      set({ sheet, ...gated(sheet, null), formulas: recomputeFormulas(sheet), dirty: false, documentOpen: true });
+      useSettingsStore.getState().applyProject({});
+      set({ sheet, sheets: [sheet], projectSettings: {}, ...gated(sheet, null), formulas: recomputeFormulas(sheet), dirty: false, documentOpen: true });
     },
 
     // ⚠ `from` and `to` are REQUIRED by the signature rather than defaulted to
@@ -1583,7 +1589,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     newFromTemplate: (sheet) => openNewDocument(sheet),
 
     save: async () => {
-      const { sheet, path } = get();
+      const { sheet, sheets, projectSettings, path } = get();
       try {
         if (path) {
           const written = await files.saveTo(
@@ -1591,6 +1597,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
             path,
             useHistoryStore.getState().entries,
             useCommentsStore.getState().comments,
+            { sheets, projectSettings },
           );
           // ⚠ `null` is a web fallback's picker, cancelled: the document is NOT saved.
           if (written === null) return;
@@ -1607,11 +1614,12 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
 
     saveAs: async () => {
       try {
-        const sheet = get().sheet;
+        const { sheet, sheets, projectSettings } = get();
         const path = await files.saveAs(
           sheet,
           useHistoryStore.getState().entries,
           useCommentsStore.getState().comments,
+          { sheets, projectSettings },
         );
         // A cancelled dialog is not an error and must not clear the dirty flag —
         // telling someone their work is saved when they cancelled is the worst
@@ -1656,10 +1664,15 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
         // programme to. Keyed by sheet, because a row id is stable but not
         // unique across programmes.
         void useNotificationsStore.getState().hydrate(String(opened.sheet.id));
+        const openedSheets = opened.sheets ?? [opened.sheet];
+        const openedSettings = opened.projectSettings ?? {};
+        useSettingsStore.getState().applyProject(openedSettings);
         replacingDocument(opened.sheet);
         set({
           sheet: opened.sheet,
           documentOpen: true,
+          sheets: openedSheets,
+          projectSettings: openedSettings,
           /**
            * ⚠⚠ **Load-bearing.** A stored `.ammg` can carry `autoCalculate:
            * false`, and passing the outgoing sheet's result would hand the
@@ -1668,7 +1681,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
            * the platform file layer, so a unit test cannot reach it without
            * mocking `files.openPath`. Written down rather than assumed.
            */
-          ...gated(opened.sheet, null),
+          ...gated(opened.sheet, null, openedSheets),
           formulas: recomputeFormulas(opened.sheet),
           selection: {
             rowId: opened.sheet.rows[0]?.id ?? null,
@@ -1696,16 +1709,23 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
        * ⚠ The sheet keeps its id: it is the same schedule, restored, and its next backups file
        * beside the ones it came from.
        */
+      const openedSheets = (restored.sheets ?? [restored.sheet]).map((s) =>
+        s.id === restored.sheet.id ? { ...s, name } : s,
+      );
+      const openedSettings = restored.projectSettings ?? {};
       const opened = { ...restored, sheet: { ...restored.sheet, name } };
       useHistoryStore.getState().load(opened.entries ?? [], opened.total ?? 0);
       useCommentsStore.getState().load(opened.comments ?? []);
       void useNotificationsStore.getState().hydrate(String(opened.sheet.id));
+      useSettingsStore.getState().applyProject(openedSettings);
       replacingDocument(opened.sheet);
       set({
         sheet: opened.sheet,
         documentOpen: true,
+        sheets: openedSheets,
+        projectSettings: openedSettings,
         // ⚠ `null` for `openFile`'s reason: a restored file computes once, even in manual mode.
-        ...gated(opened.sheet, null),
+        ...gated(opened.sheet, null, openedSheets),
         formulas: recomputeFormulas(opened.sheet),
         selection: {
           rowId: opened.sheet.rows[0]?.id ?? null,
@@ -1738,13 +1758,18 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
         // programme to. Keyed by sheet, because a row id is stable but not
         // unique across programmes.
         void useNotificationsStore.getState().hydrate(String(opened.sheet.id));
+        const openedSheets = opened.sheets ?? [opened.sheet];
+        const openedSettings = opened.projectSettings ?? {};
+        useSettingsStore.getState().applyProject(openedSettings);
         replacingDocument(opened.sheet);
         set({
           sheet: opened.sheet,
           documentOpen: true,
+          sheets: openedSheets,
+          projectSettings: openedSettings,
           // ⚠ `null` — an OPENED file computes once even in manual mode. See above:
           // inheriting would put the previous project's dates on this one.
-          ...gated(opened.sheet, null),
+          ...gated(opened.sheet, null, openedSheets),
         formulas: recomputeFormulas(opened.sheet),
           selection: {
             rowId: opened.sheet.rows[0]?.id ?? null,
@@ -1784,9 +1809,11 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const previous = carryRuns(restored, sheet);
       // ⚠ Undoing the worked example back to the schedule it replaced is a replacement too.
       if (previous.id !== sheet.id) replacingDocument(previous);
+      const nextSheets = syncProjectSheets(get().sheets, previous);
       set({
         sheet: previous,
-        ...gated(previous, get().derived),
+        sheets: nextSheets,
+        ...gated(previous, get().derived, nextSheets),
         formulas: recomputeFormulas(previous),
         past: past.slice(0, -1),
         future: [sheet, ...future].slice(0, UNDO_LIMIT),
@@ -1799,9 +1826,11 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       if (!redone) return;
       const next = carryRuns(redone, sheet);
       if (next.id !== sheet.id) replacingDocument(next);
+      const nextSheets = syncProjectSheets(get().sheets, next);
       set({
         sheet: next,
-        ...gated(next, get().derived),
+        sheets: nextSheets,
+        ...gated(next, get().derived, nextSheets),
         formulas: recomputeFormulas(next),
         past: [...past, sheet].slice(-UNDO_LIMIT),
         future: future.slice(1),
@@ -1810,6 +1839,142 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     },
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
+
+    addSheet: (name, scheduleEnabled = true, switchTo = true) => {
+      const { sheet, sheets } = get();
+      const label = name?.trim() || `Sheet ${sheets.length + 1}`;
+      const base = createScheduleSheet(label);
+      const created: Sheet = {
+        ...base,
+        scheduleEnabled,
+        schedule: {
+          ...base.schedule,
+          projectStart: sheet.schedule.projectStart,
+          dataDate: sheet.schedule.dataDate,
+          projectCalendar: sheet.schedule.projectCalendar,
+          hourPrecision: sheet.schedule.hourPrecision,
+          criticalThresholdDays: sheet.schedule.criticalThresholdDays,
+          outOfSequence: sheet.schedule.outOfSequence,
+          progressBasis: sheet.schedule.progressBasis,
+        },
+      };
+      const nextSheets = [...syncProjectSheets(sheets, sheet), created];
+      if (switchTo) {
+        replacingDocument(created);
+        set({
+          sheet: created,
+          sheets: nextSheets,
+          documentOpen: true,
+          ...gated(created, null, nextSheets),
+          formulas: recomputeFormulas(created),
+          past: [],
+          future: [],
+          dirty: true,
+        });
+      } else {
+        set({
+          sheets: nextSheets,
+          ...gated(sheet, get().derived, nextSheets),
+          dirty: true,
+        });
+      }
+      return created.id;
+    },
+
+    switchSheet: (sheetId) => {
+      const { sheet, sheets } = get();
+      if (sheet.id === sheetId) return true;
+      const synced = syncProjectSheets(sheets, sheet);
+      const target = synced.find((s) => s.id === sheetId);
+      if (!target) return false;
+      replacingDocument(target);
+      set({
+        sheet: target,
+        sheets: synced,
+        documentOpen: true,
+        ...gated(target, null, synced),
+        formulas: recomputeFormulas(target),
+        past: [],
+        future: [],
+      });
+      return true;
+    },
+
+    renameSheet: (sheetId, name) => {
+      const trimmed = name.trim();
+      if (!trimmed) return false;
+      const { sheet, sheets } = get();
+      if (!sheets.some((s) => s.id === sheetId)) return false;
+      const nextSheets = sheets.map((s) => (s.id === sheetId ? { ...s, name: trimmed } : s));
+      const nextActive = sheet.id === sheetId ? { ...sheet, name: trimmed } : sheet;
+      set({ sheet: nextActive, sheets: nextSheets, dirty: true });
+      return true;
+    },
+
+    deleteSheet: (sheetId) => {
+      const { sheet, sheets } = get();
+      if (sheets.length <= 1 || !sheets.some((s) => s.id === sheetId)) return false;
+      const nextSheets = sheets.filter((s) => s.id !== sheetId);
+      const nextActive = sheet.id === sheetId ? nextSheets[0]! : sheet;
+      if (nextActive.id !== sheet.id) {
+        replacingDocument(nextActive);
+        set({
+          sheet: nextActive,
+          sheets: nextSheets,
+          ...gated(nextActive, null, nextSheets),
+          formulas: recomputeFormulas(nextActive),
+          past: [],
+          future: [],
+          dirty: true,
+        });
+      } else {
+        set({
+          sheets: nextSheets,
+          ...gated(nextActive, get().derived, nextSheets),
+          dirty: true,
+        });
+      }
+      return true;
+    },
+
+    setProjectSetting: (path, value) => {
+      const next = { ...get().projectSettings, [path]: { value } };
+      useSettingsStore.getState().applyProject(next);
+      set({ projectSettings: next, dirty: true });
+    },
+
+    clearProjectSetting: (path) => {
+      if (!(path in get().projectSettings)) return;
+      const next = { ...get().projectSettings };
+      delete next[path];
+      useSettingsStore.getState().applyProject(next);
+      set({ projectSettings: next, dirty: true });
+    },
+
+    openProject: (sheets, activeSheetId, projectSettings = {}, filePath = null) => {
+      const list = sheets.length > 0 ? sheets : [createScheduleSheet()];
+      const active = (activeSheetId ? list.find((s) => s.id === activeSheetId) : undefined) ?? list[0]!;
+      const synced = syncProjectSheets(list, active);
+      useHistoryStore.getState().load([], 0);
+      useCommentsStore.getState().load([]);
+      useSettingsStore.getState().applyProject(projectSettings);
+      replacingDocument(active);
+      set({
+        sheet: active,
+        sheets: synced,
+        projectSettings,
+        documentOpen: true,
+        ...gated(active, null, synced),
+        formulas: recomputeFormulas(active),
+        view: freshView(),
+        path: filePath,
+        dirty: false,
+        past: [],
+        future: [],
+        lastPaste: null,
+        ioError: null,
+      });
+    },
   };
 });
 

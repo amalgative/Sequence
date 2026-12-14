@@ -13,7 +13,7 @@ import { diffScenario } from "../../engine/scenarioDiff";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import { useCostCodeStore } from "../../state/costCodeStore";
 import { projectEarnedValue } from "../../engine/earnedValue";
-import { EAC_FORMULAS, type EacFormula } from "../../model/costSettings";
+import { currencySymbol, CURRENCY_CODE_RE, EAC_FORMULAS, exchangeRateAt, type EacFormula } from "../../model/costSettings";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useNoticeStore } from "../../state/noticeStore";
 import { duplicateSentence } from "../../model/duplicateRows";
@@ -617,6 +617,127 @@ register({
       formulaLabel,
       project,
       rows,
+    };
+  },
+});
+
+register({
+  name: "cost.currencies",
+  title: "Show programme currencies & exchange rates",
+  summary: "List the programme's base currency, exchange rates, and any unrated foreign currencies",
+  description:
+    "Show the active schedule's base currency, its configured exchange rates (including effective dates), foreign currencies referenced in the workspace resource pool, and any missing conversions that leave task costs indeterminate.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+    const exchangeRates = sheet.cost?.exchangeRates ?? [];
+    const pool = useResourcePoolStore.getState().pool;
+    const poolCurrencies = new Set<string>();
+    for (const res of pool) {
+      for (const r of res.rates) {
+        if (r.currency && CURRENCY_CODE_RE.test(r.currency)) {
+          poolCurrencies.add(r.currency);
+        }
+      }
+    }
+    const asOf = sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01";
+    const missingRates = [...poolCurrencies].filter(
+      (c) => c !== baseCurrency && exchangeRateAt(exchangeRates, c, baseCurrency, asOf) === null,
+    );
+    return {
+      baseCurrency,
+      symbol: currencySymbol(baseCurrency),
+      exchangeRates,
+      poolCurrencies: [...poolCurrencies].sort(),
+      missingRates: missingRates.sort(),
+    };
+  },
+});
+
+register({
+  name: "cost.setBaseCurrency",
+  title: "Set programme base currency",
+  summary: "Set the reporting currency that multi-currency costs convert into",
+  description:
+    "Set the three-letter currency code used as the programme's reporting base currency for cost totals, cash flow, and earned value.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter ISO currency code such as USD, EUR, or GBP"),
+  }),
+  handler: ({ currency }) => {
+    const code = currency.trim().toUpperCase();
+    store().setBaseCurrency(code);
+    return {
+      baseCurrency: code,
+      symbol: currencySymbol(code),
+    };
+  },
+});
+
+register({
+  name: "cost.setExchangeRate",
+  title: "Set currency exchange rate",
+  summary: "Set an exchange rate from a foreign currency to the base currency",
+  description:
+    "Store or update a positive exchange rate converting one foreign currency into the programme base currency, optionally effective from a given date.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter foreign currency code"),
+    rateToBase: z.number().positive().describe("Units of the programme base currency per 1 unit of this currency"),
+    effectiveFrom: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .describe("Optional YYYY-MM-DD effective date; omit or null for an undated baseline rate"),
+  }),
+  handler: ({ currency, rateToBase, effectiveFrom }) => {
+    const code = currency.trim().toUpperCase();
+    const base = store().sheet.cost?.baseCurrency ?? "USD";
+    if (code === base) {
+      return { error: `${code} is already the programme base currency and converts at 1.` };
+    }
+    const from = effectiveFrom ?? null;
+    store().setExchangeRate(code, rateToBase, from);
+    return {
+      currency: code,
+      rateToBase,
+      effectiveFrom: from,
+      baseCurrency: base,
+    };
+  },
+});
+
+register({
+  name: "cost.removeExchangeRate",
+  title: "Remove currency exchange rate",
+  summary: "Remove an exchange rate entry from the programme",
+  description:
+    "Remove a specific dated/undated exchange rate entry, or all exchange rates for a currency when no date is specified.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter foreign currency code"),
+    effectiveFrom: z.string().nullable().optional().describe("Specific effective date to remove, or omit to remove all entries for the currency"),
+  }),
+  handler: ({ currency, effectiveFrom }) => {
+    const code = currency.trim().toUpperCase();
+    const before = store().sheet.cost?.exchangeRates ?? [];
+    const matching = before.filter((r) => {
+      if (r.currency.toUpperCase() !== code) return false;
+      if (effectiveFrom === undefined) return true;
+      return (r.effectiveFrom ?? null) === (effectiveFrom ?? null);
+    });
+    if (matching.length === 0) {
+      return { currency: code, removed: 0, remaining: before.length };
+    }
+    store().removeExchangeRate(code, effectiveFrom);
+    const after = store().sheet.cost?.exchangeRates ?? [];
+    return {
+      currency: code,
+      removed: matching.length,
+      remaining: after.length,
     };
   },
 });

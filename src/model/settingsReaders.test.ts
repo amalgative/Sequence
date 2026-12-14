@@ -182,6 +182,10 @@ const READERS: Record<string, readonly Link[]> = {
     ["engine/schedule/qualityFor.ts", /skipChecks: quality\.checksSkipped/],
   ],
 
+  "output.defaultPageSize": [
+    ["state/outputStore.ts", /const size = pageSizeId \?\? useSettingsStore\.getState\(\)\.settings\.output\.defaultPageSize;/],
+    ["state/outputStore.ts", /const created = createTemplate\(name, undefined, size\);/],
+  ],
   "output.rasterScale": [
     ["ui/OutputPreview.tsx", /const scale = useSettingsStore\.getState\(\)\.settings\.output\.rasterScale/],
     ["ui/OutputPreview.tsx", /pageToPng\(current, \{ scale \}\)/],
@@ -246,6 +250,10 @@ const READERS: Record<string, readonly Link[]> = {
   "collab.color": [
     ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
     ["conductor/actions/workspaceCollabActions.ts", /color: settings\.color,/],
+  ],
+
+  "developer.verboseLogging": [
+    ["state/diagnosticsStore.ts", /if \(!useSettingsStore\.getState\(\)\.settings\.developer\.verboseLogging\) return;/],
   ],
 };
 

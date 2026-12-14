@@ -52,16 +52,20 @@ import type { ScopedValue } from "../model/settingScope";
  * tree on each access would be the expensive half of a hot path.
  */
 interface SettingsStore {
-  /** ⚠ EFFECTIVE — the user's values with §18.1's workspace policy and defaults applied. */
+  /** ⚠ EFFECTIVE — user values resolved against workspace policy/default and project overrides (§18.1). */
   settings: UserSettings;
   /** ⚠ The person's OWN values. What the settings panel edits and what persists. */
   user: UserSettings;
   /** What the workspace has authored, by setting path. */
   workspace: Record<string, ScopedValue>;
+  /** What the active project has authored, by setting path (§18.1). */
+  project: Record<string, ScopedValue>;
   setSettings: (s: UserSettings) => void;
   update: (fn: (s: UserSettings) => UserSettings) => void;
   /** Called by `workspaceSettingsStore` whenever the workspace's values change. */
   applyWorkspace: (workspace: Record<string, ScopedValue>) => void;
+  /** Called by `sheetStore` when opening/updating project-level overrides. */
+  applyProject: (project: Record<string, ScopedValue>) => void;
   /**
    * Read the person's own settings back off disk. ⚠ Does NOT write — hydrating
    * is not a change, and saving here would create the file on every launch of a
@@ -104,13 +108,20 @@ interface SettingsStore {
 export function resolveSettings(
   user: UserSettings,
   workspace: Record<string, ScopedValue>,
+  project: Record<string, ScopedValue> = {},
 ): UserSettings {
   let out = user;
   for (const group of SETTINGS_TREE) {
     for (const section of group.sections) {
       for (const def of section.settings) {
         const ws = workspace[def.path];
-        if (ws === undefined) continue;
+        const proj = project[def.path];
+        if (ws === undefined && proj === undefined) continue;
+        if (proj !== undefined) {
+          if (ws?.locked === true) out = writeSetting(out, def.path, ws.value);
+          else out = writeSetting(out, def.path, proj.value);
+          continue;
+        }
         const { value, from } = effectiveValue(
           readSetting(user, def.path),
           provenanceOf(user, DEFAULT_SETTINGS, def.path) === "set",
@@ -144,10 +155,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   user: DEFAULT_SETTINGS,
   workspace: {},
+  project: {},
   hydrated: false,
 
   setSettings: (user) => {
-    set({ user, settings: resolveSettings(user, get().workspace) });
+    set({ user, settings: resolveSettings(user, get().workspace, get().project) });
     void persist(user);
   },
 
@@ -155,14 +167,17 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set((s) => {
       const user = fn(s.user);
       void persist(user);
-      return { user, settings: resolveSettings(user, s.workspace) };
+      return { user, settings: resolveSettings(user, s.workspace, s.project) };
     }),
 
   // ⚠ No `persist` here, and that is the whole point of the split: the WORKSPACE
   // changing is not the person changing anything, and writing their file in
   // response would eventually record a standard as if they had chosen it.
   applyWorkspace: (workspace) =>
-    set((s) => ({ workspace, settings: resolveSettings(s.user, workspace) })),
+    set((s) => ({ workspace, settings: resolveSettings(s.user, workspace, s.project) })),
+
+  applyProject: (project) =>
+    set((s) => ({ project, settings: resolveSettings(s.user, s.workspace, project) })),
 
   // ⚠ `() => settingsLoad()` rather than the bare reference, matching
   // `keybindingsStore.hydrate` and `workspaceSettingsStore.hydrate` — and
@@ -183,6 +198,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       set({ hydrated: true });
       return;
     }
-    set((s) => ({ user, settings: resolveSettings(user, s.workspace), hydrated: true }));
+    set((s) => ({ user, settings: resolveSettings(user, s.workspace, s.project), hydrated: true }));
   },
 }));

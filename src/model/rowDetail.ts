@@ -20,7 +20,7 @@
 import { isDerivedColumn } from "./column";
 import type { SheetBackedReader } from "./sheetBacked";
 import { derivedCellText } from "./derived";
-import { formatPredecessorCell, readLinks } from "./predecessorCell";
+import { formatPredecessorCell, readLinks, type SheetRef } from "./predecessorCell";
 import { formatHammockRaw } from "./hammockCell";
 import { formatCell } from "./coerce";
 import type { Baseline } from "./baseline";
@@ -129,13 +129,14 @@ export function rowDetailFields(
    * `rowIds` above carry the same note, and every caller passes all three.
    */
   backed?: SheetBackedReader,
+  otherSheets?: readonly SheetRef[],
 ): DetailField[] {
   return columns.map((col) => {
     const derived = isDerivedColumn(col);
     const engine = derivedCellText(col, result, row.id, baseline, cost);
     const authored =
       col.type === "predecessors" && rowIds
-        ? formatPredecessorCell(readLinks(row.cells[col.id]), rowIds)
+        ? formatPredecessorCell(readLinks(row.cells[col.id]), rowIds, otherSheets)
         : col.system === "hammock" && rowIds
           ? formatHammockRaw(row.cells[col.id], rowIds)
           : formatCell(row.cells[col.id] ?? null, col);

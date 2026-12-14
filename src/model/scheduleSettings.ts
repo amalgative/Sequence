@@ -99,6 +99,10 @@ export const ProjectCalendarSchema = z
 
 export type ProjectCalendar = z.infer<typeof ProjectCalendarSchema>;
 
+/** Where a library calendar can be applied on a sheet. */
+export const CALENDAR_APPLY_TARGETS = ["project", "row"] as const;
+export type CalendarApplyTarget = (typeof CALENDAR_APPLY_TARGETS)[number];
+
 /**
  * The hours in a working day on this sheet's calendar — what `h` means.
  *

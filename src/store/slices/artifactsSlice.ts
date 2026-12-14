@@ -63,6 +63,9 @@ type ArtifactsSlice = Pick<
   | "setCriticalThreshold"
   | "setDefaultSchedulingMode"
   | "setEacFormula"
+  | "setBaseCurrency"
+  | "setExchangeRate"
+  | "removeExchangeRate"
   | "deleteBaseline"
 >;
 
@@ -557,7 +560,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
        * and must not be replicated to a peer — every client computes its own
        * dates from the same rows (`plan.md` A5).
        */
-      const { sheet } = get();
+      const { sheet, sheets } = get();
       /**
        * ⚠⚠ **This set the two fields BY HAND and would have forgotten the third.**
        * `gated`'s own docblock says it returns its values together *"so a site
@@ -573,7 +576,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
        * the rows as they stand, so it must NOT retain last-valid dates — that is
        * §4.4's behaviour for an incidental edit, not for someone asking.
        */
-      set(gated(sheet, null));
+      set(gated(sheet, null, sheets));
     },
 
     setCriticalThreshold: (days) =>
@@ -599,6 +602,44 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
 
     setEacFormula: (formula) =>
       commit((sheet) => ({ ...sheet, cost: { ...sheet.cost, eacFormula: formula } })),
+
+    setBaseCurrency: (currency) => {
+      const code = currency.trim().toUpperCase();
+      commit((sheet) => ({ ...sheet, cost: { ...sheet.cost, baseCurrency: code } }));
+    },
+
+    setExchangeRate: (currency, rateToBase, effectiveFrom = null) => {
+      const code = currency.trim().toUpperCase();
+      const from = effectiveFrom ?? null;
+      commit((sheet) => {
+        const next = [
+          ...(sheet.cost?.exchangeRates ?? []).filter(
+            (r) => !(r.currency.toUpperCase() === code && (r.effectiveFrom ?? null) === from),
+          ),
+          { currency: code, rateToBase, effectiveFrom: from },
+        ].sort((a, b) =>
+          a.currency !== b.currency
+            ? a.currency.localeCompare(b.currency)
+            : (a.effectiveFrom ?? "").localeCompare(b.effectiveFrom ?? ""),
+        );
+        return { ...sheet, cost: { ...sheet.cost, exchangeRates: next } };
+      });
+    },
+
+    removeExchangeRate: (currency, effectiveFrom) => {
+      const code = currency.trim().toUpperCase();
+      commit((sheet) => ({
+        ...sheet,
+        cost: {
+          ...sheet.cost,
+          exchangeRates: (sheet.cost?.exchangeRates ?? []).filter((r) => {
+            if (r.currency.toUpperCase() !== code) return true;
+            if (effectiveFrom === undefined) return false;
+            return (r.effectiveFrom ?? null) !== (effectiveFrom ?? null);
+          }),
+        },
+      }));
+    },
 
     deleteBaseline: (baselineId) =>
       commit((sheet) => ({

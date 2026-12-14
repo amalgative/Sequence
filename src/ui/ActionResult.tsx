@@ -32,7 +32,7 @@ import { describe, type FileToSave } from "./resultSentence";
 export type Saveable = {
   filename: string;
   mime: string;
-  artifact: "csv" | "ics" | "xlsx" | "schedulexml" | "xer" | "pdf" | "svg" | "png" | "json" | "zip" | "amsq";
+  artifact: "csv" | "ics" | "xlsx" | "schedulexml" | "xer" | "pdf" | "pptx" | "svg" | "png" | "json" | "zip" | "amsq";
   /** Text formats. ⚠ Exactly one of `text` and `base64` is ever present. */
   text?: string;
   /** Binary formats — a workbook is bytes, and JSON is not. */

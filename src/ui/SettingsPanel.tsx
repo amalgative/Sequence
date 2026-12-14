@@ -63,9 +63,11 @@ import { Toggle } from "../common/Toggle";
 import { ProfilesSettings } from "./ProfilesSettings";
 import { explainScope, resolveScope } from "../model/settingScope";
 import { useWorkspaceSettingsStore } from "../state/workspaceSettingsStore";
+import { useSheetStore } from "../store/sheetStore";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { UpdatesSettings } from "./UpdatesSettings";
 import { OutputTemplatesSettings } from "./OutputTemplatesSettings";
+import { CalendarLibrarySettings } from "./CalendarLibrarySettings";
 import { heading, hint, label, meta } from "./settingsType";
 import { specRef } from "./specRef";
 import { takeSettingsSection } from "../state/settingsTarget";
@@ -102,6 +104,8 @@ function surfaceFor(surface: SettingSurface) {
     // docblock above being right rather than merely confident.
     case "outputTemplates":
       return <OutputTemplatesSettings />;
+    case "calendarLibrary":
+      return <CalendarLibrarySettings />;
     default: {
       const unrendered: never = surface;
       throw new Error(`No surface rendered for ${String(unrendered)}`);
@@ -264,10 +268,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
    */
   const set = (path: string, value: unknown) =>
     update((u) => writeSetting(u, path, value));
-  // §18.1 — what the WORKSPACE has an opinion about, for the scope line below.
+  // §18.1 — what the WORKSPACE and the active PROJECT have an opinion about.
   const workspaceValues = useWorkspaceSettingsStore((w) => w.values);
   const setWorkspaceValue = useWorkspaceSettingsStore((w) => w.set);
   const clearWorkspaceValue = useWorkspaceSettingsStore((w) => w.clear);
+  const projectValues = useSheetStore((sh) => sh.projectSettings);
+  const setProjectSetting = useSheetStore((sh) => sh.setProjectSetting);
+  const clearProjectSetting = useSheetStore((sh) => sh.clearProjectSetting);
 
   const control = (s: SettingDef) => {
     const value = readSetting(settings, s.path);
@@ -480,15 +487,40 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               · not applied yet: {s.unapplied}
             </span>
           )}
-          {workspaceValues[s.path] !== undefined && (
+          {(workspaceValues[s.path] !== undefined || projectValues[s.path] !== undefined) && (
             <span
               style={{
                 ...meta,
                 color: workspaceValues[s.path]?.locked ? "var(--danger)" : "var(--text-dim)",
               }}
             >
-              · {explainScope(resolveScope({ workspace: workspaceValues[s.path] }))}
+              ·{" "}
+              {explainScope(
+                resolveScope({
+                  ...(workspaceValues[s.path] !== undefined ? { workspace: workspaceValues[s.path] } : {}),
+                  ...(projectValues[s.path] !== undefined ? { project: projectValues[s.path] } : {}),
+                }),
+              )}
             </span>
+          )}
+          {s.scope === "project" && (
+            projectValues[s.path] === undefined ? (
+              <button
+                onClick={() => setProjectSetting(s.path, readSetting(settings, s.path))}
+                style={{ font: "inherit", fontSize: 11, cursor: "pointer" }}
+                title="Override this setting for the open project only"
+              >
+                Set for project
+              </button>
+            ) : (
+              <button
+                onClick={() => clearProjectSetting(s.path)}
+                style={{ font: "inherit", fontSize: 11, cursor: "pointer" }}
+                title="Clear the project-level override"
+              >
+                Clear project
+              </button>
+            )
           )}
           {from === "set" && (
             <button

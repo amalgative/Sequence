@@ -42,10 +42,24 @@ export function WhyPanel() {
   const selection = useSheetStore((s) => s.selection);
   const derived = useSheetStore((s) => s.derived);
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const select = useSheetStore((s) => s.select);
+  const switchSheet = useSheetStore((s) => s.switchSheet);
   const r = selection.rowId ? derived?.tasks.get(selection.rowId) : undefined;
   const rowNumber = (id: string) => sheet.rows.findIndex((x) => x.id === id) + 1;
   const name = (id: string) => String(sheet.rows.find((x) => x.id === id)?.cells[sheet.columns[0].id] ?? id);
+  const crossRowRef = (id: string): { sheetId: typeof sheet.id; sheetName: string; rowNum: number; label: string } | null => {
+    if (sheet.rows.some((x) => x.id === id)) return null;
+    for (const s of sheets) {
+      if (s.id === sheet.id) continue;
+      const idx = s.rows.findIndex((x) => x.id === id);
+      if (idx >= 0) {
+        const lbl = String(s.rows[idx]!.cells[s.columns[0]?.id] ?? id);
+        return { sheetId: s.id, sheetName: s.name, rowNum: idx + 1, label: lbl };
+      }
+    }
+    return null;
+  };
 
   /**
    * §4.2's hour precision is OFF by default, and a sub-day duration is then
@@ -168,11 +182,37 @@ export function WhyPanel() {
       <Item label="Driven by">
         {e.hammock ? (
           "Hammock row — driven by its endpoints, never driving or critical."
-        ) : e.drivingPredecessor ? (
-          <RowLink id={e.drivingPredecessor.id}>
-            {`Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)})`}
-          </RowLink>
-        ) : (
+        ) : e.drivingPredecessor ? (() => {
+          const cross = crossRowRef(e.drivingPredecessor.id);
+          const lagStr = `${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)}`;
+          if (cross) {
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  switchSheet(cross.sheetId);
+                  select(e.drivingPredecessor!.id as never, selection.columnId);
+                }}
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  padding: 0,
+                  font: "inherit",
+                  color: "var(--accent, #4a9eff)",
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                {`${cross.sheetName}:${cross.rowNum} — ${cross.label} (${lagStr})`}
+              </button>
+            );
+          }
+          return (
+            <RowLink id={e.drivingPredecessor.id}>
+              {`Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${lagStr})`}
+            </RowLink>
+          );
+        })() : (
           "Nothing — this row starts as early as the project allows."
         )}
       </Item>

@@ -500,7 +500,11 @@ register({
   params: z.object({ path: z.string() }).strict(),
   handler: ({ path }) => {
     const ws = useWorkspaceSettingsStore.getState().values[path];
-    const r = resolveScope(ws === undefined ? {} : { workspace: ws });
+    const proj = useSettingsStore.getState().project[path];
+    const r = resolveScope({
+      ...(ws === undefined ? {} : { workspace: ws }),
+      ...(proj === undefined ? {} : { project: proj }),
+    });
     return {
       path,
       // ⚠ Reported beside the ladder, never folded into it — see the action's note.
@@ -511,7 +515,7 @@ register({
       ignored: r.ignored,
       explanation: explainScope(r),
       ladder: LADDER,
-      stored: { workspace: ws ?? null, project: null, sheet: null, view: null },
+      stored: { workspace: ws ?? null, project: proj ?? null, sheet: null, view: null },
     };
   },
 });

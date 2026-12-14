@@ -14,6 +14,8 @@ import type { ConstraintType, RelationshipType, SchedulingMode } from "../../mod
 export interface Link {
   /** The row this one depends on. */
   from: string;
+  /** Optional sibling sheet id when linking across sheets within a project (§4.4). */
+  fromSheetId?: string;
   type: RelationshipType;
   /** Lag in days. Negative is a lead — §5.4 counts those, they usually hide a task. */
   lagDays: number;

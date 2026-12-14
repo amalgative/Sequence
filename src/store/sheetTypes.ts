@@ -11,7 +11,8 @@ import type { DockLayout } from "../model/workspace";
 import type { LookaheadSettings, LookaheadTarget } from "../model/lookAheadSettings";
 import type { ExportedLink } from "../model/quantityLink";
 import { type ImportReport } from "../model/quantityBinding";
-import type { CellValue, ColumnId, ColumnType, RowId, SchedulingMode, Sheet } from "../model";
+import type { CellValue, ColumnId, ColumnType, RowId, SchedulingMode, Sheet, SheetId } from "../model";
+import type { ScopedValue } from "../model/settingScope";
 import type { ColumnValidation } from "../model/column";
 import type { SymbolSetId } from "../model/symbols";
 import type { Assignment } from "../model/assignment";
@@ -295,6 +296,10 @@ export type ImportOutcome =
 
 export interface SheetState {
   sheet: Sheet;
+  /** All sheets in the active project (contains `sheet`; length 1 for single-sheet documents). */
+  sheets: Sheet[];
+  /** Per-project settings overrides (§18.1), persisted with the `.amsq` document. */
+  projectSettings: Record<string, ScopedValue>;
   /**
    * Is a document actually OPEN, or is the window showing the start screen?
    *
@@ -989,6 +994,9 @@ export interface SheetState {
    * and unrecoverably would be worse than one that changed by accident.
    */
   setEacFormula: (formula: EacFormula) => void;
+  setBaseCurrency: (currency: string) => void;
+  setExchangeRate: (currency: string, rateToBase: number, effectiveFrom?: string | null) => void;
+  removeExchangeRate: (currency: string, effectiveFrom?: string | null) => void;
   deleteBaseline: (baselineId: string) => void;
 
   /** §3.2 — expands the sheet to fit, coerces per column, reports everything. */
@@ -1100,6 +1108,20 @@ export interface SheetState {
   redo: () => void;
   canUndo: () => boolean;
   canRedo: () => boolean;
+
+  /** Multi-sheet project operations (spec.md §1.1, §4.4, plan.md D20). */
+  addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
+  switchSheet: (sheetId: SheetId) => boolean;
+  renameSheet: (sheetId: SheetId, name: string) => boolean;
+  deleteSheet: (sheetId: SheetId) => boolean;
+  setProjectSetting: (path: string, value: unknown) => void;
+  clearProjectSetting: (path: string) => void;
+  openProject: (
+    sheets: Sheet[],
+    activeSheetId?: SheetId,
+    projectSettings?: Record<string, ScopedValue>,
+    filePath?: string | null,
+  ) => void;
 }
 
 export type CommitListener = (before: Sheet, after: Sheet, derivedBefore: ScheduleResult | null, derivedAfter: ScheduleResult | null) => void;
