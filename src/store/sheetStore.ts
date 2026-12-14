@@ -31,6 +31,7 @@ import { DEFAULT_SYMBOL_SET, isSymbolSetId } from "../model/symbols";
 import type { Assignment } from "../model/assignment";
 import { insertFragnet as insertFragnetRows, ImpactRecordSchema } from "../model/fragnet";
 import { forkScenario as forkScenarioOf, mergeScenario as mergeScenarioInto } from "../model/scenario";
+import { snapshotBrokenHammocks } from "../model/hammockCell";
 import { convertCells } from "../model/convert";
 import { closeTriangle, drivingUnits, durationAfterUnitsChange, toDurationType } from "../engine/triangle";
 import { formatDuration, parseDuration } from "../model/duration";
@@ -106,6 +107,9 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
 
     const row = sheet.rows.find((r) => r.id === rowId);
     if (!row) return sheet;
+    // §4.11: a hammock's duration is derived from its endpoints, not by the triangle.
+    const hammockCol = findSystemColumn(sheet.columns, "hammock");
+    if (hammockCol && row.cells[hammockCol.id]) return sheet;
 
     /**
      * ⚠ NOT short-circuited for the other two modes. §7.4's table gives them a
@@ -190,6 +194,9 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
 
     const row = sheet.rows.find((r) => r.id === rowId);
     if (!row) return sheet;
+    // §4.11: a hammock's duration is derived from its endpoints, not by the triangle.
+    const hammockCol = findSystemColumn(sheet.columns, "hammock");
+    if (hammockCol && row.cells[hammockCol.id]) return sheet;
 
     const raw = row.cells[durationCol.id];
     if (raw === undefined || raw === null || raw === "") return sheet;
@@ -1186,11 +1193,12 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     },
 
     applyRemoteRowDelete: (rowId) => {
-      const { sheet } = get();
+      const { sheet, derived } = get();
       if (!sheet.rows.some((r) => r.id === rowId)) return;
       const doomed = new Set<RowId>([rowId, ...descendantsOf(sheet.rows, rowId).map((r) => r.id)]);
-      const next = { ...sheet, rows: sheet.rows.filter((r) => !doomed.has(r.id)) };
-      set({ sheet: next, ...gated(next, get().derived), formulas: recomputeFormulas(next), dirty: true });
+      const snapshotted = snapshotBrokenHammocks(sheet, derived, doomed);
+      const next = { ...sheet, rows: snapshotted.filter((r) => !doomed.has(r.id)) };
+      set({ sheet: next, ...gated(next, derived), formulas: recomputeFormulas(next), dirty: true });
     },
 
     addRow: (refRowId, position = "below") => {
@@ -1291,7 +1299,9 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
           for (const d of descendantsOf(sheet.rows, id)) doomed.add(d.id);
         }
         if (doomed.size === 0) return sheet;
-        return { ...sheet, rows: sheet.rows.filter((r) => !doomed.has(r.id)) };
+        // §4.11: preserve the last computed span on any surviving hammock whose endpoint was deleted.
+        const snapshotted = snapshotBrokenHammocks(sheet, get().derived, doomed);
+        return { ...sheet, rows: snapshotted.filter((r) => !doomed.has(r.id)) };
       }),
 
     duplicateRows: (rowIds) => {

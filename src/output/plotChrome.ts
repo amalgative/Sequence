@@ -410,6 +410,7 @@ export function legend(ctx: PageContext, pageRows: ArrangedRow[], y: number): Dr
   const entries: { color: string; label: string }[] = [];
   if (roles.has("task")) entries.push({ color: palette.bar, label: "Task" });
   if (roles.has("summary")) entries.push({ color: palette.summary, label: "Summary" });
+  if (roles.has("hammock")) entries.push({ color: palette.bar, label: "Hammock" });
   if (roles.has("milestone")) entries.push({ color: palette.bar, label: "Milestone" });
   if (anyCritical) entries.push({ color: palette.critical, label: "Critical" });
   if (template.showBaseline && input.baseline) {

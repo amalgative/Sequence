@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKFLOWS = join(REPO, ".github", "workflows");
 const web = readFileSync(join(WORKFLOWS, "web-deploy.yml"), "utf8");
-const PUBLIC_FILES = ["gate.yml", "linux.yml", "web-deploy.yml", "windows.yml"];
+const PUBLIC_FILES = ["gate.yml", "linux.yml", "macos.yml", "web-deploy.yml", "windows.yml"];
 
 /**
  * `web-deploy.yml` — GitHub Pages deploy to `https://sequence.amalgative.com`.

@@ -31,6 +31,9 @@ import { type GroupHeader } from "../../model/group";
 import { ColumnRulesDialog, ColumnFormulaDialog, HeaderAngleDialog } from "./ColumnDialogs";
 import { PasteReportStrip } from "./GridSubcomponents";
 import { encodeLink, formatPredecessorCell, parsePredecessorCell, readLinks } from "../../model/predecessorCell";
+import { formatHammockRaw, isHammockRow, parseHammockCell } from "../../model/hammockCell";
+import { planSetHammock } from "../../engine/hammockEdit";
+import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/linkEdit";
 import { childrenIndex, descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId, type Sheet } from "../../model";
 import { ContextMenu } from "../../common/ContextMenu";
 import { useColumnDialogStore } from "../../state/columnDialogStore";
@@ -1446,6 +1449,9 @@ export function Grid({
       if (col.type === "predecessors") {
         return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds);
       }
+      if (col.system === "hammock") {
+        return formatHammockRaw(row.cells[col.id], rowIds);
+      }
       const raw = row.cells[col.id];
       /*
        * A formula cell shows its RESULT; the source is what you get on edit.
@@ -1472,6 +1478,9 @@ export function Grid({
     (row: Row, col: Column): string => {
       if (col.type === "predecessors") {
         return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds);
+      }
+      if (col.system === "hammock") {
+        return formatHammockRaw(row.cells[col.id], rowIds);
       }
       return editText(row.cells[col.id] ?? null, col);
     },
@@ -1615,8 +1624,48 @@ export function Grid({
               AssignmentSchema.parse({ id: newId("assignment"), resourceId: outcome.resourceId }),
             );
           }
+        } else if (col.system === "hammock") {
+          const parsed = parseHammockCell(text, rowIds, row.id);
+          if ("error" in parsed) {
+            setCellError(parsed.error);
+            store.setEditing(false);
+            return;
+          }
+          if (parsed.hammock === null) {
+            setCellError(null);
+            store.setCell(row.id, col.id, "");
+          } else {
+            const nameCol = sheet.columns[0]?.id;
+            const rowName = nameCol ? String(row.cells[nameCol] ?? "") : "";
+            const plan = planSetHammock(
+              sheet,
+              row.id,
+              parsed.hammock.start.rowId,
+              parsed.hammock.start.end,
+              parsed.hammock.finish.rowId,
+              parsed.hammock.finish.end,
+              rowName,
+            );
+            if ("error" in plan) {
+              setCellError(plan.error);
+              store.setEditing(false);
+              return;
+            }
+            setCellError(null);
+            store.setCell(row.id, col.id, plan.value);
+          }
         } else if (col.type === "predecessors") {
           const { links, errors } = parsePredecessorCell(text, rowIds, row.id);
+          if (links.length > 0 && isHammockRow(sheet, row.id)) {
+            setCellError(HAMMOCK_TARGET_REFUSAL);
+            store.setEditing(false);
+            return;
+          }
+          if (links.some((l) => isHammockRow(sheet, l.from))) {
+            setCellError(HAMMOCK_DRIVING_REFUSAL);
+            store.setEditing(false);
+            return;
+          }
           setCellError(errors[0] ?? null);
           store.setCell(row.id, col.id, links.map(encodeLink));
         } else {
@@ -1647,7 +1696,7 @@ export function Grid({
       const c = columns[Math.min(columns.length - 1, Math.max(0, colIndex + dc))];
       if (r && c) store.select(r.id, c.id);
     },
-    [rows, rowIndex, columns, colIndex, draft, rowIds, store, sheet.rows, choiceCtx],
+    [rows, rowIndex, columns, colIndex, draft, rowIds, store, sheet, pool, choiceCtx],
   );
 
   /**
@@ -3187,7 +3236,11 @@ export function Grid({
               gripActive: rowDrag?.rowId === row.id,
               code: codes.get(row.id) ?? null,
               commentCount: commentCount(comments, row.id),
-              manualConflict: result?.explanation.manualConflict || null,
+              manualConflict:
+                result?.explanation.manualConflict ||
+                (result?.explanation.hammock?.broken
+                  ? "Broken hammock — an endpoint row was deleted; keeping its last span."
+                  : null),
               cycle: cycleRowIds.has(row.id),
               locked: sheet.lockedRows?.includes(row.id) ?? false,
               editingColumnId: editCell?.id ?? null,

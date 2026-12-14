@@ -31,6 +31,7 @@
  */
 
 import { readLinks, encodeLink, decodeLink } from "./predecessorCell";
+import { encodeHammock, readHammock } from "./hammockCell";
 import { findSystemColumn } from "./column";
 /**
  * The progress a copy does not inherit — the SAME list a saved template empties, so "what counts as
@@ -137,6 +138,7 @@ export function planDuplicate(
   const copyOf = new Map<string, string>(source.map((r) => [r.id as string, mint.row()]));
 
   const predCol = findSystemColumn(sheet.columns, "predecessors");
+  const hammockCol = findSystemColumn(sheet.columns, "hammock");
   const progressCols = PROGRESS_SYSTEM_COLUMNS.map((k) => findSystemColumn(sheet.columns, k)).filter(
     (c): c is NonNullable<typeof c> => c !== undefined,
   );
@@ -146,6 +148,17 @@ export function planDuplicate(
   let progressReset = 0;
   const out: Row[] = source.map((r) => {
     const cells: Record<string, CellValue> = { ...r.cells };
+    if (hammockCol && cells[hammockCol.id] !== undefined) {
+      const hr = readHammock(cells[hammockCol.id]);
+      if (!("error" in hr) && hr.hammock) {
+        const h = hr.hammock;
+        cells[hammockCol.id] = encodeHammock({
+          start: { ...h.start, rowId: copyOf.get(h.start.rowId) ?? h.start.rowId },
+          finish: { ...h.finish, rowId: copyOf.get(h.finish.rowId) ?? h.finish.rowId },
+          ...(h.fallback ? { fallback: h.fallback } : {}),
+        });
+      }
+    }
     if (predCol && Array.isArray(cells[predCol.id])) {
       const kept: string[] = [];
       for (const raw of cells[predCol.id] as string[]) {

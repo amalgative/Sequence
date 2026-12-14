@@ -30,6 +30,9 @@
     },
     "interchange-xer-import": {
       "in": "0.6.0 B"
+    },
+    "hammock-tasks": {
+      "in": "0.6.5 R"
     }
   }
 }

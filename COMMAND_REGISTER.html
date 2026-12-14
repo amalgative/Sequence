@@ -210,17 +210,17 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">329</span><span class="l">actions</span></div>
+  <div><span class="n">331</span><span class="l">actions</span></div>
   <div><span class="n">59</span><span class="l">shipped chords</span></div>
   <div><span class="n">21</span><span class="l">panels shipped</span></div>
   <div><span class="n">47</span><span class="l">settings</span></div>
   <div><span class="n">16</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
-  <div><span class="n">9</span><span class="l">not buildable</span></div>
+  <div><span class="n">8</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>132 read</strong> / <strong>197 mutate</strong>. Consent guards: 322 none, 5 proposal,
+<p class="meta">Actions split <strong>132 read</strong> / <strong>199 mutate</strong>. Consent guards: 324 none, 5 proposal,
 2 confirm. Wire schema v1.0.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -254,14 +254,14 @@ must be absent, and a keyword that must match against one that must not.</p>
 <div class="scroll"><table>
 <thead><tr><th>Expected capability</th><th>Actions</th><th>Matched</th></tr></thead>
 <tbody>
-<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.setFormula</code> <code>file.exportScheduleXml</code> <code>output.copyImage</code> <code>resource.load</code> <span class="none">+16 more</span></td></tr>
-<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+13 more</span></td></tr>
+<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.setFormula</code> <code>file.exportScheduleXml</code> <code>output.copyImage</code> <code>resource.load</code> <span class="none">+17 more</span></td></tr>
+<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+15 more</span></td></tr>
 <tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>column.insert</code> <code>file.exportIcs</code> <code>map.connect</code> <code>map.save</code> <code>publish.link</code> <code>publish.list</code> <span class="none">+23 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">15</span></td><td class="desc"><code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <span class="none">+9 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.scenario.new</code> <code>schedule.setAutoCalculate</code> <code>view.board</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.read</code> <code>schedule.setCriticalThreshold</code> <code>schedule.windows</code> <span class="none">+5 more</span></td></tr>
 <tr><td>Total float</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>edit.replace</code> <code>report.run</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.constraint</code> <span class="none">+8 more</span></td></tr>
-<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.save</code> <code>file.exportIcs</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importScheduleXml</code> <span class="none">+15 more</span></td></tr>
+<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.save</code> <code>file.exportIcs</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importScheduleXml</code> <span class="none">+16 more</span></td></tr>
 <tr><td>Constraints</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>row.nudge</code> <code>rows.move</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>schedule.deadline</code> <code>template.save</code></td></tr>
 <tr><td>Milestones</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>file.exportIcs</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <code>map.disconnect</code> <code>map.exportPdf</code> <span class="none">+23 more</span></td></tr>
@@ -281,7 +281,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <code>history.export</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+19 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">61</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.run</code> <span class="none">+55 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">63</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.run</code> <span class="none">+57 more</span></td></tr>
 <tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">55</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.convertType</code> <code>column.insert</code> <code>column.setFormula</code> <span class="none">+49 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>format.copy</code> <code>format.paste</code> <code>format.stop</code> <code>panel.rules</code> <code>rows.duplicate</code> <span class="none">+5 more</span></td></tr>
@@ -332,24 +332,24 @@ wrong about four of them.</p>
 </div>
 
 <h2>Checkoff</h2>
-<p><strong>0 buildable now, 9 not buildable, 10 shipped.</strong>
+<p><strong>0 buildable now, 8 not buildable, 11 shipped.</strong>
 Every row below carries a predicate evaluated against the live product, not a box somebody remembers
 to tick. When the capability ships the predicate flips, this page changes, <code>npm test</code>
 fails, and regenerating stamps the row with the version that shipped it. <strong>A feature cannot
 land without checking itself off.</strong></p>
 <div class="note warn">
-  <h4>Why this is two counts and not one &ldquo;9 open&rdquo;</h4>
-  <p>One number invited someone to <em>work through the open items</em> when 9 of
-  the 9 cannot be worked by anybody today &mdash; they are recorded decisions, or they
+  <h4>Why this is two counts and not one &ldquo;8 open&rdquo;</h4>
+  <p>One number invited someone to <em>work through the open items</em> when 8 of
+  the 8 cannot be worked by anybody today &mdash; they are recorded decisions, or they
   need a concept the product does not have. Only <strong>0</strong>
   are startable. The decided/blocked difference is real and it
   stays in each row&rsquo;s <em>why</em>; it is deliberately not a third state here.</p>
   <p><strong>And a not-buildable row is re-checked, not asserted once.</strong> 7 of
-  the 9 carry a <code>blockedBy</code> predicate that must read <em>true</em>
+  the 8 carry a <code>blockedBy</code> predicate that must read <em>true</em>
   while the blocker still stands; if one reads <em>false</em> the generator refuses to run and names
   the row, because a blocker that has lifted means the row may now be buildable and nothing else
   would say so. A hand-set flag would keep saying &ldquo;blocked&rdquo; forever.</p>
-  <p>The remaining 2 are marked <span class="tag tag-asserted">asserted</span> rather
+  <p>The remaining 1 are marked <span class="tag tag-asserted">asserted</span> rather
   than <span class="tag tag-checked">checked</span>, and the <em>Blocker</em> column below always
   says which. Their blockers are statements about the product design and about a planning decision, and no
   live value in the product can flip either. <strong>A <code>() =&gt; true</code> predicate there
@@ -379,9 +379,6 @@ land without checking itself off.</strong></p>
 <tr class="st st-absent"><td>Choosing an AI provider and model</td><td><span class="tag tag-gap">not buildable</span></td>
 <td><span class="tag tag-checked">checked</span> <code>() =&gt; settings.some((s) =&gt; s.path.startsWith(&quot;ai.mcpBridge&quot;)) &amp;&amp; !anyAction(/^agent\.|^ai\./)</code></td>
 <td class="desc">Settings plans an Agent &#9656; AI group. Four settings for it existed and were read by nothing, so they were removed on 2026-08-30 rather than left as a group that was two-thirds inert. The MCP bridge is separate and already works.</td><td><code class="when">agent-ai-settings</code></td></tr>
-<tr class="st st-absent"><td>Hammock / level-of-effort tasks</td><td><span class="tag tag-gap">not buildable</span></td>
-<td><span class="tag tag-asserted">asserted</span> <span class="desc">Planned for later on 2026-08-31 rather than refused: nothing derives a duration from the span of two arbitrary rows, so there was nothing to offer INSTEAD. Lifts when it is scheduled for a release, which no predicate can see.</span></td>
-<td class="desc">PLANNED for later on 2026-08-31 rather than refused: nothing derives a duration from the span of two arbitrary rows, so there was nothing to offer INSTEAD, and a summary row's rollup is containment, which is a different thing.</td><td><code class="when">hammock-tasks</code></td></tr>
 <tr class="st st-absent"><td>Import a hosted-spreadsheet export</td><td><span class="tag tag-gap">not buildable</span></td>
 <td><span class="tag tag-checked">checked</span> <code>() =&gt; noFixtureMatching(/^hosted-spreadsheet\b.*\.(csv|xlsx)$/i)</code></td>
 <td class="desc">A hosted-spreadsheet export is among the sources Sequence promises to read.</td><td><code class="when">interchange-hosted-spreadsheet-import</code></td></tr>
@@ -415,6 +412,9 @@ land without checking itself off.</strong></p>
 <tr class="st st-built"><td>Indentation guides in the grid</td><td><span class="tag tag-read">shipped 0.5.0 B2</span></td>
 <td><span class="none">&mdash;</span></td>
 <td class="desc">Indentation guides are planned for Grid &#9656; Rows and columns. Nothing draws one anywhere in the product.</td><td><code class="when">grid-indent-guides</code></td></tr>
+<tr class="st st-built"><td>Hammock / level-of-effort tasks</td><td><span class="tag tag-read">shipped 0.6.5 R</span></td>
+<td><span class="none">&mdash;</span></td>
+<td class="desc">PLANNED for later on 2026-08-31 rather than refused: nothing derives a duration from the span of two arbitrary rows, so there was nothing to offer INSTEAD, and a summary row's rollup is containment, which is a different thing.</td><td><code class="when">hammock-tasks</code></td></tr>
 <tr class="st st-built"><td>Export Schedule XML</td><td><span class="tag tag-read">shipped 0.5.0 B2</span></td>
 <td><span class="none">&mdash;</span></td>
 <td class="desc">Schedule XML is among the formats Sequence promises to write. Import exists; export does not.</td><td><code class="when">interchange-mspxml-export</code></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 329, grouped by namespace, with the chord that reaches each one where there is
+<p>All 331, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>32 have a chord;
-297 are reached by menu, panel or agent only.</strong></p>
+299 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1896,10 +1896,17 @@ one. <strong>32 have a chord;
 <td class="desc">The units, unit kind, rate selection and driving flag on an existing assignment. &#9888;&#9888; Units and `driving` both feed the triangle, so changing either on a Fixed Work row MOVES THE DURATION &#8212; the reply says if it did. &#9888; A non-driving assignment still costs and still loads; it only stops influencing duration. &#9888; The rate is chosen by NAME because rates are effective-dated: &quot;standard&quot; is a series over time, and `rateAt` resolves it per date.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-row"><code>row</code> <span class="count">17</span></h3>
+<h3 id="ns-row"><code>row</code> <span class="count">19</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
+<tr>
+<td><code>row.clearHammock</code></td>
+<td>Clear hammock</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a row's hammock endpoint binding so it returns to being an ordinary task with an authored duration. One undo step. `row` defaults to the selected row.</td>
+</tr>
 <tr>
 <td><code>row.delete</code></td>
 <td>Delete row</td>
@@ -1983,6 +1990,13 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
 <td class="desc">Move the row up one level in the hierarchy.</td>
+</tr>
+<tr>
+<td><code>row.setHammock</code></td>
+<td>Set hammock endpoints&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Bind a hammock row (`row`, defaulting to the selected row) so its start tracks `startRow` (`startEnd`: start or finish, default start) and its finish tracks `finishRow` (`finishEnd`: start or finish, default finish). Its duration becomes derived and calendar-aware, and it cannot drive other rows or form a cycle. One undo step.</td>
 </tr>
 <tr>
 <td><code>row.setSplit</code></td>

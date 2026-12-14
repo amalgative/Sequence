@@ -33,6 +33,7 @@ import {
   logicEarliestOfGroup,
   moveWrites,
   proposeMove,
+  HAMMOCK_MOVE_REFUSAL,
   SUMMARY_REFUSAL,
   type MoveLimit,
   type MoveProposal,
@@ -90,6 +91,7 @@ export function planGroupMove(input: GroupMoveInput): GroupPlan {
     if (locked.has(id)) fates.set(id, { rowId: id, fate: "skipped", why: "locked", reason: "That row is locked." });
     else if (!task) fates.set(id, { rowId: id, fate: "skipped", why: "other", reason: "That row is not scheduled." });
     else if (task.role === "summary") fates.set(id, { rowId: id, fate: "skipped", why: "summary", reason: SUMMARY_REFUSAL });
+    else if (task.role === "hammock") fates.set(id, { rowId: id, fate: "skipped", why: "other", reason: HAMMOCK_MOVE_REFUSAL });
     else movers.push(id);
   }
 

@@ -14,9 +14,9 @@ export const VERSION = {
   /** What a human quotes: "0.5.0 B1". */
   display: "0.6.5 R",
   /** Bug reports. A trailing + on the commit means the tree was dirty. */
-  full: "Amalgative Sequence 0.6.5 R (unknown, 2026-12-13)",
-  commit: "unknown",
-  dirty: false,
+  full: "Amalgative Sequence 0.6.5 R (28ec82d5+, 2026-12-13)",
+  commit: "28ec82d5",
+  dirty: true,
   /** The date this binary was BUILT. Always true about the thing in front of you. */
   builtOn: "2026-12-13",
   /**

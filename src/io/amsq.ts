@@ -101,14 +101,11 @@ import { reconcileSystemColumns } from "../model/factory";
  * ⚠ **3 — the sheet carries `roomId`** (`plan.md` A16). Same reason as 2 below: an
  * older build does not ignore the new key, it refuses the whole file.
  *
- * ⚠ **2 — rows carry `order`** (`plan.md` D14). This IS a bump, and the reason is
- * worth stating because "adding a field" sounds like the case the rule above
- * excuses: `RowSchema` is `.strict()`, so a build that predates the field does not
- * ignore it, it **refuses the whole file** with an unrecognised-key error naming
- * nothing a person can act on. The version gate turns that into "written by a newer
- * version of Sequence", which is both true and actionable.
+ * ⚠ **9 — §4.11's `hammock` system column.** Because `0.6.4` shipped with schema 8 and
+ * `ColumnSchema.system` is a strict enum, an older 0.6.4 build cannot parse a column carrying
+ * `system: "hammock"`. Bumping to 9 ensures 0.6.4 answers "written by a newer version" cleanly.
  */
-export const AMSQ_SCHEMA_VERSION = 8;
+export const AMSQ_SCHEMA_VERSION = 9;
 
 export interface AmsqDocument {
   schemaVersion: number;

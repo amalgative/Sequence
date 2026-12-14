@@ -97,6 +97,18 @@ export interface TaskInput {
   splits?: { after: number; days: number }[];
   /** The Splits cell's text when it could not be read — the row is laid without a pause, and says so. */
   splitsUnreadable?: string;
+  /**
+   * §4.11's hammock / level-of-effort binding — a start endpoint and a finish endpoint.
+   * When present on a leaf, its dates, duration (`spanDays`) and float derive from those endpoints
+   * rather than from `durationDays` or predecessor logic.
+   */
+  hammock?: {
+    start: { rowId: string; end: "start" | "finish" };
+    finish: { rowId: string; end: "start" | "finish" };
+    fallback?: { from: DateStr; to: DateStr };
+  };
+  /** Set when the Hammock cell could not be read — warned and scheduled as an ordinary row. */
+  hammockUnreadable?: string;
 }
 
 export type TaskStatus = "notStarted" | "inProgress" | "complete";
@@ -193,6 +205,14 @@ export interface Explanation {
     outOfSequence?: "retainedLogic" | "progressOverride";
     note?: string;
   };
+  /** §4.11's hammock binding and broken state, when this row is a hammock. */
+  hammock?: {
+    start: { id: string; end: "start" | "finish"; missing?: boolean };
+    finish: { id: string; end: "start" | "finish"; missing?: boolean };
+    broken: boolean;
+    inverted?: boolean;
+    fallbackUsed?: boolean;
+  };
 }
 
 export interface TaskResult {
@@ -244,12 +264,11 @@ export interface TaskResult {
   startAt?: Instant;
   finishAt?: Instant;
   /**
-   * §4.8's **summary Duration** — the working days between the summary's Start
-   * and Finish, inclusive, on the summary's own calendar. **Present on summaries
-   * only.** A task's duration is authored and lives in its cell; a summary's is
-   * derived like its dates, and the cell a summary happens to carry (an import's
-   * `1d`, a value typed before it had children) is not it. Found 2026-09-28:
-   * the Duration column showed `1d` on every phase of an imported programme.
+   * §4.8's **summary Duration** and §4.11's **hammock Duration** — the working days between the
+   * row's Start and Finish, inclusive, on the row's own calendar. **Present on summaries and
+   * hammocks only.** A task's duration is authored and lives in its cell; a summary's or
+   * hammock's is derived like its dates, and the cell it happens to carry (an import's `1d`,
+   * a value typed before it became a summary/hammock) is not it.
    */
   spanDays?: number;
   /**
@@ -311,7 +330,7 @@ export interface TaskResult {
    * got, with no way to tell a cost-weighted 60% from a duration-weighted one.
    */
   rollupBasis?: "duration" | "cost";
-  role: "task" | "summary" | "milestone";
+  role: "task" | "summary" | "milestone" | "hammock";
   explanation: Explanation;
 }
 

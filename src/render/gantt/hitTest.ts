@@ -68,7 +68,7 @@ export interface BarBox {
   width: number;
   y: number;
   height: number;
-  role: "task" | "summary" | "milestone";
+  role: "task" | "summary" | "milestone" | "hammock";
 }
 
 /**
@@ -83,6 +83,8 @@ export function zoneAt(
   progressAt: number,
 ): Zone {
   if (py < bar.y || py > bar.y + bar.height) return "none";
+  // A hammock is driven by its endpoints and cannot be dragged, resized, or linked from (§4.11).
+  if (bar.role === "hammock") return "none";
 
   const right = bar.x + bar.width;
   if (px > right && px <= right + LINK_HANDLE) return "link";

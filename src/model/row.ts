@@ -54,15 +54,16 @@ export const RowSchema = z
 
 export type Row = z.infer<typeof RowSchema>;
 
-export type RowRole = "task" | "summary" | "milestone";
+export type RowRole = "task" | "summary" | "milestone" | "hammock";
 
 /**
- * `spec.md` §1.3's table, in code. Note the order: having children wins over a
- * zero duration, because a summary's duration is derived from its subtree and a
- * summary that happens to span zero days is still a summary.
+ * `spec.md` §1.3 & §4.11's role table, in code. Note the order: having children wins over
+ * everything (including hammock or zero duration), because a summary's duration is derived from
+ * its subtree and a summary that happens to span zero days is still a summary.
  */
-export function rowRole(children: Row[], duration: number | null): RowRole {
+export function rowRole(children: Row[], duration: number | null, hammock = false): RowRole {
   if (children.length > 0) return "summary";
+  if (hammock) return "hammock";
   if (duration === 0) return "milestone";
   return "task";
 }

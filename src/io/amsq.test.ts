@@ -387,13 +387,11 @@ test("⚠ a file written before §8.5's cost settings still opens, and defaults"
   assert.equal(back.cost.eacFormula, "cpi");
 });
 
-test("⚠⚠ the schema version is 8, and a FUTURE file is refused rather than silently truncated", () => {
-  // 8 (2026-10-02): 0.6.4's cost widgets — 0.6.3 refused them with "Invalid discriminator value"
-  // under the same 7; the bump makes it say "written by a newer version" instead.
-  // Pins the bump itself. A build that predates `reports` (7, §12.1) — or `cost` (6) — refuses the
-  // whole file because SheetSchema is strict; the gate turns an unrecognised-key error into
-  // "written by a newer version of Sequence".
-  assert.equal(AMSQ_SCHEMA_VERSION, 8);
+test("⚠⚠ the schema version is 9, and a FUTURE file is refused rather than silently truncated", () => {
+  // 9 (§4.11): the `hammock` system column. `ColumnSchema.system` is a strict enum,
+  // so 0.6.4 (schema 8) refuses a file carrying it with "written by a newer version" instead.
+  // Pins the bump itself.
+  assert.equal(AMSQ_SCHEMA_VERSION, 9);
   const doc = JSON.parse(serialize(demoSheet()));
   doc.schemaVersion = AMSQ_SCHEMA_VERSION + 1;
   assert.throws(() => deserialize(JSON.stringify(doc)), AmsqError);

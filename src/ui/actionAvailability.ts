@@ -43,6 +43,8 @@ export interface AvailabilityState {
    */
   linkWhy?: string | null;
   unlinkWhy?: string | null;
+  setHammockWhy?: string | null;
+  clearHammockWhy?: string | null;
 }
 
 /** The sentences a greyed Undo and Redo give, on the menu row and the toolbar button alike. */
@@ -63,6 +65,8 @@ function stateWhy(action: string, state: AvailabilityState): string | null {
   if (action === "view.zoomToSelection") return state.nothingSelected ? NOTHING_SELECTED : null;
   if (action === "rows.link") return state.linkWhy || null;
   if (action === "rows.unlink") return state.unlinkWhy || null;
+  if (action === "row.setHammock") return state.setHammockWhy || null;
+  if (action === "row.clearHammock") return state.clearHammockWhy || null;
   return null;
 }
 

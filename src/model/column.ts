@@ -320,6 +320,11 @@ export const SCHEDULE_SYSTEM_COLUMNS = [
    * op, undone as one — with no change to the Rust schema or the sync wire.
    */
   "splits",
+  /**
+   * §4.11's hammock / level-of-effort rows — start and finish anchored to two other rows
+   * (`model/hammockCell.ts`). Hidden system column stored as a cell, like `splits`.
+   */
+  "hammock",
 ] as const;
 
 export type ScheduleSystemColumn = (typeof SCHEDULE_SYSTEM_COLUMNS)[number];

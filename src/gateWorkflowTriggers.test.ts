@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKFLOWS = join(REPO, ".github", "workflows");
-const PUBLIC_FILES = ["gate.yml", "linux.yml", "web-deploy.yml", "windows.yml"];
+const PUBLIC_FILES = ["gate.yml", "linux.yml", "macos.yml", "web-deploy.yml", "windows.yml"];
 
 /** The `on:` block of a workflow file, comments stripped. */
 function triggers(file: string): string {
@@ -25,7 +25,7 @@ const codeOf = (file: string) =>
     .filter((l) => !/^\s*#/.test(l))
     .join("\n");
 
-test("⛔ public workflows match Draft's layout: gate, linux, web-deploy, windows", () => {
+test("⛔ public workflows match Draft's layout: gate, linux, macos, web-deploy, windows", () => {
   const present = readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml") && f !== "couplings.yml").sort();
   assert.deepEqual(present, PUBLIC_FILES);
 });
@@ -39,8 +39,8 @@ test("⛔ gate runs on push to main, pull_request, and workflow_dispatch — and
   assert.doesNotMatch(on, /pull_request_target/, "no workflow may use pull_request_target");
 });
 
-test("⛔ signed builds run on v* tags and workflow_dispatch only — never on pull requests or branch pushes", () => {
-  for (const f of ["linux.yml", "windows.yml"]) {
+test("⛔ release builds run on v* tags and workflow_dispatch only — never on pull requests or branch pushes", () => {
+  for (const f of ["linux.yml", "macos.yml", "windows.yml"]) {
     const on = triggers(f);
     assert.doesNotMatch(on, /^\s*pull_request(_target)?\s*:/m, `${f} runs on pull requests`);
     assert.match(on, /^\s*push:\s*\n\s*tags:\s*\["v\*"\]/m, `${f} must trigger on v* tags`);

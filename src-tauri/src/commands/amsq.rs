@@ -28,7 +28,7 @@ use rusqlite::{params, Connection};
 /// itself. `the_rust_and_typescript_schema_versions_agree` is the guard, and it
 /// only guards when `cargo test` is actually run: a diff that touches no Rust is
 /// exactly when it must be.
-pub(super) const AMSQ_SCHEMA: i64 = 8; // 8: 0.6.4's cost dashboard widgets (2026-10-02) — mirrors AMSQ_SCHEMA_VERSION
+pub(super) const AMSQ_SCHEMA: i64 = 9; // 9: §4.11's hammock system column — mirrors AMSQ_SCHEMA_VERSION
 
 /// How many history entries a read hands back — the newest this many.
 ///

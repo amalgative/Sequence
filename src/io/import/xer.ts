@@ -245,9 +245,11 @@ export function importXer(
   const byTask = new Map<string, Row>();
   let milestones = 0;
   let constraints = 0;
+  let loes = 0;
   for (const t of tasks) {
     const hours = hoursFor(t.clndr_id);
     const milestone = MILESTONES.has(t.task_type ?? "");
+    if (t.task_type === "TT_LOE") loes++;
     const cells: Record<string, unknown> = { [nameId]: t.task_name || t.task_code || "(unnamed)" };
 
     const durId = sysId("duration");
@@ -351,6 +353,13 @@ export function importXer(
   if (links) rb.carried("relationship", links);
   if (elapsedLags) rb.carried("elapsed lag", elapsedLags);
   if (milestones) rb.carried("milestone", milestones);
+  if (loes) {
+    rb.approximated(
+      "level-of-effort activity",
+      "imported as a task — assign hammock endpoints in Row detail if you want its span driven automatically",
+      loes,
+    );
+  }
   if (constraints) {
     rb.approximated("constraint", "the date was carried; the XER constraint TYPE has no checked mapping", constraints);
   }

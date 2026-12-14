@@ -282,6 +282,43 @@ export function barOps(
       fill: palette.summary,
       opacity,
     });
+  } else if (r.role === "hammock") {
+    // §4.11: a slender horizontal bar with diamond end-caps anchoring to both endpoints.
+    // Broken hammocks stroke solidly in the critical/danger colour (never dashed — dash is hidden logic).
+    const broken = Boolean(r.explanation.hammock?.broken);
+    const bodyH = Math.max(2, h * 0.45);
+    const by = y + (m.rowHeight - bodyH) / 2;
+    const lineColor = broken ? palette.critical : (stroke ?? solidFill);
+    ops.push({ op: "rect", x, y: by, w, h: bodyH, fill: solidFill, opacity: 0.25 * opacity });
+    const pct = Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
+    if (pct > 0) {
+      ops.push({ op: "rect", x, y: by, w: w * pct, h: bodyH, fill: solidFill, opacity: 0.55 * opacity });
+    }
+    ops.push({
+      op: "rect",
+      x,
+      y: by,
+      w,
+      h: bodyH,
+      stroke: lineColor,
+      strokeWidth: broken ? Math.max(1.5, strokeWidth * 1.5) : Math.max(0.8, strokeWidth),
+      opacity,
+    });
+    const d = Math.max(2, bodyH * 0.55);
+    const cy = y + m.rowHeight / 2;
+    for (const cx of [x, x + w]) {
+      ops.push({
+        op: "polygon",
+        points: [
+          [cx, cy - d],
+          [cx + d, cy],
+          [cx, cy + d],
+          [cx - d, cy],
+        ],
+        fill: lineColor,
+        opacity,
+      });
+    }
   } else if (shape === "hairline") {
     // ⚠ Through the ordinary fill path, exactly as the Gantt does it — a
     // hairline is a thin RECT, not a special case. A gradient ramps along its

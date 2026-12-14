@@ -18,7 +18,8 @@
 import type { Sheet } from "../../model";
 import { CONSTRAINT_LABELS, CONSTRAINT_TYPES, type ConstraintType } from "../../model";
 import { findSystemColumn } from "../../model/column";
-import { linksOf, SUMMARY_LINK_REFUSAL } from "../../model/linkEdit";
+import { HAMMOCK_DRIVING_REFUSAL, linksOf, SUMMARY_LINK_REFUSAL } from "../../model/linkEdit";
+import { isHammockRow } from "../../model/hammockCell";
 import { linkSelectionWhy, unlinkSelectionWhy } from "../../model/linkChain";
 import { formatLag } from "../../model/predecessorCell";
 import type { ScheduleResult } from "../../engine/schedule/types";
@@ -87,6 +88,10 @@ export const NO_DATES_TRACE_REFUSAL = "That row has no computed dates, so it has
 export const SUMMARY_SPLIT_REFUSAL = "A summary's dates come from its tasks — split one of them instead.";
 /** Why a milestone cannot be split. */
 export const MILESTONE_SPLIT_REFUSAL = "A milestone is a moment — it has no work to pause.";
+/** Why a hammock cannot be split, constrained, or traced as driving/predecessor-driven. */
+export const HAMMOCK_SPLIT_REFUSAL = "A hammock's span comes from its endpoints — it cannot be split.";
+export const HAMMOCK_CONSTRAINT_REFUSAL = "A hammock's dates come from its endpoints — constrain its endpoint rows instead.";
+export const HAMMOCK_TRACE_REFUSAL = "A hammock is driven by its endpoints — open Details to jump to them.";
 
 /** Why a summary takes no constraint — its dates are its children's. */
 export const SUMMARY_CONSTRAINT_REFUSAL = "A summary's dates come from its children — constrain one of them instead.";
@@ -101,6 +106,7 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
   const { sheet, result, rowId, identity, nameOf } = ctx;
   const name = nameOf(rowId) || "This row";
   const summary = isSummary(sheet, rowId, result);
+  const hammock = !summary && (result?.tasks.get(rowId)?.role === "hammock" || isHammockRow(sheet, rowId));
   const status = result?.tasks.get(rowId)?.status;
   const out: BarMenuEntry[] = [];
 
@@ -141,7 +147,9 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
         ? { disabled: true, title: "This sheet has no schedule, so it has no links." }
         : summary
           ? { disabled: true, title: `${SUMMARY_LINK_REFUSAL}.` }
-          : {}),
+          : hammock
+            ? { disabled: true, title: `${HAMMOCK_DRIVING_REFUSAL}.` }
+            : {}),
     },
     {
       id: "unlink",
@@ -193,7 +201,9 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
       ? { disabled: true, title: "This sheet has no schedule, so a constraint would mean nothing." }
       : summary
         ? { disabled: true, title: SUMMARY_CONSTRAINT_REFUSAL }
-        : {}),
+        : hammock
+          ? { disabled: true, title: HAMMOCK_CONSTRAINT_REFUSAL }
+          : {}),
   });
 
   /**
@@ -227,7 +237,9 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
           ? { disabled: true, title: "This sheet has no schedule, so a task cannot be split." }
           : summary
             ? { disabled: true, title: SUMMARY_SPLIT_REFUSAL }
-            : task?.role === "milestone"
+            : hammock
+              ? { disabled: true, title: HAMMOCK_SPLIT_REFUSAL }
+              : task?.role === "milestone"
               ? { disabled: true, title: MILESTONE_SPLIT_REFUSAL }
               : status === "complete"
                 ? { disabled: true, title: `${name} is finished — there is no work left to pause.` }
@@ -244,7 +256,13 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
    * for the trace already shown clears it — so the item for the trace that is ON is ticked and its
    * hover says a second choice turns it off. *Clear trace* appears only while some trace is on.
    */
-  const traceRefusal = !result?.tasks.has(rowId) ? NO_DATES_TRACE_REFUSAL : summary ? SUMMARY_TRACE_REFUSAL : null;
+  const traceRefusal = !result?.tasks.has(rowId)
+    ? NO_DATES_TRACE_REFUSAL
+    : summary
+      ? SUMMARY_TRACE_REFUSAL
+      : hammock
+        ? HAMMOCK_TRACE_REFUSAL
+        : null;
   const trace = ctx.trace ?? null;
   for (const [id, direction, label] of [
     ["traceDrivers", "drivers", "Trace drivers"],

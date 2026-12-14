@@ -151,7 +151,10 @@ export function rowToMove(
    *   start, and levelling a row that is underway proposes rewriting history.
    */
   if (rowIds.length < 2) return null;
-  const candidates = rowIds.filter((id) => result.tasks.get(id)?.status === "notStarted");
+  const candidates = rowIds.filter((id) => {
+    const t = result.tasks.get(id);
+    return t?.status === "notStarted" && t.role !== "hammock";
+  });
   if (candidates.length === 0) return null;
 
   const priorityOf = (id: string): number => {

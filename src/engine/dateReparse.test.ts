@@ -127,10 +127,8 @@ const STORED_OR_INPUT: readonly string[] = [
    * rows in the same file use `startDay`/`finishDay`.
    */
   "engine/cashflow.ts: b.start",
-  // The engine's own INPUT, before anything has been scheduled.
-  "engine/schedule/schedule.ts: input.projectStart",
-  "engine/schedule/schedule.ts: input.projectStart",
-  "engine/schedule/schedule.ts: input.projectStart",
+  // The engine's own INPUT (`input.projectStart` / `emptyCycleResult` before scheduling runs).
+  "engine/schedule/schedule.ts: projectStart",
   // A sheet SETTING, authored and stored.
   'store/sheetHelpers.ts: sheet.schedule.projectStart ?? "2026-01-01"',
   // §18.4 — the start date a person TYPED into the New schedule chooser; nothing has been scheduled.

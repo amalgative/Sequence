@@ -202,6 +202,7 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
   let elapsed = 0;
   let notes = 0;
   let manual = 0;
+  let hammocks = 0;
 
   // ⚠ The tree indexed ONCE — `childrenOf` and `depthOf` per row each scanned the whole sheet,
   // which made this export quadratic (6 s at 5,000 rows, 2026-10-02). Same children, same depths.
@@ -240,7 +241,10 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
      * things on the two sides of the file.
      */
     let days: number | null = null;
-    if (!isSummary) {
+    if (!isSummary && task?.role === "hammock") {
+      days = task.spanDays ?? 0;
+      hammocks++;
+    } else if (!isSummary) {
       const raw = str(row, durId);
       if (raw !== undefined) {
         try {
@@ -383,7 +387,7 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
     if (notes) report.carried("notes", notes);
     if (manual) report.carried("manually scheduled task", manual);
     if (elapsed) {
-      report.approximated(
+    report.approximated(
         "elapsed duration",
         "An elapsed duration is calendar time; <Duration> is working time and Schedule XML carries no elapsed flag here. The DATES are written correctly, but a reader that reschedules will lengthen these tasks.",
         elapsed,
@@ -397,7 +401,7 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
      */
     const split = result ? sheet.rows.filter((r) => (result.tasks.get(String(r.id))?.segments?.length ?? 0) > 1).length : 0;
     if (split) {
-      report.approximated(
+    report.approximated(
         "split task",
         "A task paused part-way is written with its work as the duration and its start and finish as scheduled, so the dates include the pause. The pause itself is not written: a reader that reschedules runs the work straight through and brings the finish in.",
         split,
@@ -412,7 +416,7 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
      * exactly what §17.2's promise is not.
      */
     if (!result) {
-      report.approximated(
+    report.approximated(
         "dates",
         "The sheet is not scheduled, so no dates are written. The reading application will compute them from the logic on open.",
       );
@@ -470,6 +474,13 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
      * was scheduled against — so the dates are right and the durations may be
      * re-derived differently.
      */
+    if (hammocks) {
+      report.approximated(
+        "hammock",
+        "exported with computed duration and dates — Schedule XML has no native hammock type",
+        hammocks,
+      );
+    }
     report.approximated(
       "calendar",
       `No calendar definitions are written; every task carries a ${hoursPerDay}-hour day. Dates are exported as scheduled, so they do not move.`,

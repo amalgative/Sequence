@@ -38,7 +38,7 @@ export interface BarPlace {
   /** The row's top and height: the thumbnail is centred in the row, a little shorter than it. */
   y: number;
   h: number;
-  role: "task" | "summary" | "milestone";
+  role: "task" | "summary" | "milestone" | "hammock";
   /** A milestone diamond's half-width. The screen's is 6 (`Gantt.tsx`); the plotter's scales with its row. */
   half?: number;
 }

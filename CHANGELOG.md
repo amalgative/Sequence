@@ -13,6 +13,8 @@ names they were published under. See `versioning.md`.
 
 ### Added
 
+- **Hammock / level-of-effort rows.** Bind a row's start and finish to any two endpoints on the sheet in **Row detail** or the hidden **Hammock** column (`2S..6F`): its span stretches and shrinks automatically with its endpoints, calculates calendar-aware read-only working duration on its own calendar, carries resources and cost normally, stays driven rather than driving (cycles rejected cleanly), and keeps its last span with a visible broken-hammock warning if an endpoint is deleted.
+
 ### Changed
 
 ### Fixed

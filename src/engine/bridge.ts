@@ -16,6 +16,7 @@ import { schedule } from "./schedule/schedule";
 import { parseDuration } from "../model/duration";
 import { readLinks } from "../model/predecessorCell";
 import { readSplits } from "../model/splitCell";
+import { readHammock } from "../model/hammockCell";
 
 /** Used only when a sheet states neither a project start nor a data date. */
 export const DEFAULT_PROJECT_START = "2026-01-05";
@@ -167,6 +168,7 @@ export function sheetToScheduleInput(
     remaining: c("remainingDuration"),
     pct: c("percentCompleteDuration"),
     splits: c("splits"),
+    hammock: c("hammock"),
   };
 
   /**
@@ -207,8 +209,16 @@ export function sheetToScheduleInput(
         : split.splits.length > 0
           ? { splits: split.splits }
           : {};
+    const hammockRead = cols.hammock ? readHammock(cellOf(row, cols.hammock)) : { hammock: null };
+    const hammockKeys =
+      "error" in hammockRead
+        ? { hammockUnreadable: hammockRead.error }
+        : hammockRead.hammock
+          ? { hammock: hammockRead.hammock }
+          : {};
     return {
       ...splitKeys,
+      ...hammockKeys,
       id: row.id,
       parentId: row.parentId,
       durationDays: duration?.days ?? 1,

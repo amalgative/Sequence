@@ -255,6 +255,9 @@ export function proposeMove(
   if (task.role === "summary") {
     return { kind: "noop", reason: SUMMARY_REFUSAL };
   }
+  if (task.role === "hammock") {
+    return { kind: "noop", reason: HAMMOCK_MOVE_REFUSAL };
+  }
   // ⚠ Before the manual/auto split: the engine lets actuals win over BOTH (a manual row's typed
   // start is ignored once it has an actual start), so either way the actual is what moves.
   if (task.status !== "notStarted") return proposeActualMove(sheet, result, rowId, days, "move", today)!;
@@ -321,7 +324,7 @@ export function proposeActualMove(
   today: DateStr = todayLocal(),
 ): MoveProposal | null {
   const task = result.tasks.get(rowId);
-  if (!task || task.role === "summary" || task.status === "notStarted") return null;
+  if (!task || task.role === "summary" || task.role === "hammock" || task.status === "notStarted") return null;
   if (task.status === "inProgress" && edge === "finish") return null;
   if (days === 0) return { kind: "noop", reason: "It did not move." };
 
@@ -385,6 +388,7 @@ export function proposeActualMove(
 
 /** Why a summary cannot be dragged — one wording for the refusal, the hover and the notice. */
 export const SUMMARY_REFUSAL = "A summary's dates come from its children — drag one of them instead.";
+export const HAMMOCK_MOVE_REFUSAL = "A hammock's dates come from its endpoints — move its start or finish row instead.";
 
 /** A cell write, as `setCells` takes it. */
 export interface MoveWrite {

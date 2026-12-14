@@ -15,6 +15,7 @@
 import type { Sheet } from "./sheet";
 import type { RelationshipType } from "./sheet";
 import { findSystemColumn } from "./column";
+import { isHammockRow } from "./hammockCell";
 import { encodeLink, readLinks } from "./predecessorCell";
 import type { Link } from "../engine/schedule/types";
 
@@ -30,6 +31,10 @@ export interface LinkEnd {
 
 /** Why a summary takes no logic — one wording for the drag, the menu and the action. */
 export const SUMMARY_LINK_REFUSAL = "Summaries derive their dates — link the task that actually finishes";
+/** Why a hammock cannot drive another row (§4.11: "driven, never driving"). */
+export const HAMMOCK_DRIVING_REFUSAL = "A hammock is driven by its endpoints and cannot be a predecessor";
+/** Why a hammock takes no predecessor links (§4.11). */
+export const HAMMOCK_TARGET_REFUSAL = "A hammock's dates come from its endpoints, not from predecessor links";
 
 /** The rows that are some row's parent — a summary, in §1.3's emergent sense. */
 function parentIds(sheet: Sheet): Set<string> {
@@ -47,6 +52,8 @@ export function linkRefusal(sheet: Sheet, fromId: string, toId: string): string 
   if (fromId === toId) return "A row cannot depend on itself";
   const parents = parentIds(sheet);
   if (parents.has(fromId) || parents.has(toId)) return SUMMARY_LINK_REFUSAL;
+  if (isHammockRow(sheet, fromId)) return HAMMOCK_DRIVING_REFUSAL;
+  if (isHammockRow(sheet, toId)) return HAMMOCK_TARGET_REFUSAL;
   const predCol = findSystemColumn(sheet.columns, "predecessors");
   if (!predCol) return null;
   const preds = new Map(sheet.rows.map((r) => [r.id as string, readLinks(r.cells[predCol.id]).map((l) => l.from)]));

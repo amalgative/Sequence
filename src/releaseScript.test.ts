@@ -236,7 +236,7 @@ test("⛔⛔ NO WORKFLOW SPELLS THE VERSION RULE OUT — and platform publish wo
     );
   }
 
-  for (const f of ["linux.yml", "windows.yml"]) {
+  for (const f of ["linux.yml", "macos.yml", "windows.yml"]) {
     const yml = readFileSync(join(REPO, ".github", "workflows", f), "utf8");
     const code = yml.replace(/^\s*#.*$/gm, "");
     assert.match(code, /node tools\/ciChecks\.mjs gate-passed "\$GITHUB_SHA"/, `${f} must verify the gate passed`);

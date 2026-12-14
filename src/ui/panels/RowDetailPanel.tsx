@@ -39,6 +39,7 @@ import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { findSystemColumn } from "../../model/column";
 import { describeSplit, readSplits } from "../../model/splitCell";
+import { readHammock, type HammockEnd } from "../../model/hammockCell";
 import { useNoticeStore } from "../../state/noticeStore";
 import { DETAIL_SECTIONS, rowDetailFields } from "../../model/rowDetail";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
@@ -1031,6 +1032,162 @@ export function RowSplits() {
               </button>
             </div>
           ))
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * §4.11's hammock / level-of-effort endpoint editor in Row detail.
+ *
+ * Hidden on summary rows (§1.3: dates derive from children). Dispatches `row.setHammock` and
+ * `row.clearHammock` with transient notices and single-step Undo.
+ */
+export function RowHammock() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const derived = useSheetStore((s) => s.derived);
+  const selection = useSheetStore((s) => s.selection);
+  const rowId = selection.rowId ? String(selection.rowId) : null;
+  const task = rowId ? derived?.tasks.get(rowId) : undefined;
+  const col = findSystemColumn(sheet.columns, "hammock");
+  const row = rowId ? sheet.rows.find((r) => String(r.id) === rowId) : undefined;
+  const candidates = sheet.rows.filter((r) => String(r.id) !== rowId);
+  const nameColId = sheet.columns[0]?.id;
+
+  const read = col && row ? readHammock(row.cells[col.id]) : { hammock: null };
+  const active = "error" in read ? null : read.hammock;
+
+  const [startRow, setStartRow] = useState<string>(active?.start.rowId ?? String(candidates[0]?.id ?? ""));
+  const [startEnd, setStartEnd] = useState<HammockEnd>(active?.start.end ?? "start");
+  const [finishRow, setFinishRow] = useState<string>(
+    active?.finish.rowId ?? String(candidates[Math.max(0, candidates.length - 1)]?.id ?? ""),
+  );
+  const [finishEnd, setFinishEnd] = useState<HammockEnd>(active?.finish.end ?? "finish");
+
+  useEffect(() => {
+    const firstId = String(candidates[0]?.id ?? "");
+    const lastId = String(candidates[Math.max(0, candidates.length - 1)]?.id ?? "");
+    setStartRow(active?.start.rowId ?? firstId);
+    setStartEnd(active?.start.end ?? "start");
+    setFinishRow(active?.finish.rowId ?? lastId);
+    setFinishEnd(active?.finish.end ?? "finish");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowId, row && col ? row.cells[col.id] : undefined]);
+
+  if (!rowId || !col || !row || !sheet.scheduleEnabled || task?.role === "summary") return null;
+
+  const rowLabel = (r: (typeof sheet.rows)[number], idx: number) => {
+    const text = nameColId ? String(r.cells[nameColId] ?? "").trim() : "";
+    return `${idx + 1}. ${text || "(unnamed)"}`;
+  };
+
+  const run = async (action: string, params: Record<string, unknown>) => {
+    const before = useSheetStore.getState().sheet;
+    const r = await conductor.dispatch(action, { row: rowId, ...params });
+    const res = (r.ok ? r.result : null) as { error?: string; said?: string } | null;
+    const after = useSheetStore.getState().sheet;
+    const text = !r.ok ? r.error : (res?.error ?? res?.said ?? "");
+    if (text) {
+      useNoticeStore
+        .getState()
+        .show(text, { tone: !r.ok || res?.error ? "refusal" : "info", undoAfter: after !== before ? after : null });
+    }
+  };
+
+  return (
+    <>
+      <DetailSectionTitle>
+        Hammock span
+        <SpecRef style="dot">§4.11</SpecRef>
+      </DetailSectionTitle>
+      <div style={{ padding: "0 10px 8px", fontSize: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+        {"error" in read && (
+          <div style={{ color: "var(--danger)" }}>{`The Hammock cell could not be read: ${read.error}.`}</div>
+        )}
+        {task?.explanation.hammock?.broken && (
+          <div style={{ color: "var(--danger)" }}>
+            Broken hammock — one or more endpoint rows were deleted. Update the endpoints or convert back to a task.
+          </div>
+        )}
+        <div style={{ color: "var(--text-dim)" }}>
+          {active
+            ? "Span derives from its start and finish endpoints on this row's calendar (read-only duration)."
+            : "Bind this row's start and finish to two other rows so its span stretches automatically."}
+        </div>
+        {candidates.length === 0 ? (
+          <div style={{ color: "var(--text-dim)" }}>Add at least two other rows to anchor a hammock.</div>
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ width: 46, color: "var(--text-dim)" }}>Start</span>
+              <select
+                aria-label="Hammock start row"
+                value={startRow}
+                onChange={(e) => setStartRow(e.target.value)}
+                style={{ flex: "1 1 auto", minWidth: 0, font: "inherit", fontSize: 11 }}
+              >
+                {candidates.map((r) => {
+                  const idx = sheet.rows.indexOf(r);
+                  return (
+                    <option key={String(r.id)} value={String(r.id)}>
+                      {rowLabel(r, idx)}
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                aria-label="Hammock start end"
+                value={startEnd}
+                onChange={(e) => setStartEnd(e.target.value as HammockEnd)}
+                style={{ font: "inherit", fontSize: 11 }}
+              >
+                <option value="start">Start</option>
+                <option value="finish">Finish</option>
+              </select>
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ width: 46, color: "var(--text-dim)" }}>Finish</span>
+              <select
+                aria-label="Hammock finish row"
+                value={finishRow}
+                onChange={(e) => setFinishRow(e.target.value)}
+                style={{ flex: "1 1 auto", minWidth: 0, font: "inherit", fontSize: 11 }}
+              >
+                {candidates.map((r) => {
+                  const idx = sheet.rows.indexOf(r);
+                  return (
+                    <option key={String(r.id)} value={String(r.id)}>
+                      {rowLabel(r, idx)}
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                aria-label="Hammock finish end"
+                value={finishEnd}
+                onChange={(e) => setFinishEnd(e.target.value as HammockEnd)}
+                style={{ font: "inherit", fontSize: 11 }}
+              >
+                <option value="start">Start</option>
+                <option value="finish">Finish</option>
+              </select>
+            </div>
+            <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+              <button
+                type="button"
+                className="tool"
+                onClick={() => void run("row.setHammock", { startRow, startEnd, finishRow, finishEnd })}
+              >
+                {active ? "Update endpoints" : "Set hammock"}
+              </button>
+              {active && (
+                <button type="button" className="tool" onClick={() => void run("row.clearHammock", {})}>
+                  Convert back to task
+                </button>
+              )}
+            </div>
+          </>
         )}
       </div>
     </>

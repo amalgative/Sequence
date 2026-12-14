@@ -186,14 +186,20 @@ export function checkQuality(
   const within = (count: number) => (pct(count) <= tolerance ? "pass" : "fail");
   const out: CheckResult[] = [];
 
+  const nonHammockRows = rows.filter((t) => !t.hammock);
+  const nh = nonHammockRows.length || 1;
+  const pctNh = (count: number) => count / nh;
+  const withinNh = (count: number) => (pctNh(count) <= tolerance ? "pass" : "fail");
+
   // 1. Logic — every row should have a predecessor and a successor, EXCEPT the
   // project's own start and finish. Every acyclic schedule has exactly one row
   // with nothing before it and one with nothing after it; counting those two as
   // defects would fail every valid programme ever written, so DCMA excuses them.
   // One each, not all: five unrelated rows starting on day one are four dangling
   // rows and a start milestone.
-  const noPredAll = rows.filter((t) => (t.predecessors ?? []).length === 0);
-  const noSuccAll = rows.filter((t) => result.openEnds.noSuccessor.includes(t.id));
+  // ⚠ Hammocks (§4.11) are excluded: they take their dates from endpoints, not links.
+  const noPredAll = nonHammockRows.filter((t) => (t.predecessors ?? []).length === 0);
+  const noSuccAll = nonHammockRows.filter((t) => result.openEnds.noSuccessor.includes(t.id));
   const earliest = idOf(argMin(noPredAll, (t) => result.tasks.get(t.id)?.start ?? "9999"));
   const latest = idOf(argMax(noSuccAll, (t) => result.tasks.get(t.id)?.finish ?? "0000"));
   const openEnds = [
@@ -205,8 +211,8 @@ export function checkQuality(
   out.push({
     ref: "1",
     name: "Logic (open ends)",
-    status: within(openEnds.length),
-    value: round(pct(openEnds.length) * 100),
+    status: withinNh(openEnds.length),
+    value: round(pctNh(openEnds.length) * 100),
     threshold: `≤ ${tolerance * 100}%`,
     rows: openEnds,
     note: "An open end is not an error, but a critical path built over them is fiction.",
@@ -292,13 +298,13 @@ export function checkQuality(
     rows: negFloat,
   });
 
-  // 8. High duration.
-  const highDur = rows.filter((t) => t.durationDays > highDays).map((t) => t.id);
+  // 8. High duration (§4.11: hammocks span support periods by design and are excluded).
+  const highDur = nonHammockRows.filter((t) => t.durationDays > highDays).map((t) => t.id);
   out.push({
     ref: "8",
     name: `High duration (> ${highDays}d)`,
-    status: within(highDur.length),
-    value: round(pct(highDur.length) * 100),
+    status: withinNh(highDur.length),
+    value: round(pctNh(highDur.length) * 100),
     threshold: `≤ ${tolerance * 100}%`,
     rows: highDur,
   });
@@ -544,7 +550,7 @@ function criticalPathTest(
   highDays: number,
 ): CheckResult {
   const criticalRow = [...result.tasks.values()].find(
-    (r) => r.critical && r.role !== "summary" && r.status !== "complete",
+    (r) => r.critical && r.role !== "summary" && r.role !== "hammock" && r.status !== "complete",
   );
   if (!criticalRow) {
     return {

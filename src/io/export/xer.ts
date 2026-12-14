@@ -237,38 +237,45 @@ export function toScheduleXer(input: ScheduleXerInput): string {
   let tasks = 0;
   let actuals = 0;
   let elapsed = 0;
+  let hammocks = 0;
   for (const row of sheet.rows) {
     const id = String(row.id);
     const taskId = taskOf.get(id);
     if (taskId === undefined) continue; // a summary — written as a WBS node above
 
     const task = result?.tasks.get(id);
+    const isHammock = task?.role === "hammock";
     let days: number | null = null;
-    const raw = str(row, durId);
-    if (raw !== undefined) {
-      try {
-        const parsed = parseDuration(raw, hoursPerDay);
-        days = parsed.days;
-        /**
-         * ⚠⚠ **AN ELAPSED DURATION IS CALENDAR TIME AND THIS FIELD MEANS
-         * WORKING TIME.** `7ed` is seven calendar days including its weekend;
-         * writing `7 * hoursPerDay` tells the reader seven WORKING days, which
-         * is nine calendar days — the schedule silently gets longer.
-         * ⚠ Found by READING THE ARTEFACT, not by a test: the demo sheet's
-         * `Cure` is `7ed` and went out as 56 hours. It is the same shape the
-         * record already names for Schedule XML, *"a CALENDAR span written into a
-         * field that means WORKING time"*.
-         * ⚠ The DATES are still correct — the engine computed them with the
-         * elapsed rule and they are written above — so a reader that trusts
-         * dates is fine and a reader that reschedules is not. Reported rather
-         * than silently converted, because there is no honest conversion:
-         * XER has no per-activity elapsed flag to carry it.
-         */
-        if (parsed.elapsed) elapsed++;
-      } catch {
-        // ⚠ The ROW still exports. `io/fidelity.ts` records that losing a row
-        // over one unreadable cell is the real data loss.
-        report?.failed(taskId, `Duration ${JSON.stringify(raw)} could not be read`);
+    if (isHammock) {
+      days = task.spanDays ?? 0;
+      hammocks++;
+    } else {
+      const raw = str(row, durId);
+      if (raw !== undefined) {
+        try {
+          const parsed = parseDuration(raw, hoursPerDay);
+          days = parsed.days;
+          /**
+           * ⚠⚠ **AN ELAPSED DURATION IS CALENDAR TIME AND THIS FIELD MEANS
+           * WORKING TIME.** `7ed` is seven calendar days including its weekend;
+           * writing `7 * hoursPerDay` tells the reader seven WORKING days, which
+           * is nine calendar days — the schedule silently gets longer.
+           * ⚠ Found by READING THE ARTEFACT, not by a test: the demo sheet's
+           * `Cure` is `7ed` and went out as 56 hours. It is the same shape the
+           * record already names for Schedule XML, *"a CALENDAR span written into a
+           * field that means WORKING time"*.
+           * ⚠ The DATES are still correct — the engine computed them with the
+           * elapsed rule and they are written above — so a reader that trusts
+           * dates is fine and a reader that reschedules is not. Reported rather
+           * than silently converted, because there is no honest conversion:
+           * XER has no per-activity elapsed flag to carry it.
+           */
+          if (parsed.elapsed) elapsed++;
+        } catch {
+          // ⚠ The ROW still exports. `io/fidelity.ts` records that losing a row
+          // over one unreadable cell is the real data loss.
+          report?.failed(taskId, `Duration ${JSON.stringify(raw)} could not be read`);
+        }
       }
     }
     /**
@@ -328,7 +335,7 @@ export function toScheduleXer(input: ScheduleXerInput): string {
         CLNDR_ID,
         `A${String(taskId).padStart(4, "0")}`,
         str(row, nameId) ?? "",
-        milestone ? "TT_Mile" : "TT_Task",
+        isHammock ? "TT_LOE" : milestone ? "TT_Mile" : "TT_Task",
         status,
         hours,
         remaining,
@@ -393,6 +400,13 @@ export function toScheduleXer(input: ScheduleXerInput): string {
     report.carried("WBS node", wbsNodes);
     if (links) report.carried("relationship", links);
     if (actuals) report.carried("row with actual dates", actuals);
+    if (hammocks) {
+      report.approximated(
+        "hammock",
+        "exported as TT_LOE with computed duration and dates — endpoint bindings are not written as XER links",
+        hammocks,
+      );
+    }
     if (elapsed) {
       report.approximated(
         "elapsed duration",

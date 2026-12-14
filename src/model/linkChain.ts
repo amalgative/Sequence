@@ -26,6 +26,7 @@
 
 import type { RelationshipType, Sheet } from "./sheet";
 import { findSystemColumn } from "./column";
+import { isHammockRow } from "./hammockCell";
 import { decodeLink, encodeLink } from "./predecessorCell";
 import { NO_SCHEDULE } from "./linkEdit";
 
@@ -103,8 +104,12 @@ export function linkSelectionWhy(sheet: Sheet, rowIds: readonly string[]): strin
   if (!findSystemColumn(sheet.columns, "predecessors")) return NO_SCHEDULE;
   const ids = known(sheet, rowIds);
   const summaries = summaryIds(sheet);
-  const tasks = ids.filter((id) => !summaries.has(id));
+  const tasks = ids.filter((id) => !summaries.has(id) && !isHammockRow(sheet, id));
   if (tasks.length >= 2) return null;
+  const hadHammock = ids.some((id) => !summaries.has(id) && isHammockRow(sheet, id));
+  if (hadHammock) {
+    return "Select two or more tasks to link. Summaries and hammocks take no links — their dates are derived.";
+  }
   return tasks.length < ids.length
     ? "Select two or more tasks to link. A summary takes no links — its dates come from its tasks."
     : "Select two or more tasks to link.";
@@ -182,7 +187,8 @@ export function planLinkChain(
   const name = rowLabel(sheet);
   const ids = known(sheet, rowIds);
   const parents = summaryIds(sheet);
-  const tasks = ids.filter((id) => !parents.has(id));
+  const hammocks = new Set(ids.filter((id) => !parents.has(id) && isHammockRow(sheet, id)));
+  const tasks = ids.filter((id) => !parents.has(id) && !hammocks.has(id));
   const summaries = ids.filter((id) => parents.has(id));
   const lockedRows = new Set<string>((sheet.lockedRows ?? []) as string[]);
 

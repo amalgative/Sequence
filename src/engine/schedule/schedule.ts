@@ -33,7 +33,9 @@ import {
 } from "../../model/dates";
 import { buildGraph, describeCycle } from "./graph";
 import type {
+  Cycle,
   Explanation,
+  Link,
   ScheduleInput,
   ScheduleResult,
   TaskInput,
@@ -505,7 +507,23 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   const parentIds = new Set(
     input.tasks.map((t) => t.parentId).filter((p): p is string => Boolean(p)),
   );
-  const leaves = input.tasks.filter((t) => !parentIds.has(t.id));
+  const taskIds = new Set(input.tasks.map((t) => t.id));
+  const hammockIds = new Set<string>();
+  for (const t of input.tasks) {
+    if (t.hammockUnreadable !== undefined) {
+      warnings.push(`Row ${t.id}'s hammock binding could not be read (${t.hammockUnreadable}), so it schedules as an ordinary row.`);
+    }
+    if (!t.hammock) continue;
+    if (parentIds.has(t.id)) {
+      warnings.push(
+        `Row ${t.id} is a summary and carries hammock endpoints, which are ignored — ` +
+          `a summary's dates come from its children.`,
+      );
+      continue;
+    }
+    hammockIds.add(t.id);
+  }
+
   for (const t of input.tasks) {
     if (!parentIds.has(t.id)) continue;
     if ((t.predecessors ?? []).length > 0) {
@@ -515,13 +533,69 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       );
     }
   }
+
+  // §4.11 — check for cycles BEFORE stripping disallowed links from or onto hammocks:
+  // "no logic may make it a predecessor: a row that both follows and leads its own span
+  // is a cycle, and the engine (§4.3) must reject it as one rather than quietly picking an order."
+  if (hammockIds.size > 0) {
+    const kidsOf = new Map<string, string[]>();
+    for (const t of input.tasks) {
+      if (t.parentId && taskIds.has(t.parentId)) {
+        const list = kidsOf.get(t.parentId);
+        if (list) list.push(t.id);
+        else kidsOf.set(t.parentId, [t.id]);
+      }
+    }
+    const cycleTasks: TaskInput[] = input.tasks.map((t) => {
+      if (parentIds.has(t.id)) {
+        return {
+          ...t,
+          predecessors: (kidsOf.get(t.id) ?? []).map((cid) => ({ from: cid, type: "FS", lagDays: 0 })),
+        };
+      }
+      if (hammockIds.has(t.id)) {
+        const h = t.hammock!;
+        const vLinks: Link[] = [];
+        const seenKeys = new Set<string>();
+        const pushEndpoint = (ep: { rowId: string; end: "start" | "finish" }, type: "SS" | "FS" | "SF" | "FF") => {
+          if (!taskIds.has(ep.rowId)) return;
+          const k = `${ep.rowId}:${type}`;
+          if (seenKeys.has(k)) return;
+          seenKeys.add(k);
+          vLinks.push({ from: ep.rowId, type, lagDays: 0 });
+        };
+        pushEndpoint(h.start, h.start.end === "start" ? "SS" : "FS");
+        pushEndpoint(h.finish, h.finish.end === "start" ? "SF" : "FF");
+        return { ...t, predecessors: vLinks };
+      }
+      return {
+        ...t,
+        predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from)),
+      };
+    });
+    const combinedGraph = buildGraph(cycleTasks);
+    if (combinedGraph.cycles.length > 0) {
+      return emptyCycleResult(input.projectStart, warnings, combinedGraph.cycles);
+    }
+  }
+
+  const leaves = input.tasks.filter((t) => !parentIds.has(t.id) && !hammockIds.has(t.id));
+  for (const t of input.tasks) {
+    if (!hammockIds.has(t.id)) continue;
+    if ((t.predecessors ?? []).length > 0) {
+      warnings.push(
+        `Row ${t.id} is a hammock and carries predecessor logic, which is ignored — ` +
+          `a hammock's dates come from its endpoints.`,
+      );
+    }
+  }
   // One filtered copy, used by BOTH the graph and the working set. Filtering only
   // the graph would leave the forward pass reading the unfiltered predecessors off
   // the original task, and the dropped link would quietly still apply.
   const scheduled = leaves.map((t) => ({
     ...t,
-    // Drop links pointing AT a summary too — the target does not schedule.
-    predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from)),
+    // Drop links pointing AT a summary or AT a hammock (§4.11: driven, never driving).
+    predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from) && !hammockIds.has(l.from)),
   }));
   const scheduledById = new Map(scheduled.map((t) => [t.id, t]));
   const graph = buildGraph(scheduled);
@@ -532,14 +606,19 @@ export function schedule(input: ScheduleInput): ScheduleResult {
           `Row ${t.id} depends on summary row ${l.from}, which is ignored for the ` +
             `same reason. Link to the child that actually finishes.`,
         );
+      } else if (hammockIds.has(l.from)) {
+        warnings.push(
+          `Row ${t.id} lists hammock row ${l.from} as a predecessor, which is ignored — ` +
+            `a hammock is driven, never driving. Link to its finish endpoint instead.`,
+        );
       }
     }
   }
 
   /**
    * §4.2's split task, said where it does nothing — never silently. A pause on a summary (its
-   * span is its children's), one past the end of the row's work (the duration shrank under it, or
-   * the row is a milestone), and a Splits cell that does not read at all.
+   * span is its children's), a hammock, one past the end of the row's work, and a Splits cell
+   * that does not read at all.
    */
   for (const t of input.tasks) {
     if (t.splitsUnreadable !== undefined) {
@@ -548,6 +627,10 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     if (!t.splits || t.splits.length === 0) continue;
     if (parentIds.has(t.id)) {
       warnings.push(`Row ${t.id} is a summary and carries a pause, which is ignored — pause one of its tasks.`);
+      continue;
+    }
+    if (hammockIds.has(t.id)) {
+      warnings.push(`Row ${t.id} is a hammock and carries a pause, which is ignored — a hammock takes its span from its endpoints.`);
       continue;
     }
     for (const sp of t.splits) {
@@ -565,41 +648,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
 
   // Cycles stop everything. §4.4 — report the loop, do not guess past it.
   if (graph.cycles.length > 0) {
-    return {
-      tasks: new Map(),
-      projectStart: input.projectStart,
-      projectFinish: input.projectStart,
-      // ⚠ Derived from the same string beside them, so the two cannot disagree
-      // even on a result that scheduled nothing.
-      // ⚠ The empty-programme early return, before an axis exists: these are
-      // days by definition and the input is a date, so the conversion is direct.
-      projectStartDay: toDayIndex(input.projectStart),
-      projectFinishDay: toDayIndex(input.projectStart),
-      cycles: graph.cycles,
-      openEnds: { noPredecessor: [], noSuccessor: [] },
-      warnings: [
-        ...warnings,
-        /**
-         * ⚠⚠ **§4.4 says this in so many words: cycles are reported "as the full
-         * cycle, listed row by row with the relationship types, **not** as
-         * *circular reference found*".** This warning WAS
-         * `` `${graph.cycles.length} dependency cycle(s) …` `` — a COUNT, which is
-         * the exact shape that clause forbids by name.
-         *
-         * ⚠⚠ **And `describeCycle` already existed to do it**, commented *"for an
-         * error message or a log line"*, written, tested, and called by NOTHING —
-         * this repo's signature defect. **The answer was already in the tree.**
-         *
-         * ⚠ Worse than a missing feature: `engine/levelling.ts` and
-         * `engine/compression.ts` both tell the reader *"The cycle report names
-         * them"*, and no cycle report existed. **The product pointed at something
-         * that was not there**, the same way `CostPanel` once pointed at a costing
-         * control that did not exist.
-         */
-        `${graph.cycles.length} dependency cycle(s) — nothing was scheduled. Break a link in each: ` +
-          graph.cycles.map(describeCycle).join("; "),
-      ],
-    };
+    return emptyCycleResult(input.projectStart, warnings, graph.cycles);
   }
 
   const { from, to } = windowFor(input);
@@ -698,15 +747,23 @@ export function schedule(input: ScheduleInput): ScheduleResult {
   const progressBasis = input.progressBasis ?? "remainingDuration";
   forwardPass(graph.order, work, projectStart, dataDate, outOfSequence, progressBasis, warnings, axis);
 
-  const leafFinishes = [...work.values()].filter((w) => !w.hasChildren).map((w) => w.ef);
+  const leafFinishes = [...work.values()]
+    .filter((w) => !w.hasChildren && !hammockIds.has(w.input.id))
+    .map((w) => w.ef);
+  for (const id of hammockIds) {
+    const h = work.get(id)?.input.hammock;
+    if (!h) continue;
+    const broken = !work.has(h.start.rowId) || !work.has(h.finish.rowId);
+    if (broken && h.fallback) leafFinishes.push(axis.endOfDate(h.fallback.to));
+  }
   const computedFinish = leafFinishes.length > 0 ? Math.max(...leafFinishes) : projectStart;
   const projectFinish = input.imposedFinish ? axis.endOfDate(input.imposedFinish) : computedFinish;
 
   backwardPass(graph, work, projectFinish, axis);
-  finish(input, graph, work, projectFinish, warnings, axis);
+  finish(input, graph, work, projectStart, projectFinish, warnings, axis, hammockIds);
 
   return {
-    tasks: buildResults(work, input.criticalThresholdDays ?? 0, axis),
+    tasks: buildResults(work, input.criticalThresholdDays ?? 0, axis, hammockIds),
     projectStart: axis.toDate(projectStart),
     projectFinish: axis.toDate(projectFinish),
     // ⚠ The SAME locals, which are already indices — not a re-derivation.
@@ -717,6 +774,24 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     cycles: [],
     openEnds: openEnds(graph, leaves),
     warnings,
+  };
+}
+
+function emptyCycleResult(projectStart: DateStr, warnings: string[], cycles: Cycle[]): ScheduleResult {
+  const projectStartDay = toDayIndex(projectStart);
+  return {
+    tasks: new Map(),
+    projectStart,
+    projectFinish: projectStart,
+    projectStartDay,
+    projectFinishDay: projectStartDay,
+    cycles,
+    openEnds: { noPredecessor: [], noSuccessor: [] },
+    warnings: [
+      ...warnings,
+      `${cycles.length} dependency cycle(s) — nothing was scheduled. Break a link in each: ` +
+        cycles.map(describeCycle).join("; "),
+    ],
   };
 }
 
@@ -757,6 +832,8 @@ export function windowFor(input: ScheduleInput): { from: DayIndex; to: DayIndex 
       t.manualFinish,
       t.actualStart,
       t.actualFinish,
+      t.hammock?.fallback?.from,
+      t.hammock?.fallback?.to,
     ]) {
       if (d) mentioned.push(toDayIndex(d));
     }
@@ -1240,12 +1317,15 @@ function finish(
   input: ScheduleInput,
   graph: ReturnType<typeof buildGraph>,
   work: Map<string, Working>,
+  projectStart: TimePoint,
   projectFinish: TimePoint,
   warnings: string[],
   axis: TimeAxis,
+  hammockIds: ReadonlySet<string>,
 ): void {
-  // Summary rows derive from their subtree (§4.8): earliest child start, latest
-  // child finish. Their own typed dates are ignored, not overwritten.
+  const dataDate = input.dataDate ? axis.fromDate(input.dataDate) : null;
+  const progressBasis = input.progressBasis ?? "remainingDuration";
+
   const childrenOf = new Map<string, Working[]>();
   for (const w of work.values()) {
     const p = w.input.parentId;
@@ -1254,93 +1334,255 @@ function finish(
       childrenOf.get(p)!.push(w);
     }
   }
-  const rollup = (w: Working): void => {
-    const kids = childrenOf.get(w.input.id);
-    if (!kids || kids.length === 0) {
-      w.percentComplete = leafPercent(
-        w,
-        input.dataDate ? axis.fromDate(input.dataDate) : null,
-        axis,
-        input.progressBasis ?? "remainingDuration",
-      );
+
+  // Step 1: regular leaves (neither summary nor hammock) — percent, free float, total float.
+  for (const w of work.values()) {
+    const id = w.input.id;
+    if (w.hasChildren || hammockIds.has(id)) continue;
+    w.percentComplete = leafPercent(w, dataDate, axis, progressBasis);
+
+    const succs = graph.successors.get(id) ?? [];
+    if (succs.length === 0) {
+      w.freeFloat = axis.between(w.cal, w.ef, projectFinish);
+    } else {
+      let min = Infinity;
+      let tightest: { id: string; type: RelationshipType } | undefined;
+      let tied = 0;
+      for (const s of succs) {
+        const sw = work.get(s.id)!;
+        const cal = w.cal;
+        let slack: number;
+        if (!w.input.elapsed) {
+          const latest = latestByLink(axis, cal, w.input, s, sw.cal, sw.es, sw.ef);
+          slack = "finish" in latest ? axis.between(cal, w.ef, latest.finish) : axis.between(cal, w.es, latest.start);
+        } else {
+          const e = s.lagElapsed;
+          switch (s.type) {
+            case "FS":
+              slack = axis.between(cal, axis.afterFinish(sw.cal, w.ef, s.lagDays, e), sw.es);
+              break;
+            case "SS":
+              slack = axis.between(cal, axis.shift(sw.cal, w.es, s.lagDays, e), sw.es);
+              break;
+            case "FF":
+              slack = axis.between(cal, axis.shift(sw.cal, w.ef, s.lagDays, e), sw.ef);
+              break;
+            case "SF":
+              slack = axis.between(cal, axis.shift(sw.cal, w.es, s.lagDays, e), sw.ef);
+              break;
+          }
+        }
+        if (slack < min) {
+          min = slack;
+          tightest = { id: s.id, type: s.type };
+          tied = 0;
+        } else if (slack === min) {
+          tied += 1;
+        }
+      }
+      w.freeFloat = Number.isFinite(min) ? min : 0;
+      w.freeFloatBoundBy = tightest ? { ...tightest, andOthers: tied } : undefined;
+    }
+
+    w.totalFloat = axis.between(w.cal, w.rs ?? w.es, w.ls);
+  }
+
+  // Step 2: derived rows — hammocks (§4.11) and summaries (§4.8) — evaluated in dependency order.
+  const evaluated = new Set<string>();
+  const visiting = new Set<string>();
+  const evalDerived = (id: string): void => {
+    if (evaluated.has(id)) return;
+    const w = work.get(id);
+    if (!w) return;
+    if (!w.hasChildren && !hammockIds.has(id)) {
+      evaluated.add(id);
       return;
     }
-    for (const k of kids) rollup(k);
+    if (visiting.has(id)) return;
+    visiting.add(id);
+
+    if (hammockIds.has(id)) {
+      const h = w.input.hammock!;
+      const workS = work.get(h.start.rowId);
+      const workF = work.get(h.finish.rowId);
+
+      if (workS && workF) {
+        evalDerived(h.start.rowId);
+        evalDerived(h.finish.rowId);
+        const rawEs = h.start.end === "start" ? workS.es : workS.ef;
+        const rawEf = h.finish.end === "start" ? workF.es : workF.ef;
+        const inverted = rawEf < rawEs;
+        if (inverted) {
+          warnings.push(
+            `Row ${id}: hammock finish endpoint (${axis.toDate(rawEf)}) is earlier than its start endpoint (${axis.toDate(rawEs)}).`,
+          );
+        }
+        w.es = rawEs;
+        w.ef = inverted ? rawEs : rawEf;
+        const rawLs = h.start.end === "start" ? workS.ls : workS.lf;
+        const rawLf = h.finish.end === "start" ? workF.ls : workF.lf;
+        w.ls = rawLs;
+        w.lf = Math.max(rawLs, rawLf);
+        w.spanDays = w.ef >= w.es ? axis.workingDaysIn(w.cal, w.es, w.ef) : 0;
+
+        const bothComplete = workS.status === "complete" && workF.status === "complete";
+        const anyStarted = workS.status !== "notStarted" || workF.status !== "notStarted";
+        if (w.input.actualFinish || bothComplete) {
+          w.status = "complete";
+          w.remainingDays = 0;
+          w.percentComplete = 100;
+        } else if (w.input.actualStart || anyStarted) {
+          w.status = "inProgress";
+          const remStart = dataDate !== null ? Math.max(w.es, axis.snapForward(w.cal, dataDate)) : w.es;
+          w.remainingDays = remStart <= w.ef ? axis.workingDaysIn(w.cal, remStart, w.ef) : 0;
+          w.percentComplete =
+            w.input.percentCompleteDuration !== undefined
+              ? Math.min(100, Math.max(0, w.input.percentCompleteDuration))
+              : w.spanDays > 0
+                ? Math.max(0, ((w.spanDays - w.remainingDays) / w.spanDays) * 100)
+                : 0;
+        } else {
+          w.status = "notStarted";
+          w.remainingDays = w.spanDays;
+          w.percentComplete = 0;
+        }
+
+        const finishFloat = axis.between(w.cal, w.ef, w.lf);
+        w.totalFloat =
+          workS.status === "complete"
+            ? finishFloat
+            : Math.min(axis.between(w.cal, w.es, w.ls), finishFloat);
+        w.freeFloat = axis.between(w.cal, w.ef, projectFinish);
+        w.explanation.hammock = {
+          start: { id: h.start.rowId, end: h.start.end },
+          finish: { id: h.finish.rowId, end: h.finish.end },
+          broken: false,
+          ...(inverted ? { inverted: true } : {}),
+        };
+        w.explanation.progress = {
+          status: w.status,
+          remainingDays: w.remainingDays,
+          note: "Driven by hammock endpoints.",
+        };
+      } else {
+        // §4.11: broken hammock — reports broken and keeps its last span rather than collapsing to zero.
+        const startMissing = !workS;
+        const finishMissing = !workF;
+        let fallbackUsed = false;
+        if (h.fallback) {
+          w.es = axis.fromDate(h.fallback.from);
+          w.ef = Math.max(w.es, axis.endOfDate(h.fallback.to));
+          fallbackUsed = true;
+        } else if (workS) {
+          evalDerived(h.start.rowId);
+          w.es = h.start.end === "start" ? workS.es : workS.ef;
+          w.ef = axis.finishOf(w.cal, w.es, { ...w.input, durationDays: Math.max(1, w.input.durationDays), splits: undefined });
+        } else if (workF) {
+          evalDerived(h.finish.rowId);
+          w.ef = h.finish.end === "start" ? workF.es : workF.ef;
+          w.es = axis.startOf(w.cal, w.ef, { ...w.input, durationDays: Math.max(1, w.input.durationDays), splits: undefined });
+        } else {
+          w.es = projectStart;
+          w.ef = axis.finishOf(w.cal, w.es, { ...w.input, durationDays: Math.max(1, w.input.durationDays), splits: undefined });
+        }
+        w.ls = w.es;
+        w.lf = w.ef;
+        w.spanDays = w.ef >= w.es ? axis.workingDaysIn(w.cal, w.es, w.ef) : 0;
+        w.status = w.input.actualFinish ? "complete" : w.input.actualStart ? "inProgress" : "notStarted";
+        w.remainingDays = w.status === "complete" ? 0 : w.spanDays;
+        w.percentComplete = w.status === "complete" ? 100 : 0;
+        w.totalFloat = 0;
+        w.freeFloat = axis.between(w.cal, w.ef, projectFinish);
+        const lost =
+          startMissing && finishMissing
+            ? "start and finish endpoints were"
+            : startMissing
+              ? "start endpoint was"
+              : "finish endpoint was";
+        warnings.push(
+          `Row ${id} is a broken hammock — its ${lost} deleted. Keeping its last span (${axis.toDate(w.es)} to ${axis.toDate(w.ef)}).`,
+        );
+        w.explanation.hammock = {
+          start: { id: h.start.rowId, end: h.start.end, ...(startMissing ? { missing: true } : {}) },
+          finish: { id: h.finish.rowId, end: h.finish.end, ...(finishMissing ? { missing: true } : {}) },
+          broken: true,
+          fallbackUsed,
+        };
+        w.explanation.progress = {
+          status: w.status,
+          remainingDays: w.remainingDays,
+          note: "Broken hammock — keeping its last span.",
+        };
+      }
+      visiting.delete(id);
+      evaluated.add(id);
+      return;
+    }
+
+    // Summary rollup (§4.8)
+    const kids = childrenOf.get(id) ?? [];
+    for (const k of kids) evalDerived(k.input.id);
+    if (kids.length === 0) {
+      visiting.delete(id);
+      evaluated.add(id);
+      return;
+    }
     w.es = Math.min(...kids.map((k) => k.es));
     w.ef = Math.max(...kids.map((k) => k.ef));
-    /**
-     * §4.8: a summary's Duration is *"working days between, on the summary's
-     * calendar"* — derived, like its Start and Finish. ⚠ The summary's OWN
-     * calendar (`w.cal`: its row calendar, else the project's), not a child's.
-     * ⚠ A subtree of nothing but milestones is 0d, not the 1d its single day
-     * would count: a milestone occupies no working time (`isMilestone`).
-     */
-    w.spanDays = kids.every((k) => k.spanDays === 0 || (!k.hasChildren && isMilestone(k.input.durationDays)))
+    w.spanDays = kids.every((k) => k.spanDays === 0 || (!k.hasChildren && !hammockIds.has(k.input.id) && isMilestone(k.input.durationDays)))
       ? 0
       : axis.workingDaysIn(w.cal, w.es, w.ef);
     w.ls = Math.min(...kids.map((k) => k.ls));
     w.lf = Math.max(...kids.map((k) => k.lf));
     w.remainingDays = kids.reduce((n, k) => n + k.remainingDays, 0);
-    // WEIGHTED (§4.8). A plain average of children is how a schedule reports 60%
-    // on a job that is 20% built: a 1-day task at 100% and a 99-day task at 20%
-    // average to 60%, and are actually 20.8% done.
-    //
-    // ⚠ §4.8 asks for duration weighting "**or by budget cost where costing is
-    // enabled**". `rollupWeight` carries that second basis; the engine never
-    // learns what it means. See `TaskInput.rollupWeight`.
-    //
-    // ⚠⚠ **ALL-OR-NOTHING per summary, and this is the load-bearing decision.**
-    // Cost weighting applies only when EVERY child carries a positive weight.
-    //
-    // Weighting across the costed SUBSET was written first and is wrong: a
-    // summary with one £100 child at 100% and one unpriced child at 0% would read
-    // **100% complete** while half the package sits untouched. That is a
-    // confident wrong answer, which this engine refuses elsewhere for the same
-    // reason — `costWeightedPercent`'s own note says reporting 0% for an
-    // uncosted programme "would be a confident wrong answer".
-    //
-    // ⚠ `costWeightedPercent` may legitimately weight a subset because it RETURNS
-    // `excluded`, so its caller can say "weighted across 40 of 47". A single
-    // rolled-up percentage in a cell has no such channel: the number is all the
-    // reader gets. So partial costing falls back to duration, which is honest
-    // about the whole subtree rather than precise about part of it.
-    //
-    // ⚠ Mixing the two bases is not an option either — a costed child's weight
-    // plus an uncosted child's DURATION adds pounds to days and calls it a weight.
+
     const costWeighted =
       kids.length > 0 &&
       kids.every((k) => k.input.rollupWeight !== undefined && k.input.rollupWeight > 0);
-    // §4.8 asks for the weighting to be STATED. Recorded here, at the one place
-    // that knows, rather than re-derived by a surface — a reader that recomputed
-    // `kids.every(...)` would be a second copy of this decision, free to drift.
     w.rollupBasis = costWeighted ? "cost" : "duration";
     if (costWeighted) {
       const weight = kids.reduce((n, k) => n + (k.input.rollupWeight ?? 0), 0);
       w.percentComplete =
         kids.reduce((n, k) => n + k.percentComplete * (k.input.rollupWeight ?? 0), 0) / weight;
     } else {
-      const weight = kids.reduce((n, k) => n + k.input.durationDays, 0);
+      const durWeightOf = (k: Working) => (hammockIds.has(k.input.id) ? (k.spanDays ?? k.input.durationDays) : k.input.durationDays);
+      const weight = kids.reduce((n, k) => n + durWeightOf(k), 0);
       w.percentComplete =
         weight === 0
           ? kids.reduce((n, k) => n + k.percentComplete, 0) / kids.length
-          : kids.reduce((n, k) => n + k.percentComplete * k.input.durationDays, 0) / weight;
+          : kids.reduce((n, k) => n + k.percentComplete * durWeightOf(k), 0) / weight;
     }
     w.status =
       w.percentComplete >= 100 ? "complete" : w.percentComplete > 0 ? "inProgress" : "notStarted";
-  };
-  for (const w of work.values()) if (!w.input.parentId) rollup(w);
 
-  // The explanation is written during the forward pass, BEFORE rollup — so a
-  // summary's copy still holds its own (meaningless) figures. Re-sync it, or the
-  // §4.9 panel reports "0d remaining" on a summary whose children total 24d.
-  for (const w of work.values()) {
-    if (!w.hasChildren) continue;
+    // Free float rollup (least among live children, or all children if all complete)
+    let bestFf: Working | undefined;
+    const anyLive = kids.some((k) => k.status !== "complete");
+    for (const k of kids) {
+      if (anyLive && k.status === "complete") continue;
+      if (!bestFf || k.freeFloat < bestFf.freeFloat) bestFf = k;
+    }
+    w.freeFloat = bestFf ? bestFf.freeFloat : w.freeFloat;
+    w.freeFloatBoundBy = bestFf?.freeFloatBoundBy;
+
+    // Total float rollup (least among unfinished children)
+    const liveTf = kids.filter((k) => k.status !== "complete");
+    w.totalFloat =
+      liveTf.length > 0
+        ? Math.min(...liveTf.map((k) => k.totalFloat))
+        : axis.between(w.cal, w.es, w.ls);
+
     w.explanation.progress = {
       status: w.status,
       remainingDays: w.remainingDays,
       note: "Rolled up from this summary's children.",
     };
-  }
+
+    visiting.delete(id);
+    evaluated.add(id);
+  };
+
+  for (const id of work.keys()) evalDerived(id);
 
   for (const w of work.values()) {
     w.explanation.nonWorkingDaysInSpan =
@@ -1356,178 +1598,13 @@ function finish(
       }
     }
   }
-  // Free float — the delay available before ANY successor's early start moves
-  // (§4.3). Distinct from total float, and the more useful number day to day: a
-  // task with 10d total float but 0d free float cannot slip at all without
-  // shoving the next trade, even though the project finish would not move.
-  for (const w of work.values()) {
-    // Summaries are skipped here for the same reason they are skipped by the
-    // CPM passes: links to and from a summary are stripped from the graph, so
-    // every summary has zero successors and would take the open-end branch
-    // below — earning "float to the project finish".
-    //
-    // ⚠ This `continue` is not the fix, it only avoids computing a number that
-    // is about to be overwritten. **The rollup below is the fix**; delete that
-    // and the bug returns whether or not this line is here.
-    if (w.hasChildren) continue;
-
-    const succs = graph.successors.get(w.input.id) ?? [];
-    if (succs.length === 0) {
-      w.freeFloat = axis.between(w.cal, w.ef, projectFinish);
-      continue;
-    }
-    let min = Infinity;
-    /**
-     * ⛔⛔ **WHICH successor produced the minimum — §4.9 item 4's second half.**
-     *
-     * The clause is *"Total and free float, **and what would consume them**"*, and
-     * this loop already knows the answer: it compares this row against every
-     * successor and keeps the tightest slack. It used to keep only the NUMBER.
-     *
-     * ▶ So the argmin is kept beside the min. ⚠ It is taken HERE rather than
-     * recomputed by the panel, for the reason `drivingPath.ts` gives about the
-     * forward chain: a second traversal that disagreed with the engine would be
-     * worse than none. The panel must name the successor this arithmetic actually
-     * used, not one it derived a second time from the same inputs.
-     */
-    let tightest: { id: string; type: RelationshipType } | undefined;
-    let tied = 0;
-    for (const s of succs) {
-      const sw = work.get(s.id)!;
-      const cal = w.cal;
-      let slack: number;
-      if (!w.input.elapsed) {
-        /*
-         * ⛔ How far THIS row's finish (FS, FF) or start (SS, SF) can move, in its own working days,
-         * before the successor's EARLY date moves — the backward pass's own link rule
-         * (`latestByLink`) fed the early dates. ⚠⚠ Measured from the forward side it was
-         * `between(afterFinish(ef), sw.es)` on THIS row's calendar with the lag always in working
-         * days: FS+3ed over a weekend read -2 here, and a 7-day row before a Mon–Fri one read the
-         * weekend as free float it did not have. Identical to that form whenever the two rows share
-         * a calendar and the lag is in working days.
-         */
-        const latest = latestByLink(axis, cal, w.input, s, sw.cal, sw.es, sw.ef);
-        slack = "finish" in latest ? axis.between(cal, w.ef, latest.finish) : axis.between(cal, w.es, latest.start);
-      } else {
-        /*
-         * ⚠ An ELAPSED row's finish may be a Sunday, and `between` counts working days between
-         * two points, so it is measured at the successor's side as it always was — but on the
-         * successor's calendar arithmetic, with the link's elapsed flag, exactly as forwards.
-         */
-        const e = s.lagElapsed;
-        switch (s.type) {
-          case "FS":
-            slack = axis.between(cal, axis.afterFinish(sw.cal, w.ef, s.lagDays, e), sw.es);
-            break;
-          case "SS":
-            slack = axis.between(cal, axis.shift(sw.cal, w.es, s.lagDays, e), sw.es);
-            break;
-          case "FF":
-            slack = axis.between(cal, axis.shift(sw.cal, w.ef, s.lagDays, e), sw.ef);
-            break;
-          case "SF":
-            slack = axis.between(cal, axis.shift(sw.cal, w.es, s.lagDays, e), sw.ef);
-            break;
-        }
-      }
-      /*
-       * ⚠ STRICTLY less than, so the FIRST successor at the minimum wins and the
-       * answer cannot depend on graph order. ⚠⚠ A TIE IS NORMAL HERE rather than
-       * rare — every successor this row drives sits at the same slack — so the
-       * count is kept and the panel says "and N others" instead of presenting one
-       * arbitrary winner as though the choice meant something.
-       */
-      if (slack < min) {
-        min = slack;
-        tightest = { id: s.id, type: s.type };
-        tied = 0;
-      } else if (slack === min) {
-        tied += 1;
-      }
-    }
-    w.freeFloat = Number.isFinite(min) ? min : 0;
-    w.freeFloatBoundBy = tightest ? { ...tightest, andOthers: tied } : undefined;
-  }
-
-  /**
-   * A summary's free float is the LEAST of its children's — the phase can slip
-   * by as much as its tightest child before something downstream moves.
-   *
-   * This also restores the invariant the bug broke. A summary's total float is
-   * the least of its unfinished children's (`totalFloatOf`, §4.8), and every
-   * child's free float is at most its total, so the least FF over ALL children
-   * is at most the least TF over the unfinished ones. So rolled-up free float
-   * can never exceed rolled-up total float. ⚠ (This read `min(child ls) −
-   * min(child es)` until 2026-09-28, which stopped being a summary's float the
-   * moment a child had an actual start.)
-   */
-  const rollupFreeFloat = (w: Working): number => {
-    if (!w.hasChildren) return w.freeFloat;
-    // ⚠ The prebuilt `childrenOf` map, NOT a scan of `work` per node. The first
-    // version of this filtered all rows for each summary — O(n²), which measured
-    // 1.5s at 10k rows and 14.5s at 20k where the rest of the engine is linear.
-    // The scan is invisible at demo size and quadratic at real size.
-    const kids = childrenOf.get(w.input.id);
-    if (!kids || kids.length === 0) return w.freeFloat;
-    /*
-     * ⛔ THE SUMMARY TAKES ITS TIGHTEST CHILD'S ANSWER TOO, not just its number.
-     * A phase's free float IS a child's, so the successor that would consume it is
-     * that child's successor. Rolling up the number and leaving the attribution
-     * undefined would put "0d" on a summary with nothing beside it — a float
-     * figure whose cause the panel can see and will not say.
-     */
-    let best: Working | undefined;
-    // ⚠ Finished children are left out while any child has work left, exactly as
-    // `totalFloatOf` leaves them out of total float: a finished row has no float
-    // (it is `null` in the result, 2026-10-02), so it cannot be a phase's tightest.
-    const live = kids.some((k) => k.status !== "complete");
-    for (const k of kids) {
-      rollupFreeFloat(k);
-      if (live && k.status === "complete") continue;
-      if (!best || k.freeFloat < best.freeFloat) best = k;
-    }
-    w.freeFloat = best ? best.freeFloat : w.freeFloat;
-    w.freeFloatBoundBy = best?.freeFloatBoundBy;
-    return w.freeFloat;
-  };
-  for (const w of work.values()) if (!w.input.parentId) rollupFreeFloat(w);
-
-  /**
-   * Total float. §4.3's `late start − early start` on a task; on a summary, §4.8's
-   * *"float (the minimum across the subtree)"*.
-   *
-   * ⚠⚠ **A summary's float is its children's minimum, NOT `min(ls) − min(es)`.**
-   * The span arithmetic was right only while every child was unstarted: once one
-   * has an actual start, `min(es)` is history while `min(ls)` belongs to whatever
-   * is still to do, and the summary read slack none of its children had — in
-   * `inProgressFloat.test.ts`, a phase whose only unfinished child has 0d.
-   * ⚠ **Finished children are left out** while any child has work left. A done
-   * row's float is history (it is never critical, below), and letting its 0d in
-   * would flag a whole phase critical on the strength of work already finished.
-   */
-  const totalFloatOf = (w: Working): number => {
-    const kids = childrenOf.get(w.input.id);
-    if (!kids || kids.length === 0) {
-      w.totalFloat = axis.between(w.cal, w.rs ?? w.es, w.ls);
-      return w.totalFloat;
-    }
-    const floats = kids.map((k) => ({ k, tf: totalFloatOf(k) }));
-    const live = floats.filter((f) => f.k.status !== "complete");
-    w.totalFloat =
-      live.length > 0
-        ? Math.min(...live.map((f) => f.tf))
-        : axis.between(w.cal, w.es, w.ls);
-    return w.totalFloat;
-  };
-  for (const w of work.values()) if (!w.input.parentId) totalFloatOf(w);
-
-  void input;
 }
 
 function buildResults(
   work: Map<string, Working>,
   threshold: number,
   axis: TimeAxis,
+  hammockIds: ReadonlySet<string>,
 ): Map<string, TaskResult> {
   const out = new Map<string, TaskResult>();
   for (const [id, w] of work) {
@@ -1542,6 +1619,7 @@ function buildResults(
      * the same answer instead of each special-casing `status`.
      */
     const done = w.status === "complete";
+    const isHammock = !w.hasChildren && hammockIds.has(id);
     // ⚠ Computed in `finish()`, where a summary can see its subtree (§4.8).
     const totalFloat = done ? null : w.totalFloat;
     const freeFloat = done ? null : w.freeFloat;
@@ -1575,22 +1653,19 @@ function buildResults(
       lateFinish: axis.toDate(w.lf),
       totalFloat,
       freeFloat,
-      // A completed row is history — it cannot be on the path to the finish.
-      // ⚠ Decided on `done`, not on the null above: the two agree today, and a
-      // finished row must stay off the path even if its float ever reads a number.
-      critical: !done && w.totalFloat <= threshold,
+      // A completed row or a driven hammock row cannot be critical (§4.11).
+      critical: !done && !isHammock && w.totalFloat <= threshold,
       status: w.status,
       remainingDays: w.remainingDays,
       percentCompleteDuration: Math.round(w.percentComplete * 10) / 10,
       rollupBasis: w.rollupBasis,
-      // ⚠ Spread, so the key is ABSENT on a task — its duration is the authored one.
+      // ⚠ Spread, so the key is ABSENT on a normal task — its duration is the authored one.
       ...(w.spanDays !== undefined ? { spanDays: w.spanDays } : {}),
       // ⚠ Spread, so the key is ABSENT on any row whose work is not interrupted (§4.2).
       ...segmentsOf(w, axis),
       // ⚠ The AUTHORITATIVE role, and `model/duration.isMilestone` is the rule
-      // it applies. Its own docblock used to call this line the one to change
-      // and itself a harmless copy; there were six copies, and this is one.
-      role: w.hasChildren ? "summary" : isMilestone(w.input.durationDays) ? "milestone" : "task",
+      // it applies. Summary > hammock (§4.11) > milestone > task.
+      role: w.hasChildren ? "summary" : isHammock ? "hammock" : isMilestone(w.input.durationDays) ? "milestone" : "task",
       explanation: w.explanation,
     });
   }

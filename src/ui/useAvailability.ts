@@ -17,6 +17,7 @@ import type { Selection } from "../store/sheetStore";
 import type { Sheet } from "../model";
 import { selectedInDisplayOrder } from "../store/displayOrder";
 import { linkSelectionWhy, unlinkSelectionWhy } from "../model/linkChain";
+import { isHammockRow } from "../model/hammockCell";
 
 /**
  * Why Today cannot scroll on this schedule's timeline, or null — the same window and the same
@@ -67,8 +68,20 @@ export function useAvailability(): Availability {
   const baselines = useSheetStore((s) => s.sheet.baselines.length);
   const linkWhy = useSheetStore((s) => linkWhysFor(s.sheet, s.selection, s.view).link);
   const unlinkWhy = useSheetStore((s) => linkWhysFor(s.sheet, s.selection, s.view).unlink);
+  const setHammockWhy = useSheetStore((s) => {
+    if (!s.sheet.scheduleEnabled) return "This sheet has no schedule.";
+    if (!s.selection.rowId) return "Select a row first.";
+    if (s.sheet.rows.some((r) => r.parentId === s.selection.rowId)) return "A summary derives its dates from its children.";
+    return null;
+  });
+  const clearHammockWhy = useSheetStore((s) => {
+    if (!s.selection.rowId || !isHammockRow(s.sheet, String(s.selection.rowId))) {
+      return "Select a hammock row to convert it back to a task.";
+    }
+    return null;
+  });
   return {
-    state: { canUndo, canRedo, todayOff, nothingSelected, linkWhy, unlinkWhy },
+    state: { canUndo, canRedo, todayOff, nothingSelected, linkWhy, unlinkWhy, setHammockWhy, clearHammockWhy },
     idle: { view: { search, filter, sort, groupBy, collapsed, criticalOnly, trace }, rows, baselines },
   };
 }

@@ -21,6 +21,7 @@ import { isDerivedColumn } from "./column";
 import type { SheetBackedReader } from "./sheetBacked";
 import { derivedCellText } from "./derived";
 import { formatPredecessorCell, readLinks } from "./predecessorCell";
+import { formatHammockRaw } from "./hammockCell";
 import { formatCell } from "./coerce";
 import type { Baseline } from "./baseline";
 import type { Column, Row } from "./index";
@@ -135,7 +136,9 @@ export function rowDetailFields(
     const authored =
       col.type === "predecessors" && rowIds
         ? formatPredecessorCell(readLinks(row.cells[col.id]), rowIds)
-        : formatCell(row.cells[col.id] ?? null, col);
+        : col.system === "hammock" && rowIds
+          ? formatHammockRaw(row.cells[col.id], rowIds)
+          : formatCell(row.cells[col.id] ?? null, col);
     // ⚠ FIRST. A sheet-backed column is neither authored nor derivable, so both
     // of the fallbacks below are wrong for it: `engine` cannot know the value
     // and `row.cells` does not hold it.

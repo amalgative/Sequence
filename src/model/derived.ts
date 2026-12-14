@@ -18,14 +18,14 @@ import type { TaskResult } from "../engine/schedule/types";
 import { formatStoredDuration, type DurationDisplay } from "./displayFormat";
 
 /**
- * §4.8's summary Duration — *"working days between, on the summary's
- * calendar"* — or `null` when this is not a summary's Duration cell.
+ * §4.8's summary Duration and §4.11's hammock Duration — *"working days between,
+ * on the row's calendar"* — or `null` when this row's Duration cell is authored.
  *
  * ⚠⚠ **Duration is an AUTHORED column on a task and a DERIVED one on a
- * summary**, so it cannot join `isDerivedColumn`'s list: that is keyed on the
+ * summary or hammock**, so it cannot join `isDerivedColumn`'s list: that is keyed on the
  * column alone and would make every task's duration read-only. The row decides,
  * and `result.spanDays` is present exactly when the engine says the row is a
- * summary. Found 2026-09-28: every phase of an imported programme showed the
+ * summary or hammock. Found 2026-09-28: every phase of an imported programme showed the
  * `1d` its import had left in the cell.
  */
 export function summaryDurationText(

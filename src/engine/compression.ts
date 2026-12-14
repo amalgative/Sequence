@@ -120,9 +120,8 @@ export function compressionCandidates(
     // ⚠ `totalFloat === null` IS `complete` (a finished row has no float,
     // 2026-10-02); tested separately only so the type narrows to a number.
     if (task.role === "summary" || task.status === "complete" || task.totalFloat === null) continue;
-    // ⚠ A milestone has no duration to shorten. It can be critical and it is
-    // never a candidate — proposing one would be proposing nothing.
-    if (task.role === "milestone") continue;
+    // ⚠ A milestone or hammock has no authored duration to shorten.
+    if (task.role === "milestone" || task.role === "hammock") continue;
 
     const cost = costs.get(rowId);
     const priced = cost?.priced ? cost.total : null;

@@ -34,10 +34,9 @@ import { fileURLToPath } from "node:url";
  * point on the pass's axis.
  */
 const ALLOWED = [
-  // The empty-programme early return, before any axis exists. Both fields are
-  // DAYS by definition and the input is a date, so the conversion is direct.
-  "toDayIndex(input.projectStart)",
-  "toDayIndex(input.projectStart)",
+  // The empty-programme / cycle early return (`emptyCycleResult`), before any axis
+  // exists. Both fields are DAYS by definition and the input is a date.
+  "toDayIndex(projectStart)",
   // `windowFor` sizes the CALENDAR, which is indexed in whole days whatever the
   // pass is counting in. These are not moments in the schedule.
   "toDayIndex(d)",

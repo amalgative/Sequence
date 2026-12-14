@@ -19,6 +19,8 @@ import { useNoticeStore } from "../../state/noticeStore";
 import { planMarkComplete, planMarkNotStarted } from "../../engine/progressMark";
 import { useSettingsStore } from "../../state/settingsStore";
 import { planSplitAt, planSplitDays, planUnsplit, type SplitPlan } from "../../engine/splitEdit";
+import { planClearHammock, planSetHammock, type HammockPlan } from "../../engine/hammockEdit";
+import { HAMMOCK_ENDS } from "../../model/hammockCell";
 import { planLinkChain, planUnlinkAmong } from "../../model/linkChain";
 import { selectedInDisplayOrder } from "../../store/displayOrder";
 
@@ -823,6 +825,72 @@ register({
     if (!id) return { error: "Select a task first." };
     const s = store();
     return applySplitPlan(planSplitDays(s.sheet, s.derived, String(id), index, days, splitRowName(String(id))), String(id));
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Hammock / level-of-effort rows — spec.md §4.11.
+// ---------------------------------------------------------------------------
+
+function applyHammockPlan(plan: HammockPlan, rowId: string) {
+  if ("error" in plan) return plan;
+  const before = store().sheet;
+  store().setCell(plan.rowId as RowId, plan.columnId as ColumnId, plan.value as never);
+  if (store().sheet === before) {
+    return { error: "Nothing was changed — that row is locked. Unlock it (Edit ▸ Unlock row) to update its hammock." };
+  }
+  const task = store().derived?.tasks.get(rowId);
+  if (plan.hammock === null) {
+    return { row: rowId, cleared: true, said: plan.text };
+  }
+  return {
+    row: rowId,
+    hammock: plan.hammock,
+    said: plan.text,
+    ...(task ? { start: task.start, finish: task.finish, ...(task.spanDays !== undefined ? { spanDays: task.spanDays } : {}) } : {}),
+  };
+}
+
+register({
+  name: "row.setHammock",
+  title: "Set hammock endpoints…",
+  summary: "Bind a hammock / level-of-effort row so its span tracks two other rows",
+  description:
+    "Bind a hammock row (`row`, defaulting to the selected row) so its start tracks `startRow` (`startEnd`: start or finish, default start) and its finish tracks `finishRow` (`finishEnd`: start or finish, default finish). Its duration becomes derived and calendar-aware, and it cannot drive other rows or form a cycle. One undo step.",
+  kind: "mutate",
+  params: z.object({
+    row: z.string().min(1).optional().describe("The row id to make a hammock; defaults to the selected row"),
+    startRow: z.string().min(1).describe("The row id anchoring the hammock's start"),
+    startEnd: z.enum(HAMMOCK_ENDS).default("start").describe("Whether to anchor to startRow's start or finish"),
+    finishRow: z.string().min(1).describe("The row id anchoring the hammock's finish"),
+    finishEnd: z.enum(HAMMOCK_ENDS).default("finish").describe("Whether to anchor to finishRow's start or finish"),
+  }),
+  handler: ({ row, startRow, startEnd, finishRow, finishEnd }) => {
+    const id = row ?? (store().selection.rowId as string | null);
+    if (!id) return { error: "Select a row first." };
+    const s = store();
+    return applyHammockPlan(
+      planSetHammock(s.sheet, String(id), startRow, startEnd, finishRow, finishEnd, splitRowName(String(id))),
+      String(id),
+    );
+  },
+});
+
+register({
+  name: "row.clearHammock",
+  title: "Clear hammock",
+  summary: "Unbind a hammock row and convert it back into an ordinary task",
+  description:
+    "Remove a row's hammock endpoint binding so it returns to being an ordinary task with an authored duration. One undo step. `row` defaults to the selected row.",
+  kind: "mutate",
+  params: z.object({
+    row: z.string().min(1).optional().describe("The hammock row id; defaults to the selected row"),
+  }),
+  handler: ({ row }) => {
+    const id = row ?? (store().selection.rowId as string | null);
+    if (!id) return { error: "Select a hammock row first." };
+    const s = store();
+    return applyHammockPlan(planClearHammock(s.sheet, String(id), splitRowName(String(id))), String(id));
   },
 });
 

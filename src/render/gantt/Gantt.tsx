@@ -1040,6 +1040,44 @@ export function Gantt({
         c.lineTo(x + width, top + 10);
         c.closePath();
         c.fill();
+      } else if (r.role === "hammock") {
+        // §4.11: slender level-of-effort span bar with diamond anchor caps at both endpoints.
+        // Broken hammocks outline solidly in danger colour (dash is reserved for hidden logic).
+        const fill = fmt.barFill ?? p.accent;
+        const flat = flattenFill(fill);
+        insideLabel = contrastColor(flat);
+        const broken = Boolean(r.explanation.hammock?.broken);
+        const barH = Math.max(6, Math.round(geom.height * 0.45));
+        const barTop = Math.round(y + (hOf(i) - barH) / 2);
+        const barW = Math.max(2, Math.round(width));
+        const edgeColor = broken ? p.danger : (fmt.barStroke ?? flat);
+
+        c.fillStyle = flat;
+        c.globalAlpha = 0.25 * rowAlpha;
+        c.fillRect(x, barTop, barW, barH);
+        const pct = Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
+        if (pct > 0) {
+          c.globalAlpha = 0.5 * rowAlpha;
+          c.fillRect(x, barTop, barW * pct, barH);
+        }
+        c.globalAlpha = rowAlpha;
+        c.strokeStyle = edgeColor;
+        c.lineWidth = broken ? 2 : 1.5;
+        c.strokeRect(Math.round(x) + 0.5, barTop + 0.5, Math.max(1, barW - 1), Math.max(1, barH - 1));
+
+        const cy = barTop + barH / 2;
+        const d = Math.max(3, Math.round(barH * 0.55));
+        c.fillStyle = edgeColor;
+        for (const cx of [x, x + barW]) {
+          c.beginPath();
+          c.moveTo(cx, cy - d);
+          c.lineTo(cx + d, cy);
+          c.lineTo(cx, cy + d);
+          c.lineTo(cx - d, cy);
+          c.closePath();
+          c.fill();
+        }
+        c.lineWidth = 1;
       } else {
         // §6.2 — "including the data-driven bar height of §3.5". `barHeight` had
         // been declared in `RowFormatSchema` and read by nobody.

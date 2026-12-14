@@ -13,6 +13,7 @@ import {
   RowDetailStubs,
   RowEarnedValue,
   RowFormatProvenance,
+  RowHammock,
   RowSplits,
 } from "./RowDetailPanel";
 
@@ -165,7 +166,9 @@ export function WhyPanel() {
         {r.start} → {r.finish}
       </div>
       <Item label="Driven by">
-        {e.drivingPredecessor ? (
+        {e.hammock ? (
+          "Hammock row — driven by its endpoints, never driving or critical."
+        ) : e.drivingPredecessor ? (
           <RowLink id={e.drivingPredecessor.id}>
             {`Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)})`}
           </RowLink>
@@ -173,6 +176,46 @@ export function WhyPanel() {
           "Nothing — this row starts as early as the project allows."
         )}
       </Item>
+      {e.hammock && (
+        <>
+          <Item label="Hammock start">
+            {e.hammock.start.missing ? (
+              <span style={{ color: "var(--danger)" }}>
+                Missing row (deleted) — {e.hammock.start.end}
+              </span>
+            ) : (
+              <RowLink id={e.hammock.start.id}>
+                {`Row ${rowNumber(e.hammock.start.id)} — ${name(e.hammock.start.id)} (${e.hammock.start.end})`}
+              </RowLink>
+            )}
+          </Item>
+          <Item label="Hammock finish">
+            {e.hammock.finish.missing ? (
+              <span style={{ color: "var(--danger)" }}>
+                Missing row (deleted) — {e.hammock.finish.end}
+              </span>
+            ) : (
+              <RowLink id={e.hammock.finish.id}>
+                {`Row ${rowNumber(e.hammock.finish.id)} — ${name(e.hammock.finish.id)} (${e.hammock.finish.end})`}
+              </RowLink>
+            )}
+          </Item>
+          {e.hammock.broken && (
+            <Item label="⚠ Broken hammock">
+              <span style={{ color: "var(--danger)" }}>
+                An endpoint row was deleted — keeping its last span rather than collapsing to zero.
+              </span>
+            </Item>
+          )}
+          {e.hammock.inverted && (
+            <Item label="⚠ Inverted endpoints">
+              <span style={{ color: "var(--danger)" }}>
+                Finish endpoint falls earlier than start endpoint — clamped to the start date.
+              </span>
+            </Item>
+          )}
+        </>
+      )}
       {e.otherPredecessors.length > 0 && (
         <Item label="Other predecessors">
           {e.otherPredecessors.map((p) => `Row ${rowNumber(p.id)} (${p.slackDays}d slack)`).join(", ")}
@@ -285,6 +328,9 @@ export function WhyPanel() {
 
       {/* §4.2's split task — the row's pauses, each to lengthen, shorten or remove. */}
       <RowSplits />
+
+      {/* §4.11's hammock / level-of-effort endpoints. */}
+      <RowHammock />
 
       {/* §3.8's other half. §4.9 above answers "why is this DATE"; this answers
           "why does this row LOOK like this", and the spec asks for both in the

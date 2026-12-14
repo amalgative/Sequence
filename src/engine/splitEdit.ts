@@ -64,6 +64,7 @@ function contextOf(sheet: Sheet, result: ScheduleResult | null, rowId: string, n
   const task = result?.tasks.get(rowId);
   if (!task) return { error: `${who} has no computed dates yet, so there is nothing to split.` };
   if (task.role === "milestone") return { error: `${who} is a milestone — a moment with no work to pause.` };
+  if (task.role === "hammock") return { error: `${who} is a hammock — its span comes from its endpoints, so it cannot be split.` };
   const read = readSplits(row.cells[col.id]);
   if ("error" in read) return { error: `${who}'s pauses could not be read (${read.error}). Clear the Splits cell first.` };
   const input = sheetToScheduleInput(sheet, calendarsFor(sheet)).tasks.find((t) => t.id === rowId)!;

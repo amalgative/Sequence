@@ -93,7 +93,7 @@ const BUILDABLE = [] as readonly string[];
 /** ⚠ The recorded DECISIONS, those blocked on a missing concept, and the two blocked on a FIXTURE. */
 const NOT_BUILDABLE = [
   "agent-ai-settings",
-  "hammock-tasks",
+  // `hammock-tasks` shipped in §4.11 and was stamped by `command-register.mjs`.
   "interchange-hosted-spreadsheet-import",
   "interface-layout-panel-visibility",
   "network-diagram",
@@ -107,8 +107,8 @@ const NOT_BUILDABLE = [
   "scheduling-quality-project-override",
   "sharing-external-comments",
 ] as const;
-/** The two whose blocker is a statement about prose and cannot be a predicate. */
-const ASSERTED = ["sharing-external-comments", "hammock-tasks"] as const;
+/** The one whose blocker is a statement about prose and cannot be a predicate. */
+const ASSERTED = ["sharing-external-comments"] as const;
 const CHECKED = NOT_BUILDABLE.filter((id) => !(ASSERTED as readonly string[]).includes(id));
 
 type ProbeRun = { status: number | null; out: string; html: string | null };
@@ -190,7 +190,7 @@ function checkoffRow(html: string, id: string): string {
   return rows[0];
 }
 
-test("the register generates cleanly and reports the two buckets as 0 buildable now and 9 not buildable", () => {
+test("the register generates cleanly and reports the two buckets as 0 buildable now and 8 not buildable", () => {
   const r = clean();
   assert.equal(r.status, 0, `the unmutated tool must succeed. output:\n${r.out}`);
   const html = r.html;
@@ -198,10 +198,10 @@ test("the register generates cleanly and reports the two buckets as 0 buildable 
 
   // ⚠ The rail tiles, by their LABEL — a bare "2" appears all over the page.
   assert.match(html, /<span class="n">0<\/span><span class="l">buildable now<\/span>/);
-  assert.match(html, /<span class="n">9<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">8<\/span><span class="l">not buildable<\/span>/);
   // ⛔ And the old single number is gone, not merely joined by two new ones.
   assert.ok(!html.includes("tracked open"), 'the page must no longer report one "tracked open" count');
-  assert.match(html, /0 buildable now, 9 not buildable, \d+ shipped/);
+  assert.match(html, /0 buildable now, 8 not buildable, \d+ shipped/);
 });
 
 test("each tracked row is in the bucket ruled for it, named row by row", () => {
@@ -236,7 +236,6 @@ test("each tracked row is in the bucket ruled for it, named row by row", () => {
  * page-wide pattern failure in `productCopy.test.ts`.
  */
 const PLAIN_WORDING: Record<string, RegExp> = {
-  "hammock-tasks": /Planned for later on 2026-08-31 rather than refused/,
   "network-diagram": /REFUSED 2026-08-31: what is not carried over is the diagram/,
   "sharing-external-comments": /Published links do not distinguish an external commenter from an internal one/,
   "agent-ai-settings": /Settings plans an Agent &#9656; AI group|Settings plans an Agent ▸ AI group/,
@@ -388,7 +387,7 @@ test("the committed COMMAND_REGISTER.html carries the two counts, not one open c
   // ⚠ 10 → 9: `interchange-xer-import` shipped 2026-09-17 and left the tracked
   // buckets for the shipped one. The count is asserted, not derived, on purpose —
   // a number that moves silently is how a page stops describing the product.
-  assert.match(html, /<span class="n">9<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">8<\/span><span class="l">not buildable<\/span>/);
   assert.ok(!html.includes("tracked open"));
 });
 

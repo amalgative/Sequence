@@ -276,6 +276,12 @@ const SCHEDULE_COLUMNS: SystemColumnSpec[] = [
    */
   { system: "splits", name: "Splits", type: "text", width: 130, hidden: true,
     description: 'Pauses in the work: "2d after 3d" stops for 2 days once 3 days are done. Set from the bar\'s right-click menu.' },
+  /**
+   * §4.11's hammock / level-of-effort rows. ⚠ HIDDEN, for `splits`'s reason: a blank column across
+   * every existing programme is noise; Row detail and the Gantt surface it directly.
+   */
+  { system: "hammock", name: "Hammock", type: "text", width: 150, hidden: true,
+    description: 'Span driven by two other rows, e.g. "2S..6F". Read-only duration, never driving.' },
 ];
 
 /**

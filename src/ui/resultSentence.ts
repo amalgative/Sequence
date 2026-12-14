@@ -938,6 +938,8 @@ const RULES: Record<string, Rule> = {
     kind: "message",
     text: r.cleared === true ? "Workspace setting cleared." : `Workspace setting saved${r.locked === true ? " and locked" : ""}.`,
   }),
+  "row.setHammock": (r) => ({ kind: "message", text: str(r.said) ?? "Hammock endpoints updated." }),
+  "row.clearHammock": (r) => ({ kind: "message", text: str(r.said) ?? "Hammock cleared — row converted back to a task." }),
 };
 
 /**

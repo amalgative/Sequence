@@ -120,6 +120,8 @@ export const MENU_SURFACE: Record<
   // WHICH baseline — picked from the sheet's own list (`BaselinePickerDialog`), never typed from memory.
   "view.compareBaseline": { dialog: "baseline" },
   "schedule.setPrimaryBaseline": { dialog: "baseline" },
+  // §4.11 — start and finish endpoints are picked from the sheet's rows in Row detail.
+  "row.setHammock": { panel: "detail" },
 };
 
 /** How the menu bar opens the surfaces it owns — its calendar editor, its baseline picker, a panel. */
@@ -518,6 +520,8 @@ export const MENUS: Menu[] = [
       { action: null },
       { action: "rows.link", label: "Link selected tasks" },
       { action: "rows.unlink", label: "Unlink selected tasks" },
+      { action: "row.setHammock", label: "Hammock endpoints…" },
+      { action: "row.clearHammock", label: "Clear hammock" },
       { action: null },
       /**
        * ⚠ §4.3's threshold, "configurable per project" — and until 2026-08-20
