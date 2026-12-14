@@ -320,6 +320,16 @@ const RULES: Record<string, Rule> = {
   "media.pdfPages": (r) => (num(r.pages) !== undefined ? { kind: "message", text: `That PDF has ${plural(num(r.pages) ?? 0, "page")}.` } : null),
   "view.setUnderlay": (r) => (str(r.underlay) ? { kind: "message", text: `${r.created ? "Placed" : "Changed"} the underlay${str(r.name) ? ` “${str(r.name)}”` : ""} behind the Gantt. Save a view to keep it with the file.${str(r.note) ? ` ${str(r.note)}` : ""}` } : null),
   "view.removeUnderlay": (r) => (str(r.removed) ? { kind: "message", text: `Removed the underlay${str(r.name) ? ` “${str(r.name)}”` : ""} from behind the Gantt.` } : null),
+  "view.setBoardWipLimit": (r) =>
+    str(r.column) && str(r.lane)
+      ? {
+          kind: "message",
+          text:
+            typeof r.limit === "number"
+              ? `Set the ${str(r.column)} “${str(r.lane)}” WIP limit to ${r.limit}.`
+              : `Cleared the ${str(r.column)} “${str(r.lane)}” WIP limit.`,
+        }
+      : null,
   "media.attach": (r) => (str(r.attached) ? { kind: "message", text: str(r.note) ?? `Attached the picture to “${str(r.row)}”.` } : null),
   "media.remove": (r) => (str(r.removed) ? { kind: "message", text: `Removed ${str(r.name) ? `“${str(r.name)}”` : "the picture"} from “${str(r.row)}”. Undo brings it back.` } : null),
   "media.list": (r) => {
@@ -711,6 +721,20 @@ const RULES: Record<string, Rule> = {
     kind: "message",
     text: `Renamed sheet to "${str(r.name) ?? ""}".`,
   }),
+  "project.duplicateSheet": (r) => ({
+    kind: "message",
+    text: `Duplicated sheet as "${str(r.name) ?? "Sheet"}".`,
+  }),
+  "project.reorderSheet": (r) => ({
+    kind: "message",
+    text: `Moved sheet "${str(r.name) ?? ""}" to position ${(num(r.index) ?? 0) + 1}.`,
+  }),
+  "project.setScheduleEnabled": (r) => ({
+    kind: "message",
+    text: r.scheduleEnabled === true
+      ? `Enabled scheduling on "${str(r.name) ?? "sheet"}".`
+      : `Disabled scheduling on "${str(r.name) ?? "sheet"}".`,
+  }),
   "project.deleteSheet": (r) => ({
     kind: "message",
     text: `Removed sheet "${str(r.deleted) ?? ""}".`,
@@ -963,6 +987,34 @@ const RULES: Record<string, Rule> = {
               : `Removed ${plural(num(r.removed) ?? 0, "exchange rate")} for ${str(r.currency)}.`,
         }
       : null,
+  "schedule.dataDateCadence": (r) => {
+    const status = str(r.status);
+    if (status === "unconfigured") {
+      return { kind: "message", text: "Data-date reporting cadence is set to manual." };
+    }
+    if (status === "noDataDate") {
+      return {
+        kind: "message",
+        text: `No data date set yet — next ${str(r.cadence)} reporting date is ${str(r.nextDate) ?? "today"}.`,
+      };
+    }
+    if (status === "overdue") {
+      return {
+        kind: "message",
+        text: `Data date is ${plural(num(r.overdueDays) ?? 0, "day")} overdue (${str(r.cadence)}; expected ${str(r.nextDate)}).`,
+      };
+    }
+    if (status === "dueToday") {
+      return {
+        kind: "message",
+        text: `Data date update is due today (${str(r.nextDate)}).`,
+      };
+    }
+    return {
+      kind: "message",
+      text: `Data date is on track — next ${str(r.cadence)} update due ${str(r.nextDate)}.`,
+    };
+  },
   "file.forgetRecent": (r) => ({
     kind: "message",
     text: `Removed from recent files${num(r.remaining) !== undefined ? ` — ${num(r.remaining)} left` : ""}.`,
@@ -1053,6 +1105,12 @@ const RULES: Record<string, Rule> = {
   "rules.scope": (r) => ({
     kind: "message",
     text: `"${str(r.rule) ?? ""}" now applies to ${r.scopedTo === "whole row" ? "the whole row" : plural(num(r.scopedTo) ?? 0, "column")}.`,
+  }),
+  "rules.setViews": (r) => ({
+    kind: "message",
+    text: Array.isArray(r.views)
+      ? `"${str(r.rule) ?? ""}" now applies only in ${(r.views as string[]).join(", ")}.`
+      : `"${str(r.rule) ?? ""}" now applies in all views.`,
   }),
   "rules.setCondition": (r) => ({
     kind: "message",

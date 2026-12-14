@@ -23,7 +23,7 @@ import { createColumn } from "./factory";
 const c = (...values: string[]): CellChoice[] => values.map((value) => ({ value }));
 
 test("which column types have a picker — and which do not", () => {
-  for (const type of ["dropdown", "symbol", "contact", "resourceAssignment"] as const) {
+  for (const type of ["dropdown", "symbol", "contact", "resourceAssignment", "predecessors"] as const) {
     assert.notEqual(choicesFor(createColumn("x", type)), null, `${type} should have a picker`);
   }
   for (const type of ["text", "number", "date", "duration", "checkbox"] as const) {
@@ -159,4 +159,45 @@ test("⚠⚠ a TYPED known name is written the way the list spells it — a new 
   assert.equal(resolveTyped("  Jo New ", people, false), "Jo New", "a new person is kept, trimmed");
   assert.equal(resolveTyped("ana lopez,  jo new, SAM REID", people, true), "Ana Lopez, jo new, Sam Reid");
   assert.equal(resolveTyped("Kit,,", people, true), "Kit", "empty names dropped");
+});
+
+test("predecessorChoices suggests local rows and cross-sheet Sheetname:row targets, filters by title, and appends cleanly", () => {
+  const nameCol = createColumn("Task", "text");
+  const predCol = createColumn("Predecessors", "predecessors");
+  const ctx = choiceContext({
+    pool: [],
+    grants: [],
+    collab: { displayName: "", identity: "" },
+    columns: [nameCol, predCol],
+    rows: [],
+    sheets: [
+      {
+        id: "sh_1",
+        name: "Phase 1",
+        columns: [nameCol, predCol],
+        rows: [
+          { id: "row_1", cells: { [nameCol.id]: "Clear site" } },
+          { id: "row_2", cells: { [nameCol.id]: "Excavate" } },
+        ],
+      },
+      {
+        id: "sh_2",
+        name: "M&E, Fitout",
+        columns: [nameCol, predCol],
+        rows: [{ id: "row_3", cells: { [nameCol.id]: "Switchgear install" } }],
+      },
+    ],
+    activeSheetId: "sh_1",
+    activeRowId: "row_2",
+  });
+  const p = choicesFor(predCol, ctx)!;
+  assert.equal(p.free, true);
+  assert.equal(p.many, true);
+  assert.deepEqual(p.choices.map((x) => [x.value, x.hint]), [
+    ["1", "Clear site"],
+    ["'M&E, Fitout':1", "Switchgear install"],
+  ]);
+  const byTitle = visibleChoices(p.choices, "1, Switchgear", "", p.many);
+  assert.deepEqual(byTitle.map((x) => x.value), ["'M&E, Fitout':1"]);
+  assert.equal(withChoice("1, Switchgear", "'M&E, Fitout':1", p.many), "1, 'M&E, Fitout':1");
 });

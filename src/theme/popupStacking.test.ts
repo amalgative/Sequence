@@ -254,10 +254,17 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "backdrop + menu, ROOT context, deliberately above .uisel-popup (10000) so no tie resolves by DOM order",
   },
   "render/grid/Grid.tsx": {
-    // ⚠ 2026-10-03: the same six, in a new FILE order — the data row moved out to `GridRow` (and
-    // its frozen-cell style to `stickyStyleFor`) above `Grid`, so its 2s now come first.
-    values: [2, 2, 2, 2, 3, 4],
-    why: "frozen panes and gutter, ordered INSIDE the grid's own stacking context — the root scale does not reach them",
+    // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.
+    values: [3, 4],
+    why: "grid drop indicator and frozen sticky panes, ordered INSIDE the grid's own stacking context — the root scale does not reach them",
+  },
+  "render/grid/GridRow.tsx": {
+    values: [2, 2],
+    why: "row WBS gutter and cell fill handle, extracted from `Grid.tsx` inside the grid's own stacking context",
+  },
+  "render/grid/GroupHeaderRow.tsx": {
+    values: [2, 2],
+    why: "group-header sticky gutter and shared `stickyStyleFor` helper, extracted from `Grid.tsx` inside the grid's own stacking context",
   },
   "render/gantt/UnderlayControl.tsx": {
     values: [20],
@@ -268,8 +275,12 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "the Find and replace dialog — NOT modal, fixed over the grid's corner in the ROOT context (the shell makes none): above the dock panes (auto) and the Gantt underlay popover (20), BELOW .menubar (50) so a menu opened beside it drops over it, and below .modal-backdrop (100) so a dialog opened while it is up covers it",
   },
   "ui/MenuBar.tsx": {
-    values: [50, 60],
-    why: "the bar matches .menubar (50) and its dropdown sits one above, inside the bar's own context",
+    values: [50],
+    why: "the bar's dropdown matches .menubar (50) inside the bar's own stacking context",
+  },
+  "ui/MenuItem.tsx": {
+    values: [60],
+    why: "nested submenu inside the menu bar's own stacking context, extracted from `MenuBar.tsx`",
   },
   "ui/CommandPalette.tsx": {
     values: [200],

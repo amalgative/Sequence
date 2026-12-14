@@ -32,6 +32,7 @@ import {
   isBarProperty,
   resolveFormat,
   rowPropertyResolver,
+  ruleAppliesToView,
   type FormatRule,
   type RowFormat,
   type ValueReader,
@@ -47,6 +48,7 @@ type Overrides = Readonly<Record<string, RowFormat | undefined>>;
 /** The rule list, compiled for bars. One per change of `rules` or of a condition column's type. */
 interface Compiled {
   rules: readonly FormatRule[];
+  activeViewId: string | null;
   /** Enabled rules that set a bar property, each cut to its bar properties — in list order. */
   barRules: FormatRule[];
   /** Every column a bar rule's condition reads — a row's memo key is its values here. */
@@ -84,17 +86,18 @@ function barOnly(format: RowFormat): RowFormat | null {
   return out;
 }
 
-function compile(rules: readonly FormatRule[], read: ValueReader): Compiled {
+function compile(rules: readonly FormatRule[], read: ValueReader, activeViewId: string | null = null): Compiled {
   const barRules: FormatRule[] = [];
   const columns: string[] = [];
   for (const rule of rules) {
     if (!rule.enabled) continue;
+    if (!ruleAppliesToView(rule, activeViewId)) continue;
     const format = barOnly(rule.format);
     if (!format) continue;
     barRules.push({ ...rule, format });
     for (const c of rule.condition.conditions) if (!columns.includes(c.columnId)) columns.push(c.columnId);
   }
-  return { rules, barRules, columns, types: columns.map((c) => read.typeOf?.(c)) };
+  return { rules, activeViewId, barRules, columns, types: columns.map((c) => read.typeOf?.(c)) };
 }
 
 /**
@@ -113,14 +116,20 @@ export class BarFormatMemo {
   resolved = 0;
   keyReads = 0;
 
-  frame(rules: readonly FormatRule[], overrides: Overrides, read: ValueReader): BarFormatFrame {
+  frame(
+    rules: readonly FormatRule[],
+    overrides: Overrides,
+    read: ValueReader,
+    activeViewId: string | null = null,
+  ): BarFormatFrame {
     let compiled = this.compiled;
     if (
       !compiled ||
       compiled.rules !== rules ||
+      compiled.activeViewId !== activeViewId ||
       compiled.columns.some((c, i) => read.typeOf?.(c) !== compiled!.types[i])
     ) {
-      compiled = this.compiled = compile(rules, read);
+      compiled = this.compiled = compile(rules, read, activeViewId);
       // ⚠ The rules key: a new compile, a new map. Never cleared in place — an older frame keeps its own.
       this.entries = new Map();
     }
@@ -141,7 +150,14 @@ export class BarFormatMemo {
           return hit.format;
         }
         this.resolved++;
-        const format = resolveFormat(c.barRules as FormatRule[], rowId, read, undefined, override && (barOnly(override) ?? undefined)).format;
+        const format = resolveFormat(
+          c.barRules as FormatRule[],
+          rowId,
+          read,
+          undefined,
+          override && (barOnly(override) ?? undefined),
+          c.activeViewId,
+        ).format;
         entries.set(rowId, { override, values, format, frame });
         return format;
       },
@@ -169,7 +185,7 @@ function property<P extends "barLabel" | "barHeight">(
   read: ValueReader,
   prop: P,
 ): (rowId: string) => RowFormat[P] | undefined {
-  const resolve = rowPropertyResolver(c.barRules, overrides, read, prop);
+  const resolve = rowPropertyResolver(c.barRules, overrides, read, prop, c.activeViewId);
   // No rule sets it: the answer is the row's override — a Map lookup, or a constant when none does.
   if (!c.barRules.some((r) => r.format[prop] !== undefined)) return resolve;
   const kept = new Map<string, RowFormat[P] | undefined>();

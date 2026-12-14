@@ -432,6 +432,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       rowHeight: clampRowHeight(grid.rowHeight),
       splitRatio: null,
       underlays: [],
+      boardWipLimits: {},
+      activeViewId: null as string | null,
       lookAhead: { offsetWeeks: 0, showing: null } as LookAheadViewState,
     };
   }
@@ -597,6 +599,25 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     setTrace: (trace) => set((s) => ({ view: { ...s.view, trace } })),
     setTimescale: (timescale) => set((s) => ({ view: { ...s.view, timescale } })),
     setUnderlays: (underlays) => set((s) => ({ view: { ...s.view, underlays } })),
+    setBoardWipLimit: (columnId, laneKey, limit) =>
+      set((s) => {
+        const prevCol = s.view.boardWipLimits[columnId] ?? {};
+        const nextLimits = { ...s.view.boardWipLimits };
+        if (limit === null || !Number.isFinite(limit) || limit <= 0) {
+          if (!(laneKey in prevCol)) return s;
+          const nextCol = { ...prevCol };
+          delete nextCol[laneKey];
+          if (Object.keys(nextCol).length === 0) {
+            delete nextLimits[columnId];
+          } else {
+            nextLimits[columnId] = nextCol;
+          }
+        } else {
+          const rounded = Math.max(1, Math.round(limit));
+          nextLimits[columnId] = { ...prevCol, [laneKey]: rounded };
+        }
+        return { view: { ...s.view, boardWipLimits: nextLimits } };
+      }),
 
     setRowHeight: (px) =>
       set((s) => ({ view: { ...s.view, rowHeight: clampRowHeight(px) } })),
@@ -1908,6 +1929,73 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const nextSheets = sheets.map((s) => (s.id === sheetId ? { ...s, name: trimmed } : s));
       const nextActive = sheet.id === sheetId ? { ...sheet, name: trimmed } : sheet;
       set({ sheet: nextActive, sheets: nextSheets, dirty: true });
+      return true;
+    },
+
+    duplicateSheet: (sheetId, name) => {
+      const { sheet, sheets } = get();
+      const synced = syncProjectSheets(sheets, sheet);
+      const idx = synced.findIndex((s) => s.id === sheetId);
+      if (idx === -1) return null;
+      const src = synced[idx]!;
+      const clone = structuredClone(src);
+      const id = newId("sheet");
+      const created: Sheet = {
+        ...clone,
+        id,
+        name: name?.trim() || `${src.name} (copy)`,
+        views: clone.views.map((v) => ({ ...v, sheetId: id })),
+      };
+      const nextSheets = [...synced.slice(0, idx + 1), created, ...synced.slice(idx + 1)];
+      replacingDocument(created);
+      set({
+        sheet: created,
+        sheets: nextSheets,
+        documentOpen: true,
+        ...gated(created, null, nextSheets),
+        formulas: recomputeFormulas(created),
+        past: [],
+        future: [],
+        dirty: true,
+      });
+      return id;
+    },
+
+    reorderSheet: (sheetId, toIndex) => {
+      const { sheet, sheets } = get();
+      const synced = syncProjectSheets(sheets, sheet);
+      const from = synced.findIndex((s) => s.id === sheetId);
+      if (from === -1) return false;
+      const clamped = Math.max(0, Math.min(synced.length - 1, Math.round(toIndex)));
+      if (from === clamped) return true;
+      const nextSheets = [...synced];
+      const [moved] = nextSheets.splice(from, 1);
+      nextSheets.splice(clamped, 0, moved!);
+      const nextActive = nextSheets.find((s) => s.id === sheet.id) ?? sheet;
+      set({ sheet: nextActive, sheets: nextSheets, dirty: true });
+      return true;
+    },
+
+    setSheetScheduleEnabled: (sheetId, enabled) => {
+      const { sheet, sheets } = get();
+      const synced = syncProjectSheets(sheets, sheet);
+      if (!synced.some((s) => s.id === sheetId)) return false;
+      const nextSheets = synced.map((s) => (s.id === sheetId ? { ...s, scheduleEnabled: enabled } : s));
+      if (sheet.id === sheetId) {
+        const nextActive = nextSheets.find((s) => s.id === sheetId)!;
+        set({
+          sheet: nextActive,
+          sheets: nextSheets,
+          ...gated(nextActive, get().derived, nextSheets),
+          dirty: true,
+        });
+      } else {
+        set({
+          sheets: nextSheets,
+          ...gated(sheet, get().derived, nextSheets),
+          dirty: true,
+        });
+      }
       return true;
     },
 

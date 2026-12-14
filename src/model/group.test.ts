@@ -611,7 +611,7 @@ test("⛔⛔ NO RENDERER PRINTS A COMPOSITE KEY — the Gantt drew a raw separat
     strip(readFileSync(new URL(p, import.meta.url), "utf8"));
 
   for (const [file, src] of [
-    ["Grid.tsx", read("../render/grid/Grid.tsx")],
+    ["GroupHeaderRow.tsx", read("../render/grid/GroupHeaderRow.tsx")],
     ["Gantt.tsx", read("../render/gantt/Gantt.tsx")],
   ] as const) {
     assert.ok(
@@ -620,6 +620,7 @@ test("⛔⛔ NO RENDERER PRINTS A COMPOSITE KEY — the Gantt drew a raw separat
     );
     assert.match(src, /header\.label/, `${file} draws the level's own label`);
   }
+  assert.ok(!/groupLabel\s*\(/.test(read("../render/grid/Grid.tsx")), "Grid.tsx must not re-derive a label from a key");
 
   // And the data half: a label is one level's text, never a path.
   const { sheet, trade, status } = twoLevelFixture();

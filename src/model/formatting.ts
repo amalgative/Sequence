@@ -86,6 +86,11 @@ export const FormatRuleSchema = z
      * Bar properties always apply to the row: a bar has no column.
      */
     columnIds: z.array(z.string()).default([]),
+    /**
+     * §3.5 — view scoping. Empty means every view; non-empty restricts this rule
+     * to the listed saved view ids when one of them is active.
+     */
+    viewIds: z.array(z.string()).default([]),
     condition: FilterSchema.default({ combinator: "and", conditions: [] }),
     format: RowFormatSchema.default({}),
   })
@@ -245,6 +250,15 @@ export function isBarProperty(prop: keyof RowFormat): boolean {
   return prop.startsWith("bar");
 }
 
+/** §3.5 — empty `viewIds` applies in every view; otherwise only when `activeViewId` matches. */
+export function ruleAppliesToView(
+  rule: Pick<FormatRule, "viewIds">,
+  activeViewId?: string | null,
+): boolean {
+  if (!rule.viewIds || rule.viewIds.length === 0) return true;
+  return activeViewId != null && rule.viewIds.includes(activeViewId);
+}
+
 /** §3.5 — "scoped to the whole row or named columns". Empty means every column. */
 function isInScope(rule: FormatRule, columnId: string): boolean {
   return rule.columnIds.length === 0 || rule.columnIds.includes(columnId);
@@ -257,6 +271,8 @@ export function resolveFormat(
   columnId?: string,
   /** This row's manual override, if it has one. Beats every rule, per property. */
   override?: RowFormat,
+  /** Active saved view id, if any; rules scoped to other views are skipped. */
+  activeViewId?: string | null,
 ): ResolvedFormat {
   const format: RowFormat = {};
   const sourceByProperty: Partial<Record<keyof RowFormat, string>> = {};
@@ -278,6 +294,7 @@ export function resolveFormat(
 
   for (const rule of rules) {
     if (!rule.enabled) continue;
+    if (!ruleAppliesToView(rule, activeViewId)) continue;
     if (!ruleMatches(rule, rowId, read)) continue;
 
     const scopedOut =
@@ -322,8 +339,11 @@ export function rowPropertyResolver<P extends keyof RowFormat>(
   overrides: Readonly<Record<string, RowFormat | undefined>>,
   read: ValueReader,
   prop: P,
+  activeViewId?: string | null,
 ): (rowId: string) => RowFormat[P] | undefined {
-  const setting = rules.filter((rule) => rule.enabled && rule.format[prop] !== undefined);
+  const setting = rules.filter(
+    (rule) => rule.enabled && ruleAppliesToView(rule, activeViewId) && rule.format[prop] !== undefined,
+  );
   // ⚠ The overrides that set `prop`, by row — an override setting only other properties leaves
   // the rules to decide, exactly as `resolveFormat`'s per-property merge does.
   const own = new Map<string, NonNullable<RowFormat[P]>>();
@@ -481,9 +501,10 @@ export function shadowedProperties(
   /** The sheet's columns. Required: without them no cell property can be judged. */
   columnIds: string[],
   overrides: Record<string, RowFormat> = {},
+  activeViewId?: string | null,
 ): Map<string, Set<keyof RowFormat>> {
   const out = new Map<string, Set<keyof RowFormat>>();
-  for (const [ruleId, props] of shadowSources(rules, rowIds, read, columnIds, overrides)) {
+  for (const [ruleId, props] of shadowSources(rules, rowIds, read, columnIds, overrides, activeViewId)) {
     out.set(ruleId, new Set(props.keys()));
   }
   return out;
@@ -512,9 +533,10 @@ export function shadowSources(
   read: ValueReader,
   columnIds: string[],
   overrides: Record<string, RowFormat> = {},
+  activeViewId?: string | null,
 ): Map<string, Map<keyof RowFormat, string>> {
   const out = new Map<string, Map<keyof RowFormat, string>>();
-  const enabled = rules.filter((r) => r.enabled);
+  const enabled = rules.filter((r) => r.enabled && ruleAppliesToView(r, activeViewId));
   if (enabled.length === 0) return out;
 
   // ⚠ A column affects resolution ONLY through which rules are in scope for it,
@@ -582,12 +604,12 @@ export function shadowSources(
 
     // The row context settles the BAR properties, and only those: a cell
     // property resolved here would ignore every rule's column scope.
-    observe(resolveFormat(rules, rowId, read, undefined, overrides[rowId]).sourceByProperty, rowId, undefined);
+    observe(resolveFormat(rules, rowId, read, undefined, overrides[rowId], activeViewId).sourceByProperty, rowId, undefined);
 
     // One cell context per distinct scope settles the cell properties.
     // `resolveFormat` never emits a bar property here, so nothing double-counts.
     for (const columnId of representatives) {
-      observe(resolveFormat(rules, rowId, read, columnId, overrides[rowId]).sourceByProperty, rowId, columnId);
+      observe(resolveFormat(rules, rowId, read, columnId, overrides[rowId], activeViewId).sourceByProperty, rowId, columnId);
     }
   }
 
@@ -658,11 +680,12 @@ export function rowProvenance(
   read: ValueReader,
   columnIds: string[],
   override?: RowFormat,
+  activeViewId?: string | null,
 ): PropertyProvenance[] {
   const out: PropertyProvenance[] = [];
 
   // The bar belongs to the row: one context, one answer.
-  const row = resolveFormat(rules, rowId, read, undefined, override);
+  const row = resolveFormat(rules, rowId, read, undefined, override, activeViewId);
   for (const prop of FORMAT_PROPERTIES) {
     const source = row.sourceByProperty[prop];
     if (source === undefined || !isBarProperty(prop)) continue;
@@ -674,7 +697,7 @@ export function rowProvenance(
   // anywhere, so every column agrees — collapses to one line per property.
   const groups = new Map<string, { prop: keyof RowFormat; value: unknown; source: string; columns: string[] }>();
   for (const columnId of columnIds) {
-    const cell = resolveFormat(rules, rowId, read, columnId, override);
+    const cell = resolveFormat(rules, rowId, read, columnId, override, activeViewId);
     for (const prop of FORMAT_PROPERTIES) {
       const source = cell.sourceByProperty[prop];
       if (source === undefined) continue;

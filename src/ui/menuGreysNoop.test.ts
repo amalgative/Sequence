@@ -83,6 +83,7 @@ test("Schedule ▸ Baselines: both pickers greyed with 'Take a baseline first' u
 });
 
 const bar = readFileSync(fileURLToPath(new URL("./MenuBar.tsx", import.meta.url)), "utf8");
+const menuItem = readFileSync(fileURLToPath(new URL("./MenuItem.tsx", import.meta.url)), "utf8");
 
 test("the bar CONSULTS the rule: `enabled` greys an idle item, and the reason is the greyed item's hover", () => {
   const enabled = bar.slice(bar.indexOf("const enabled = (item: Item): boolean => {"), bar.indexOf("Keyboard navigation"));
@@ -94,7 +95,7 @@ test("the bar CONSULTS the rule: `enabled` greys an idle item, and the reason is
     /const idleWhy = \(item: Item\): string \| null => greyedWhy\(item\.action, item\.params, availability\);/,
     "idleWhy does not ask the shared reason with the item's own params (the collapse level)",
   );
-  assert.match(bar, /const description =\s*\(!live && !hasChildren \? why\(item\) : null\) \?\?/, "a greyed item's hover is not its reason");
+  assert.match(menuItem, /const description =\s*\(!live && !hasChildren \? why\(item\) : null\) \?\?/, "a greyed item's hover is not its reason");
   assert.equal((bar.match(/why=\{idleWhy\}/g) ?? []).length, 1, "the top-level rows are not given the reason");
-  assert.equal((bar.match(/why=\{why\}/g) ?? []).length, 1, "submenu rows are not given the reason");
+  assert.equal((menuItem.match(/why=\{why\}/g) ?? []).length, 1, "submenu rows are not given the reason");
 });

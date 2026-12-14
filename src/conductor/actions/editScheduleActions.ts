@@ -1,4 +1,4 @@
-import { NO_ARGS, register, selectedRowRange, store } from "./context";
+import { localToday, NO_ARGS, register, selectedRowRange, store } from "./context";
 import { qualityCompleted } from "../automation";
 import { rowLabel } from "../../model/rowLabel";
 import { z } from "zod";
@@ -20,6 +20,7 @@ import { duplicateSentence } from "../../model/duplicateRows";
 import { qualityScore } from "../../engine/schedule/quality";
 import { qualityChecksFor } from "../../engine/schedule/qualityFor";
 import { proposeDataDate } from "../../engine/proposal";
+import { evaluateDataDateCadence } from "../../engine/dataDateCadence";
 import { useSettingsStore } from "../../state/settingsStore";
 
 // ---------------------------------------------------------------------------
@@ -1065,5 +1066,38 @@ register({
       milestoneRowId,
       baselineIds,
     });
+  },
+});
+
+register({
+  name: "schedule.dataDateCadence",
+  title: "Check data-date reporting cadence",
+  summary: "Check whether the schedule's data date is on track, due, or overdue for the reporting cadence",
+  description:
+    "Evaluate the active schedule's data date against the configured reporting cadence (manual, weekly, fortnightly, or monthly), returning the next expected reporting date, days overdue, and how many rows a rollover to that date would move.",
+  kind: "read",
+  params: z.object({
+    asOf: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .describe("Reference YYYY-MM-DD date; defaults to today"),
+  }),
+  handler: ({ asOf }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled." };
+    const cadence = useSettingsStore.getState().settings.progress.dataDateCadence;
+    const today = asOf ?? localToday();
+    const res = evaluateDataDateCadence(sheet.schedule.dataDate, cadence, today);
+    let affectedRows: number | null = null;
+    if (res.nextDate) {
+      const prop = proposeDataDate(sheet, res.nextDate);
+      if (!prop.blocked) affectedRows = prop.changes.length;
+    }
+    return {
+      ...res,
+      asOf: today,
+      affectedRows,
+    };
   },
 });

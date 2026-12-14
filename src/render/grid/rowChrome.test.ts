@@ -99,7 +99,7 @@ test("⚠⚠ guideAlignment — the pitch MATCHES the indent `Grid.tsx` actually
    * this pass for ever, which is this repository's most-repeated instrument
    * failure.
    */
-  const grid = readFileSync(join(import.meta.dirname, "Grid.tsx"), "utf8");
+  const grid = readFileSync(join(import.meta.dirname, "GridRow.tsx"), "utf8");
   const uses = [...grid.matchAll(/paddingLeft:\s*isName\s*\?\s*([A-Za-z_]+)\s*\+\s*depth\s*\*\s*([A-Za-z_]+)/g)];
   assert.equal(uses.length, 1, "the name cell's indent is not written where this guard can see it");
   assert.equal(uses[0][1], "NAME_PAD_PX", "the cell padding is a literal again — it must come from rowChrome.ts");

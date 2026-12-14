@@ -1,6 +1,7 @@
 import { hasTauri } from "../ipc/commands";
 import { useSheetStore } from "../store/sheetStore";
 import { describeCycle } from "../engine/schedule/graph";
+import { evaluateDataDateCadence } from "../engine/dataDateCadence";
 import { fileCapabilities } from "../platform/file";
 import { Tooltip } from "../common/Tooltip";
 import { useCollabStore } from "../state/collabStore";
@@ -137,6 +138,13 @@ export function StatusBar() {
    * not.
    */
   const show = useSettingsStore((s) => s.settings.statusBar);
+  const dataDateCadence = useSettingsStore((s) => s.settings.progress.dataDateCadence);
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const cadenceStatus =
+    sheet.scheduleEnabled && dataDateCadence !== "none"
+      ? evaluateDataDateCadence(sheet.schedule.dataDate, dataDateCadence, todayIso)
+      : null;
   const caps = fileCapabilities();
   const name = path ? path.split(/[/\\]/).pop() : "Unsaved schedule";
 
@@ -177,6 +185,18 @@ export function StatusBar() {
       </Tooltip>
       {show.rowCount && <span>{sheet.rows.length} rows</span>}
       {show.projectFinish && derived?.projectFinish && <span>finish {derived.projectFinish}</span>}
+      {cadenceStatus && (cadenceStatus.status === "overdue" || cadenceStatus.status === "dueToday") && (
+        <Tooltip
+          placement="top"
+          content={`Reporting cadence (${cadenceStatus.cadence}): next update expected ${cadenceStatus.nextDate ?? todayIso}`}
+        >
+          <span style={{ color: "var(--warning, #f5b301)", cursor: "help" }}>
+            {cadenceStatus.status === "overdue"
+              ? `data date ${cadenceStatus.overdueDays}d overdue`
+              : "data date due"}
+          </span>
+        </Tooltip>
+      )}
 
       {/*
         §4.3's manual calculation, said out loud.

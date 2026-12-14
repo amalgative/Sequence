@@ -214,6 +214,8 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             splitRatio: view.splitRatio,
             // §6.6 — the Gantt's underlays are a view property, so a saved view carries them.
             underlays: view.underlays,
+            // §6.3 — soft per-lane board WIP limits travel with the view.
+            boardWipLimits: view.boardWipLimits,
             // §6.8 — the COLUMN SELECTION is part of "a saved way of looking at
             // a sheet", and leaving it out was the gap ROADMAP 3.8 named. Stored
             // as the visible set: an empty array already means "every column",
@@ -222,6 +224,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
           }),
         ],
       }));
+      set((s) => ({ view: { ...s.view, activeViewId: id } }));
       return id;
     },
 
@@ -233,6 +236,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
       // put a data edit and a glance at the same sheet on the same stack.
       set((s) => ({
         view: {
+          activeViewId: v.id,
           search: v.search,
           sort: v.sort,
           flatten: v.flatten,
@@ -256,6 +260,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
           // saved value (§6.2's timeline-only extreme) and `||` would discard it.
           splitRatio: v.splitRatio ?? null,
           underlays: v.underlays ?? [],
+          boardWipLimits: v.boardWipLimits ?? {},
           // ⚠ Collapse is carried across, not restored from the view. Which
           // phases you have folded shut is where you are in the sheet, not what
           // the view says about it — and a view saved by someone else snapping
@@ -313,6 +318,9 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
         // would silently do nothing on the next open.
         defaultViewId: s2.defaultViewId === viewId ? null : s2.defaultViewId,
       }));
+      if (get().view.activeViewId === viewId) {
+        set((s) => ({ view: { ...s.view, activeViewId: null } }));
+      }
     },
 
     saveReport: (report) => {

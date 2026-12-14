@@ -217,6 +217,10 @@ export interface ViewState {
   splitRatio: number | null;
   /** §6.6 — pictures behind the Gantt's bars. A view property (`model/view.ts`). */
   underlays: Underlay[];
+  /** §6.3 — soft per-lane WIP limits for the board view, keyed by grouping column id then lane key. */
+  boardWipLimits: Record<string, Record<string, number>>;
+  /** Currently active saved view id, if a saved view is active (`null` otherwise; runtime view state). */
+  activeViewId: string | null;
   /**
    * §5.5's look-ahead, as the view is using it RIGHT NOW: how far the window has been stepped, and
    * whether the main Gantt or Calendar is showing it (2026-10-03).
@@ -450,6 +454,8 @@ export interface SheetState {
   setTimescale: (pair: TimescalePair | null) => void;
   /** §6.6 — replace the Gantt's underlays. View state, not a commit: a view property, like the tier pair. */
   setUnderlays: (underlays: Underlay[]) => void;
+  /** §6.3 — set or clear a soft WIP limit for a board lane (`null` or `<= 0` clears). View state, not a commit. */
+  setBoardWipLimit: (columnId: string, laneKey: string, limit: number | null) => void;
   /** §6.2 — bind a bar-label slot to a column, or `null` to switch it off. */
   setBarLabelSlot: (slot: BarLabelSlot, columnId: string | null) => void;
   /** §6.2 — row height for BOTH panels. Clamped so a row stays a row. */
@@ -1113,6 +1119,9 @@ export interface SheetState {
   addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
   switchSheet: (sheetId: SheetId) => boolean;
   renameSheet: (sheetId: SheetId, name: string) => boolean;
+  duplicateSheet: (sheetId: SheetId, name?: string) => SheetId | null;
+  reorderSheet: (sheetId: SheetId, toIndex: number) => boolean;
+  setSheetScheduleEnabled: (sheetId: SheetId, enabled: boolean) => boolean;
   deleteSheet: (sheetId: SheetId) => boolean;
   setProjectSetting: (path: string, value: unknown) => void;
   clearProjectSetting: (path: string) => void;

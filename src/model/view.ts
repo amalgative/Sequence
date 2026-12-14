@@ -346,6 +346,12 @@ export const ViewSchema = z
      * Gantt view setting here, and the reason `view.setUnderlay`'s description says so.
      */
     underlays: z.array(UnderlaySchema).default([]),
+    /**
+     * §6.3 — soft WIP limits per lane, keyed by grouping column id and lane key.
+     * Saved as part of the view state so a view captures board lane thresholds;
+     * missing or cleared entries mean no limit for that lane.
+     */
+    boardWipLimits: z.record(z.record(z.number().int().positive())).default({}),
   })
   .strict(),
   );

@@ -43,7 +43,7 @@ test("a clause from a person's own keybindings file still reads as words, whatev
 });
 
 test("the Help table prints the plain words, not the clause", () => {
-  const src = readFileSync(new URL("../ui/App.tsx", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../ui/ShortcutsTable.tsx", import.meta.url), "utf8");
   const table = src.slice(src.indexOf("function ShortcutsTable("), src.indexOf("function ShortcutsTable(") + 1500);
   assert.match(table, /describeWhen\(b\.when\)/, "ShortcutsTable prints b.when raw");
   assert.doesNotMatch(table, /\{b\.when\}/, "ShortcutsTable still prints b.when raw somewhere");

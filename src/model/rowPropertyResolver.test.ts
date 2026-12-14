@@ -29,6 +29,7 @@ const rule = (id: string, condition: FormatRule["condition"], format: RowFormat,
   name: id,
   enabled: true,
   columnIds: [],
+  viewIds: [],
   condition,
   format,
   ...extra,
@@ -145,7 +146,11 @@ test("ScheduleView builds the bar-height reader INSIDE the row model's memo, key
   assert.ok(start >= 0, "the row model's memo");
   const end = src.indexOf("}, [", start);
   const body = src.slice(start, end);
-  assert.match(body, /barFractionReader\(sheet, read\)/, "the reader is built from this render's sheet and reader");
+  assert.match(
+    body,
+    /barFractionReader\(sheet, read, view\.activeViewId\)/,
+    "the reader is built from this render's sheet, reader, and active view",
+  );
   const deps = src.slice(end + "}, [".length, src.indexOf("]", end)).split(",").map((s) => s.trim());
   assert.ok(deps.includes("sheet"), `the model memo's dependencies are [${deps.join(", ")}] — without the sheet a rule edit would not reach the row heights`);
 });

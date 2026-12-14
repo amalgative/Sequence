@@ -38,6 +38,7 @@ import type { Sheet } from "../../model/sheet";
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { findSystemColumn } from "../../model/column";
+import { encodeLink, formatSheetPrefix, parsePredecessorCell, readLinks } from "../../model/predecessorCell";
 import { describeSplit, readSplits } from "../../model/splitCell";
 import { readHammock, type HammockEnd } from "../../model/hammockCell";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -169,11 +170,94 @@ export function RowDetailFields() {
             * the grid remains the editing surface for everything §3.7 governs.
             */}
           {isAssignmentColumn(sheet, f.columnId) && <AssignFromPanel rowId={String(row.id)} />}
+          {sheet.columns.find((c) => c.id === f.columnId)?.type === "predecessors" && (
+            <AddPredecessorFromPanel rowId={String(row.id)} columnId={f.columnId} />
+          )}
         </div>
       ))}
       {/* §6.6 — here, directly under the fields, so it is on BOTH of App's detail branches
           (scheduled and not) without either having to remember it. */}
       <RowPictures rowId={String(row.id)} />
+    </div>
+  );
+}
+
+function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId: string }) {
+  const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
+  const setCell = useSheetStore((s) => s.setCell);
+  const [chosen, setChosen] = useState("");
+
+  const row = sheet.rows.find((r) => String(r.id) === rowId);
+  if (!row) return null;
+  const rowIds = sheet.rows.map((r) => String(r.id));
+  const otherSheets = sheets
+    .filter((s) => s.id !== sheet.id)
+    .map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => String(r.id)) }));
+
+  const rowTitle = (sh: Sheet, r: Sheet["rows"][number], idx: number) => {
+    const col = sh.columns[0];
+    const v = col ? r.cells[col.id] : undefined;
+    return typeof v === "string" && v.trim() ? `${idx + 1} — ${v.trim()}` : `${idx + 1}`;
+  };
+
+  const add = () => {
+    if (!chosen) return;
+    const parsed = parsePredecessorCell(chosen, rowIds, rowId, otherSheets, sheet.name);
+    if (parsed.links.length === 0) return;
+    const current = Array.isArray(row.cells[columnId]) ? (row.cells[columnId] as string[]).map(String) : [];
+    const existing = new Set(readLinks(current).map(encodeLink));
+    const additions = parsed.links.map(encodeLink).filter((encoded) => !existing.has(encoded));
+    if (additions.length > 0) {
+      setCell(row.id, columnId as never, [...current, ...additions]);
+    }
+    setChosen("");
+  };
+
+  return (
+    <div style={{ display: "flex", gap: 4, alignItems: "center", marginLeft: 6 }}>
+      <select
+        aria-label="Add predecessor"
+        value={chosen}
+        onChange={(e) => setChosen(e.target.value)}
+        style={{
+          fontSize: 11,
+          padding: "2px 4px",
+          background: "var(--bg-app)",
+          color: "var(--text)",
+          border: "1px solid var(--border)",
+          borderRadius: 3,
+          maxWidth: 150,
+        }}
+      >
+        <option value="">+ Link…</option>
+        <optgroup label="This sheet">
+          {sheet.rows.map((r, i) =>
+            String(r.id) === rowId ? null : (
+              <option key={r.id} value={String(i + 1)}>
+                {rowTitle(sheet, r, i)}
+              </option>
+            ),
+          )}
+        </optgroup>
+        {sheets
+          .filter((s) => s.id !== sheet.id)
+          .map((s) => {
+            const prefix = formatSheetPrefix(s.name);
+            return (
+              <optgroup key={s.id} label={s.name}>
+                {s.rows.map((r, i) => (
+                  <option key={r.id} value={`${prefix}:${i + 1}`}>
+                    {`${prefix}:${i + 1} — ${typeof r.cells[s.columns[0]?.id ?? ""] === "string" ? String(r.cells[s.columns[0]?.id ?? ""]).trim() || r.id : r.id}`}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+      </select>
+      <button type="button" className="tool" disabled={!chosen} onClick={add} style={{ fontSize: 11, padding: "2px 6px" }}>
+        Add
+      </button>
     </div>
   );
 }
@@ -716,6 +800,7 @@ export function RowFormatProvenance() {
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
   if (!selection.rowId) return null;
 
   const primaryBaseline = activeBaseline(sheet);
@@ -726,6 +811,7 @@ export function RowFormatProvenance() {
     read,
     sheet.columns.map((c) => c.id),
     sheet.barOverrides[selection.rowId],
+    activeViewId,
   );
 
   const ruleName = (id: string) =>

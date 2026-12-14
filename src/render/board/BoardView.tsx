@@ -24,11 +24,15 @@ export function BoardView() {
   const selection = useSheetStore((s) => s.selection);
   const select = useSheetStore((s) => s.select);
   const setCell = useSheetStore((s) => s.setCell);
+  const boardWipLimits = useSheetStore((s) => s.view.boardWipLimits);
+  const setBoardWipLimit = useSheetStore((s) => s.setBoardWipLimit);
 
   const groupable = sheet.columns.filter(canGroupBy);
   const [groupById, setGroupById] = useState<string>(() => groupable[0]?.id ?? "");
   const [swimlaneId, setSwimlaneId] = useState<string>("");
   const [dragging, setDragging] = useState<string | null>(null);
+  const [editingWipLane, setEditingWipLane] = useState<string | null>(null);
+  const [wipDraft, setWipDraft] = useState<string>("");
 
   const board = useMemo(() => {
     if (!groupById) return null;
@@ -47,8 +51,9 @@ export function BoardView() {
         .slice(0, 2)
         .map((c) => c.id),
       rowIds,
+      wipLimits: boardWipLimits[groupById],
     });
-  }, [sheet, derived, groupById, swimlaneId]);
+  }, [sheet, derived, groupById, swimlaneId, boardWipLimits]);
 
   if (groupable.length === 0) {
     return (
@@ -67,6 +72,19 @@ export function BoardView() {
     // — on a checkbox that is `true`/`false`, not the text on the heading.
     setCell(dragging as never, board.groupBy.id as never, valueForLane(laneKey, board.groupBy));
     setDragging(null);
+  };
+
+  const commitWipLimit = (laneKey: string) => {
+    const trimmed = wipDraft.trim();
+    if (trimmed === "") {
+      setBoardWipLimit(board.groupBy.id, laneKey, null);
+    } else {
+      const parsed = Number.parseInt(trimmed, 10);
+      if (Number.isFinite(parsed)) {
+        setBoardWipLimit(board.groupBy.id, laneKey, parsed > 0 ? parsed : null);
+      }
+    }
+    setEditingWipLane(null);
   };
 
   return (
@@ -130,7 +148,7 @@ export function BoardView() {
                     flex: "1 1 0",
                     minWidth: 150,
                     background: "var(--bg-panel)",
-                    border: "1px solid var(--border)",
+                    border: lane.wipExceeded ? "1px solid var(--warn, #d97706)" : "1px solid var(--border)",
                     borderRadius: 5,
                     padding: 7,
                   }}
@@ -139,13 +157,80 @@ export function BoardView() {
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 6,
                       fontSize: 11,
                       color: lane.key === UNCATEGORIZED ? "var(--text-dim)" : "var(--text)",
                       marginBottom: 6,
                     }}
                   >
                     <span>{lane.label}</span>
-                    <span style={{ color: "var(--text-dim)" }}>{lane.cards.length}</span>
+                    {editingWipLane === lane.key ? (
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label={`WIP limit for ${lane.label}`}
+                        autoFocus
+                        value={wipDraft}
+                        placeholder="max"
+                        onChange={(e) => setWipDraft(e.target.value)}
+                        onBlur={() => commitWipLimit(lane.key)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitWipLimit(lane.key);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingWipLane(null);
+                          }
+                        }}
+                        style={{
+                          width: 48,
+                          fontSize: 10,
+                          padding: "1px 4px",
+                          background: "var(--bg-app)",
+                          color: "var(--text)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 3,
+                        }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        title={
+                          lane.wipExceeded
+                            ? `WIP limit exceeded (${lane.cards.length} of ${lane.wipLimit}) — click to change`
+                            : lane.wipLimit !== null
+                              ? `WIP limit ${lane.wipLimit} — click to change`
+                              : "Click to set soft WIP limit"
+                        }
+                        aria-label={`Set WIP limit for ${lane.label}`}
+                        onClick={() => {
+                          setWipDraft(lane.wipLimit !== null ? String(lane.wipLimit) : "");
+                          setEditingWipLane(lane.key);
+                        }}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          fontSize: 11,
+                          fontVariantNumeric: "tabular-nums",
+                          cursor: "pointer",
+                          color: lane.wipExceeded ? "var(--warn, #d97706)" : "var(--text-dim)",
+                          fontWeight: lane.wipExceeded ? 600 : 400,
+                        }}
+                      >
+                        {lane.wipExceeded && (
+                          <span aria-label="WIP limit exceeded" style={{ fontSize: 10 }}>
+                            WIP
+                          </span>
+                        )}
+                        <span>{lane.wipLimit !== null ? `${lane.cards.length}/${lane.wipLimit}` : lane.cards.length}</span>
+                      </button>
+                    )}
                   </div>
 
                   {lane.cards.map((card) => (

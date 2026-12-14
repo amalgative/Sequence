@@ -39,6 +39,9 @@
     },
     "scheduling-quality-project-override": {
       "in": "0.6.5 R"
+    },
+    "progress-data-date-cadence": {
+      "in": "0.7.0 R"
     }
   }
 }

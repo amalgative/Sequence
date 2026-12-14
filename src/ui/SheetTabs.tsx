@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
+import { ContextMenu, type ContextMenuItem } from "../common/ContextMenu";
 
 export function SheetTabs() {
   const sheets = useSheetStore((s) => s.sheets);
@@ -16,6 +17,7 @@ export function SheetTabs() {
   const documentOpen = useSheetStore((s) => s.documentOpen);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; sheetId: string } | null>(null);
 
   if (!documentOpen) return null;
 
@@ -76,6 +78,10 @@ export function SheetTabs() {
             key={s.id}
             role="tab"
             aria-selected={active}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY, sheetId: s.id });
+            }}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -87,6 +93,7 @@ export function SheetTabs() {
               border: active ? "1px solid var(--border)" : "1px solid transparent",
               fontWeight: active ? 600 : 400,
               whiteSpace: "nowrap",
+              opacity: s.scheduleEnabled ? 1 : 0.72,
             }}
           >
             <button
@@ -96,7 +103,11 @@ export function SheetTabs() {
                 setEditingId(s.id);
                 setDraftName(s.name);
               }}
-              title="Click to switch sheet; double-click to rename"
+              title={
+                s.scheduleEnabled
+                  ? "Click to switch sheet; double-click to rename; right-click for actions"
+                  : `${s.name} (scheduling disabled) — click to switch, right-click for actions`
+              }
               style={{
                 background: "none",
                 border: 0,
@@ -107,6 +118,9 @@ export function SheetTabs() {
               }}
             >
               {s.name}
+              {!s.scheduleEnabled && (
+                <span style={{ marginLeft: 4, fontSize: 9, color: "var(--text-dim)" }}>(unscheduled)</span>
+              )}
             </button>
             {sheets.length > 1 && (
               <button
@@ -150,6 +164,53 @@ export function SheetTabs() {
       >
         +
       </button>
+      {menu && (() => {
+        const target = sheets.find((sh) => sh.id === menu.sheetId);
+        const index = target ? sheets.indexOf(target) : -1;
+        if (!target) return null;
+        const items: ContextMenuItem[] = [
+          {
+            label: "Rename",
+            onClick: () => {
+              setEditingId(target.id);
+              setDraftName(target.name);
+            },
+          },
+          {
+            label: "Duplicate",
+            onClick: () => void conductor.dispatch("project.duplicateSheet", { sheetId: target.id }),
+          },
+          {
+            label: "Move left",
+            disabled: index <= 0,
+            title: index <= 0 ? "Already the first sheet" : undefined,
+            onClick: () => void conductor.dispatch("project.reorderSheet", { sheetId: target.id, toIndex: index - 1 }),
+          },
+          {
+            label: "Move right",
+            disabled: index >= sheets.length - 1,
+            title: index >= sheets.length - 1 ? "Already the last sheet" : undefined,
+            onClick: () => void conductor.dispatch("project.reorderSheet", { sheetId: target.id, toIndex: index + 1 }),
+          },
+          {
+            label: target.scheduleEnabled ? "Disable scheduling" : "Enable scheduling",
+            separatorBefore: true,
+            onClick: () =>
+              void conductor.dispatch("project.setScheduleEnabled", {
+                sheetId: target.id,
+                enabled: !target.scheduleEnabled,
+              }),
+          },
+          {
+            label: "Delete",
+            separatorBefore: true,
+            disabled: sheets.length <= 1,
+            title: sheets.length <= 1 ? "A project must keep at least one sheet" : undefined,
+            onClick: () => void conductor.dispatch("project.deleteSheet", { sheetId: target.id }),
+          },
+        ];
+        return <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />;
+      })()}
     </div>
   );
 }

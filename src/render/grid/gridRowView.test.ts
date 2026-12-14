@@ -204,12 +204,13 @@ test("⚠⚠ …and an edit ON screen is SEEN — the edited row re-renders, so 
 /* ── the wiring: `Grid.tsx` draws its rows through the memo ─────────────────────────────────── */
 
 test("⛔ Grid draws each data row through `memo(GridRow, sameGridRowProps)`, declared OUTSIDE Grid", () => {
-  const src = readFileSync(new URL("./Grid.tsx", import.meta.url), "utf8");
-  assert.match(src, /^const GridRow = memo\(function GridRow\(/m, "GridRow is a module-scope memo");
-  assert.match(src, /^\}, sameGridRowProps\);$/m, "…compared by sameGridRowProps, not React's identity default");
-  assert.ok(src.indexOf("const GridRow = memo(") < src.indexOf("export function Grid("), "GridRow sits outside Grid's scope");
-  assert.match(src, /<GridRow\s+key=\{row\.id\}\s+view=\{view\}/, "Grid renders each data row as a GridRow with its view");
+  const gridSrc = readFileSync(new URL("./Grid.tsx", import.meta.url), "utf8");
+  const rowSrc = readFileSync(new URL("./GridRow.tsx", import.meta.url), "utf8");
+  assert.match(rowSrc, /^export const GridRow = memo\(function GridRow\(/m, "GridRow is a module-scope memo");
+  assert.match(rowSrc, /^\}, sameGridRowProps\);$/m, "…compared by sameGridRowProps, not React's identity default");
+  assert.ok(!gridSrc.includes("function GridRow("), "GridRow sits outside Grid.tsx");
+  assert.match(gridSrc, /<GridRow\s+key=\{row\.id\}\s+view=\{view\}/, "Grid renders each data row as a GridRow with its view");
   // ⚠ No second, unmemoised copy of the data row left inline in Grid's loop.
-  assert.equal(src.match(/aria-rowindex=\{view\.ariaRowIndex\}/g)?.length, 1, "the data row is drawn in one place");
-  assert.doesNotMatch(src, /aria-rowindex=\{v\.index \+ 2\}/, "an inline data row is back in Grid's virtual loop");
+  assert.equal(rowSrc.match(/aria-rowindex=\{view\.ariaRowIndex\}/g)?.length, 1, "the data row is drawn in one place");
+  assert.doesNotMatch(gridSrc, /aria-rowindex=\{v\.index \+ 2\}/, "an inline data row is back in Grid's virtual loop");
 });

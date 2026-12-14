@@ -730,6 +730,21 @@ export const SETTINGS_TREE: SettingGroup[] = [
               ],
             },
           },
+          {
+            path: "progress.dataDateCadence",
+            label: "Data-date reporting cadence",
+            hint: "Expected interval between progress updates. Flags overdue data dates and proposes the next reporting date.",
+            scope: "project",
+            type: {
+              kind: "enum",
+              options: [
+                { value: "none", label: "Manual (no cadence)" },
+                { value: "weekly", label: "Weekly (every 7 days)" },
+                { value: "fortnightly", label: "Fortnightly (every 14 days)" },
+                { value: "monthly", label: "Monthly (same day next month)" },
+              ],
+            },
+          },
         ],
       },
       /**

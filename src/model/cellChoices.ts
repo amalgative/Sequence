@@ -24,6 +24,7 @@ import type { Column } from "./column";
 import { valuesFor } from "./dropdownValues";
 import { symbolSetOf } from "./symbols";
 import { holdsMany, knownContacts, type ContactSource, type ContactSources, type PoolPerson } from "./contacts";
+import { formatSheetPrefix } from "./predecessorCell";
 
 export interface CellChoice {
   /** What is written to the cell. */
@@ -33,6 +34,8 @@ export interface CellChoice {
   readonly color?: string;
   /** A short note after the value — where a contact came from. */
   readonly hint?: string;
+  /** Optional expanded text matched during autocomplete filtering (falls back to `value`). */
+  readonly searchText?: string;
 }
 
 export interface CellChoices {
@@ -48,6 +51,54 @@ export interface ChoiceContext {
   readonly contacts?: ContactSources;
   /** For the resource assignment column — §7.3's pool. */
   readonly pool?: readonly { readonly name: string }[];
+  /** For a predecessors column — local rows and cross-sheet targets (`Sheetname:row`). */
+  readonly predecessors?: readonly CellChoice[];
+}
+
+export interface PredecessorSheetSource {
+  readonly id: string;
+  readonly name: string;
+  readonly columns: readonly Column[];
+  readonly rows: readonly { readonly id: string; readonly cells: Record<string, unknown> }[];
+}
+
+const MAX_PREDECESSOR_CHOICES_PER_SHEET = 200;
+
+/** Build local and cross-sheet predecessor choices (`Sheetname:row`) for autocomplete. */
+export function predecessorChoices(
+  sheets: readonly PredecessorSheetSource[],
+  activeSheetId?: string,
+  activeRowId?: string,
+): CellChoice[] {
+  const active = (activeSheetId ? sheets.find((s) => s.id === activeSheetId) : undefined) ?? sheets[0];
+  if (!active) return [];
+  const rowTitle = (sh: PredecessorSheetSource, row: PredecessorSheetSource["rows"][number]) => {
+    const nameCol = sh.columns[0];
+    const raw = nameCol ? row.cells[nameCol.id] : undefined;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : row.id;
+  };
+  const out: CellChoice[] = [];
+  for (let i = 0; i < active.rows.length && out.length < MAX_PREDECESSOR_CHOICES_PER_SHEET; i++) {
+    const r = active.rows[i]!;
+    if (r.id === activeRowId) continue;
+    const n = i + 1;
+    const title = rowTitle(active, r);
+    out.push({ value: String(n), hint: title, searchText: `${n} ${title}` });
+  }
+  for (const sh of sheets) {
+    if (sh.id === active.id) continue;
+    const prefix = formatSheetPrefix(sh.name);
+    let added = 0;
+    for (let i = 0; i < sh.rows.length && added < MAX_PREDECESSOR_CHOICES_PER_SHEET; i++) {
+      const r = sh.rows[i]!;
+      const n = i + 1;
+      const value = `${prefix}:${n}`;
+      const title = rowTitle(sh, r);
+      out.push({ value, hint: title, searchText: `${sh.name}:${n} ${title}` });
+      added++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -64,6 +115,9 @@ export function choiceContext(src: {
   readonly collab: { readonly displayName: string; readonly identity: string };
   readonly columns: ContactSources["columns"];
   readonly rows: ContactSources["rows"];
+  readonly sheets?: readonly PredecessorSheetSource[];
+  readonly activeSheetId?: string;
+  readonly activeRowId?: string;
 }): ChoiceContext {
   return {
     pool: src.pool,
@@ -74,6 +128,7 @@ export function choiceContext(src: {
       columns: src.columns,
       rows: src.rows,
     },
+    ...(src.sheets ? { predecessors: predecessorChoices(src.sheets, src.activeSheetId, src.activeRowId) } : {}),
   };
 }
 
@@ -119,6 +174,8 @@ export function choicesFor(column: Column, ctx: ChoiceContext = {}): CellChoices
       };
     case "resourceAssignment":
       return { choices: (ctx.pool ?? []).map((r) => ({ value: r.name })), free: false, many: false };
+    case "predecessors":
+      return { choices: ctx.predecessors ?? [], free: true, many: true };
     default:
       return null;
   }
@@ -160,7 +217,7 @@ export function visibleChoices(
   // test for it equivalent, and it would be right).
   if (draft === seed) return open;
   const q = current.toLowerCase();
-  return open.filter((c) => c.value.toLowerCase().includes(q));
+  return open.filter((c) => (c.searchText ?? c.value).toLowerCase().includes(q));
 }
 
 /**

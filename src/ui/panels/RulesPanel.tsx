@@ -19,6 +19,7 @@ import { useRuleSetsStore } from "../../state/ruleSetsStore";
 import {
   makeValueReader,
   matchCounts,
+  ruleAppliesToView,
   shadowSources,
   isBarProperty,
   OVERRIDE,
@@ -146,6 +147,7 @@ const field: React.CSSProperties = {
 export function RulesPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
   const addRule = useSheetStore((s) => s.addRule);
   const updateRule = useSheetStore((s) => s.updateRule);
   const moveRule = useSheetStore((s) => s.moveRule);
@@ -168,6 +170,7 @@ export function RulesPanel() {
     read,
     sheet.columns.map((c) => c.id),
     sheet.barOverrides,
+    activeViewId,
   );
   const ruleName = (id: string) =>
     sheet.formatRules.find((r) => r.id === id)?.name || "an unnamed rule";
@@ -696,6 +699,62 @@ export function RulesPanel() {
               </div>
             </details>
 
+            <details style={{ marginTop: 4 }}>
+              <summary style={{ color: "var(--text-dim)", cursor: "pointer", fontSize: 10 }}>
+                Views: {rule.viewIds.length === 0
+                  ? "all views"
+                  : `${rule.viewIds.length} view${rule.viewIds.length === 1 ? "" : "s"}`}
+              </summary>
+              <div style={{ padding: "4px 0 2px" }}>
+                {sheet.views.length === 0 ? (
+                  <p style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.4, margin: 0 }}>
+                    No saved views yet. Save a view in the Views panel to restrict this rule to specific views.
+                  </p>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))",
+                      gap: "3px 10px",
+                    }}
+                  >
+                    {sheet.views.map((v) => (
+                      <label
+                        key={v.id}
+                        title={v.name}
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "auto minmax(0, 1fr)",
+                          gap: 4,
+                          alignItems: "center",
+                          color: "var(--text-dim)",
+                          fontSize: 10,
+                          minWidth: 0,
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Rule ${i + 1} view ${v.name}`}
+                          checked={rule.viewIds.includes(v.id)}
+                          onChange={(e) =>
+                            updateRule(rule.id, {
+                              viewIds: e.target.checked
+                                ? [...rule.viewIds, v.id]
+                                : rule.viewIds.filter((id) => id !== v.id),
+                            })
+                          }
+                          style={{ margin: 0 }}
+                        />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {v.name}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </details>
+
             {/* §3.5's live count — the only place a stale rule announces itself. */}
             <div
               style={{
@@ -707,6 +766,7 @@ export function RulesPanel() {
               {count === 0
                 ? "matches no rows — check the column and value"
                 : `matches ${count} row${count === 1 ? "" : "s"}`}
+              {!ruleAppliesToView(rule, activeViewId) && " (inactive in this view)"}
             </div>
 
             {/*

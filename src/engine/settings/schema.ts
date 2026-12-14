@@ -470,6 +470,9 @@ export const SchedulingSchema = z
  *
  * ⚠ Same workspace-scope amendment as `SchedulingSchema` above.
  */
+export const DATA_DATE_CADENCES = ["none", "weekly", "fortnightly", "monthly"] as const;
+export type DataDateCadence = (typeof DATA_DATE_CADENCES)[number];
+
 export const ProgressSchema = z
   .object({
     /**
@@ -505,6 +508,7 @@ export const ProgressSchema = z
      * (A3) and does not reach a settings store.
      */
     statedProgressWins: z.enum(["remainingDuration", "percentComplete"]).catch("remainingDuration"),
+    dataDateCadence: z.enum(DATA_DATE_CADENCES).catch("none"),
   })
   .default({});
 

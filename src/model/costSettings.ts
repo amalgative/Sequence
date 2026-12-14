@@ -50,6 +50,25 @@ export type EacFormula = (typeof EAC_FORMULAS)[number];
 
 export const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
+export const COMMON_CURRENCIES = [
+  "USD",
+  "EUR",
+  "GBP",
+  "CAD",
+  "AUD",
+  "NZD",
+  "CHF",
+  "JPY",
+  "CNY",
+  "INR",
+  "SGD",
+  "HKD",
+  "SEK",
+  "NOK",
+  "DKK",
+  "ZAR",
+] as const;
+
 export const ExchangeRateSchema = z
   .object({
     currency: z.string().regex(CURRENCY_CODE_RE),
@@ -88,6 +107,30 @@ export function exchangeRateAt(
     }
   }
   return best ? best.rateToBase : null;
+}
+
+/**
+ * Sorted unique 3-letter ISO currency codes used on the programme (excluding `baseCurrency`)
+ * that have no effective exchange rate as of `asOf`.
+ */
+export function missingExchangeRates(
+  baseCurrency: string,
+  exchangeRates: readonly ExchangeRate[],
+  currencies: Iterable<string>,
+  asOf: string,
+): string[] {
+  const base = baseCurrency.trim().toUpperCase();
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (const raw of currencies) {
+    const code = raw.trim().toUpperCase();
+    if (!CURRENCY_CODE_RE.test(code) || code === base || seen.has(code)) continue;
+    seen.add(code);
+    if (exchangeRateAt(exchangeRates, code, base, asOf) === null) {
+      missing.push(code);
+    }
+  }
+  return missing.sort();
 }
 
 const CURRENCY_SYMBOLS: Record<string, string> = {

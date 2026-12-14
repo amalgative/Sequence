@@ -74,6 +74,10 @@ export interface BoardLane {
   key: string;
   label: string;
   cards: BoardCard[];
+  /** Configured soft WIP limit for this lane, or null when unlimited. */
+  wipLimit: number | null;
+  /** True when cards.length strictly exceeds wipLimit (soft warning only). */
+  wipExceeded: boolean;
 }
 
 export interface BoardSwimlane {
@@ -92,6 +96,8 @@ export interface BoardInput {
   fieldColumnIds?: string[];
   /** Rows to place. Defaults to every row. Summaries are usually excluded. */
   rowIds?: string[];
+  /** Soft per-lane WIP limits keyed by lane key (`UNCATEGORIZED` supported). */
+  wipLimits?: Readonly<Record<string, number>>;
 }
 
 export interface Board {
@@ -210,13 +216,21 @@ export function buildBoard(input: BoardInput): Board | null {
 
   const laneKeys = laneKeysFor(groupBy, rows);
   const fieldColumnIds = input.fieldColumnIds ?? [];
+  const wipLimits = input.wipLimits ?? {};
 
   const makeLanes = (subset: Row[]): BoardLane[] =>
-    laneKeys.map((key) => ({
-      key,
-      label: laneLabelFor(groupBy, key),
-      cards: subset.filter((r) => keyOf(r, groupBy) === key).map((r) => cardFor(sheet, r, fieldColumnIds)),
-    }));
+    laneKeys.map((key) => {
+      const cards = subset.filter((r) => keyOf(r, groupBy) === key).map((r) => cardFor(sheet, r, fieldColumnIds));
+      const rawLimit = wipLimits[key];
+      const wipLimit = typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : null;
+      return {
+        key,
+        label: laneLabelFor(groupBy, key),
+        cards,
+        wipLimit,
+        wipExceeded: wipLimit !== null && cards.length > wipLimit,
+      };
+    });
 
   if (!swimlaneBy) {
     return { groupBy, swimlaneBy: null, laneKeys, swimlanes: [{ key: "", label: "", lanes: makeLanes(rows) }] };

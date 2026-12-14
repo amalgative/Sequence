@@ -4,11 +4,13 @@ import { rowLabel } from "../../model/rowLabel";
 import { z } from "zod";
 import type { Column, ColumnId, RowId } from "../../model";
 import { CREATABLE_COLUMN_TYPES, type ColumnType, isGroupable } from "../../model/column";
+import { formatCell } from "../../model/coerce";
+import { valuesFor } from "../../model/dropdownValues";
 import { collapsedForLevel } from "../../model/row";
 import { SYMBOL_SET_IDS } from "../../model/symbols";
 import { hideRefusal, resolveInsertAfter } from "../../model/columnPlacement";
 import { previewConversion } from "../../model/convert";
-import { makeValueReader, matchCounts, shadowSources, OVERRIDE, UNSCOPED } from "../../model/formatting";
+import { makeValueReader, matchCounts, ruleAppliesToView, shadowSources, OVERRIDE, UNSCOPED } from "../../model/formatting";
 import { paintFormat, pickUpFormat, wholeRowsSelected } from "../../model/formatPainter";
 import { useFormatPainterStore } from "../../state/formatPainterStore";
 import { BAR_LABEL_SLOTS, LINK_MODES, NAME_COLUMN, TIER_UNITS, isFiltering } from "../../model/view";
@@ -726,7 +728,7 @@ register({
   kind: "read",
   params: NO_ARGS,
   handler: () => {
-    const { sheet, derived } = store();
+    const { sheet, derived, view } = store();
     const primaryBaseline = activeBaseline(sheet);
     const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline);
     const rowIds = sheet.rows.map((r) => r.id);
@@ -737,6 +739,7 @@ register({
       read,
       sheet.columns.map((c) => c.id),
       sheet.barOverrides,
+      view.activeViewId,
     );
     const nameOf = (id: string) =>
       id === OVERRIDE
@@ -756,6 +759,11 @@ register({
           r.columnIds.length === 0
             ? "whole row"
             : r.columnIds.map((id) => sheet.columns.find((c) => c.id === id)?.name ?? id),
+        views:
+          r.viewIds.length === 0
+            ? "all views"
+            : r.viewIds.map((id) => sheet.views.find((v) => v.id === id)?.name ?? id),
+        activeInView: ruleAppliesToView(r, view.activeViewId),
         matches: counts.get(r.id) ?? 0,
         // §3.8 — not just THAT a property is dead, but which rule won it.
         shadowed: Object.fromEntries(
@@ -946,6 +954,42 @@ register({
     if (unknown.length) return { error: `No such column: ${unknown.join(", ")}` };
     store().updateRule(found.id, { columnIds: ids });
     return { rule: found.name, scopedTo: ids.length === 0 ? "whole row" : ids.length };
+  },
+});
+
+register({
+  name: "rules.setViews",
+  title: "Scope a rule to views",
+  summary: "Limit a formatting rule to named saved views instead of all views",
+  description:
+    "Restrict a conditional formatting rule to specific saved views by view name or id, or pass an empty array to apply the rule across all views.",
+  kind: "mutate",
+  params: z.object({
+    rule: z.string(),
+    views: z.array(z.string()).describe("Saved view names or ids; empty means all views"),
+  }),
+  handler: ({ rule, views }) => {
+    const found = findRule(rule);
+    if (!found) return { error: `No rule: ${rule}` };
+    const saved = store().sheet.views;
+    const ids: string[] = [];
+    const names: string[] = [];
+    const unknown: string[] = [];
+    for (const ref of views) {
+      const needle = ref.trim().toLowerCase();
+      const hit = saved.find((v) => v.id === ref) ?? saved.find((v) => v.name.toLowerCase() === needle);
+      if (hit) {
+        if (!ids.includes(hit.id)) {
+          ids.push(hit.id);
+          names.push(hit.name);
+        }
+      } else {
+        unknown.push(ref);
+      }
+    }
+    if (unknown.length) return { error: `No such view: ${unknown.join(", ")}` };
+    store().updateRule(found.id, { viewIds: ids });
+    return { rule: found.name, views: ids.length === 0 ? "all views" : names };
   },
 });
 
@@ -1401,5 +1445,72 @@ register({
     }
     store().setBarLabelSlot(slot, found.id);
     return { slot, column: found.name };
+  },
+});
+
+const BOARD_GROUPABLE_TYPES: readonly string[] = ["dropdown", "contact", "symbol", "checkbox"];
+const BOARD_UNCATEGORIZED = "__uncategorized__";
+
+function resolveBoardLaneTarget(
+  col: Column,
+  lane: string,
+  rows: readonly { cells: Record<string, unknown> }[],
+): { key: string; label: string } | null {
+  const trimmed = lane.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === BOARD_UNCATEGORIZED || lower === "uncategorized") {
+    return { key: BOARD_UNCATEGORIZED, label: "Uncategorized" };
+  }
+  if (col.type === "checkbox") {
+    if (lower === "yes" || lower === "true") return { key: "true", label: "Yes" };
+    if (lower === "no" || lower === "false") return { key: "false", label: "No" };
+    return null;
+  }
+  const declared = valuesFor(col);
+  const declaredMatch = declared.find((v) => v.toLowerCase() === lower);
+  if (declaredMatch !== undefined) return { key: declaredMatch, label: declaredMatch };
+  for (const row of rows) {
+    const raw = row.cells[col.id];
+    if (raw === null || raw === undefined || raw === "") continue;
+    const formatted = formatCell(raw as never, col);
+    if (formatted && formatted.toLowerCase() === lower) {
+      return { key: formatted, label: formatted };
+    }
+  }
+  return null;
+}
+
+register({
+  name: "view.setBoardWipLimit",
+  title: "Board WIP limit",
+  summary: "Set or clear a soft WIP card limit on a board lane",
+  description:
+    "Set a soft work-in-progress card threshold on one lane of a grouping column, or pass no limit (or 0) to clear it. Accepts a column NAME or id and a lane key or label. Exceeding the limit highlights the lane as a soft warning without blocking card moves. Captured by a saved view.",
+  kind: "mutate",
+  params: z.object({
+    column: z.string(),
+    lane: z.string(),
+    limit: z.number().int().min(0).nullable().optional(),
+  }),
+  handler: ({ column, lane, limit }) => {
+    const s = store();
+    const needle = column.trim().toLowerCase();
+    const col =
+      s.sheet.columns.find((c) => c.id === column) ??
+      s.sheet.columns.find((c) => c.name.toLowerCase() === needle);
+    if (!col) {
+      return { error: `No column "${column}". Try one of: ${s.sheet.columns.map((c) => c.name).join(", ")}.` };
+    }
+    if (col.system || !BOARD_GROUPABLE_TYPES.includes(col.type)) {
+      return { error: `Column "${col.name}" cannot be used as a board lane column.` };
+    }
+    const target = resolveBoardLaneTarget(col, lane, s.sheet.rows);
+    if (!target) {
+      return { error: `No lane "${lane}" on column "${col.name}".` };
+    }
+    const nextLimit = limit === undefined || limit === null || limit <= 0 ? null : limit;
+    s.setBoardWipLimit(col.id, target.key, nextLimit);
+    return { column: col.name, lane: target.label, laneKey: target.key, limit: nextLimit };
   },
 });

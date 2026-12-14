@@ -89,7 +89,8 @@ test("⚠ the flag is visible, not only a tooltip", () => {
    * formatting for the same pixels, and that formatting is the reader's own rule, not ours.
    */
   const grid = read("src/render/grid/Grid.tsx");
-  assert.match(grid, /data-override-flag/, "there is a rendered marker");
-  assert.match(grid, /aria-hidden/, "and it is decorative — the title carries the words");
+  const gridRow = read("src/render/grid/GridRow.tsx");
+  assert.match(gridRow, /data-override-flag/, "there is a rendered marker");
+  assert.match(gridRow, /aria-hidden/, "and it is decorative — the title carries the words");
   assert.match(grid, /overrides this column's formula/, "the title says what it means");
 });

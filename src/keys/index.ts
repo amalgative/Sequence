@@ -17,7 +17,8 @@
  * menu navigation (2026-10-02), resolves `F10` and `Alt`+letter so that a person's own binding on
  * either wins over the menu bar — and more read the registry without resolving anything:
  * `ui/AppToolbar.tsx` labels its tooltips
- * (ROADMAP 3.5.3), `conductor/actions.ts` formats and inspects,
+ * (ROADMAP 3.5.3), `ui/MenuItem.tsx` labels menu shortcuts, `ui/ShortcutsTable.tsx`
+ * formats `when` clauses for the Help shortcuts reference, `conductor/actions.ts` formats and inspects,
  * `state/keybindingsStore.ts` manages the registry itself, and
  * `state/keybindingsEdit.ts` decides what a rebind writes (ROADMAP 2.9), and `ui/WelcomeTour.tsx`
  * asks the registry's platform whether to say Ctrl or Cmd in the tour (2026-10-03).

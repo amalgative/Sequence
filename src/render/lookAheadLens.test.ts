@@ -47,6 +47,8 @@ const view = (patch: Partial<ViewState> = {}): ViewState => ({
   rowHeight: DEFAULT_ROW_HEIGHT,
   splitRatio: null,
   underlays: [],
+  boardWipLimits: {},
+  activeViewId: null,
   lookAhead: { offsetWeeks: 0, showing: null },
   ...patch,
 });

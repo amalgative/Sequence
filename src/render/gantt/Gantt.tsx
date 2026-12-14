@@ -404,6 +404,7 @@ export function Gantt({
   const lineTop = (li: number) => metrics.offsets[li] ?? 0;
   const lineH = (li: number) => metrics.heights[li] ?? rowHeight;
   const barLabels = useSheetStore((s) => s.view.barLabels);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
   // §6.2 — the user's tier pair, or null to let the zoom decide (the original).
   const chosenTiers = useSheetStore((s) => s.view.timescale);
   /**
@@ -460,8 +461,16 @@ export function Gantt({
    */
   const barFormatMemo = useRef<BarFormatMemo | null>(null);
   const barFormats = useMemo(
-    () => (readValue ? (barFormatMemo.current ??= new BarFormatMemo()).frame(sheet.formatRules, sheet.barOverrides, readValue) : null),
-    [sheet.formatRules, sheet.barOverrides, readValue],
+    () =>
+      readValue
+        ? (barFormatMemo.current ??= new BarFormatMemo()).frame(
+            sheet.formatRules,
+            sheet.barOverrides,
+            readValue,
+            activeViewId,
+          )
+        : null,
+    [sheet.formatRules, sheet.barOverrides, readValue, activeViewId],
   );
 
   /**
@@ -1844,6 +1853,7 @@ export function Gantt({
       makeValueReader(store.sheet.columns, store.sheet.rows, store.derived),
       undefined,
       store.sheet.barOverrides[rowId],
+      store.view.activeViewId,
     );
     const ruleId = Object.values(fmt.sourceByProperty).find((v) => v && v !== OVERRIDE);
     const rule = store.sheet.formatRules.find((r) => r.id === ruleId);

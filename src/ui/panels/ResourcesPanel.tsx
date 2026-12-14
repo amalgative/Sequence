@@ -20,6 +20,7 @@
 
 import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
+import { COMMON_CURRENCIES, currencySymbol } from "../../model/costSettings";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import {
   rateNames,
@@ -488,11 +489,13 @@ function ResourceRow({
   const setDetail = (patch: Partial<Resource>) =>
     useResourcePoolStore.getState().update({ ...resource, ...patch });
 
+  const baseCurrency = useSheetStore((s) => s.sheet.cost?.baseCurrency ?? "USD");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("standard");
   const [amount, setAmount] = useState("");
   const [from, setFrom] = useState("");
   const [rateUnit, setRateUnit] = useState<Rate["unit"]>("day");
+  const [rateCurrency, setRateCurrency] = useState("");
 
   const [capOpen, setCapOpen] = useState(false);
   const [percent, setPercent] = useState("");
@@ -527,6 +530,7 @@ function ResourceRow({
            * thing. The picker is not offered for one.
            */
           unit: resource.kind === "material" ? "unit" : rateUnit,
+          ...(rateCurrency ? { currency: rateCurrency } : {}),
           // ⚠ Empty means "from the beginning", which is `null` and NOT today's
           // date. Stamping now would make every rate look like a change made
           // today and would break §7.1's non-retroactive rule from the far side.
@@ -633,7 +637,10 @@ function ResourceRow({
             >
               <span style={{ color: "var(--text)", fontSize: 11 }}>{rate.name}</span>
               <span style={{ color: "var(--text-dim)", fontSize: 10 }}>
-                {rate.amount}/{rate.unit}
+                {rate.currency
+                  ? `${currencySymbol(rate.currency)}${rate.amount} ${rate.currency}`
+                  : rate.amount}
+                /{rate.unit}
                 {/* ⚠ "from the beginning" rather than a blank: a rate with no
                     date is in force always, and an empty cell would read as
                     missing information instead of a deliberate state. */}
@@ -671,6 +678,19 @@ function ResourceRow({
               <option value="hour">per hour</option>
             </select>
           )}
+          <select
+            value={rateCurrency}
+            onChange={(e) => setRateCurrency(e.target.value)}
+            aria-label="Rate currency"
+            style={{ ...field, marginTop: 2 }}
+          >
+            <option value="">Project base ({baseCurrency})</option>
+            {COMMON_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c} ({currencySymbol(c).trim()})
+              </option>
+            ))}
+          </select>
           <input
             value={from}
             onChange={(e) => setFrom(e.target.value)}

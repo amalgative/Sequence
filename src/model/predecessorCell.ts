@@ -187,7 +187,7 @@ export function parsePredecessorCell(
   return { links, errors };
 }
 
-function formatSheetPrefix(name: string): string {
+export function formatSheetPrefix(name: string): string {
   return /[,:'"]/.test(name) ? `'${name.replace(/'/g, "")}'` : name;
 }
 

@@ -104,6 +104,73 @@ register({
 });
 
 register({
+  name: "project.duplicateSheet",
+  title: "Duplicate project sheet",
+  summary: "Copy a sheet inside the current project and switch to the copy",
+  description:
+    "Duplicate the specified sheet (or the active sheet when omitted) inside the open project, placing the copy beside the original and switching to it.",
+  kind: "mutate",
+  params: z.object({
+    sheetId: z.string().optional().describe("Sheet id to duplicate; defaults to the active sheet"),
+    name: z.string().min(1).optional().describe("Optional name for the duplicated sheet"),
+  }),
+  handler: ({ sheetId, name }) => {
+    const s = store();
+    const id = (sheetId as SheetId | undefined) ?? s.sheet.id;
+    const copyId = s.duplicateSheet(id, name);
+    if (!copyId) return { error: `No sheet "${id}" in this project.` };
+    const created = store().sheets.find((sh) => sh.id === copyId);
+    return {
+      id: copyId,
+      name: created?.name ?? name ?? "Sheet copy",
+      count: store().sheets.length,
+    };
+  },
+});
+
+register({
+  name: "project.reorderSheet",
+  title: "Reorder project sheet",
+  summary: "Move a sheet tab to another position in the project",
+  description:
+    "Move a sheet in the active project to zero-based index `toIndex` (clamped to the project's sheet count).",
+  kind: "mutate",
+  params: z.object({
+    sheetId: z.string().min(1).describe("Id of the sheet to move"),
+    toIndex: z.number().int().min(0).describe("Zero-based destination index in the tab strip"),
+  }),
+  handler: ({ sheetId, toIndex }) => {
+    const s = store();
+    const found = s.sheets.find((sh) => sh.id === sheetId);
+    if (!found) return { error: `No sheet "${sheetId}" in this project.` };
+    s.reorderSheet(sheetId as SheetId, toIndex);
+    const index = store().sheets.findIndex((sh) => sh.id === sheetId);
+    return { id: sheetId, name: found.name, index };
+  },
+});
+
+register({
+  name: "project.setScheduleEnabled",
+  title: "Toggle sheet scheduling",
+  summary: "Enable or disable critical-path scheduling on a sheet in the project",
+  description:
+    "Enable or disable automatic scheduling for the specified sheet (or active sheet when omitted).",
+  kind: "mutate",
+  params: z.object({
+    sheetId: z.string().optional().describe("Sheet id to update; defaults to the active sheet"),
+    enabled: z.boolean().describe("Whether scheduling is enabled on this sheet"),
+  }),
+  handler: ({ sheetId, enabled }) => {
+    const s = store();
+    const id = (sheetId as SheetId | undefined) ?? s.sheet.id;
+    const target = s.sheets.find((sh) => sh.id === id);
+    if (!target) return { error: `No sheet "${id}" in this project.` };
+    s.setSheetScheduleEnabled(id, enabled);
+    return { id, name: target.name, scheduleEnabled: enabled };
+  },
+});
+
+register({
   name: "project.deleteSheet",
   title: "Delete project sheet",
   summary: "Remove a sheet from the current project",

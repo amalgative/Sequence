@@ -446,7 +446,7 @@ export function ScheduleView() {
      * ⚠ Only the rules that SET a bar height are evaluated (`barFractionReader`) — the same
      * answer `resolveFormat(...).format.barHeight` gives, without resolving every rule per row.
      */
-    const barFractionOf = barFractionReader(sheet, read);
+    const barFractionOf = barFractionReader(sheet, read, view.activeViewId);
     // "Show only critical" — the engine says which rows are critical; the row model only filters.
     return buildRowModel({ sheet, view, read, barFractionOf, isCritical: criticalFilterMatch(derived), lookAhead: lens?.rows ?? null });
   }, [sheet, view, derived, lens]);

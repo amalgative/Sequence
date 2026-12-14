@@ -103,7 +103,7 @@ const NOT_BUILDABLE = [
   // validation entirely — `for (const x of tracked) { if (x.done) continue; }` — so it belongs in
   // neither bucket here. It is named rather than silently deleted, because a row vanishing from a
   // pinned list with no note reads as somebody trimming a failing test.
-  "progress-data-date-cadence",
+  // `progress-data-date-cadence` shipped with `progress.dataDateCadence` + `schedule.dataDateCadence`.
   // `scheduling-quality-project-override` shipped with multi-sheet projects & `project.*` settings scope.
   "sharing-external-comments",
 ] as const;
@@ -190,7 +190,7 @@ function checkoffRow(html: string, id: string): string {
   return rows[0];
 }
 
-test("the register generates cleanly and reports the two buckets as 0 buildable now and 6 not buildable", () => {
+test("the register generates cleanly and reports the two buckets as 0 buildable now and 5 not buildable", () => {
   const r = clean();
   assert.equal(r.status, 0, `the unmutated tool must succeed. output:\n${r.out}`);
   const html = r.html;
@@ -198,10 +198,10 @@ test("the register generates cleanly and reports the two buckets as 0 buildable 
 
   // ⚠ The rail tiles, by their LABEL — a bare "2" appears all over the page.
   assert.match(html, /<span class="n">0<\/span><span class="l">buildable now<\/span>/);
-  assert.match(html, /<span class="n">6<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">5<\/span><span class="l">not buildable<\/span>/);
   // ⛔ And the old single number is gone, not merely joined by two new ones.
   assert.ok(!html.includes("tracked open"), 'the page must no longer report one "tracked open" count');
-  assert.match(html, /0 buildable now, 6 not buildable, \d+ shipped/);
+  assert.match(html, /0 buildable now, 5 not buildable, \d+ shipped/);
 });
 
 test("each tracked row is in the bucket ruled for it, named row by row", () => {
@@ -325,7 +325,7 @@ test(`⚠ CONTROL — the synthetic row really does reach the tool as a TRACKED 
   assert.match(r.out, new RegExp(SYNTHETIC_ROW), "the tool never saw the injected row");
 });
 
-for (const id of ["progress-data-date-cadence", SYNTHETIC_ROW] as const) {
+for (const id of ["agent-ai-settings", SYNTHETIC_ROW] as const) {
   test(`a blockedBy that reads false makes the register refuse to run and NAME ${id}`, () => {
     // ⚠ The synthetic row arrives with `blockedBy: () => false` already, so it needs injecting
     // rather than editing; the live row is edited in place as before.
@@ -387,7 +387,7 @@ test("the committed COMMAND_REGISTER.html carries the two counts, not one open c
   // ⚠ 10 → 9: `interchange-xer-import` shipped 2026-09-17 and left the tracked
   // buckets for the shipped one. The count is asserted, not derived, on purpose —
   // a number that moves silently is how a page stops describing the product.
-  assert.match(html, /<span class="n">6<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">5<\/span><span class="l">not buildable<\/span>/);
   assert.ok(!html.includes("tracked open"));
 });
 

@@ -17,6 +17,8 @@ import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useCostCodeStore } from "../../state/costCodeStore";
+import { COMMON_CURRENCIES, currencySymbol, missingExchangeRates } from "../../model/costSettings";
+import { conductor } from "../../conductor/actions";
 import { costReadersFor, rowCosts } from "../../engine/cost";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import type { RowId } from "../../model/ids";
@@ -33,6 +35,37 @@ export function CostPanel() {
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState<string>("");
   const [addCodeId, setAddCodeId] = useState<string>("");
+  const [fxCurrency, setFxCurrency] = useState<string>("EUR");
+  const [fxRate, setFxRate] = useState<string>("");
+  const [fxFrom, setFxFrom] = useState<string>("");
+
+  const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+  const exchangeRates = sheet.cost?.exchangeRates ?? [];
+  const usedCurrencies = new Set<string>();
+  for (const res of pool) {
+    for (const rate of res.rates) {
+      if (rate.currency) usedCurrencies.add(rate.currency);
+    }
+  }
+  for (const col of sheet.columns) {
+    if (col.type === "currency" && typeof col.options.currency === "string" && col.options.currency.trim()) {
+      usedCurrencies.add(col.options.currency.trim().toUpperCase());
+    }
+  }
+  const asOfDate = sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "";
+  const missingRates = missingExchangeRates(
+    baseCurrency,
+    exchangeRates,
+    usedCurrencies,
+    asOfDate,
+  );
+  const currencyChoices = (COMMON_CURRENCIES as readonly string[]).includes(baseCurrency)
+    ? [...COMMON_CURRENCIES]
+    : [baseCurrency, ...COMMON_CURRENCIES];
+  const foreignChoices = COMMON_CURRENCIES.filter((c) => c !== baseCurrency);
+  const effectiveFxCurrency = fxCurrency === baseCurrency ? (foreignChoices[0] ?? "EUR") : fxCurrency;
+  const parsedFxRate = Number(fxRate);
+  const canSetFx = fxRate.trim() !== "" && Number.isFinite(parsedFxRate) && parsedFxRate > 0;
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
   const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
@@ -47,7 +80,7 @@ export function CostPanel() {
   const split = selectedRowId ? (sheet.costAllocations[selectedRowId] ?? []) : [];
   const problem = allocationProblem(split);
 
-  const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const money = (v: number) => `${currencySymbol(baseCurrency)}${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
   /** Indent by depth, so a chart of accounts reads as a tree in a narrow rail. */
   const depthOf = (id: string): number => {
     let d = 0;
@@ -118,6 +151,117 @@ export function CostPanel() {
           the Resources panel.
         </Note>
       )}
+
+      {/* Programme currencies & exchange rates. */}
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          CURRENCIES · ON THIS SHEET
+        </div>
+        <label style={{ display: "block", fontSize: 10, color: "var(--text-dim)", marginBottom: 2 }}>
+          Base currency
+        </label>
+        <select
+          aria-label="Base currency"
+          value={baseCurrency}
+          onChange={(e) => void conductor.dispatch("cost.setBaseCurrency", { currency: e.target.value })}
+          style={{ ...field, marginBottom: 6 }}
+        >
+          {currencyChoices.map((c) => (
+            <option key={c} value={c}>
+              {c} ({currencySymbol(c).trim()})
+            </option>
+          ))}
+        </select>
+
+        {missingRates.length > 0 && (
+          <div
+            role="status"
+            style={{
+              fontSize: 10,
+              color: "var(--warn, #d97706)",
+              marginBottom: 6,
+              lineHeight: 1.45,
+            }}
+          >
+            Missing exchange rate for {missingRates.join(", ")} into {baseCurrency}
+            {asOfDate ? ` as of ${asOfDate}` : ""}.
+          </div>
+        )}
+
+        {exchangeRates.map((r) => (
+          <div
+            key={`${r.currency}:${r.effectiveFrom ?? ""}`}
+            style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 3, fontSize: 10 }}
+          >
+            <span style={{ color: "var(--text)" }}>
+              1 {r.currency} = {r.rateToBase} {baseCurrency}
+              <span style={{ color: "var(--text-dim)" }}>
+                {r.effectiveFrom ? ` from ${r.effectiveFrom}` : " (always)"}
+              </span>
+            </span>
+            <span style={{ flex: 1 }} />
+            <button
+              type="button"
+              aria-label={`Remove exchange rate for ${r.currency}${r.effectiveFrom ? ` from ${r.effectiveFrom}` : ""}`}
+              onClick={() =>
+                void conductor.dispatch("cost.removeExchangeRate", {
+                  currency: r.currency,
+                  effectiveFrom: r.effectiveFrom ?? null,
+                })
+              }
+              style={ghost}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+
+        <select
+          aria-label="Exchange rate currency"
+          value={effectiveFxCurrency}
+          onChange={(e) => setFxCurrency(e.target.value)}
+          style={{ ...field, marginTop: 4, marginBottom: 4 }}
+        >
+          {foreignChoices.map((c) => (
+            <option key={c} value={c}>
+              {c} → {baseCurrency}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Exchange rate to base"
+          value={fxRate}
+          inputMode="decimal"
+          placeholder={`1 ${effectiveFxCurrency} in ${baseCurrency} (e.g. 1.08)`}
+          onChange={(e) => setFxRate(e.target.value)}
+          style={{ ...field, marginBottom: 4 }}
+        />
+        <input
+          aria-label="Exchange rate effective date"
+          value={fxFrom}
+          placeholder="Effective from (YYYY-MM-DD, blank = always)"
+          onChange={(e) => setFxFrom(e.target.value)}
+          style={{ ...field, marginBottom: 4 }}
+        />
+        <button
+          type="button"
+          disabled={!canSetFx}
+          title={canSetFx ? undefined : "Enter a positive exchange rate first"}
+          onClick={() => {
+            if (!canSetFx) return;
+            void conductor.dispatch("cost.setExchangeRate", {
+              currency: effectiveFxCurrency,
+              rateToBase: parsedFxRate,
+              effectiveFrom: fxFrom.trim() || null,
+            });
+            setFxRate("");
+            setFxFrom("");
+          }}
+          style={{ ...field, cursor: canSetFx ? "pointer" : "default", opacity: canSetFx ? 1 : 0.5 }}
+        >
+          Set rate
+        </button>
+      </div>
 
       {/* The chart of accounts. */}
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>

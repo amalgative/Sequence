@@ -36,6 +36,34 @@ export default defineConfig(async () => ({
           if (id.includes("/node_modules/zod/") || id.includes("/node_modules/zod-to-json-schema/")) {
             return "vendor-zod";
           }
+          if (
+            id.includes("/node_modules/") &&
+            !id.includes("/node_modules/pdfjs-dist/") &&
+            !id.includes("/node_modules/sql.js/")
+          ) {
+            return "vendor-misc";
+          }
+          if (
+            id.includes("/src/conductor/actions/mapReportPackActions.") ||
+            id.includes("/src/conductor/actions/outputLookaheadActions.") ||
+            id.includes("/src/conductor/actions/resourceAutomationActions.") ||
+            id.includes("/src/conductor/actions/workspaceCollabActions.")
+          ) {
+            return "conductor-actions-ext";
+          }
+          if (
+            id.includes("/src/conductor/actions/") ||
+            id.includes("/src/conductor/registry.") ||
+            id.includes("/src/conductor/automation.")
+          ) {
+            return "conductor-actions";
+          }
+          if (id.includes("/src/engine/")) {
+            return "engine-core";
+          }
+          if (id.includes("/src/model/")) {
+            return "model-core";
+          }
           return undefined;
         },
       },

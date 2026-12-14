@@ -119,7 +119,7 @@ const READERS: Record<string, readonly Link[]> = {
   ],
   "grid.indentGuides": [
     ["render/grid/Grid.tsx", /const indentGuides = useSettingsStore\(\(s\) => s\.settings\.grid\.indentGuides\)/],
-    ["render/grid/Grid.tsx", /indentGuideOffsets\(depth, indentGuides\)/],
+    ["render/grid/GridRow.tsx", /indentGuideOffsets\(depth, indentGuides\)/],
   ],
   "grid.dateFormat": [
     ["render/grid/Grid.tsx", /const displayFormat = useSettingsStore\(\(s\) => s\.settings\.grid\)/],
@@ -166,6 +166,10 @@ const READERS: Record<string, readonly Link[]> = {
     ["model/headlinePercent.ts", /sheet\.schedule\.headlinePercent/],
   ],
   "progress.statedProgressWins": [["store/sheetStore.ts", /progressBasis: ws\.progress\.statedProgressWins/]],
+  "progress.dataDateCadence": [
+    ["conductor/actions/editScheduleActions.ts", /const cadence = useSettingsStore\.getState\(\)\.settings\.progress\.dataDateCadence/],
+    ["ui/StatusBar.tsx", /const dataDateCadence = useSettingsStore\(\(s\) => s\.settings\.progress\.dataDateCadence\)/],
+  ],
 
   "quality.highDays": [
     ["ui/panels/QualityPanel.tsx", /const quality = useSettingsStore\(\(s\) => s\.settings\.quality\)/],

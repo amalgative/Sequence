@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { ActionResult, sameResult } from "./ActionResult";
 import { WhyPanel } from "./panels/WhyPanel";
 import { bindingFor, commandFor } from "../keys";
-import { describeWhen } from "../keys/when";
+import { isShortcuts, ShortcutsTable } from "./ShortcutsTable";
 import { DockviewReact, themeAbyss, type DockviewReadyEvent } from "dockview-react";
 import { StartScreen } from "./StartScreen";
 import { useNativeMenuBar } from "./nativeMenu";
@@ -16,7 +16,6 @@ import { TransientNotice } from "./TransientNotice";
 import { FormatPainterBanner } from "./FormatPainterBanner";
 import { useFormatPainterStore } from "../state/formatPainterStore";
 import { useNoticeStore } from "../state/noticeStore";
-import { FileDialog } from "./FileDialog";
 import { applyTheme, resolveTheme } from "../theme/themes";
 import { useSettingsStore } from "../state/settingsStore";
 import { startSilentUpdateChecks } from "./silentUpdateCheck";
@@ -42,30 +41,33 @@ import { MenuBar, openMenuSurface } from "./MenuBar";
 import { SheetTabs } from "./SheetTabs";
 import { setShellRunner } from "../state/shellActions";
 import { AppToolbar } from "./AppToolbar";
-import { ColumnDialogHost } from "./ColumnDialog";
 import { useGanttImageDialogStore } from "./ganttImageForm";
-import { TemplateDialogHost } from "./TemplateDialogs";
 import { useTemplatesStore } from "../state/templatesStore";
-import { CommandPalette } from "./CommandPalette";
 import { ActivityBar } from "./panels/ActivityBar";
 import { RailResizer } from "./shell/RailResizer";
 import { escapeBelongsToMenuBar, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
 import { hydrateLayout } from "../state/layoutPersistence";
-import { AutomationQuestions } from "./AutomationQuestions";
 import { automationActor, startAutomation } from "../conductor/automation";
-import { SearchPanel } from "./SearchPanel";
-import { FindReplacePanel } from "./FindReplacePanel";
 import { useSearchStore } from "../state/searchStore";
 import { useNotificationsStore, startAlertRecorder } from "../state/notificationsStore";
 import { matchesFilter } from "../model/arrange";
-import { UpdatePanel } from "./UpdatePanel";
 import { TOUR_CLOSED, shouldAutoShow, tourTransition, type TourEvent, type TourState } from "./tour";
 import { setOpenTour, useTourStore } from "../state/tourStore";
-import { UnsavedCloseDialog } from "./UnsavedCloseDialog";
 import { setShowUpdatePanel } from "./updatePanelSurface";
+import { UpdatePanel } from "./UpdatePanel";
 import type { PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
+
+const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
+const ColumnDialogHost = lazy(() => import("./ColumnDialog").then((m) => ({ default: m.ColumnDialogHost })));
+const TemplateDialogHost = lazy(() => import("./TemplateDialogs").then((m) => ({ default: m.TemplateDialogHost })));
+const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const AutomationQuestions = lazy(() => import("./AutomationQuestions").then((m) => ({ default: m.AutomationQuestions })));
+const SearchPanel = lazy(() => import("./SearchPanel").then((m) => ({ default: m.SearchPanel })));
+const FindReplacePanel = lazy(() => import("./FindReplacePanel").then((m) => ({ default: m.FindReplacePanel })));
+const UnsavedCloseDialog = lazy(() => import("./UnsavedCloseDialog").then((m) => ({ default: m.UnsavedCloseDialog })));
+const RailPanelContent = lazy(() => import("./RailPanelContent").then((m) => ({ default: m.RailPanelContent })));
 
 const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
 const BoardView = lazy(() => import("../render/board/BoardView").then((m) => ({ default: m.BoardView })));
@@ -78,25 +80,6 @@ const DashboardView = lazy(() => import("./DashboardView").then((m) => ({ defaul
 const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default: m.SnapshotView })));
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const WelcomeTour = lazy(() => import("./WelcomeTour").then((m) => ({ default: m.WelcomeTour })));
-
-const QualityPanel = lazy(() => import("./panels/QualityPanel").then((m) => ({ default: m.QualityPanel })));
-const ResourcesPanel = lazy(() => import("./panels/ResourcesPanel").then((m) => ({ default: m.ResourcesPanel })));
-const LookaheadPanel = lazy(() => import("./panels/LookaheadPanel").then((m) => ({ default: m.LookaheadPanel })));
-const CostPanel = lazy(() => import("./panels/CostPanel").then((m) => ({ default: m.CostPanel })));
-const ScenariosPanel = lazy(() => import("./panels/ScenariosPanel").then((m) => ({ default: m.ScenariosPanel })));
-const RecoveryPanel = lazy(() => import("./panels/RecoveryPanel").then((m) => ({ default: m.RecoveryPanel })));
-const BaselinesPanel = lazy(() => import("./panels/BaselinesPanel").then((m) => ({ default: m.BaselinesPanel })));
-const ViewsPanel = lazy(() => import("./panels/ViewsPanel").then((m) => ({ default: m.ViewsPanel })));
-const ReportsPanel = lazy(() => import("./panels/ReportsPanel").then((m) => ({ default: m.ReportsPanel })));
-const DashboardsPanel = lazy(() => import("./panels/DashboardsPanel").then((m) => ({ default: m.DashboardsPanel })));
-const PacksPanel = lazy(() => import("./panels/PacksPanel").then((m) => ({ default: m.PacksPanel })));
-const AutomationPanel = lazy(() => import("./panels/AutomationPanel").then((m) => ({ default: m.AutomationPanel })));
-const BackupsPanel = lazy(() => import("./panels/BackupsPanel").then((m) => ({ default: m.BackupsPanel })));
-const RulesPanel = lazy(() => import("./panels/RulesPanel").then((m) => ({ default: m.RulesPanel })));
-const NotificationsPanel = lazy(() => import("./panels/NotificationsPanel").then((m) => ({ default: m.NotificationsPanel })));
-const HistoryPanel = lazy(() => import("./panels/HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
-const CommentsPanel = lazy(() => import("./panels/CommentsPanel").then((m) => ({ default: m.CommentsPanel })));
-const PermissionsPanel = lazy(() => import("./panels/PermissionsPanel").then((m) => ({ default: m.PermissionsPanel })));
 
 /**
  * The `when` context every SHELL key listener evaluates against.
@@ -176,87 +159,6 @@ import { isWebFileKey } from "../platform/webHandles";
 import { isDesktopSurface } from "../state/surface";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 
-interface ShortcutsValue {
-  bound: { chord: string; title: string; when: string }[];
-  unwired: { chord: string; title: string; why: string }[];
-}
-
-/**
- * ⚠ The ONE action result that gets a view instead of the JSON dump.
- *
- * Every other action returns something an agent reads and a person glances at;
- * this one is a reference a person actually reads, and a keyboard reference
- * rendered as JSON is a reference nobody uses. The action still returns
- * structured data — the agent-facing contract is unchanged (A13) — this is only
- * how it is drawn.
- */
-function isShortcuts(v: unknown): v is ShortcutsValue {
-  return (
-    typeof v === "object" && v !== null && Array.isArray((v as ShortcutsValue).bound) &&
-    Array.isArray((v as ShortcutsValue).unwired)
-  );
-}
-
-function ShortcutsTable({ value }: { value: ShortcutsValue }) {
-  const cell: React.CSSProperties = { padding: "2px 10px", verticalAlign: "top" };
-  const chord: React.CSSProperties = {
-    ...cell,
-    fontFamily: "ui-monospace, monospace",
-    whiteSpace: "nowrap",
-    color: "var(--text)",
-  };
-  return (
-    <div style={{ padding: "6px 0", fontSize: 12 }}>
-      <table style={{ borderCollapse: "collapse", width: "100%" }}>
-        <tbody>
-          {value.bound.map((b, i) => (
-            <tr key={`b${i}`}>
-              <td style={chord}>{b.chord}</td>
-              <td style={cell}>{b.title}</td>
-              {/* ⚠ In words — the clause ("app && !editing") is for keybindings files and agents. */}
-              <td style={{ ...cell, color: "var(--text-dim)" }}>{describeWhen(b.when)}</td>
-            </tr>
-          ))}
-          {value.unwired.length > 0 && (
-            <tr>
-              <td colSpan={3} style={{ ...cell, color: "var(--text-dim)", paddingTop: 10 }}>
-                Planned and not wired yet — shown so a
-                missing key is a known gap rather than a mystery:
-              </td>
-            </tr>
-          )}
-          {value.unwired.map((u, i) => (
-            <tr key={`u${i}`} style={{ opacity: 0.55 }}>
-              <td style={chord}>{u.chord}</td>
-              <td style={cell}>{u.title}</td>
-              <td style={{ ...cell, color: "var(--text-dim)" }}>{u.why}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/**
- * The dock's four panels — and **the line §18.2's `theme.scale` must not
- * cross**, drawn here because this is where a fifth one gets added.
- *
- * ⚠⚠ `schedule`, `calendar` and `board` are `render/` — **they are the
- * schedule, and they must never scale.** The setting's own hint promises
- * exactly that, and the Gantt hit-tests from `getBoundingClientRect`.
- * `detail` is `ui/` chrome (`WhyPanel` is defined in this file), so it opts in.
- *
- * ⚠ Wrapped HERE rather than inside `WhyPanel`, which has two return branches
- * and would need the class on both. Wrapping at the map also puts the boundary
- * in front of whoever adds the next panel, instead of in a file they will not
- * open. `ui/uiScale.test.ts` fails if a `render/` view ever picks up the class.
- */
-/**
- * §6.5 — the edge the Milestone Map opens on, under the schedule. ⚠ NOT the Detail pane's edge,
- * which is a setting (`detailPane.ts`, guarded by `detailPane.test.ts` against a hard-coded
- * direction): the map has no such setting, and a constant here says so rather than a bare literal.
- */
 const MAP_EDGE = "below" as const;
 
 const components = {
@@ -1581,18 +1483,16 @@ export default function App() {
           on purpose: macOS moves the MENUS to the system bar, not the everyday verbs.
           It renders nothing when the workspace hides it. */}
       <AppToolbar onResult={showResult} />
-      {/* The add-a-column dialog, mounted ONCE: Insert ▸ Column…, the toolbar, the column
-          header's menu and the "+" after the last header all open it (`columnDialogStore.ts`). */}
-      <ColumnDialogHost />
-      {/* File ▸ Export ▸ Gantt as PNG… — size, dates, rows and colours, then Save or Copy. */}
-      {ganttImageOpen && (
-        <Suspense fallback={null}>
-          <GanttImageDialogHost onResult={showResult} />
-        </Suspense>
-      )}
-      {/* §18.4's New schedule chooser and Save as template — the File menu and the start screen
-          both open them (`templateDialogStore.ts`). */}
-      <TemplateDialogHost />
+      <Suspense fallback={null}>
+        {/* The add-a-column dialog, mounted ONCE: Insert ▸ Column…, the toolbar, the column
+            header's menu and the "+" after the last header all open it (`columnDialogStore.ts`). */}
+        <ColumnDialogHost />
+        {/* File ▸ Export ▸ Gantt as PNG… — size, dates, rows and colours, then Save or Copy. */}
+        {ganttImageOpen && <GanttImageDialogHost onResult={showResult} />}
+        {/* §18.4's New schedule chooser and Save as template — the File menu and the start screen
+            both open them (`templateDialogStore.ts`). */}
+        <TemplateDialogHost />
+      </Suspense>
 
       {/* §13.3 — above the workspace, not inside a panel: a lost edit is not
           something to go looking for. It renders nothing when there is nothing. */}
@@ -1610,7 +1510,9 @@ export default function App() {
           so a second mount would silently swallow the first one's answer.
           `platform/file.ts` falls back to Tauri's native dialog when this is
           not mounted, so nothing breaks in a partial harness. */}
-      <FileDialog />
+      <Suspense fallback={null}>
+        <FileDialog />
+      </Suspense>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
         <ActivityBar
@@ -1660,24 +1562,7 @@ export default function App() {
               }}
             >
               <Suspense fallback={null}>
-                {panel === "quality" && <QualityPanel />}
-                {panel === "resources" && <ResourcesPanel />}
-                {panel === "lookahead" && <LookaheadPanel />}
-                {panel === "cost" && <CostPanel />}
-                {panel === "scenarios" && <ScenariosPanel />}
-                {panel === "recovery" && <RecoveryPanel />}
-                {panel === "baselines" && <BaselinesPanel />}
-                {panel === "views" && <ViewsPanel />}
-                {panel === "reports" && <ReportsPanel />}
-                {panel === "dashboards" && <DashboardsPanel />}
-                {panel === "packs" && <PacksPanel />}
-                {panel === "automation" && <AutomationPanel />}
-                {panel === "backups" && <BackupsPanel onResult={showResult} />}
-                {panel === "rules" && <RulesPanel />}
-                {panel === "notifications" && <NotificationsPanel />}
-                {panel === "history" && <HistoryPanel />}
-                {panel === "comments" && <CommentsPanel />}
-                {panel === "permissions" && <PermissionsPanel />}
+                <RailPanelContent panel={panel} onResult={showResult} />
               </Suspense>
             </div>
             <RailResizer
@@ -1722,57 +1607,53 @@ export default function App() {
         </div>
       </div>
 
-      <CommandPalette onResult={showResult} />
-      {/* §11 — the catch-up question and paused runs, asked whatever panel is open. */}
-      <AutomationQuestions />
-      {/* §19's search — beside the palette and shaped like it: one finds commands, this finds content. */}
-      <SearchPanel onResult={showResult} />
-      <FindReplacePanel />
-
-      {/*
-        §18.2's settings, as a modal — the shape Draft and Redline have both
-        used since the fork, and the one `tokens.css`'s `.modal-*` rules were
-        written for. Rendered here as a sibling of the other shell-level
-        surfaces rather than inside the rail column, so the backdrop covers the
-        application rather than one drawer.
-      */}
       <Suspense fallback={null}>
+        <CommandPalette onResult={showResult} />
+        {/* §11 — the catch-up question and paused runs, asked whatever panel is open. */}
+        <AutomationQuestions />
+        {/* §19's search — beside the palette and shaped like it: one finds commands, this finds content. */}
+        <SearchPanel onResult={showResult} />
+        <FindReplacePanel />
+
+        {/*
+          §18.2's settings, as a modal — the shape Draft and Redline have both
+          used since the fork, and the one `tokens.css`'s `.modal-*` rules were
+          written for. Rendered here as a sibling of the other shell-level
+          surfaces rather than inside the rail column, so the backdrop covers the
+          application rather than one drawer.
+        */}
         {panel === "settings" && <SettingsPanel onClose={() => closePanel()} />}
+
+        {/*
+          §5's update panel, over the shell like Settings. ⚠ `prepareToRestart` is the SAME
+          unsaved-changes question the close handler asks, not a lighter one written for this
+          button: installing an update exits the application, so it must be exactly as careful as
+          quitting. A second, more casual routine here is the path that loses a schedule.
+        */}
+        {updatePanelOpen && (
+          <UpdatePanel onClose={() => setUpdatePanelOpen(false)} prepareToRestart={prepareToRestart} />
+        )}
+
+        {/* The welcome tour — over the shell and its dialogs, under the palette and transient popups. */}
+        {tour.open && <WelcomeTour index={tour.index} onEvent={onTourEvent} />}
+
+        {/*
+          ⚠⚠ Rust has already PREVENTED this close (`closeguard.rs`); the window stays open until this
+          dialog says otherwise. So the only destructive path runs through a button somebody pressed.
+        */}
+        {exitAsk && (
+          <UnsavedCloseDialog
+            onStay={() => {
+              exitAsk.resolve(false);
+              setExitAsk(null);
+            }}
+            onDiscard={() => {
+              exitAsk.resolve(true);
+              setExitAsk(null);
+            }}
+          />
+        )}
       </Suspense>
-
-      {/*
-        §5's update panel, over the shell like Settings. ⚠ `prepareToRestart` is the SAME
-        unsaved-changes question the close handler asks, not a lighter one written for this
-        button: installing an update exits the application, so it must be exactly as careful as
-        quitting. A second, more casual routine here is the path that loses a schedule.
-      */}
-      {updatePanelOpen && (
-        <UpdatePanel onClose={() => setUpdatePanelOpen(false)} prepareToRestart={prepareToRestart} />
-      )}
-
-      {/* The welcome tour — over the shell and its dialogs, under the palette and transient popups. */}
-      {tour.open && (
-        <Suspense fallback={null}>
-          <WelcomeTour index={tour.index} onEvent={onTourEvent} />
-        </Suspense>
-      )}
-
-      {/*
-        ⚠⚠ Rust has already PREVENTED this close (`closeguard.rs`); the window stays open until this
-        dialog says otherwise. So the only destructive path runs through a button somebody pressed.
-      */}
-      {exitAsk && (
-        <UnsavedCloseDialog
-          onStay={() => {
-            exitAsk.resolve(false);
-            setExitAsk(null);
-          }}
-          onDiscard={() => {
-            exitAsk.resolve(true);
-            setExitAsk(null);
-          }}
-        />
-      )}
 
       <Suspense fallback={null}>
         {/* §12 — the artifact, over everything. Opened by `output.preview`. */}

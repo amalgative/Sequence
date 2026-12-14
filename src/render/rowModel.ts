@@ -107,8 +107,12 @@ export interface DisplayModel {
  * every rule per row was ~15 ms each time the view changed, for an answer that was always
  * `undefined`. Build it from the sheet and reader it reads — it compiles the rule list as passed.
  */
-export function barFractionReader(sheet: Sheet, read: ValueReader): (rowId: string) => number | undefined {
-  return rowPropertyResolver(sheet.formatRules, sheet.barOverrides, read, "barHeight");
+export function barFractionReader(
+  sheet: Sheet,
+  read: ValueReader,
+  activeViewId?: string | null,
+): (rowId: string) => number | undefined {
+  return rowPropertyResolver(sheet.formatRules, sheet.barOverrides, read, "barHeight", activeViewId);
 }
 
 export interface RowModelInput {

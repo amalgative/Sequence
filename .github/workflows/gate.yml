@@ -56,7 +56,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
 
       # ⚠ Keyed on the LOCKFILE, so a dependency change busts it and a source-only change does not.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry

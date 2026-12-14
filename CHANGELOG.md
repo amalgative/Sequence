@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.7.1 — 2026-12-13
+### Added
+
+- **Multi-currency UI.** Added base currency selection, missing exchange-rate alerts, and effective-dated exchange rate controls in the **Cost** panel, plus per-rate currency selection and currency badges in the **Resources** panel.
+- **Cross-sheet predecessor autocomplete & sheet tab context actions.** Added `Sheetname:row` autocomplete suggestions in the Grid Predecessors cell editor, a quick predecessor link picker in **Row detail**, and right-click sheet tab actions (Rename, Duplicate, Move left/right, Enable/Disable scheduling, Delete) via `project.duplicateSheet`, `project.reorderSheet`, and `project.setScheduleEnabled`.
+- **Data-date reporting cadence.** Added **Data-date cadence** (`none`, `weekly`, `fortnightly`, `monthly`) under **Settings ▸ Scheduling ▸ Progress**, a status-bar indicator when a reporting period is due or overdue, and the `schedule.dataDateCadence` read action to calculate the next reporting date and affected rows.
+- **Board per-lane soft WIP limits.** Click any lane counter on the Board view (or dispatch `view.setBoardWipLimit`) to set a soft work-in-progress card threshold stored with the view; over-limit lanes show an amber warning indicator without blocking card moves or changing task dates.
+- **View-scoped conditional formatting rules.** Conditional formatting rules can now target specific saved views (`Views` selector in the Rules panel and `rules.setViews`) or apply across all views by default, resolved live across the grid, Gantt, and row provenance inspector.
+
+### Changed
+
+- **Web bundle code splitting & UI cleanup.** Split vendor/panel chunks cleanly so the initial web entry bundle drops under 375 kB (120 kB gzip) and decomposed core shell/grid/menu components.
+- **CI runtime hygiene.** Upgraded GitHub Actions cache and artifact steps across all workflows to Node 24 major versions.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.7.0 — 2026-12-13
 ### Added
 

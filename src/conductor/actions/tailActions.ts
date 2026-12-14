@@ -663,6 +663,9 @@ register({
         collab: useSettingsStore.getState().settings.collab,
         columns,
         rows: s.sheet.rows,
+        sheets: s.sheets,
+        activeSheetId: s.sheet.id,
+        activeRowId: s.selection.rowId ?? undefined,
       }),
     );
     if (!offered) {
