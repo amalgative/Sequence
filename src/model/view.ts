@@ -352,9 +352,39 @@ export const ViewSchema = z
      * missing or cleared entries mean no limit for that lane.
      */
     boardWipLimits: z.record(z.record(z.number().int().positive())).default({}),
+    /**
+     * §6.3 — columns displayed on each Board card (in order). Empty uses the
+     * default first two non-grouping visible columns.
+     */
+    boardFieldColumnIds: z.array(z.string()).default([]),
   })
   .strict(),
   );
 
 export type View = z.infer<typeof ViewSchema>;
 export type Filter = z.infer<typeof FilterSchema>;
+
+/** Summarize active or saved view filters, sorts, flatten, and grouping for the Views panel. */
+export function describeViewSummary(opts: {
+  search?: string;
+  filter?: { conditions?: readonly unknown[] } | null;
+  sort?: readonly unknown[];
+  flatten?: boolean;
+  groupBy?: readonly string[];
+  columns: readonly { id: string; name: string }[];
+  emptyText?: string;
+}): string {
+  const bits: string[] = [];
+  const search = opts.search?.trim() ?? "";
+  if (search) bits.push(`filter "${search}"`);
+  const rules = opts.filter?.conditions?.length ?? 0;
+  if (rules > 0) bits.push(`${rules} filter ${rules === 1 ? "rule" : "rules"}`);
+  const sorts = opts.sort?.length ?? 0;
+  if (sorts > 0) bits.push(`${sorts} sort`);
+  if (opts.flatten) bits.push("flattened");
+  const groupNames = (opts.groupBy ?? [])
+    .map((id) => opts.columns.find((c) => c.id === id)?.name ?? "a removed column")
+    .filter((n) => n.length > 0);
+  if (groupNames.length > 0) bits.push(`grouped by ${groupNames.join(" › ")}`);
+  return bits.length ? bits.join(" · ") : (opts.emptyText ?? "no filter or sort");
+}

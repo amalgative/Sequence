@@ -26,10 +26,11 @@ export function DashboardView() {
   const openId = useDashboardViewStore((s) => s.openId);
   const close = useDashboardViewStore((s) => s.close);
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const dashboard = (sheet.dashboards ?? []).find((d) => d.id === openId) ?? null;
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
-  const data = useMemo(() => (dashboard ? dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id)) : null), [dashboard, sheet, derived]);
+  const data = useMemo(() => (dashboard ? dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)) : null), [dashboard, sheet, derived, sheets]);
 
   useEffect(() => {
     if (!openId) return;
@@ -55,7 +56,7 @@ export function DashboardView() {
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={dashboard ? `Dashboard: ${dashboard.name}` : "Dashboard"} data-dashboard-view style={backdrop} onClick={close}>
       <div style={frame} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
           <strong style={{ fontSize: 14 }}>{dashboard?.name ?? "Dashboard"}</strong>
           {data && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{data.scope}</span>}
           <span style={{ flex: 1 }} />

@@ -17,9 +17,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { costAndChangesStarterDraft } from "../model/dashboard";
 import { conductor } from "./actions";
 import { useSheetStore } from "../store/sheetStore";
-import { demoSheet } from "../model/factory";
+import { demoSheet, createRow, createScheduleSheet } from "../model/factory";
 import type { CostFigure, DashboardData, WidgetData } from "../engine/dashboard";
 import { COSTING_OFF_NOTE, widgetData } from "../engine/dashboard";
 import type { Widget } from "../model/dashboard";
@@ -363,4 +364,71 @@ test("⚠ printed: the CPI label sits under the CPI value, the SPI label under t
   assert.notEqual(x("1.50"), x("0.50"), "the control: the two values sit apart");
   assert.equal(x("CPI — cost performance"), x("1.50"));
   assert.equal(x("SPI — schedule performance"), x("0.50"));
+});
+
+test("dashboard costSummary rolls in Change Control revised BAC & commitments when a Change Control sheet exists", async () => {
+  costedWorkedExample();
+  const mainId = s().sheet.id;
+  await conductor.dispatch("project.addChangeSheet", { name: "Budget Changes" });
+  const ledger = s().sheet;
+  const col = (name: string) => ledger.columns.find((c) => c.name === name)!.id;
+  s().setSheet({
+    ...ledger,
+    rows: [
+      createRow({
+        [col("Title")]: "VO-01 Ground anchors",
+        [col("Status")]: "Approved",
+        [col("Budget delta")]: 500,
+        [col("Committed")]: 400,
+        [col("Actual")]: 100,
+      }),
+      createRow({
+        [col("Title")]: "VO-02 Temp power",
+        [col("Status")]: "Pending",
+        [col("Budget delta")]: 250,
+        [col("Committed")]: 0,
+        [col("Actual")]: 0,
+      }),
+    ],
+  });
+  s().switchSheet(mainId);
+
+  const changeSum = ok<{ approvedBudgetDelta: number; revisedBac: number; committedTotal: number }>(
+    await conductor.dispatch("cost.changeSummary", {}),
+  );
+  const c = widget(await dashboard(), "costSummary");
+  assert.equal(figure(c, "approvedDelta").raw, changeSum.approvedBudgetDelta);
+  assert.equal(figure(c, "revisedBac").raw, changeSum.revisedBac);
+  assert.equal(figure(c, "revisedBac").raw, 2000);
+  assert.equal(figure(c, "pendingDelta").raw, 250);
+  assert.equal(figure(c, "committed").raw, changeSum.committedTotal);
+  assert.ok(
+    c.notes.some((n) => n.includes("1 Change Control sheet")),
+    "costSummary notes should name Change Control rollup",
+  );
+  assert.ok(
+    !c.notes.some((n) => n.includes("not connected to this schedule")),
+    "Record-absent note should be replaced when Change Control sheets supply changes",
+  );
+});
+
+test("costAndChangesStarterDraft deduplicates names and saves via conductor.dispatch('dashboard.save')", async () => {
+  const sheet = createScheduleSheet("Starter");
+  s().setSheet(sheet);
+
+  const d1 = costAndChangesStarterDraft([]);
+  assert.equal(d1.name, "Cost & Change Control");
+  const r1 = ok<{ saved: string }>(await conductor.dispatch("dashboard.save", d1));
+  assert.ok(r1.saved);
+
+  const d2 = costAndChangesStarterDraft(["cost & change control", "Cost & Change Control 2"]);
+  assert.equal(d2.name, "Cost & Change Control 3");
+  const r2 = ok<{ saved: string }>(await conductor.dispatch("dashboard.save", d2));
+  assert.ok(r2.saved);
+
+  const saved = (s().sheet.dashboards ?? []).find((d) => d.id === r1.saved)!;
+  assert.deepEqual(
+    saved.widgets.map((w) => w.kind),
+    ["costSummary", "earnedValue", "sCurve", "quality"],
+  );
 });

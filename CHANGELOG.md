@@ -21,6 +21,36 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.8.0 — 2026-12-15
+### Added
+
+- **Board card-field picker.** Choose which columns display on Board view cards (persisted with saved views) via the toolbar **Fields** menu or `view.setBoardFields`.
+- **View-rule & currency fidelity on plotted output.** Plotted reports and previews filter view-scoped conditional formatting rules against the active view and print the programme base currency and EAC formula in the title block when costing is enabled.
+- **Change Control ledger sheets & revised BAC.** Create unscheduled Change Control sheets (`project.addChangeSheet` or the **Cost** panel button) to track Approved/Pending budget deltas, Committed, and Actual amounts across currencies, roll Approved deltas into Original vs. Revised BAC (`cost.changeSummary`), and export cost-code breakdowns as CSV (`cost.exportChangeSummaryCsv` or **Export CSV**).
+- **Board inline quick-add cards.** Add new rows directly inside any Board lane (including active swimlane values) via **+ Add card** as a single undo step without changing task dates.
+- **Calendar & Gantt project-calendar alignment.** Calendar view (including a project-calendar badge and holiday exception labels) and the Gantt chart (non-working day shading and progress line) now follow the active project calendar, with **Today** and **Critical only** toolbar controls in Calendar view, and plotted outputs/previews honor the active project calendar shading and legend.
+- **Dashboard & output Change Control integration.** Dashboard **Cost** summary widgets roll in sibling Change Control sheets to display Approved budget changes, Revised budget (BAC), Pending changes, and Committed totals alongside earned-value metrics, plotted title blocks include the Change Control Revised BAC note when populated, and the Dashboards panel includes a one-click **Cost & changes starter** preset.
+- **Cross-sheet formula references.** Formulas can now reference columns on sibling sheets using `SheetName![Column]` or `'Quoted Sheet Name'![Column]` inside aggregate and lookup functions (`SUM`, `SUMIF`, `COUNTIF`, `AVG`, `MIN`, `MAX`, etc.) with unified multi-sheet topological evaluation, cycle reporting, and a sibling-sheet picker inside the column formula dialog.
+
+### Changed
+
+### Fixed
+
+- **Gantt progress handle drag, cycle-link notice & sub-day summary spans.** Dragging a Gantt bar's `col-resize` progress handle now updates `% Complete`, `Remaining Duration`, and completion dates cleanly with live preview and single-step undo; rejected circular Gantt link drags show an explanatory refusal notice; and sub-day Hour Precision mode no longer appends `+1/480d` float tails to summaries ending in point milestones.
+- **Resource drop targeting, Resource Load bounds, cross-sheet picker labels & Workspace Profiles.** Dropping a resource from the Resources rail onto a Gantt bar reliably targets the task row under the pointer (skipping summaries/hammocks and preventing duplicate unbounded assignments); the bottom **Resource load** chart caps cleanly inside the Schedule pane above a docked Detail pane; unnamed sibling rows in Row Detail's predecessor picker omit raw row IDs; and saved Workspace Profiles preserve and restore the Grid/Split/Gantt `splitRatio`.
+- **Global timeline undo/redo, manual row date editing & inline comment editing.** `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` now undo and redo cleanly when the Gantt timeline, Board, Calendar, or non-input panels have focus; `Start` and `Finish` grid cells are directly editable inline when a task's scheduling mode is set to `Manual`; and comments in Row Detail support inline **Edit** alongside Reply, Resolve, and Delete.
+- **Search-to-Settings sync, Find previous, Command Palette ranking & layout resizing.** Jumping to a setting from Global Search no longer triggers a React render-phase state update; Find & Replace now includes a **Find previous** control; the Command Palette prioritizes exact and word-boundary matches above weak substrings; Scenarios clarifies snapshot vs. live-grid semantics; and the side rail and Dockview container clamp overflow cleanly at narrow viewports (`900×700`) and resync layout immediately when restored.
+- **Grid dropdown cell editor click commit & selection stability.** Clicking an option inside an open dropdown, contact, symbol, or resource cell picker reliably commits the chosen value without a blur race reverting the cell to blank, and double-clicking cells clears browser text ranges cleanly without uncaught `IndexSizeError` exceptions.
+- **Board card field values & `Escape` handling.** Toggling derived schedule columns (`Start`, `% Complete`, etc.), formula columns, or resource assignments in Board **Fields** now renders their computed values on cards matching the grid, and pressing `Escape` inside an open Board selector dropdown closes only the dropdown instead of dismissing the Board dock tab.
+- **Gantt tab repaint & sheet-switch activity history.** Switching back to the Schedule tab from Board or Calendar (or switching between workbook sheets) immediately repaints the Gantt canvas, and switching sheets no longer logs false `Row deleted` / `Row created` entries in the Activity Log.
+- **Row Detail, Views summary, Quality Check 12, Calendar notes & rail layout polish.** Row Detail now renders computed formula column values and rounds `Total cost` and cost variances cleanly without IEEE-754 float tails; Views summarizes active and saved structured filter rules; DCMA Check 12 (`Critical path test`) displays human-readable row numbers and task names instead of internal IDs; the Working Calendar dialog supports `YYYY-MM-DD: Label` holiday/extra-day notes; and narrow Permission rail inputs and Milestone Map toolbars wrap/fit without clipping or spurious scrollbars.
+- **Board view refresh on new lane columns.** An already-open Board view automatically selects a newly added dropdown, contact, symbol, or checkbox column (and falls back cleanly if a grouping column is removed) without needing to close and reopen the Board tab.
+- **Dashboard modal header button sizing.** Primary `.btn` and `.tool` controls no longer wrap or vertically clip inside flex headers (such as **Take snapshot** and **Export as PDF…** in Dashboard view).
+
+### Removed
+
+---
+
 ## 0.7.1 — 2026-12-13
 ### Added
 

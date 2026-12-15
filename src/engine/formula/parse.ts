@@ -28,6 +28,7 @@ export type Node =
   | { kind: "string"; value: string }
   | { kind: "boolean"; value: boolean }
   | { kind: "column"; name: string; atRow: boolean }
+  | { kind: "sheetColumn"; sheet: string; name: string }
   | { kind: "call"; name: string; args: Node[] }
   | { kind: "unary"; op: "-"; operand: Node }
   | { kind: "binary"; op: BinaryOp; left: Node; right: Node };
@@ -37,11 +38,13 @@ export type BinaryOp = "+" | "-" | "*" | "/" | "^" | "=" | "<>" | "<" | ">" | "<
 export class FormulaError extends Error {}
 
 interface Token {
-  type: "number" | "string" | "name" | "column" | "op" | "paren" | "comma";
+  type: "number" | "string" | "name" | "column" | "sheetColumn" | "op" | "paren" | "comma";
   value: string;
   pos: number;
   /** Column tokens only: whether `@row` followed. */
   atRow?: boolean;
+  /** Cross-sheet column tokens only: the referenced sheet name. */
+  sheet?: string;
 }
 
 const OPS = ["<=", ">=", "<>", "+", "-", "*", "/", "^", "=", "<", ">"];
@@ -71,6 +74,17 @@ export function tokenize(src: string): Token[] {
     if (c === '"' || c === "'") {
       const end = src.indexOf(c, i + 1);
       if (end < 0) throw new FormulaError(`Unclosed string at position ${i}`);
+      if (c === "'" && src[end + 1] === "!" && src[end + 2] === "[") {
+        const close = src.indexOf("]", end + 3);
+        if (close < 0) throw new FormulaError(`Unclosed [ at position ${end + 2}`);
+        const sheet = src.slice(i + 1, end).trim();
+        const col = src.slice(end + 3, close).trim();
+        if (!sheet) throw new FormulaError(`Empty sheet name before ! at position ${i}`);
+        if (!col) throw new FormulaError(`Empty column name after ![ at position ${end + 2}`);
+        out.push({ type: "sheetColumn", sheet, value: col, pos: i });
+        i = close + 1;
+        continue;
+      }
       out.push({ type: "string", value: src.slice(i + 1, end), pos: i });
       i = end + 1;
       continue;
@@ -83,6 +97,16 @@ export function tokenize(src: string): Token[] {
     }
     if (/[A-Za-z_]/.test(c)) {
       const m = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(src.slice(i))!;
+      if (src[i + m[0].length] === "!" && src[i + m[0].length + 1] === "[") {
+        const bracketAt = i + m[0].length + 1;
+        const close = src.indexOf("]", bracketAt + 1);
+        if (close < 0) throw new FormulaError(`Unclosed [ at position ${bracketAt}`);
+        const col = src.slice(bracketAt + 1, close).trim();
+        if (!col) throw new FormulaError(`Empty column name after ![ at position ${bracketAt}`);
+        out.push({ type: "sheetColumn", sheet: m[0], value: col, pos: i });
+        i = close + 1;
+        continue;
+      }
       out.push({ type: "name", value: m[0], pos: i });
       i += m[0].length;
       continue;
@@ -148,6 +172,10 @@ export function parse(source: string): Node {
     if (t.type === "column") {
       const tok = eat();
       return { kind: "column", name: tok.value, atRow: tok.atRow === true };
+    }
+    if (t.type === "sheetColumn") {
+      const tok = eat();
+      return { kind: "sheetColumn", sheet: tok.sheet!, name: tok.value };
     }
     if (t.type === "paren" && t.value === "(") {
       eat("(");
@@ -250,16 +278,27 @@ export function isFormula(value: unknown): value is string {
   return typeof value === "string" && value.trimStart().startsWith("=");
 }
 
+/** Format a cross-sheet column reference using unquoted identifier syntax when safe, or single quotes otherwise. */
+export function formatCrossSheetFormulaRef(sheetName: string, columnName: string): string {
+  const s = sheetName.trim();
+  const c = columnName.trim();
+  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(s) ? `${s}![${c}]` : `'${s}'![${c}]`;
+}
+
 /** Column names this formula reads, and through which scope. Drives the graph. */
 export interface Dependency {
   column: string;
-  scope: "row" | "children" | "parent" | "ancestors" | "descendants";
+  scope: "row" | "children" | "parent" | "ancestors" | "descendants" | "sheet";
+  /** Target sheet name when `scope === "sheet"`. */
+  sheet?: string;
 }
 
 export function dependencies(node: Node, scope: Dependency["scope"] = "row"): Dependency[] {
   switch (node.kind) {
     case "column":
       return [{ column: node.name, scope }];
+    case "sheetColumn":
+      return [{ column: node.name, sheet: node.sheet, scope: "sheet" }];
     case "unary":
       return dependencies(node.operand, scope);
     case "binary":

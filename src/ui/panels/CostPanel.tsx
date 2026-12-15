@@ -20,12 +20,16 @@ import { useCostCodeStore } from "../../state/costCodeStore";
 import { COMMON_CURRENCIES, currencySymbol, missingExchangeRates } from "../../model/costSettings";
 import { conductor } from "../../conductor/actions";
 import { costReadersFor, rowCosts } from "../../engine/cost";
+import { projectEarnedValue } from "../../engine/earnedValue";
+import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import type { RowId } from "../../model/ids";
 import { specRef } from "../../specRef";
 
 export function CostPanel() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const pool = useResourcePoolStore((s) => s.pool);
@@ -66,6 +70,22 @@ export function CostPanel() {
   const effectiveFxCurrency = fxCurrency === baseCurrency ? (foreignChoices[0] ?? "EUR") : fxCurrency;
   const parsedFxRate = Number(fxRate);
   const canSetFx = fxRate.trim() !== "" && Number.isFinite(parsedFxRate) && parsedFxRate > 0;
+  const changeSummary = evaluateChangeControl(sheets, baseCurrency, exchangeRates, asOfDate);
+  const originalBac = derived && sheet.costingEnabled
+    ? (projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project.bac ?? 0)
+    : 0;
+  const budgetRevision = evaluateBudgetRevision(originalBac, changeSummary);
+
+  const exportChangeCsv = () => {
+    const csv = exportChangeControlCsv(changeSummary, sheet.costingEnabled ? originalBac : undefined);
+    void saveArtifact({
+      defaultName: "change-control-summary.csv",
+      data: csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: "Export Change Control summary CSV",
+    });
+  };
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
   const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
@@ -413,12 +433,92 @@ export function CostPanel() {
         )}
       </div>
 
-      <Note>
-        The Budget, Committed and Actual columns are not built{specRef("§8.4")}. Budget
-        changes only through change control{specRef("§8.6")}, which needs a change SHEET,
-        and Sequence holds one sheet at a time. Actual stays direct entry until timesheets
-        exist{specRef("§9")}.
-      </Note>
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
+          CHANGE CONTROL · PROJECT SHEETS
+        </div>
+        {changeSummary.sheetCount === 0 ? (
+          <>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 6, lineHeight: 1.45 }}>
+              Track budget deltas, commitments, and actuals on a sibling Change Control sheet.
+            </div>
+            <button
+              type="button"
+              onClick={() => void conductor.dispatch("project.addChangeSheet", {})}
+              style={{ ...field, cursor: "pointer" }}
+            >
+              Create Change Control sheet
+            </button>
+          </>
+        ) : (
+          <div style={{ fontSize: 11, lineHeight: 1.6 }}>
+            {sheet.costingEnabled && (
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "var(--text-dim)" }}>Original budget (BAC)</span>
+                <span style={{ color: "var(--text)" }}>{money(budgetRevision.originalBac)}</span>
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--text-dim)" }}>Approved budget delta</span>
+              <span style={{ color: "var(--text)" }}>{money(changeSummary.approvedBudgetDelta)}</span>
+            </div>
+            {sheet.costingEnabled && (
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600 }}>
+                <span style={{ color: "var(--text-dim)" }}>Revised budget (BAC)</span>
+                <span style={{ color: "var(--text)" }}>{money(budgetRevision.revisedBac)}</span>
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--text-dim)" }}>Pending changes</span>
+              <span style={{ color: "var(--text)" }}>{money(changeSummary.pendingBudgetDelta)}</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--text-dim)" }}>Committed</span>
+              <span style={{ color: "var(--text)" }}>{money(changeSummary.committedTotal)}</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--text-dim)" }}>Actual</span>
+              <span style={{ color: "var(--text)" }}>{money(changeSummary.actualTotal)}</span>
+            </div>
+            {changeSummary.byCostCode.length > 0 && (
+              <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 2 }}>
+                  BY COST CODE
+                </div>
+                {changeSummary.byCostCode.map((c) => (
+                  <div key={c.costCode} style={{ display: "flex", justifyContent: "space-between", fontSize: 10 }}>
+                    <span style={{ color: "var(--text)" }}>{c.costCode}</span>
+                    <span style={{ color: "var(--text-dim)" }}>
+                      {money(c.approvedBudgetDelta)} · {money(c.committedTotal)} · {money(c.actualTotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {changeSummary.missingRates.length > 0 && (
+              <div style={{ fontSize: 10, color: "var(--warn, #d97706)", marginTop: 4 }}>
+                Missing exchange rate for {changeSummary.missingRates.join(", ")} in Change Control lines.
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+              <button
+                type="button"
+                onClick={() => void conductor.dispatch("project.addChangeSheet", {})}
+                style={{ ...field, flex: 1, cursor: "pointer" }}
+              >
+                Add Change Control sheet
+              </button>
+              <button
+                type="button"
+                onClick={exportChangeCsv}
+                style={{ ...field, width: "auto", padding: "3px 8px", cursor: "pointer" }}
+              >
+                Export CSV
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

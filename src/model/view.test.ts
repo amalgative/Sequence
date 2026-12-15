@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SheetSchema, ViewSchema } from "./index";
-import { DEFAULT_SPLIT_RATIO, clampSplitRatio } from "./view";
+import { DEFAULT_SPLIT_RATIO, clampSplitRatio, describeViewSummary } from "./view";
 import { createScheduleSheet } from "./factory";
 import { newId } from "./ids";
 
@@ -238,4 +238,28 @@ test("a view that never grouped parses as no levels, not as undefined", () => {
   // ⚠ One shape. "Not grouped" and "grouped by one thing" differ only in length,
   // so no reader anywhere has to test for a missing field.
   assert.deepEqual(aView().groupBy, []);
+});
+
+test("describeViewSummary reports structured filter rules alongside search, sort, flatten, and groupBy", () => {
+  const columns = [
+    { id: "c1", name: "Name" },
+    { id: "c2", name: "Status" },
+  ];
+  assert.equal(describeViewSummary({ columns }), "no filter or sort");
+  assert.equal(describeViewSummary({ columns, emptyText: "no filter" }), "no filter");
+  assert.equal(
+    describeViewSummary({ columns, filter: { conditions: [{ columnId: "c1", op: "contains", value: "Pour" }] } }),
+    "1 filter rule",
+  );
+  assert.equal(
+    describeViewSummary({
+      columns,
+      search: "Pour",
+      filter: { conditions: [{ columnId: "c1" }, { columnId: "c2" }] },
+      sort: [{ columnId: "c1" }],
+      flatten: true,
+      groupBy: ["c2"],
+    }),
+    'filter "Pour" · 2 filter rules · 1 sort · flattened · grouped by Status',
+  );
 });

@@ -188,8 +188,8 @@ export function rememberFile(path: string, sheet?: Pick<Sheet, "id">): void {
   useRecentFilesStore.getState().record({ path, name });
 }
 
-export function recomputeFormulas(sheet: Sheet): EvaluationResult {
-  return evaluateSheet(sheet);
+export function recomputeFormulas(sheet: Sheet, sheets?: readonly Sheet[]): EvaluationResult {
+  return evaluateSheet(sheet, sheets);
 }
 
 /** True when `candidate` is inside `rowId`'s subtree — the move-into-self guard. */

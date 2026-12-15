@@ -40,7 +40,7 @@ type Note = { text: string; error?: boolean } | null;
  * a marker seemed to slide sideways when grabbed, the one thing §6.5 says a drag never does. Fixed
  * heights above the page are what keep its scale still. A crowded toolbar scrolls sideways instead.
  */
-const bar: React.CSSProperties = { display: "flex", flexWrap: "nowrap", whiteSpace: "nowrap", overflowX: "auto", alignItems: "center", gap: 6, padding: "6px 8px", borderBottom: "1px solid var(--border)", fontSize: 11, flex: "0 0 auto", height: 34, boxSizing: "border-box" };
+const bar: React.CSSProperties = { display: "flex", flexWrap: "nowrap", whiteSpace: "nowrap", overflowX: "auto", overflowY: "hidden", alignItems: "center", gap: 6, padding: "4px 8px", borderBottom: "1px solid var(--border)", fontSize: 11, flex: "0 0 auto", height: 36, boxSizing: "border-box" };
 const field: React.CSSProperties = { background: "var(--bg-input, transparent)", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text)", font: "inherit", fontSize: 11, padding: "2px 6px" };
 
 /** A dispatch whose refusal comes back as a note rather than a thrown error. */

@@ -89,6 +89,7 @@ export function CellPicker({
       aria-label={label}
       data-cell-picker
       className="uisel-popup"
+      onMouseDown={(e) => e.stopPropagation()}
       style={{
         position: "fixed",
         left: pos?.left ?? -9999,
@@ -111,8 +112,10 @@ export function CellPicker({
             onMouseEnter={() => onHighlight(i)}
             onMouseDown={(e) => {
               // ⚠ Focus stays in the editor — a blur would commit what was TYPED
-              // before this pick could write what was CHOSEN.
+              // before this pick could write what was CHOSEN. Stop propagation too so
+              // React's portal bubbling never reaches GridRow's cellMouseDown handler.
               e.preventDefault();
+              e.stopPropagation();
               onPick(c.value);
             }}
           >

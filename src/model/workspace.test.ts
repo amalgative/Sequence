@@ -169,3 +169,12 @@ test("⚠ a menu the id list has never heard of stays VISIBLE", () => {
   // an id was missing would look like a bug in the menu, not in a registry.
   assert.equal(menuIdFor("Nonexistent"), undefined);
 });
+
+test("DockLayoutSchema preserves optional splitRatio for Grid/Split/Gantt profile restore", async () => {
+  const { DockLayoutSchema } = await import("./workspace");
+  assert.equal(DockLayoutSchema.parse({ panels: ["schedule"], active: "schedule", splitRatio: 0.45 }).splitRatio, 0.45);
+  assert.equal(DockLayoutSchema.parse({ panels: ["schedule"], active: "schedule", splitRatio: 0 }).splitRatio, 0);
+  assert.equal(DockLayoutSchema.parse({ panels: ["schedule"], active: "schedule", splitRatio: 1 }).splitRatio, 1);
+  assert.equal(DockLayoutSchema.parse({ panels: ["schedule"], active: "schedule", splitRatio: null }).splitRatio, null);
+  assert.equal(DockLayoutSchema.parse({ panels: ["schedule"], active: "schedule" }).splitRatio, undefined);
+});

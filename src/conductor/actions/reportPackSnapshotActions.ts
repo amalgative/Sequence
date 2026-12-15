@@ -1,0 +1,732 @@
+import { NO_ARGS, register, store } from "./context";
+import { plotTemplate, readyPlotContext } from "./plotContext";
+import { activeBaseline } from "../../model/baseline";
+import { REPORT_SUMMARY_FNS, ReportSchema } from "../../model/report";
+import { runReport, type ReportResult } from "../../model/reportRun";
+import { useReportViewStore } from "../../state/reportViewStore";
+import { useDashboardViewStore } from "../../state/dashboardViewStore";
+import { DashboardSchema } from "../../model/dashboard";
+import { dashboardData, type DashboardData } from "../../engine/dashboard";
+import { dashboardInputsFor } from "../dashboardInputs";
+import { SNAPSHOT_KINDS, SnapshotSchema, type Snapshot } from "../../model/snapshot";
+import { PACK_PAGE_SIZES, PackSchema, type Pack } from "../../model/pack";
+import type { PackDeps, PackRowState } from "../pack";
+import { compareDashboards, compareReports, defaultName, nextNumber, reportCsv, snapshotsOf } from "../../engine/snapshot";
+import { useSnapshotViewStore } from "../../state/snapshotViewStore";
+import type { PlottedPage } from "../../output/draw";
+import { z } from "zod";
+import { newId } from "../../model/ids";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { makeValueReader } from "../../model/formatting";
+import { openPanel } from "../../model/viewSurfaces";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+import { bytesToBase64 } from "../../sync/publish";
+
+// ---------------------------------------------------------------------------
+// §12.1 — reports
+// ---------------------------------------------------------------------------
+
+/**
+ * ⛔ Scope, by the owner's ruling (2026-09-23): a report covers THIS schedule. `model/report.ts`
+ * says why and how the sources list grows later; every result carries a `scope` sentence so no
+ * reader mistakes one schedule's report for a portfolio's.
+ */
+const reportParams = z.object({
+  id: z.string().optional().describe("Omit to create. Pass an existing report's id to replace it whole."),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  columns: z.array(z.string()).optional().describe("Column NAMES, in order. Omit for every visible column."),
+  filter: z
+    .object({
+      combinator: z.enum(["and", "or"]).optional(),
+      conditions: z.array(z.object({ column: z.string(), op: z.string(), value: z.unknown().optional() })),
+    })
+    .optional(),
+  groupBy: z.array(z.string()).optional().describe("Column names to group by, outermost first; each group carries subtotals."),
+  sort: z.array(z.object({ column: z.string(), dir: z.enum(["asc", "desc"]) })).optional(),
+  summaries: z
+    .array(z.object({ column: z.string(), fn: z.enum(REPORT_SUMMARY_FNS) }))
+    .optional()
+    .describe("Summary rows: count, sum, average, min, max, earliest, latest, worst (a variance's or a float's bad end)."),
+  includeSummaryRows: z.boolean().optional().describe("Also list rows that roll up children. Off by default — they would count the work twice."),
+});
+
+register({
+  name: "report.save",
+  title: "Save a report…",
+  summary: "Create or replace a saved report on this schedule",
+  description:
+    "Create or replace a report — a saved query presented as rows: chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. ⚠ It covers this schedule only; reporting across schedules waits on what a Project is. A filter naming a column this schedule lacks makes the report refuse to run rather than widen.",
+  kind: "mutate",
+  params: reportParams,
+  handler: (p) => {
+    const existing = p.id ? (store().sheet.reports ?? []).find((r) => r.id === p.id) : undefined;
+    if (p.id && !existing) return { error: `No report ${p.id} on this schedule.` };
+    const parsed = ReportSchema.safeParse({
+      id: existing?.id ?? newId("report"),
+      name: p.name,
+      ...(p.description !== undefined ? { description: p.description } : {}),
+      columns: p.columns ?? [],
+      filter: { combinator: p.filter?.combinator ?? "and", conditions: p.filter?.conditions ?? [] },
+      groupBy: p.groupBy ?? [],
+      sort: p.sort ?? [],
+      summaries: p.summaries ?? [],
+      includeSummaryRows: p.includeSummaryRows ?? false,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    });
+    if (!parsed.success) {
+      return { error: `That report is not valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "report"} — ${i.message}`).join("; ")}.` };
+    }
+    store().saveReport(parsed.data);
+    return { saved: parsed.data.id, name: parsed.data.name, created: !existing };
+  },
+});
+
+register({
+  name: "report.list",
+  title: "Reports…",
+  summary: "The reports saved on this schedule",
+  description: "The reports saved on this schedule, with what each one asks.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => ({
+    reports: (store().sheet.reports ?? []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description ?? null,
+      columns: r.columns,
+      filters: r.filter.conditions.length,
+      groupBy: r.groupBy,
+      summaries: r.summaries.map((x) => `${x.fn} of ${x.column}`),
+    })),
+  }),
+});
+
+register({
+  name: "report.run",
+  title: "Run a report",
+  summary: "Run a saved report against the schedule as it is now",
+  description:
+    "Run a saved report against the schedule as it stands — calculated dates and floats included — and return its rows, group subtotals, summary rows, and every column name that did not resolve. ⚠ Always carries `scope`: this schedule only.",
+  kind: "read",
+  params: z.object({ reportId: z.string() }),
+  handler: ({ reportId }) => {
+    const { sheet, derived } = store();
+    const report = (sheet.reports ?? []).find((r) => r.id === reportId);
+    if (!report) return { error: `No report ${reportId} on this schedule.` };
+    const read = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet));
+    const result = runReport(sheet, report, read);
+    return result.ok ? result : { error: result.error };
+  },
+});
+
+register({
+  name: "report.open",
+  title: "Open a report",
+  summary: "Open a saved report on screen, editable in place",
+  description:
+    "Open a saved report on screen — its rows, subtotals and summary rows over the schedule as it is now, with cells editable where the grid's are. For the data itself, use report.run.",
+  kind: "read",
+  params: z.object({ reportId: z.string() }),
+  handler: ({ reportId }) => {
+    const report = (store().sheet.reports ?? []).find((r) => r.id === reportId);
+    if (!report) return { error: `No report ${reportId} on this schedule.` };
+    useReportViewStore.getState().open(reportId);
+    return { opened: "report", name: report.name };
+  },
+});
+
+register({
+  name: "report.delete",
+  title: "Delete a report",
+  summary: "Remove a saved report",
+  description: "Remove a saved report. The schedule's rows and columns are untouched; one undo step brings it back.",
+  kind: "mutate",
+  params: z.object({ reportId: z.string() }),
+  handler: ({ reportId }) => {
+    const report = (store().sheet.reports ?? []).find((r) => r.id === reportId);
+    if (!report) return { error: `No report ${reportId} on this schedule.` };
+    store().deleteReport(reportId);
+    return { deleted: reportId, name: report.name };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// §12.2 — dashboards
+// ---------------------------------------------------------------------------
+
+/**
+ * ⛔ One schedule's dashboard (owner's scope ruling, 2026-09-23), all eight of §12.2's widgets. The
+ * data comes from `engine/dashboard.ts` through `dashboardInputsFor` — the same inputs the screen
+ * and the printed page use.
+ */
+register({
+  name: "dashboard.save",
+  title: "Save a dashboard…",
+  summary: "Create or replace a dashboard of widgets on this schedule",
+  description:
+    "Create or replace a dashboard: a grid of widgets — metric, chart (bar, column, stacked, line, area, pie, donut, scatter), sCurve, costSummary (budget at completion, the plan's total cost, planned value, earned value and actual cost at the data date — the figures cost.earnedValue reports), earnedValue (CPI and SPI, with the EAC and the programme's EAC formula named), resourceLoad (a heatmap of each resource's load by day, week or month against capacity, over-allocation in red with the figure — `unit`, and `resourceId` for one resource or null for all; the same reading as resource.load and levelling), report (an embedded saved report), gantt (a live Gantt through an output template), quality, shortcuts, text. Widgets read the schedule's work rows or a saved report's rows (`source.reportId`), columns by NAME. Saved with the schedule; one undo step. ⚠ This schedule only.",
+  kind: "mutate",
+  params: z.object({
+    id: z.string().optional().describe("Omit to create. Pass an existing dashboard's id to replace it whole."),
+    name: z.string().min(1),
+    description: z.string().optional(),
+    columns: z.number().int().min(1).max(4).optional(),
+    widgets: z.array(z.record(z.string(), z.unknown())).describe("Each needs `kind`; see the description for the kinds. `id` is assigned when omitted."),
+  }),
+  handler: (p) => {
+    const existing = p.id ? (store().sheet.dashboards ?? []).find((d) => d.id === p.id) : undefined;
+    if (p.id && !existing) return { error: `No dashboard ${p.id} on this schedule.` };
+    const parsed = DashboardSchema.safeParse({
+      id: existing?.id ?? newId("dashboard"),
+      name: p.name,
+      ...(p.description !== undefined ? { description: p.description } : {}),
+      columns: p.columns ?? existing?.columns ?? 3,
+      widgets: p.widgets.map((w: Record<string, unknown>) => ({ ...w, id: typeof w.id === "string" ? w.id : newId("widget") })),
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    });
+    if (!parsed.success) {
+      return { error: `That dashboard is not valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "dashboard"} — ${i.message}`).join("; ")}.` };
+    }
+    store().saveDashboard(parsed.data);
+    return { saved: parsed.data.id, name: parsed.data.name, widgets: parsed.data.widgets.length, created: !existing };
+  },
+});
+
+register({
+  name: "dashboard.list",
+  title: "Dashboards…",
+  summary: "The dashboards saved on this schedule",
+  description: "The dashboards saved on this schedule, with their widgets' kinds.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => ({
+    dashboards: (store().sheet.dashboards ?? []).map((d) => ({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets.map((w) => w.kind) })),
+  }),
+});
+
+register({
+  name: "dashboard.data",
+  title: "Read a dashboard",
+  summary: "Every widget's data, as the dashboard shows it now",
+  description:
+    "Every widget of a dashboard, computed against the schedule as it stands — the same numbers the screen and the printed page draw — each with the notes that say what it could not show. ⚠ Carries `scope`: this schedule only.",
+  kind: "read",
+  params: z.object({ dashboardId: z.string() }),
+  handler: ({ dashboardId }) => {
+    const { sheet, derived } = store();
+    const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
+    if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
+    return dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id));
+  },
+});
+
+register({
+  name: "dashboard.open",
+  title: "Open a dashboard",
+  summary: "Show a saved dashboard on screen",
+  description: "Show a saved dashboard on screen. For its numbers, use dashboard.data.",
+  kind: "read",
+  params: z.object({ dashboardId: z.string() }),
+  handler: ({ dashboardId }) => {
+    const dashboard = (store().sheet.dashboards ?? []).find((d) => d.id === dashboardId);
+    if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
+    useDashboardViewStore.getState().open(dashboardId);
+    return { opened: "dashboard", name: dashboard.name };
+  },
+});
+
+register({
+  name: "dashboard.exportPdf",
+  title: "Export dashboard as PDF…",
+  summary: "Print a dashboard to a vector PDF, on as many pages as it needs",
+  description:
+    "Print a dashboard to an A3-landscape vector PDF (rows that do not fit carry on to the next page), drawn by the plotter from the SAME widget data the screen shows (dashboard.data). Charts are redrawn as vectors; a Gantt widget is plotted through its output template; a text widget's web-address image is fetched and embedded (PNG or JPEG, up to 5 MB), and when it cannot be, the widget's printed note says why. Returns the PDF base64-encoded.",
+  kind: "read",
+  params: z.object({ dashboardId: z.string() }),
+  handler: async ({ dashboardId }) => {
+    const { sheet, derived } = store();
+    const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
+    if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
+    // ⚠ A text widget's web-address picture is FETCHED here and drawn as bytes: the PDF writer
+    // embeds only a data URL and silently dropped the address. When it cannot be fetched, the
+    // widget's printed note says why (`widgetImages.ts`). The screen's data is not touched.
+    const [{ withPrintableImages }, { plot }, { dashboardPages }, { pagesToPdf }] = await Promise.all([
+      import("../widgetImages"),
+      import("../../output/plot"),
+      import("../../output/dashboardPage"),
+      import("../../output/pdf"),
+    ]);
+    const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id)));
+    const gantt = new Map<string, PlottedPage>();
+    for (const w of dashboard.widgets) {
+      if (w.kind !== "gantt") continue;
+      const ctx = await readyPlotContext(w.templateId ?? undefined);
+      if ("error" in ctx) continue; // the page says "No Gantt could be plotted"
+      const first = plot(ctx.input).pages[0];
+      if (first) gantt.set(w.id, first);
+    }
+    const pages = dashboardPages({ data, family: SHIPPED_FAMILY, gantt, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return { template: dashboard.name, pages: pages.length, bytes: bytes.length, base64: btoa(binary) };
+  },
+});
+
+register({
+  name: "view.dashboard",
+  title: "Dashboard",
+  summary: "Show or hide a dashboard — the first one on this schedule, or the Dashboards panel if there is none",
+  description:
+    "Toggle the dashboard view (`Mod+5`): closes the open dashboard, otherwise opens the first one saved on this schedule — or, when there is none yet, the Dashboards panel to write one.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const view = useDashboardViewStore.getState();
+    if (view.openId) {
+      view.close();
+      return { closed: "dashboard" };
+    }
+    const first = (store().sheet.dashboards ?? [])[0];
+    if (first) {
+      view.open(first.id);
+      return { opened: "dashboard", name: first.name };
+    }
+    openPanel("dashboards");
+    return { opened: "dashboards" };
+  },
+});
+
+register({
+  name: "dashboard.delete",
+  title: "Delete a dashboard",
+  summary: "Remove a saved dashboard",
+  description: "Remove a saved dashboard. The schedule is untouched; one undo step brings it back.",
+  kind: "mutate",
+  params: z.object({ dashboardId: z.string() }),
+  handler: ({ dashboardId }) => {
+    const dashboard = (store().sheet.dashboards ?? []).find((d) => d.id === dashboardId);
+    if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
+    store().deleteDashboard(dashboardId);
+    return { deleted: dashboardId, name: dashboard.name };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// §12.10 — packs
+// ---------------------------------------------------------------------------
+
+/** What a pack snapshot holds: the finished pages, where each section starts, and the schedule it printed. */
+interface PackContent {
+  pages: PlottedPage[];
+  sections: { number: string; title: string; kind: string; firstPage: number; pageCount: number }[];
+  rows: PackRowState[];
+  problems: string[];
+}
+
+async function pdfOf(pages: PlottedPage[]): Promise<{ pages: number; bytes: number; base64: string }> {
+  const { pagesToPdf } = await import("../../output/pdf");
+  const bytes = pagesToPdf(pages, { library: faceLibrary() });
+  return { pages: pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
+}
+
+/** The plotter as a pack drives it — `output.exportPdf`'s own path, with the rows and provenance a pack sets. */
+const packPlot: PackDeps["plotPages"] = async (templateId, { sheet, snapshotName }) => {
+  const ctx = await readyPlotContext(templateId ?? undefined);
+  if ("error" in ctx) return { error: ctx.error ?? "The output template could not be readied." };
+  const { plot } = await import("../../output/plot");
+  return plot({ ...ctx.input, ...(sheet ? { sheet } : {}), snapshotName }).pages;
+};
+
+/**
+ * §12.10 — produce a pack and FREEZE it (owner's ruling: the pages, not the data), as a §12.3
+ * snapshot numbered with the pack's others. One click, and the snapshot is what reprints.
+ */
+async function takePackSnapshot(packId: string, name?: string): Promise<Record<string, unknown>> {
+  const { sheet, derived } = store();
+  const pack = (sheet.packs ?? []).find((p) => p.id === packId);
+  if (!pack) return { error: `No pack ${packId} on this schedule.` };
+  if (pack.parts.length === 0 && !pack.cover) return { error: `"${pack.name}" has nothing in it yet — add a part first.` };
+  const dataDate = sheet.schedule.dataDate ?? null;
+  const number = nextNumber(sheet.snapshots ?? [], pack.id);
+  const snapshotName = name?.trim() || defaultName(pack.name, number, dataDate);
+  await ensureFamilyLoaded(SHIPPED_FAMILY);
+  const { producePack } = await import("../pack");
+  const produced = await producePack(pack, snapshotName, { sheet, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
+  const content: PackContent = { pages: produced.assembled.pages, sections: produced.assembled.sections, rows: produced.rows, problems: produced.problems };
+  const snapshot: Snapshot = SnapshotSchema.parse({
+    id: newId("snapshot"),
+    kind: "pack",
+    sourceId: pack.id,
+    sourceName: pack.name,
+    number,
+    name: snapshotName,
+    dataDate,
+    takenAt: new Date().toISOString(),
+    content,
+  });
+  store().addSnapshot(snapshot);
+  return { taken: snapshot.id, name: snapshot.name, number, dataDate, pages: content.pages.length, sections: content.sections, problems: content.problems };
+}
+
+register({
+  name: "pack.save",
+  title: "Save a report pack…",
+  summary: "Create or replace a report pack: cover, contents and an ordered list of parts",
+  description:
+    "Create or replace a pack — an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (" +
+    PACK_PAGE_SIZES.join(", ") +
+    "); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId — a milestone map printed as it looks; omit for the first}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register — what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.",
+  kind: "mutate",
+  params: z.object({
+    id: z.string().optional().describe("Omit to create. Pass an existing pack's id to replace it whole."),
+    name: z.string().min(1),
+    title: z.string().optional(),
+    subtitle: z.string().optional(),
+    organisation: z.string().optional(),
+    logo: z.string().nullable().optional(),
+    accent: z.string().optional(),
+    size: z.enum(PACK_PAGE_SIZES).optional(),
+    cover: z.boolean().optional(),
+    contents: z.boolean().optional(),
+    parts: z.array(z.record(z.string(), z.unknown())).describe("Each needs `kind`; see the description. `id` is assigned when omitted."),
+  }),
+  handler: (p) => {
+    const existing = p.id ? (store().sheet.packs ?? []).find((x) => x.id === p.id) : undefined;
+    if (p.id && !existing) return { error: `No pack ${p.id} on this schedule.` };
+    const { id: _id, parts, ...fields } = p;
+    const defined = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    const parsed = PackSchema.safeParse({
+      ...(existing ?? {}),
+      ...defined,
+      id: existing?.id ?? newId("pack"),
+      parts: parts.map((x: Record<string, unknown>) => ({ ...x, id: typeof x.id === "string" ? x.id : newId("packPart") })),
+    });
+    if (!parsed.success) {
+      return { error: `That pack is not valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "pack"} — ${i.message}`).join("; ")}.` };
+    }
+    const unknown = packReferenceProblems(parsed.data);
+    if (unknown.length) return { error: `That pack names things this schedule does not have: ${unknown.join("; ")}.` };
+    store().savePack(parsed.data);
+    return { saved: parsed.data.id, name: parsed.data.name, parts: parsed.data.parts.length, created: !existing };
+  },
+});
+
+/** A part naming a report, dashboard or template that is not there — refused at save, not discovered at print. */
+function packReferenceProblems(pack: Pack): string[] {
+  const { sheet } = store();
+  return pack.parts.flatMap((part, i) => {
+    const at = `part ${i + 1} (${part.kind})`;
+    // ⚠ An empty id is a part nobody finished filling in — said as that, not as "no report ".
+    if (part.kind === "report" && !part.reportId) return [`${at}: choose which report it prints`];
+    if (part.kind === "dashboard" && !part.dashboardId) return [`${at}: choose which dashboard it prints`];
+    if (part.kind === "report" && !(sheet.reports ?? []).some((r) => r.id === part.reportId)) return [`${at}: no report ${part.reportId}`];
+    if (part.kind === "dashboard" && !(sheet.dashboards ?? []).some((d) => d.id === part.dashboardId)) return [`${at}: no dashboard ${part.dashboardId}`];
+    if ((part.kind === "programme" || part.kind === "milestones") && part.templateId && !plotTemplate(part.templateId)) return [`${at}: no output template ${part.templateId}`];
+    if (part.kind === "milestoneMap" && part.mapId && !(sheet.milestoneMaps ?? []).some((m) => m.id === part.mapId)) return [`${at}: no milestone map ${part.mapId}`];
+    return [];
+  });
+}
+
+register({
+  name: "pack.list",
+  title: "Report packs…",
+  summary: "The report packs saved on this schedule",
+  description: "The packs saved on this schedule, with their parts in print order, and how many times each has been produced.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    return {
+      packs: (sheet.packs ?? []).map((x) => ({
+        id: x.id,
+        name: x.name,
+        parts: x.parts.map((part) => part.kind),
+        produced: snapshotsOf(sheet.snapshots ?? [], x.id).length,
+      })),
+    };
+  },
+});
+
+register({
+  name: "pack.produce",
+  title: "Produce a report pack",
+  summary: "Produce a pack as one document and freeze it, so it reprints identically",
+  description:
+    "Produce a pack from the schedule as it is now — cover, contents, every part, with section and page numbers running across the whole document — and FREEZE the finished pages as a snapshot (\"<name> #N, data date D\"). Reprinting it later (snapshot.export, pack.exportZip) gives the same pages, whatever changes in the schedule, its templates or the app. Returns the snapshot and each section's first page.",
+  kind: "mutate",
+  params: z.object({ packId: z.string(), name: z.string().optional().describe("Omit for \"<name> #N, data date D\".") }),
+  handler: ({ packId, name }) => takePackSnapshot(packId, name),
+});
+
+register({
+  name: "pack.exportZip",
+  title: "Export a report pack as one file per part…",
+  summary: "A produced pack as a ZIP, one PDF per section",
+  description:
+    "One file per component: a produced pack (a pack snapshot) as a ZIP holding one PDF per section, in print order (01 Cover.pdf, 02 Contents.pdf, 03 1 Programme.pdf …), from the FROZEN pages — page numbers are the whole pack's. Returns the ZIP base64-encoded.",
+  kind: "read",
+  params: z.object({ snapshotId: z.string() }),
+  handler: async ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    if (s.kind !== "pack") return { error: `"${s.name}" is a ${s.kind} snapshot; only a produced pack exports one file per part.` };
+    const c = s.content as PackContent;
+    const [{ pagesToPdf }, { zipFiles }] = await Promise.all([
+      import("../../output/pdf"),
+      import("../../output/zip"),
+    ]);
+    const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Section";
+    const files = c.sections.map((sec, i) => ({
+      // The cover is filed as "Cover" — its title is the pack's, which says nothing about which file it is.
+      name: `${String(i + 1).padStart(2, "0")} ${safe(sec.kind === "cover" ? "Cover" : sec.number ? `${sec.number} ${sec.title}` : sec.title)}.pdf`,
+      data: pagesToPdf(c.pages.slice(sec.firstPage - 1, sec.firstPage - 1 + sec.pageCount), { library: faceLibrary() }),
+    }));
+    // ⚠ The zip's dates are the snapshot's, never now: the same pack zips to the same bytes.
+    const zip = zipFiles(files, new Date(s.takenAt));
+    return { name: s.name, files: files.map((f) => f.name), bytes: zip.length, base64: bytesToBase64(zip) };
+  },
+});
+
+register({
+  name: "pack.delete",
+  title: "Delete a report pack",
+  summary: "Remove a saved report pack — the packs it produced stay",
+  description: "Remove a saved pack. Its produced packs (snapshots) are kept — they are the record of what was issued. One undo step brings it back.",
+  kind: "mutate",
+  params: z.object({ packId: z.string() }),
+  handler: ({ packId }) => {
+    const pack = (store().sheet.packs ?? []).find((x) => x.id === packId);
+    if (!pack) return { error: `No pack ${packId} on this schedule.` };
+    store().deletePack(packId);
+    return { deleted: packId, name: pack.name };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// §12.3 — snapshots
+// ---------------------------------------------------------------------------
+
+/**
+ * ⛔ A snapshot stores the RESULT, never the query (see `model/snapshot.ts`): re-running a report
+ * to show last month's snapshot would restate it against today's schedule. A dashboard snapshot
+ * also keeps the Gantt pages it drew, so its PDF prints what was frozen, not today's plot.
+ */
+register({
+  name: "snapshot.take",
+  title: "Take a snapshot",
+  summary: "Freeze a report, dashboard or report pack as a dated, named, unchangeable record",
+  description:
+    "Freeze a report or dashboard as a snapshot — dated (the schedule's data date), numbered per source (#1, #2 …), named (default: \"<name> #N, data date D\") and immutable. It keeps what the report or dashboard SHOWED; opening it later never recalculates. Snapshots feed dashboards' trend arrows and the S-curve's earned/actual history. A `pack` source PRODUCES the pack and freezes its finished pages (the same as pack.produce).",
+  kind: "mutate",
+  params: z.object({
+    source: z.enum(SNAPSHOT_KINDS),
+    id: z.string(),
+    name: z.string().optional().describe("Omit for the default: \"<name> #N, data date D\"."),
+  }),
+  handler: async ({ source, id, name }) => {
+    if (source === "pack") return takePackSnapshot(id, name);
+    const { sheet, derived } = store();
+    const dataDate = sheet.schedule.dataDate ?? null;
+    let sourceName: string;
+    let content: unknown;
+    if (source === "report") {
+      const report = (sheet.reports ?? []).find((r) => r.id === id);
+      if (!report) return { error: `No report ${id} on this schedule.` };
+      const result = runReport(sheet, report, makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)));
+      if (!result.ok) return { error: `"${report.name}" cannot run, so there is nothing to freeze: ${result.error}` };
+      sourceName = report.name;
+      content = { result };
+    } else {
+      const dashboard = (sheet.dashboards ?? []).find((d) => d.id === id);
+      if (!dashboard) return { error: `No dashboard ${id} on this schedule.` };
+      // ⚠⚠ DELIBERATE: a text widget's web-address picture is fetched NOW and frozen as a data URL,
+      // so the snapshot holds the image BYTES (up to `MAX_WIDGET_IMAGE_BYTES`), not the address. A
+      // frozen dashboard that printed whatever the address serves next month would not be frozen —
+      // and its PDF, drawn from this data by `snapshot.export`, could not print an address at all.
+      // When the fetch fails, the address and a note saying why are what is frozen instead.
+      const [{ withPrintableImages }, { plot }] = await Promise.all([
+        import("../widgetImages"),
+        import("../../output/plot"),
+      ]);
+      const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id)));
+      // ⚠ The frozen Gantt's title block says WHICH snapshot it is (§12.11's provenance), not
+      // "Live data" — the plotter prints whichever it is told.
+      // ⚠ Numbered from the store AFTER the image fetch above, not from `sheet`: that await can take
+      // seconds, and a second take in the meantime would otherwise be given the same "#N".
+      const number = nextNumber(store().sheet.snapshots ?? [], id);
+      const snapshotName = name?.trim() || defaultName(dashboard.name, number, dataDate);
+      const gantt: Record<string, PlottedPage> = {};
+      for (const w of dashboard.widgets) {
+        if (w.kind !== "gantt") continue;
+        const ctx = await readyPlotContext(w.templateId ?? undefined);
+        if ("error" in ctx) continue;
+        const first = plot({ ...ctx.input, snapshotName }).pages[0];
+        if (first) gantt[w.id] = first;
+      }
+      sourceName = dashboard.name;
+      content = { data, gantt };
+    }
+    const number = nextNumber(store().sheet.snapshots ?? [], id);
+    const snapshot = SnapshotSchema.parse({
+      id: newId("snapshot"),
+      kind: source,
+      sourceId: id,
+      sourceName,
+      number,
+      name: name?.trim() || defaultName(sourceName, number, dataDate),
+      dataDate,
+      takenAt: new Date().toISOString(),
+      content,
+    });
+    store().addSnapshot(snapshot);
+    return { taken: snapshot.id, name: snapshot.name, number, dataDate };
+  },
+});
+
+register({
+  name: "snapshot.list",
+  title: "Snapshots…",
+  summary: "The snapshots on this schedule, newest first",
+  description: "The snapshots on this schedule, optionally of one report or dashboard, newest first.",
+  kind: "read",
+  params: z.object({ sourceId: z.string().optional() }),
+  handler: ({ sourceId }) => {
+    const all = store().sheet.snapshots ?? [];
+    const list = sourceId ? snapshotsOf(all, sourceId) : [...all].sort((a, b) => b.takenAt.localeCompare(a.takenAt));
+    return { snapshots: list.map((s) => ({ id: s.id, kind: s.kind, source: s.sourceName, number: s.number, name: s.name, dataDate: s.dataDate, takenAt: s.takenAt })) };
+  },
+});
+
+register({
+  name: "snapshot.read",
+  title: "Read a snapshot",
+  summary: "What a snapshot froze — its rows or widgets, exactly as they were",
+  description: "What a snapshot froze, exactly as it was: a report's result or a dashboard's widget data. Never recalculated.",
+  kind: "read",
+  params: z.object({ snapshotId: z.string() }),
+  handler: ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    // ⚠ A pack's content is its PAGES — drawing ops by the thousand. What it froze is said by its
+    // sections and problems; the pages come out through snapshot.export / pack.exportZip.
+    if (s.kind === "pack") {
+      const c = s.content as PackContent;
+      return { name: s.name, kind: s.kind, dataDate: s.dataDate, takenAt: s.takenAt, pages: c.pages.length, sections: c.sections, problems: c.problems };
+    }
+    return { name: s.name, kind: s.kind, dataDate: s.dataDate, takenAt: s.takenAt, content: s.content };
+  },
+});
+
+register({
+  name: "snapshot.compare",
+  title: "Compare snapshots",
+  summary: "What changed between two snapshots of the same report or dashboard",
+  description:
+    "Compare two snapshots of the SAME report or dashboard, earlier then later: rows added, removed and changed (by column NAME) and summary changes for a report; each widget's changed numbers for a dashboard. Compares what was frozen, never today's schedule.",
+  kind: "read",
+  params: z.object({ earlierId: z.string(), laterId: z.string() }),
+  handler: async ({ earlierId, laterId }) => {
+    const all = store().sheet.snapshots ?? [];
+    const a = all.find((x) => x.id === earlierId);
+    const b = all.find((x) => x.id === laterId);
+    if (!a || !b) return { error: "One of those snapshots is not on this schedule." };
+    if (a.sourceId !== b.sourceId) return { error: `"${a.name}" and "${b.name}" are snapshots of different ${a.kind}s; only snapshots of the same one compare.` };
+    const [earlier, later] = a.number <= b.number ? [a, b] : [b, a];
+    if (a.kind === "pack") {
+      // Two productions of one pack: what the schedule did between them — §12.10's change register.
+      const { changeRegister } = await import("../pack");
+      const changes = changeRegister((earlier.content as PackContent).rows, (later.content as PackContent).rows);
+      return { kind: "pack", earlier: earlier.name, later: later.name, changes };
+    }
+    if (a.kind === "report") {
+      const ea = (earlier.content as { result: Extract<ReportResult, { ok: true }> }).result;
+      const lb = (later.content as { result: Extract<ReportResult, { ok: true }> }).result;
+      return { kind: "report", earlier: earlier.name, later: later.name, ...compareReports(ea, lb) };
+    }
+    const ea = (earlier.content as { data: DashboardData }).data;
+    const lb = (later.content as { data: DashboardData }).data;
+    return { kind: "dashboard", earlier: earlier.name, later: later.name, ...compareDashboards(ea, lb) };
+  },
+});
+
+register({
+  name: "snapshot.open",
+  title: "Open a snapshot",
+  summary: "Show a frozen snapshot on screen",
+  description: "Show a snapshot on screen, frozen — marked as a snapshot, with its date, and never recalculated.",
+  kind: "read",
+  params: z.object({ snapshotId: z.string() }),
+  handler: ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    useSnapshotViewStore.getState().open(snapshotId);
+    return { opened: "snapshot", name: s.name };
+  },
+});
+
+register({
+  name: "snapshot.export",
+  title: "Export a snapshot…",
+  summary: "Export a snapshot: a report as CSV, a dashboard as PDF",
+  description:
+    "Export a snapshot from what was FROZEN: a report snapshot as CSV (its rows as shown, then its summaries), a dashboard snapshot as a vector PDF drawn from its frozen widgets and Gantt pages.",
+  kind: "read",
+  params: z.object({ snapshotId: z.string() }),
+  handler: async ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    if (s.kind === "pack") {
+      // ⛔ The FROZEN pages, exactly as produced — reprinting last month's pack is this, not a re-run.
+      return { template: s.name, ...(await pdfOf((s.content as PackContent).pages)) };
+    }
+    if (s.kind === "report") {
+      return { name: s.name, csv: reportCsv((s.content as { result: Extract<ReportResult, { ok: true }> }).result) };
+    }
+    const content = s.content as { data: DashboardData; gantt?: Record<string, PlottedPage> };
+    const [{ dashboardPages }, { pagesToPdf }] = await Promise.all([
+      import("../../output/dashboardPage"),
+      import("../../output/pdf"),
+    ]);
+    const pages = dashboardPages({
+      data: { ...content.data, scope: `${content.data.scope} Snapshot: ${s.name}, taken ${s.takenAt.slice(0, 10)}.` },
+      family: SHIPPED_FAMILY,
+      gantt: new Map(Object.entries(content.gantt ?? {})),
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return { template: s.name, pages: pages.length, bytes: bytes.length, base64: btoa(binary) };
+  },
+});
+
+register({
+  name: "snapshot.delete",
+  title: "Delete a snapshot",
+  summary: "Remove a snapshot — its number is never reused",
+  description: "Remove a snapshot. One undo step brings it back; its number is never reused, so #15 after a deleted #14 still says a month is missing.",
+  kind: "mutate",
+  params: z.object({ snapshotId: z.string() }),
+  handler: ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    store().deleteSnapshot(snapshotId);
+    return { deleted: snapshotId, name: s.name };
+  },
+});
+
+register({
+  name: "view.setDefault",
+  title: "Set as the sheet default",
+  summary: "Which view a sheet opens on, or none",
+  description:
+    "A sheet's default view. Pass null to clear it. Per-role defaults need roles, which are Phase 4.",
+  kind: "mutate",
+  params: z.object({ viewId: z.string().nullable() }),
+  handler: ({ viewId }) => {
+    store().setDefaultView(viewId);
+    return { defaultViewId: store().sheet.defaultViewId };
+  },
+});

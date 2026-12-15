@@ -205,3 +205,12 @@ test("⛔⛔ AN ELAPSED TASK IGNORES THE SHIFTS, and its float is still working 
   // not, and that is the pairing this test exists to pin.
   assert.equal(E.totalFloat, 0.125, "an elapsed task's float is not one working hour");
 });
+
+test("summary ending in a point milestone under hourPrecision does not gain a +1/480d float tail", () => {
+  const r = hourly([
+    task("S", 1),
+    task("A", 5, { parentId: "S" }),
+    task("M", 0, { parentId: "S", predecessors: [{ from: "A", type: "FS", lagDays: 0 }] }),
+  ]);
+  assert.equal(r.tasks.get("S")!.spanDays, 5);
+});

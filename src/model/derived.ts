@@ -34,7 +34,8 @@ export function summaryDurationText(
   style?: DurationDisplay,
 ): string | null {
   if (col.system !== "duration" || result?.spanDays === undefined) return null;
-  return formatStoredDuration(`${result.spanDays}d`, style);
+  const clean = Math.round(result.spanDays * 1000) / 1000;
+  return formatStoredDuration(`${clean}d`, style);
 }
 
 /**
@@ -45,6 +46,11 @@ export function summaryDurationText(
  * answer on purpose: both render blank. "An unbaselined row is not zero
  * variance" — zero means on plan, blank means we never said.
  */
+function roundMoney(n: number): number {
+  const r = Math.round(n * 100) / 100;
+  return Object.is(r, -0) ? 0 : r;
+}
+
 export function derivedCellText(
   col: { system?: string | null },
   result: TaskResult | undefined,
@@ -70,9 +76,13 @@ export function derivedCellText(
     // baseline figure and the current one — and renders blank without either.
     const v = baselineCellValue(col.system, rowId, result, baseline, cost);
     if (v === null) return null;
-    // Positive is late, and a signed number is how a variance is read: "+4" is
-    // four days late, and a bare "4" makes the reader look for a legend.
-    return typeof v === "number" ? (v > 0 ? `+${v}` : String(v)) : v;
+    if (typeof v === "number") {
+      const n = col.system === "baselineCost" || col.system === "costVariance" ? roundMoney(v) : v;
+      // Positive is late, and a signed number is how a variance is read: "+4" is
+      // four days late, and a bare "4" makes the reader look for a legend.
+      return n > 0 ? `+${n}` : String(n);
+    }
+    return v;
   }
   /**
    * ⚠ Checked BEFORE the `!result` guard below, because a cost does not need a
@@ -80,7 +90,7 @@ export function derivedCellText(
    * resources, and a fixed cost is real on a row the engine never scheduled.
    */
   if (col.system === "cost") {
-    return cost === null || cost === undefined ? null : String(cost);
+    return cost === null || cost === undefined ? null : String(roundMoney(cost));
   }
   if (!result || !col.system) return null;
   // ⚠ Before the switch: `duration` is not an engine column, except on a summary.

@@ -283,7 +283,7 @@ function drawWidget(id: string, d: WidgetData, b: Box, ops: DrawOp[], ctx: Ctx):
 }
 
 /** A cost widget with costing off: the explanation, wrapped into the widget's body. */
-function printOff(why: string, b: Box, ops: DrawOp[], ctx: Ctx): void {
+export function printOff(why: string, b: Box, ops: DrawOp[], ctx: Ctx): void {
   let y = b.y;
   for (const line of wrap(why, 11, b.w, ctx.measure)) {
     if (y + 12 > b.y + b.h) break;

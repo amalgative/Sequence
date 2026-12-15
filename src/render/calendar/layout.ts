@@ -23,6 +23,7 @@ import {
 } from "../../model/dates";
 import { startOfWeek, type WeekStart } from "../../model/displayFormat";
 import type { ScheduleResult } from "../../engine/schedule/types";
+import type { CalendarDef } from "../../engine/calendar/calendar";
 
 export type CalendarMode = "month" | "week" | "agenda";
 
@@ -260,4 +261,16 @@ export function shiftAnchor(anchor: DateStr, mode: CalendarMode, by: number): Da
   // skip February entirely, which every naive month-stepper does once.
   const shifted = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + by, 1));
   return shifted.toISOString().slice(0, 10);
+}
+
+/** Index a project calendar's exceptions by ISO date (last entry wins for duplicate dates). */
+export function calendarExceptionMap(
+  def: CalendarDef | null | undefined,
+): Map<string, { working: boolean; note?: string }> {
+  const map = new Map<string, { working: boolean; note?: string }>();
+  if (!def?.exceptions) return map;
+  for (const ex of def.exceptions) {
+    map.set(ex.date, { working: ex.working, ...(ex.note !== undefined ? { note: ex.note } : {}) });
+  }
+  return map;
 }

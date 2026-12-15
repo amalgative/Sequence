@@ -65,7 +65,7 @@ import { boundaryFor, canReorderRows, moveActionParams, rowDropAt, type RowDrop 
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { bindingFor } from "../../keys";
 import { derivedCellText, summaryDurationText } from "../../model/derived";
-import { isDerived, isDerivedColumn } from "../../model/column";
+import { isDerived, isDerivedColumn, isManualEditableDateCell } from "../../model/column";
 import {
   isOutOfDate,
   outOfDateText,
@@ -309,6 +309,8 @@ export function Grid({
    * because focus went somewhere on purpose, and taking it back would be theft.
    */
   const refocusAfterEdit = useRef(false);
+  /** Guards against `onBlur` double-committing after `onPick`, `Enter`, `Tab`, or `Escape`. */
+  const editCommittedRef = useRef(false);
   useEffect(() => {
     if (editing || !refocusAfterEdit.current) return;
     refocusAfterEdit.current = false;
@@ -493,9 +495,16 @@ export function Grid({
       if (col.system === "hammock") {
         return formatHammockRaw(row.cells[col.id], rowIds);
       }
+      if (
+        isManualEditableDateCell(sheet.columns, row, col, derived?.tasks.get(row.id)?.role) &&
+        (row.cells[col.id] === undefined || row.cells[col.id] === null || row.cells[col.id] === "")
+      ) {
+        const task = derived?.tasks.get(row.id);
+        return (col.system === "start" ? task?.start : task?.finish) ?? "";
+      }
       return editText(row.cells[col.id] ?? null, col);
     },
-    [rowIds, otherSheets],
+    [rowIds, otherSheets, sheet.columns, derived],
   );
 
   /**
@@ -559,7 +568,9 @@ export function Grid({
        * the A5 shape this codebase keeps rediscovering, where a write appears to work
        * and is silently discarded by whatever recomputes.
        */
-      if (!row || !col || isDerivedColumn(col) || isDerived(col.type)) return;
+      const manualDate =
+        row && col ? isManualEditableDateCell(sheet.columns, row, col, derived?.tasks.get(row.id)?.role) : false;
+      if (!row || !col || (isDerivedColumn(col) && !manualDate) || isDerived(col.type)) return;
       // §4.8 — a summary's Duration is derived too. Typing into it would write a cell
       // the display then ignores: A5's shape, where a write appears to work.
       if (summaryDurationText(col, derived?.tasks.get(row.id)) !== null) return;
@@ -575,10 +586,11 @@ export function Grid({
       // highlights its first match at once — "g" then Enter is Green.
       const offered = choicesFor(col, choiceCtx);
       setPick(offered ? highlightFor(visibleChoices(offered.choices, text, opening, offered.many), text, opening, offered) : -1);
+      editCommittedRef.current = false;
       store.setEditing(true);
       requestAnimationFrame(() => inputRef.current?.focus());
     },
-    [rows, rowIndex, columns, colIndex, editSeed, store, sheet.lockedRows, derived, choiceCtx],
+    [rows, rowIndex, columns, colIndex, editSeed, store, sheet.columns, sheet.lockedRows, derived, choiceCtx],
   );
 
   /*
@@ -604,6 +616,8 @@ export function Grid({
 
   const commitEdit = useCallback(
     (move: "down" | "right" | "up" | "left" | "none", chosen?: string) => {
+      if (editCommittedRef.current) return;
+      editCommittedRef.current = true;
       const row = rows[rowIndex];
       const col = columns[colIndex];
       /**
@@ -1150,6 +1164,7 @@ export function Grid({
           commitEdit(e.shiftKey ? "left" : "right", chosen);
         } else if (e.key === "Escape") {
           e.preventDefault();
+          editCommittedRef.current = true;
           refocusAfterEdit.current = true;
           store.setEditing(false);
         }
@@ -1328,7 +1343,13 @@ export function Grid({
           // Clears CONTENTS. Never deletes a row — that is Ctrl+-, which names
           // what it is about to remove.
           e.preventDefault();
-          if (row && col && !isDerivedColumn(col)) store.setCell(row.id, col.id, "");
+          if (
+            row &&
+            col &&
+            (!isDerivedColumn(col) || isManualEditableDateCell(sheet.columns, row, col, derived?.tasks.get(row.id)?.role))
+          ) {
+            store.setCell(row.id, col.id, "");
+          }
           return;
         /**
          * §3.1's *"Clear selection"* — `keymap.md` line 95, `Esc` when not
@@ -1437,6 +1458,7 @@ export function Grid({
         beginRowDrag(rowId, e.clientY);
       },
       cellMouseDown: (e, rowId, columnId) => {
+        if ((e.target as HTMLElement | null)?.tagName === "INPUT") return;
         // Selecting is not enough — the ROOT has to take focus or
         // the next keystroke goes nowhere. Click-then-type is the
         // most-exercised interaction in the product.
@@ -1463,7 +1485,11 @@ export function Grid({
           void paintRows(e.shiftKey ? selectedRowIds(useSheetStore.getState().selection, order) : [rowId as string]);
         }
       },
-      cellDoubleClick: () => beginEdit(),
+      cellDoubleClick: () => {
+        // Clear any browser word-selection from the double-click before replacing the cell text with <input>.
+        if (typeof window !== "undefined") window.getSelection()?.removeAllRanges();
+        beginEdit();
+      },
       toggleCollapsed: (e, rowId) => {
         e.stopPropagation();
         const next = new Set(collapsed);
@@ -2115,7 +2141,8 @@ export function Grid({
               // §4.8 — a SUMMARY's Duration is derived from its span, whatever its cell holds,
               // so on that row it is an engine cell: read-only, and drawn like one.
               const summarySpan = summaryDurationText(col, result, displayFormat.durationDisplay);
-              const engine = isDerivedColumn(col) || summarySpan !== null;
+              const manualDate = isManualEditableDateCell(sheet.columns, row, col, result?.role);
+              const engine = (isDerivedColumn(col) && !manualDate) || summarySpan !== null;
               /**
                * §2.1's symbol, DRAWN from the stored name — the same mark the
                * palette shows, so what was picked is what the cell shows.
@@ -2137,8 +2164,8 @@ export function Grid({
                */
               const text = summarySpan !== null
                 ? summarySpan
-                : engine
-                ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id)) ?? "")
+                : isDerivedColumn(col)
+                ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id)) ?? (manualDate ? cellText(row, col) : ""))
                 : col.type === "commentCount"
                   ? (commentCount(comments, row.id) || "")
                   : cellText(row, col);
@@ -2190,6 +2217,8 @@ export function Grid({
                   ? `A summary's duration is the working days of its span, on its calendar${specRef("§4.8")} — not editable`
                   : engine
                   ? "Computed by the engine — not editable"
+                  : manualDate
+                  ? "Manual date — double-click to edit"
                   : (formulas && formulaError(formulas, row.id, col.id)) ||
                     /*
                      * ⚠⚠ §3.6's *"permitted and FLAGGED"*. A cell that overrides its

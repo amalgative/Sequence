@@ -135,6 +135,8 @@ export interface QualityOptions {
    * quietly collapsed into one reader later.
    */
   isResourced?: (rowId: string) => boolean;
+  /** Optional display label resolver for check notes (e.g., `Row 2 (Task Name)`). */
+  labelOf?: (rowId: string) => string | undefined;
 }
 
 const DEFAULTS = { highDays: 44, tolerance: 0.05 };
@@ -409,7 +411,7 @@ export function checkQuality(
   // count. Inject a large delay on a critical row and confirm the project finish
   // actually moves. A critical path that does not propagate is not a critical
   // path, and no amount of counting would reveal it.
-  out.push(criticalPathTest(input, result, highDays));
+  out.push(criticalPathTest(input, result, highDays, options.labelOf));
 
   // 13. CPLI — critical path length index, against an imposed finish.
   out.push(cpli(input, result));
@@ -548,6 +550,7 @@ function criticalPathTest(
   input: ScheduleInput,
   result: ScheduleResult,
   highDays: number,
+  labelOf?: (rowId: string) => string | undefined,
 ): CheckResult {
   const criticalRow = [...result.tasks.values()].find(
     (r) => r.critical && r.role !== "summary" && r.role !== "hammock" && r.status !== "complete",
@@ -573,6 +576,7 @@ function criticalPathTest(
     ),
   });
   const moved = perturbed.projectFinish > result.projectFinish;
+  const label = labelOf?.(criticalRow.id) ?? criticalRow.id;
   return {
     ref: "12",
     name: "Critical path test",
@@ -580,7 +584,7 @@ function criticalPathTest(
     value: moved ? 1 : 0,
     threshold: "the finish must move",
     rows: moved ? [] : [criticalRow.id],
-    note: `Added ${bump}d to ${criticalRow.id}; project finish ${
+    note: `Added ${bump}d to ${label}; project finish ${
       moved ? `moved to ${perturbed.projectFinish}` : "did not move — the path is broken"
     }.`,
   };

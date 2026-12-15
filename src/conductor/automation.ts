@@ -244,7 +244,7 @@ function valuesFor(action: Extract<AutomationAction, { kind: "setCell" }>, sheet
     // §3.6's formula engine, run with the formula in each target cell; the RESULT is what is written.
     const targets = new Set(rows);
     const trial: Sheet = { ...sheet, rows: sheet.rows.map((r) => (targets.has(r.id) ? { ...r, cells: { ...r.cells, [col.id]: action.value } } : r)) };
-    const result = evaluateSheet(trial);
+    const result = evaluateSheet(trial, store().sheets);
     texts = new Map();
     for (const id of rows) {
       const error = formulaError(result, id, col.id);

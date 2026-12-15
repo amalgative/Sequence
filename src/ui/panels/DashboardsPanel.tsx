@@ -4,7 +4,7 @@ import { useDashboardViewStore } from "../../state/dashboardViewStore";
 import { useOutputStore } from "../../state/outputStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
-import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboard } from "../../model/dashboard";
+import { CHART_FNS, CHART_TYPES, costAndChangesStarterDraft, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboard } from "../../model/dashboard";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { REPORT_SUMMARY_FNS } from "../../model/report";
 import { specRef } from "../../specRef";
@@ -101,9 +101,15 @@ export function DashboardsPanel() {
         </p>
       )}
       {!draft && (
-        <div style={{ padding: "4px 12px" }}>
+        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button className="tool" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
             New dashboard
+          </button>
+          <button
+            className="tool"
+            onClick={() => (setDraft(costAndChangesStarterDraft(dashboards.map((d) => d.name))), setMessage(null))}
+          >
+            Cost &amp; changes starter
           </button>
         </div>
       )}

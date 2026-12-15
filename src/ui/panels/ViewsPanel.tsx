@@ -21,7 +21,7 @@ import { Select } from "../../common/Select";
 import { COLUMN_TYPES, type ColumnId, type ColumnType } from "../../model";
 import { isGroupable } from "../../model/column";
 import { hideRefusal } from "../../model/columnPlacement";
-import { BAR_LABEL_SLOTS, NAME_COLUMN, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN } from "../../model/view";
+import { BAR_LABEL_SLOTS, NAME_COLUMN, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, describeViewSummary } from "../../model/view";
 import { describeConversion, previewConversion } from "../../model/convert";
 import { specRef } from "../../specRef";
 import { affirming } from "../buttonWeight";
@@ -60,22 +60,15 @@ export function ViewsPanel() {
 
   const [name, setName] = useState("");
 
-  const describeCurrent = () => {
-    const bits: string[] = [];
-    if (view.search.trim()) bits.push(`filter "${view.search.trim()}"`);
-    if (view.sort.length) bits.push(`${view.sort.length} sort`);
-    if (view.flatten) bits.push("flattened");
-    // A saved view captures the grouping, so the summary has to say so — a view
-    // that silently restores a grouping is a view that looks like it broke the
-    // hierarchy.
-    // ⚠ EVERY level, joined — "grouped by Trade" on a view that is grouped by
-    // Trade then Status describes a different screen from the one it saves.
-    const groupNames = view.groupBy
-      .map((id) => sheet.columns.find((c) => c.id === id)?.name)
-      .filter((n): n is string => !!n);
-    if (groupNames.length) bits.push(`grouped by ${groupNames.join(" › ")}`);
-    return bits.length ? bits.join(" · ") : "no filter or sort";
-  };
+  const describeCurrent = () =>
+    describeViewSummary({
+      search: view.search,
+      filter: view.filter,
+      sort: view.sort,
+      flatten: view.flatten,
+      groupBy: view.groupBy,
+      columns: sheet.columns,
+    });
 
   return (
     <div style={{ padding: "10px 12px", overflow: "auto", height: "100%", fontSize: 12 }}>
@@ -166,14 +159,15 @@ export function ViewsPanel() {
               <div style={{ color: "var(--text-dim)", marginTop: 2 }}>{v.description}</div>
             )}
             <div style={{ color: "var(--text-dim)", marginTop: 2, fontSize: 11 }}>
-              {v.search ? `filter "${v.search}"` : "no filter"}
-              {v.sort.length ? ` · ${v.sort.length} sort` : ""}
-              {v.flatten ? " · flattened" : ""}
-              {v.groupBy.length
-                ? ` · grouped by ${v.groupBy
-                    .map((id) => sheet.columns.find((c) => c.id === id)?.name ?? "a removed column")
-                    .join(" › ")}`
-                : ""}
+              {describeViewSummary({
+                search: v.search,
+                filter: v.filter,
+                sort: v.sort,
+                flatten: v.flatten,
+                groupBy: v.groupBy,
+                columns: sheet.columns,
+                emptyText: "no filter",
+              })}
             </div>
             <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
               <button

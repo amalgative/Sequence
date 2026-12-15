@@ -57,6 +57,30 @@ register({
 });
 
 register({
+  name: "project.addChangeSheet",
+  title: "Add Change Control sheet",
+  summary: "Create a Change Control ledger sheet in the current project",
+  description:
+    "Add an unscheduled Change Control sibling sheet preconfigured with Title, Status, Budget delta, Committed, Actual, Cost code, and Currency columns.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1).optional().describe("Name for the sheet; defaults to 'Change Control'"),
+    switchTo: z.boolean().default(true).describe("Switch the active view to the new sheet"),
+  }),
+  handler: ({ name, switchTo }) => {
+    const s = store();
+    const id = s.addChangeSheet(name, switchTo);
+    const created = store().sheets.find((sh) => sh.id === id);
+    return {
+      id,
+      name: created?.name ?? name ?? "Change Control",
+      active: store().sheet.id === id,
+      count: store().sheets.length,
+    };
+  },
+});
+
+register({
   name: "project.switchSheet",
   title: "Switch project sheet",
   summary: "Switch the view to another sheet in this project",

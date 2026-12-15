@@ -157,17 +157,17 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/calendar/layout.ts", /const from = startOfWeek\(day, weekStart\)/],
   ],
 
-  "scheduling.newRowMode": [["store/sheetStore.ts", /defaultSchedulingMode: ws\.scheduling\.newRowMode/]],
+  "scheduling.newRowMode": [["store/slices/ioSlice.ts", /defaultSchedulingMode: ws\.scheduling\.newRowMode/]],
   "scheduling.dragConstraint": [["render/scheduleMove.ts", /settings\.scheduling\.dragConstraint/]],
   "scheduling.newRowDurationDays": [["store/sheetStore.ts", /settings\.scheduling\.newRowDurationDays/]],
 
   "progress.headlinePercent": [
-    ["store/sheetStore.ts", /headlinePercent: ws\.progress\.headlinePercent/],
+    ["store/slices/ioSlice.ts", /headlinePercent: ws\.progress\.headlinePercent/],
     ["model/headlinePercent.ts", /sheet\.schedule\.headlinePercent/],
   ],
-  "progress.statedProgressWins": [["store/sheetStore.ts", /progressBasis: ws\.progress\.statedProgressWins/]],
+  "progress.statedProgressWins": [["store/slices/ioSlice.ts", /progressBasis: ws\.progress\.statedProgressWins/]],
   "progress.dataDateCadence": [
-    ["conductor/actions/editScheduleActions.ts", /const cadence = useSettingsStore\.getState\(\)\.settings\.progress\.dataDateCadence/],
+    ["conductor/actions/costScenarioActions.ts", /const cadence = useSettingsStore\.getState\(\)\.settings\.progress\.dataDateCadence/],
     ["ui/StatusBar.tsx", /const dataDateCadence = useSettingsStore\(\(s\) => s\.settings\.progress\.dataDateCadence\)/],
   ],
 
@@ -205,12 +205,12 @@ const READERS: Record<string, readonly Link[]> = {
   ],
 
   "sharing.expiresInDays": [
-    ["ui/panels/PermissionsPanel.tsx", /const sharing = useSettingsStore\(\(s\) => s\.settings\.sharing\)/],
-    ["ui/panels/PermissionsPanel.tsx", /sharing\.expiresInDays > 0 \? String\(sharing\.expiresInDays\)/],
+    ["ui/panels/PermissionsSharingSection.tsx", /const sharing = useSettingsStore\(\(s\) => s\.settings\.sharing\)/],
+    ["ui/panels/PermissionsSharingSection.tsx", /sharing\.expiresInDays > 0 \? String\(sharing\.expiresInDays\)/],
   ],
   "sharing.noDownload": [
-    ["ui/panels/PermissionsPanel.tsx", /const sharing = useSettingsStore\(\(s\) => s\.settings\.sharing\)/],
-    ["ui/panels/PermissionsPanel.tsx", /useState\(sharing\.noDownload\)/],
+    ["ui/panels/PermissionsSharingSection.tsx", /const sharing = useSettingsStore\(\(s\) => s\.settings\.sharing\)/],
+    ["ui/panels/PermissionsSharingSection.tsx", /useState\(sharing\.noDownload\)/],
   ],
 
   "notifications.digest": [

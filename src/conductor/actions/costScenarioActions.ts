@@ -1,0 +1,592 @@
+import { localToday, NO_ARGS, register, store } from "./context";
+import { rowLabel } from "../../model/rowLabel";
+import { z } from "zod";
+import { costMapFor, costReadersFor, rowCosts } from "../../engine/cost";
+import { compressionCandidates } from "../../engine/compression";
+import { compareBaselines } from "../../engine/windows";
+import { delayWindowsForSheet } from "../../engine/delayWindows";
+import { diffScenario } from "../../engine/scenarioDiff";
+import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
+import { useCostCodeStore } from "../../state/costCodeStore";
+import { projectEarnedValue } from "../../engine/earnedValue";
+import { currencySymbol, CURRENCY_CODE_RE, EAC_FORMULAS, exchangeRateAt, type EacFormula } from "../../model/costSettings";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { proposeDataDate } from "../../engine/proposal";
+import { evaluateDataDateCadence } from "../../engine/dataDateCadence";
+import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
+import { useSettingsStore } from "../../state/settingsStore";
+
+register({
+  name: "cost.earnedValue",
+  title: "Earned value",
+  summary: "The eleven earned-value metrics at the data date, per row and rolled up for the project",
+  description:
+    "The eleven metrics at the data date — PV, EV, AC, CV, SV, CPI, SPI, EAC, ETC, VAC and TCPI — per row and rolled up for the project. EV is measured on % Complete (PHYSICAL), never the duration percentage: they are separate columns, and a CPI computed from duration progress looks exactly like a CPI and is not one. Every EAC names the formula that produced it, and anything that could not be computed says why.",
+  kind: "read",
+  params: z.object({
+    formula: z
+      .enum(EAC_FORMULAS)
+      .optional()
+      .describe("The selectable EAC formula. Defaults to the one chosen for this schedule (CPI-based if none was chosen)."),
+  }),
+  handler: ({ formula }) => {
+    const { sheet } = store();
+    // ⚠ The schedule's OWN formula when none is passed (2026-10-02), as the row panel and the
+    // dashboard widgets use — so every surface quotes the same forecast. It was a bare "cpi".
+    const chosen: EacFormula = formula ?? sheet.cost?.eacFormula ?? "cpi";
+    /**
+     * ⚠ Summaries are excluded, as they are from `rowCosts` and from the CPM
+     * passes: a parent's budget is its children's, and rolling both up counts
+     * every pound twice.
+     * ⛔ Through `projectEarnedValue` — the ONE reader the S-curve and the
+     * dashboard's cost widgets call too, so the three cannot disagree.
+     */
+    const { formulaLabel, project, rows } = projectEarnedValue(sheet, chosen);
+
+    return {
+      formula: chosen,
+      // ⚠⚠ §8.5's requirement, carried in the payload rather than left to the
+      // caller: "the formula in use is named on every report that carries an EAC".
+      formulaLabel,
+      project,
+      rows,
+    };
+  },
+});
+
+register({
+  name: "cost.currencies",
+  title: "Show programme currencies & exchange rates",
+  summary: "List the programme's base currency, exchange rates, and any unrated foreign currencies",
+  description:
+    "Show the active schedule's base currency, its configured exchange rates (including effective dates), foreign currencies referenced in the workspace resource pool, and any missing conversions that leave task costs indeterminate.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+    const exchangeRates = sheet.cost?.exchangeRates ?? [];
+    const pool = useResourcePoolStore.getState().pool;
+    const poolCurrencies = new Set<string>();
+    for (const res of pool) {
+      for (const r of res.rates) {
+        if (r.currency && CURRENCY_CODE_RE.test(r.currency)) {
+          poolCurrencies.add(r.currency);
+        }
+      }
+    }
+    const asOf = sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01";
+    const missingRates = [...poolCurrencies].filter(
+      (c) => c !== baseCurrency && exchangeRateAt(exchangeRates, c, baseCurrency, asOf) === null,
+    );
+    return {
+      baseCurrency,
+      symbol: currencySymbol(baseCurrency),
+      exchangeRates,
+      poolCurrencies: [...poolCurrencies].sort(),
+      missingRates: missingRates.sort(),
+    };
+  },
+});
+
+register({
+  name: "cost.setBaseCurrency",
+  title: "Set programme base currency",
+  summary: "Set the reporting currency that multi-currency costs convert into",
+  description:
+    "Set the three-letter currency code used as the programme's reporting base currency for cost totals, cash flow, and earned value.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter ISO currency code such as USD, EUR, or GBP"),
+  }),
+  handler: ({ currency }) => {
+    const code = currency.trim().toUpperCase();
+    store().setBaseCurrency(code);
+    return {
+      baseCurrency: code,
+      symbol: currencySymbol(code),
+    };
+  },
+});
+
+register({
+  name: "cost.setExchangeRate",
+  title: "Set currency exchange rate",
+  summary: "Set an exchange rate from a foreign currency to the base currency",
+  description:
+    "Store or update a positive exchange rate converting one foreign currency into the programme base currency, optionally effective from a given date.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter foreign currency code"),
+    rateToBase: z.number().positive().describe("Units of the programme base currency per 1 unit of this currency"),
+    effectiveFrom: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .describe("Optional YYYY-MM-DD effective date; omit or null for an undated baseline rate"),
+  }),
+  handler: ({ currency, rateToBase, effectiveFrom }) => {
+    const code = currency.trim().toUpperCase();
+    const base = store().sheet.cost?.baseCurrency ?? "USD";
+    if (code === base) {
+      return { error: `${code} is already the programme base currency and converts at 1.` };
+    }
+    const from = effectiveFrom ?? null;
+    store().setExchangeRate(code, rateToBase, from);
+    return {
+      currency: code,
+      rateToBase,
+      effectiveFrom: from,
+      baseCurrency: base,
+    };
+  },
+});
+
+register({
+  name: "cost.removeExchangeRate",
+  title: "Remove currency exchange rate",
+  summary: "Remove an exchange rate entry from the programme",
+  description:
+    "Remove a specific dated/undated exchange rate entry, or all exchange rates for a currency when no date is specified.",
+  kind: "mutate",
+  params: z.object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/).describe("Three-letter foreign currency code"),
+    effectiveFrom: z.string().nullable().optional().describe("Specific effective date to remove, or omit to remove all entries for the currency"),
+  }),
+  handler: ({ currency, effectiveFrom }) => {
+    const code = currency.trim().toUpperCase();
+    const before = store().sheet.cost?.exchangeRates ?? [];
+    const matching = before.filter((r) => {
+      if (r.currency.toUpperCase() !== code) return false;
+      if (effectiveFrom === undefined) return true;
+      return (r.effectiveFrom ?? null) === (effectiveFrom ?? null);
+    });
+    if (matching.length === 0) {
+      return { currency: code, removed: 0, remaining: before.length };
+    }
+    store().removeExchangeRate(code, effectiveFrom);
+    const after = store().sheet.cost?.exchangeRates ?? [];
+    return {
+      currency: code,
+      removed: matching.length,
+      remaining: after.length,
+    };
+  },
+});
+
+register({
+  name: "cost.changeSummary",
+  title: "Summarize Change Control sheets",
+  summary: "Roll up approved budget changes, pending changes, commitments, actuals, and revised BAC across Change Control sheets",
+  description:
+    "Evaluate all Change Control ledger sheets in the project, converting foreign-currency lines into the programme base currency, breaking totals down by cost code, and computing revised BAC when costing is enabled.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, sheets } = store();
+    const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+    const exchangeRates = sheet.cost?.exchangeRates ?? [];
+    const asOf = sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01";
+    const summary = evaluateChangeControl(sheets, baseCurrency, exchangeRates, asOf);
+    const originalBac = sheet.costingEnabled
+      ? (projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project.bac ?? 0)
+      : 0;
+    const rev = evaluateBudgetRevision(originalBac, summary);
+    return {
+      ...summary,
+      originalBac: rev.originalBac,
+      revisedBac: rev.revisedBac,
+      forecastedBac: rev.forecastedBac,
+      remainingAgainstRevised: rev.remainingAgainstRevised,
+    };
+  },
+});
+
+register({
+  name: "cost.exportChangeSummaryCsv",
+  title: "Export Change Control summary CSV",
+  summary: "Export revised budget, Change Control deltas, and cost-code breakdown as CSV",
+  description:
+    "Serialize the project's Change Control ledger rollups (original BAC, approved budget delta, revised BAC, pending changes, committed, actual, and per-cost-code totals) as CSV text.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, sheets } = store();
+    const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+    const exchangeRates = sheet.cost?.exchangeRates ?? [];
+    const asOf = sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01";
+    const summary = evaluateChangeControl(sheets, baseCurrency, exchangeRates, asOf);
+    const originalBac = sheet.costingEnabled
+      ? (projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project.bac ?? 0)
+      : 0;
+    const rev = evaluateBudgetRevision(originalBac, summary);
+    return {
+      filename: "change-control-summary.csv",
+      csv: exportChangeControlCsv(summary, sheet.costingEnabled ? originalBac : undefined),
+      sheetCount: summary.sheetCount,
+      baseCurrency: summary.baseCurrency,
+      originalBac: rev.originalBac,
+      revisedBac: rev.revisedBac,
+    };
+  },
+});
+
+register({
+  name: "cost.byCode",
+  title: "Cost by code",
+  summary: "The same money as the WBS rollup, read up the cost-code tree instead",
+  description:
+    "The cost breakdown structure — the same money as the WBS rollup, read up the cost-code tree instead. Returns each code's own and rolled-up total, plus the cost that is UNCODED and the cost coded to a code this workspace does not hold. Neither is folded into a code: inventing a home for unclassified money is how a cost report comes to balance while being wrong.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    if (!sheet.costingEnabled) {
+      return { error: "Costing is not enabled on this project." };
+    }
+    const costs = rowCosts(
+      derived,
+      sheet.assignments,
+      useResourcePoolStore.getState().pool,
+      costReadersFor(sheet),
+    );
+    const codes = useCostCodeStore.getState().codes;
+    const rolled = rollUpByCostCode(costs, sheet.costAllocations, codes);
+    /**
+     * ⚠ §8.3's split problems are surfaced with the totals rather than left for
+     * a caller to recompute: a chart of accounts that balances because 10% of a
+     * row was never coded is the failure this reports.
+     */
+    const problems = Object.entries(sheet.costAllocations)
+      .map(([rowId, split]) => ({ rowId, problem: allocationProblem(split) }))
+      .filter((p): p is { rowId: string; problem: string } => p.problem !== null);
+    return { ...rolled, problems };
+  },
+});
+
+/**
+ * §4.10's three, drawn in the menu bar since Phase 3.5 and registered nowhere
+ * until 2026-08-12 — so they rendered greyed and dispatching one threw.
+ */
+register({
+  name: "schedule.scenario.new",
+  title: "New scenario…",
+  summary: "Fork this schedule into a named sandbox that reschedules on its own and notifies nobody",
+  description:
+    "Fork this schedule into a named, sandboxed copy that reschedules independently and notifies nobody. It carries rows, columns and schedule settings — not baselines, comments or history, each for a stated reason. The live sheet is untouched.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1).describe("`Recovery — 6 week pull`, not `Scenario 2`."),
+    at: z.string().describe("ISO instant. ⚠ Supplied, never Date.now() — the model is clock-free."),
+    by: z.string().optional(),
+  }),
+  handler: ({ name, at, by }) => {
+    const s = store();
+    if (!s.sheet.scheduleEnabled) {
+      return { error: "This sheet has no schedule enabled, so there is nothing to fork." };
+    }
+    const created = s.forkScenario(name, at, by);
+    return { id: created.id, name: created.name, rows: created.rows.length };
+  },
+});
+
+register({
+  name: "schedule.scenario.diff",
+  title: "Compare with live",
+  summary: "What a scenario changed: rows added and removed, every date and cost movement, and the effect on the finish",
+  description:
+    "The scenario diff: rows added, rows removed, and every date AND COST movement between a scenario and the live schedule, plus the knock-on to the project finish. Reports what it could not compute rather than returning an empty diff.",
+  kind: "read",
+  params: z.object({ scenarioId: z.string().min(1) }),
+  handler: ({ scenarioId }) => {
+    const { sheet } = store();
+    const scenario = sheet.scenarios.find((s2) => s2.id === scenarioId);
+    if (!scenario) return { error: `No scenario with id ${scenarioId}.` };
+    return diffScenario(sheet, scenario, useResourcePoolStore.getState().pool);
+  },
+});
+
+register({
+  name: "schedule.scenario.remove",
+  title: "Discard a scenario",
+  summary: "Delete a scenario and everything in it. The live schedule is untouched",
+  description:
+    "Delete a scenario and everything in it. ⚠ The LIVE schedule is untouched; a scenario is a fork, so discarding one throws away only the what-if. ⚠ Irreversible except by undo, and it is not merged first: anything you wanted keeping should be merged before this.",
+  kind: "mutate",
+  /**
+   * ⚠ NOT guarded. §3.1's `proposal` guard is for bulk DATE MOVEMENT, and this
+   * moves no dates in the live programme — `schedule.scenario.merge` carries the
+   * guard because it writes back, and this deliberately does not.
+   */
+  params: z.object({ scenarioId: z.string().min(1) }),
+  handler: ({ scenarioId }) => {
+    const s = store();
+    const scenario = s.sheet.scenarios.find((x) => x.id === scenarioId);
+    // ⚠ Named rather than silently a no-op: an agent that mistyped an id and got
+    // `{removed:true}` would believe a scenario was gone that still exists.
+    if (!scenario) return { removed: false, error: `No scenario with id ${scenarioId}.` };
+    s.removeScenario(scenarioId);
+    return { removed: true, scenarioId, name: scenario.name };
+  },
+});
+
+register({
+  name: "cost.allocate",
+  title: "Split a row across cost codes",
+  summary: "How one row's cost is divided between cost codes. Replaces the whole split rather than adding to it",
+  description:
+    "A second tree over the same money — how one row's cost is divided between cost codes. ⚠ Replaces the WHOLE split rather than adding to it: shares are read together, and an add-one-code call invites a caller to leave the total at 130% one call at a time. Pass an empty list to uncode the row. ⚠ Shares are percentages. A split that does NOT total 100 is accepted and REPORTED — an unbalanced split is reported rather than scaled, because a chart of accounts that always balances and is sometimes wrong is the worst combination available. The reply carries `total` and `balanced`.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional(),
+    allocations: z.array(z.object({ codeId: z.string().min(1), share: z.number().min(0).max(100) })),
+  }),
+  handler: ({ rowId, allocations }) => {
+    const id = rowId ?? store().selection.rowId;
+    if (!id) return { allocated: false, reason: "No row given and none selected." };
+    const sheet = store().sheet;
+    if (!sheet.rows.some((r) => r.id === id)) {
+      return { allocated: false, reason: `No row ${id} on this sheet.` };
+    }
+
+    /**
+     * ⚠⚠ **REPORTED, never refused and never normalised.** The first draft of
+     * this action rejected any split not totalling 100, which would have
+     * contradicted a decision `CostPanel` states outright: "§8.3's splits are
+     * reported when they do not total 100, never scaled — a chart of accounts
+     * that always balances and is sometimes wrong is the worst combination
+     * available." It would also have made the action strictly less capable than
+     * the panel, which writes intermediate totals routinely — `setShare` edits
+     * one share at a time and passes through 60/60 on the way to 60/40.
+     *
+     * ⚠ So the figure travels back instead. An agent gets told what it built.
+     */
+    const total = allocations.reduce((sum: number, a: { share: number }) => sum + a.share, 0);
+
+    const codes = useCostCodeStore.getState().codes;
+    const unknown = allocations
+      .map((a: { codeId: string }) => a.codeId)
+      .filter((c: string) => !codes.some((x) => x.id === c));
+    if (unknown.length) {
+      return { allocated: false, reason: `No cost code ${unknown.join(", ")}. Call cost.byCode to list them.` };
+    }
+
+    store().setCostAllocation(id as never, allocations);
+    return {
+      allocated: true,
+      rowId: id,
+      codes: allocations.length,
+      total,
+      // ⚠ Named so a caller cannot miss it, without the call failing.
+      balanced: allocations.length === 0 || Math.abs(total - 100) < 0.001,
+    };
+  },
+});
+
+register({
+  name: "schedule.scenario.merge",
+  title: "Merge back…",
+  summary: "Merge a scenario back into the live schedule, whole or row by row, as a single undo step",
+  description:
+    "Merge a scenario back into the live schedule, whole or row by row. Pass `accept` with the row ids to take; the whole accepted set lands as ONE undo step. ⚠ Accepting a row the scenario ADDED inserts it, and one it REMOVED deletes it. Columns are never merged. The scenario is kept afterwards, so it can be re-diffed.",
+  kind: "mutate",
+  /**
+   * ⚠ Guarded, because this is bulk date movement by any reading — `plan.md`
+   * invariant 4 names scenario merge in the same breath as levelling, and
+   * `engine/proposal.ts` was written for both.
+   */
+  guard: "proposal",
+  params: z.object({
+    scenarioId: z.string().min(1),
+    accept: z
+      .array(z.string())
+      .optional()
+      .describe("Row ids from a `diff` call. Omit to receive the diff without merging."),
+  }),
+  handler: ({ scenarioId, accept }) => {
+    const s = store();
+    const scenario = s.sheet.scenarios.find((s2) => s2.id === scenarioId);
+    if (!scenario) return { error: `No scenario with id ${scenarioId}.` };
+
+    const diff = diffScenario(s.sheet, scenario, useResourcePoolStore.getState().pool);
+    // ⚠ A blocked diff is never merged, even with `accept` — accepting a
+    // comparison that could not be computed would move dates nobody was shown.
+    // The rule `schedule.setDataDate` and `schedule.level` both record.
+    if (diff.blocked) return { applied: false, ...diff };
+    if (!accept?.length) return { applied: false, ...diff };
+
+    /**
+     * ⚠⚠ **§15.2 keeps scenario MERGE off the web surface — but not the diff.**
+     * The refusal is here rather than at the top of the handler for that reason:
+     * a browser may fork and compare all it likes, and only the operation that
+     * changes the live programme is withheld. `plan.md` §7's table calls these
+     * "refused by capability, not hidden", which is what this is.
+     *
+     * ⚠ `schedule.level` refuses at the TOP of its handler instead, because
+     * §15.2 lists "levelling" wholesale rather than naming a step. The asymmetry
+     * follows the spec's own wording and is not an oversight.
+     */
+    /*
+     * ⛔ Lifted with levelling's, 2026-09-23 — allowed on the web behind confirmation. The guard is
+     * the agent's confirmation; `ui/webApply.ts` is the person's.
+     */
+
+    s.mergeScenario(scenarioId, accept);
+    return { applied: true, merged: accept.length, ...diff };
+  },
+});
+
+register({
+  name: "schedule.compression",
+  title: "Compression assistant",
+  summary: "Candidates for shortening the schedule: the rows on the critical path, longest first",
+  description:
+    "The candidates for shortening the schedule: the rows ON THE CRITICAL PATH, ranked longest first, with their duration, float, assigned resources and cost. It ranks and proposes; it does not act. ⚠ Rows with float are excluded — shortening one moves nothing, and offering it sends somebody to spend money on a row that is not the constraint. ⚠ Cost to CRASH is not computed: there is no crash model to compute it from.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const costs = sheet.costingEnabled
+      ? costMapFor(derived, sheet.assignments, useResourcePoolStore.getState().pool, costReadersFor(sheet))
+      : new Map();
+    return compressionCandidates(
+      derived,
+      (rowId) => rowLabel(sheet.rows, sheet.columns, rowId),
+      sheet.assignments,
+      useResourcePoolStore.getState().pool,
+      costs,
+    );
+  },
+});
+
+register({
+  name: "schedule.fragnet.insert",
+  title: "Insert a fragnet…",
+  summary: "Model a delay as a small set of linked rows inside a scenario, and report what it costs the finish",
+  description:
+    "The fragnet insertion: model a delay event as a small set of rows with logic, insert it INTO A SCENARIO (never the live schedule), recalculate, and record the effect on the project finish as a named impact record. ⚠ The before/after is measured against the scenario as it stood, not against live — otherwise every other change the scenario carries is attributed to this delay.",
+  kind: "mutate",
+  /**
+   * ⚠ Guarded. Inserting a delay event moves the project finish, which is bulk
+   * date movement by any reading — `plan.md` invariant 4, and the same guard
+   * levelling and scenario merge carry.
+   */
+  guard: "proposal",
+  params: z.object({
+    fragnetId: z.string().min(1),
+    scenarioId: z.string().min(1).describe("Always a scenario, never the live schedule."),
+    attachToRowId: z.string().min(1).describe("The row the fragnet hangs off."),
+    name: z.string().optional().describe("The impact record's name. Defaults to the fragnet's."),
+    at: z.string().describe("ISO instant. ⚠ Supplied, never Date.now()."),
+  }),
+  handler: ({ fragnetId, scenarioId, attachToRowId, name, at }) => {
+    const record = store().insertFragnet(fragnetId, scenarioId, attachToRowId, name ?? "", at);
+    if (!record) return { error: "No such fragnet or scenario on this sheet." };
+    return record;
+  },
+});
+
+register({
+  name: "schedule.windows",
+  title: "Windows analysis",
+  summary: "Compare two baselines over a chosen window and report what moved, worst slip first",
+  description:
+    "The windows analysis: compare two baselines over a chosen window and report what moved, worst slip first, with rows added and removed named as scope change. ⚠ It reports MOVEMENT, NOT CAUSATION — a row that slipped inside its float caused nothing, and saying which row moved the project finish is forensic delay analysis, which is out of scope for this version. `critical` is carried so slippage that mattered can be told from slippage that did not. ⚠ Two points in HISTORY are not offered: the log is cell-level deltas, so reconstructing a past schedule from a possibly-trimmed log would compare against a schedule that never existed.",
+  kind: "read",
+  params: z.object({
+    before: z.string().min(1).describe("Baseline id. ⚠ Direction is YOUR ordering, not the capture dates."),
+    after: z.string().min(1),
+    windowFrom: z.string().optional(),
+    windowTo: z.string().optional(),
+  }),
+  handler: ({ before, after, windowFrom, windowTo }) => {
+    const { sheet, derived } = store();
+    const a = sheet.baselines.find((b) => b.id === before);
+    const b = sheet.baselines.find((x) => x.id === after);
+    if (!a) return { error: `No baseline with id ${before}.` };
+    if (!b) return { error: `No baseline with id ${after}.` };
+    return compareBaselines(
+      a,
+      b,
+      (rowId) => rowLabel(sheet.rows, sheet.columns, rowId),
+      windowFrom && windowTo ? { from: windowFrom, to: windowTo } : null,
+      // ⚠ Only when the sheet actually schedules — otherwise `critical` stays
+      // null, which says "nobody asked" rather than "off the critical path".
+      derived ? (rowId) => derived.tasks.get(rowId)?.critical ?? false : undefined,
+    );
+  },
+});
+
+/**
+ * §5.6's windows analysis, window by window — `engine/delayWindows.ts`, and the
+ * clause under §5.6 that defines it.
+ *
+ * ⚠ The description is for the person reading the command palette as much as for
+ * an agent, so it says what the windows are, what is charged and what is not
+ * known in plain words, with no document references.
+ */
+register({
+  name: "schedule.windows.finish",
+  title: "Windows analysis: the finish, baseline to baseline",
+  summary: "How far the finish moved between each baseline and the next, and which driving rows it is charged to",
+  description:
+    "Splits the schedule into windows, one between each whole-schedule baseline and the next in the order they were taken. For each window it reports how far the project finish moved in working days (or a milestone's, if you name one), the rows driving the finish when the window closed, and how the movement is charged to them: each driving row carries the time it added beyond what reached it from the row before, so the charges add up to the movement. A row that slipped inside its float is not on the driving rows and is charged nothing. Rows new in a window are charged together as added scope. Baselines that cover only a selection are left out and named. ⚠ A baseline keeps dates, not links, so the driving rows are traced through the links as they are now. This measures the movement; it does not settle cause, concurrency or entitlement.",
+  kind: "read",
+  params: z.object({
+    milestoneRowId: z
+      .string()
+      .optional()
+      .describe("Measure to this row's finish instead of the project finish."),
+    baselineIds: z
+      .array(z.string())
+      .optional()
+      .describe("Baseline ids in the order to compare them. Omit to use every whole-schedule baseline, oldest first."),
+  }),
+  handler: ({ milestoneRowId, baselineIds }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled." };
+    if (milestoneRowId && !sheet.rows.some((r) => String(r.id) === milestoneRowId)) {
+      return { error: `No row with id ${milestoneRowId}.` };
+    }
+    return delayWindowsForSheet(sheet, (rowId) => rowLabel(sheet.rows, sheet.columns, rowId), {
+      milestoneRowId,
+      baselineIds,
+    });
+  },
+});
+
+register({
+  name: "schedule.dataDateCadence",
+  title: "Check data-date reporting cadence",
+  summary: "Check whether the schedule's data date is on track, due, or overdue for the reporting cadence",
+  description:
+    "Evaluate the active schedule's data date against the configured reporting cadence (manual, weekly, fortnightly, or monthly), returning the next expected reporting date, days overdue, and how many rows a rollover to that date would move.",
+  kind: "read",
+  params: z.object({
+    asOf: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .describe("Reference YYYY-MM-DD date; defaults to today"),
+  }),
+  handler: ({ asOf }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled." };
+    const cadence = useSettingsStore.getState().settings.progress.dataDateCadence;
+    const today = asOf ?? localToday();
+    const res = evaluateDataDateCadence(sheet.schedule.dataDate, cadence, today);
+    let affectedRows: number | null = null;
+    if (res.nextDate) {
+      const prop = proposeDataDate(sheet, res.nextDate);
+      if (!prop.blocked) affectedRows = prop.changes.length;
+    }
+    return {
+      ...res,
+      asOf: today,
+      affectedRows,
+    };
+  },
+});

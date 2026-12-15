@@ -54,6 +54,8 @@ export const DockLayoutSchema = z
      * laptop would otherwise restore a pane taller than the window.
      */
     detailHeight: z.number().min(0).max(1).default(0.26),
+    /** Grid/Gantt split ratio (`0` = Gantt only, `1` = Grid only, `null` = default split). */
+    splitRatio: z.number().min(0).max(1).nullable().optional(),
   })
   .strict();
 

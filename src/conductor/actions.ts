@@ -20,13 +20,20 @@
 // Registration order is preserved across modules so `surface.json` and
 // `COMMAND_REGISTER.html` stay unchanged.
 import "./actions/appFileActions";
+import "./actions/fileIoActions";
 import "./actions/editScheduleActions";
+import "./actions/costScenarioActions";
 import "./actions/resourceAutomationActions";
+import "./actions/taskEditActions";
+import "./actions/viewFilterGroupActions";
 import "./actions/viewFormatActions";
 import "./actions/mapReportPackActions";
+import "./actions/reportPackSnapshotActions";
 import "./actions/outputLookaheadActions";
 import "./actions/searchShellActions";
+import "./actions/permissionSettingsActions";
 import "./actions/workspaceCollabActions";
+import "./actions/historyCalendarActions";
 import "./actions/projectActions";
 import "./actions/tailActions";
 

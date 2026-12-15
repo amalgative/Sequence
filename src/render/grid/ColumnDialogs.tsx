@@ -4,6 +4,8 @@ import { conductor } from "../../conductor/actions";
 import type { Column } from "../../model";
 import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
 import { valuesFor } from "../../model/dropdownValues";
+import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
+import { useSheetStore } from "../../store/sheetStore";
 
 /**
  * §2.2's column validation dialog — edits `required`, `unique`, `min`, `max`, `pattern`, and
@@ -147,8 +149,24 @@ export function ColumnRulesDialog({ column, onClose }: { column: Column; onClose
  * overwrites a cell somebody has already filled in.
  */
 export function ColumnFormulaDialog({ column, onClose }: { column: Column; onClose: () => void }) {
+  const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
+  const otherSheets = sheets.filter((s) => s.id !== sheet.id);
   const [formula, setFormula] = useState(column.formula ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [refSheetId, setRefSheetId] = useState<string>(() => String(otherSheets[0]?.id ?? ""));
+  const targetSheet = otherSheets.find((s) => s.id === refSheetId) ?? otherSheets[0];
+  const [refColName, setRefColName] = useState(() => targetSheet?.columns[0]?.name ?? "");
+  const activeColName =
+    targetSheet?.columns.some((c) => c.name === refColName)
+      ? refColName
+      : (targetSheet?.columns[0]?.name ?? "");
+
+  const insertCrossSheetRef = () => {
+    if (!targetSheet || !activeColName) return;
+    const ref = formatCrossSheetFormulaRef(targetSheet.name, activeColName);
+    setFormula((prev) => (prev.trim() === "" ? `=SUM(${ref})` : `${prev}${ref}`));
+  };
 
   const confirm = async () => {
     const text = formula.trim();
@@ -167,7 +185,11 @@ export function ColumnFormulaDialog({ column, onClose }: { column: Column; onClo
     <Dialog title={`Column formula — ${column.name}`} onConfirm={confirm} onCancel={onClose} error={error}>
       <DialogField
         label="Formula"
-        hint="applies to every row, and to rows added later. A cell you have already filled in keeps its own value."
+        hint={
+          otherSheets.length > 0
+            ? "applies to every row, and to rows added later. Cross-sheet example: =SUM('Change Control'![Budget delta])"
+            : "applies to every row, and to rows added later. A cell you have already filled in keeps its own value."
+        }
       >
         <input
           type="text"
@@ -177,6 +199,43 @@ export function ColumnFormulaDialog({ column, onClose }: { column: Column; onClo
           style={{ width: 320 }}
         />
       </DialogField>
+      {otherSheets.length > 0 && targetSheet && (
+        <DialogField label="Sibling sheet ref" hint="insert a column range from another sheet">
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <select
+              aria-label="Reference sheet"
+              value={targetSheet.id}
+              onChange={(e) => {
+                const nextSheet = otherSheets.find((s) => s.id === e.target.value);
+                setRefSheetId(e.target.value);
+                setRefColName(nextSheet?.columns[0]?.name ?? "");
+              }}
+              style={{ font: "inherit", fontSize: 12 }}
+            >
+              {otherSheets.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Reference column"
+              value={activeColName}
+              onChange={(e) => setRefColName(e.target.value)}
+              style={{ font: "inherit", fontSize: 12 }}
+            >
+              {targetSheet.columns.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="tool" onClick={insertCrossSheetRef} disabled={!activeColName}>
+              Insert ref
+            </button>
+          </div>
+        </DialogField>
+      )}
     </Dialog>
   );
 }

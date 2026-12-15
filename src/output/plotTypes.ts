@@ -1,6 +1,6 @@
 import { toDayIndex, type DateStr, type DayIndex } from "../model/dates";
 import type { ScheduleResult, TaskResult } from "../engine/schedule/types";
-import type { WorkingCalendar } from "../engine/calendar/calendar";
+import { compileCalendars, type WorkingCalendar } from "../engine/calendar/calendar";
 import type { Baseline, Column, Sheet } from "../model";
 import { BASELINE_COLUMNS } from "../model/baseline";
 import { derivedCellText } from "../model/derived";
@@ -32,6 +32,8 @@ export interface PlotInput {
   result: ScheduleResult;
   /** The primary baseline, if one is selected. Absent means "we never said" (§5.1). */
   baseline?: Baseline | null;
+  /** Optional Revised BAC summary from Change Control sheets, printed in the title block. */
+  revisedBudgetNote?: string;
   /** Drives non-working shading. Absent falls back to Sat/Sun. */
   calendar?: WorkingCalendar | null;
   dataDate?: DateStr;
@@ -90,6 +92,8 @@ export interface PlotInput {
    * third row that happens to be plotted, or `?` for a predecessor left out. Absent: `sheet`'s own.
    */
   numberedRows?: string[];
+  /** Active saved view id, if any; filters view-scoped conditional formatting rules on output. */
+  activeViewId?: string | null;
 }
 
 /**
@@ -413,6 +417,7 @@ export function makeRuleResolver(input: PlotInput): RuleResolver {
       read,
       columnId,
       sheet.barOverrides[rowId],
+      input.activeViewId,
     ).format;
     cache.set(key, format);
     return format;
@@ -576,6 +581,17 @@ export function safeIsWorking(cal: WorkingCalendar, day: DayIndex): boolean {
     return cal.isWorking(day);
   } catch {
     return !isWeekend(day);
+  }
+}
+
+/** Compile the active project calendar over the plotted window when configured on the sheet. */
+export function projectCalendarForPlot(sheet: Sheet, result: ScheduleResult): WorkingCalendar | undefined {
+  const def = sheet.schedule.projectCalendar;
+  if (!def) return undefined;
+  try {
+    return compileCalendars([def], result.projectStartDay - 30, result.projectFinishDay + 30).get(def.id);
+  } catch {
+    return undefined;
   }
 }
 

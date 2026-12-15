@@ -682,6 +682,12 @@ test("⚠⚠ check 12 skips COMPLETE rows when choosing what to perturb", () => 
   const c = by(checkQuality(input, schedule(input)), "12");
   assert.equal(c.status, "pass", "the completed row is not a candidate");
   assert.match(String(c.note), /Added 660d to A/, "and A is the row that was perturbed");
+
+  const labelled = by(
+    checkQuality(input, schedule(input), { labelOf: (id) => (id === "A" ? "Row 2 (Pour Slab)" : id) }),
+    "12",
+  );
+  assert.match(String(labelled.note), /Added 660d to Row 2 \(Pour Slab\)/);
 });
 
 /**

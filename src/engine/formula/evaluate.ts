@@ -18,6 +18,9 @@
  */
 
 import { childrenOf, descendantsOf, ancestorsOf, type Row, type Sheet } from "../../model";
+import { formatCell } from "../../model/coerce";
+import type { DisplayFormat } from "../../model/displayFormat";
+import type { FormulaCellReader } from "../../model/rowDetail";
 import { WorkingCalendar, DEFAULT_CALENDAR } from "../calendar/calendar";
 import { fromDayIndex, toDayIndex } from "../../model/dates";
 import { dependencies, FormulaError, formulaSource, isFormula, parse, type Node } from "./parse";
@@ -27,6 +30,7 @@ export type Value = number | string | boolean | null;
 export interface CellRef {
   rowId: string;
   columnId: string;
+  sheetId?: string;
 }
 
 export interface FormulaCycle {
@@ -42,10 +46,25 @@ export interface EvaluationResult {
 }
 
 const key = (rowId: string, columnId: string) => `${rowId}\u0000${columnId}`;
-const unkey = (k: string): CellRef => {
-  const [rowId, columnId] = k.split("\u0000");
-  return { rowId, columnId };
+const skey = (sheetId: string, rowId: string, columnId: string) => `${sheetId}\u0000${rowId}\u0000${columnId}`;
+const unskey = (k: string, includeSheetId: boolean): CellRef => {
+  const [sheetId, rowId, columnId] = k.split("\u0000");
+  return includeSheetId ? { rowId, columnId, sheetId } : { rowId, columnId };
 };
+
+function sheetByName(sheets: readonly Sheet[], name: string): Sheet {
+  const lower = name.trim().toLowerCase();
+  const matches = sheets.filter((s) => s.name.trim().toLowerCase() === lower);
+  if (matches.length === 0) {
+    throw new FormulaError(`There is no sheet called "${name}"`);
+  }
+  if (matches.length > 1) {
+    throw new FormulaError(
+      `"${name}" matches ${matches.length} sheets — rename one, because which is meant cannot be guessed`,
+    );
+  }
+  return matches[0]!;
+}
 
 /**
  * ⚠⚠ **An AMBIGUOUS name is refused, not resolved to the first match.**
@@ -114,64 +133,90 @@ function truthy(v: Value): boolean {
   return typeof v === "boolean" ? v : typeof v === "number" ? v !== 0 : Boolean(v);
 }
 
-export function evaluateSheet(sheet: Sheet): EvaluationResult {
-  const values = new Map<string, Value>();
-  const errors = new Map<string, string>();
+export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): EvaluationResult {
+  const allSheets: Sheet[] =
+    projectSheets && projectSheets.length > 0
+      ? projectSheets.some((s) => s.id === sheet.id)
+        ? projectSheets.map((s) => (s.id === sheet.id ? sheet : s))
+        : [sheet, ...projectSheets]
+      : [sheet];
+  const multiSheetMode = allSheets.length > 1;
+  const sheetById = new Map<string, Sheet>(allSheets.map((s) => [s.id, s]));
+  const rowBySheetAndId = new Map<string, Map<string, Row>>(
+    allSheets.map((s) => [s.id, new Map(s.rows.map((r) => [r.id, r]))]),
+  );
+
+  const allValues = new Map<string, Value>();
+  const allErrors = new Map<string, string>();
   const cycles: FormulaCycle[] = [];
 
-  const rowById = new Map<string, Row>(sheet.rows.map((r) => [r.id, r]));
   const calendar = new WorkingCalendar(DEFAULT_CALENDAR, toDayIndex("2000-01-01"), toDayIndex("2060-01-01"));
 
-  // ---- 1. find the formula cells and parse them once ----
+  // ---- 1. find the formula cells across all sheets and parse them once ----
   interface Cell {
+    sheet: Sheet;
+    row: Row;
     ref: CellRef;
     ast: Node;
     deps: string[];
   }
   const cells = new Map<string, Cell>();
-  for (const row of sheet.rows) {
-    for (const col of sheet.columns) {
-      /*
-       * ## §3.6's COLUMN FORMULA, and the precedence is the whole feature
-       *
-       * *"A formula set on the column applies to every row and to new rows automatically. Per-cell
-       * overrides are permitted and flagged."*
-       *
-       * ⚠⚠ **THE CELL IS READ FIRST, SO A CELL FORMULA WINS BY CONSTRUCTION.** There is no
-       * precedence rule written anywhere else — a second place deciding this is a second answer to
-       * it, and they would disagree the first time one was edited.
-       * ⚠ *"and to new rows automatically"* needs no code at all: the column formula is applied
-       * here, at evaluation, rather than written INTO each row. A row added tomorrow is evaluated
-       * by this same loop. **Stamping the formula into every cell on assignment would have been the
-       * obvious implementation and it is the wrong one** — it makes every later row a bug, and it
-       * turns clearing the column formula into a migration.
-       * ⚠ A non-formula VALUE in the cell also wins, and that is deliberate: somebody typed it.
-       * `isFormula` is false for it, so it is not evaluated and not overwritten.
-       */
-      const cellRaw = row.cells[col.id];
-      /*
-       * ⚠ PRECEDENCE IS NOT DECIDED HERE — `formulaSource` states it once, and the grid's override
-       * flag reads the same function. Deciding it in both places is how they come to disagree.
-       */
-      const source = formulaSource(col.formula, cellRaw);
-      const raw = source === "cell" ? cellRaw : source === "column" ? col.formula : undefined;
-      if (!isFormula(raw)) continue;
-      const k = key(row.id, col.id);
-      try {
-        const ast = parse(raw);
-        const deps: string[] = [];
-        for (const d of dependencies(ast)) {
-          const colId = columnIdByName(sheet, d.column);
-          if (!colId) {
-            throw new FormulaError(`There is no column called "${d.column}"`);
+  for (const s of allSheets) {
+    for (const row of s.rows) {
+      for (const col of s.columns) {
+        /*
+         * ## §3.6's COLUMN FORMULA, and the precedence is the whole feature
+         *
+         * *"A formula set on the column applies to every row and to new rows automatically. Per-cell
+         * overrides are permitted and flagged."*
+         *
+         * ⚠⚠ **THE CELL IS READ FIRST, SO A CELL FORMULA WINS BY CONSTRUCTION.** There is no
+         * precedence rule written anywhere else — a second place deciding this is a second answer to
+         * it, and they would disagree the first time one was edited.
+         * ⚠ *"and to new rows automatically"* needs no code at all: the column formula is applied
+         * here, at evaluation, rather than written INTO each row. A row added tomorrow is evaluated
+         * by this same loop. **Stamping the formula into every cell on assignment would have been the
+         * obvious implementation and it is the wrong one** — it makes every later row a bug, and it
+         * turns clearing the column formula into a migration.
+         * ⚠ A non-formula VALUE in the cell also wins, and that is deliberate: somebody typed it.
+         * `isFormula` is false for it, so it is not evaluated and not overwritten.
+         */
+        const cellRaw = row.cells[col.id];
+        /*
+         * ⚠ PRECEDENCE IS NOT DECIDED HERE — `formulaSource` states it once, and the grid's override
+         * flag reads the same function. Deciding it in both places is how they come to disagree.
+         */
+        const source = formulaSource(col.formula, cellRaw);
+        const raw = source === "cell" ? cellRaw : source === "column" ? col.formula : undefined;
+        if (!isFormula(raw)) continue;
+        const k = skey(s.id, row.id, col.id);
+        try {
+          const ast = parse(raw);
+          const deps: string[] = [];
+          for (const d of dependencies(ast)) {
+            if (d.scope === "sheet" && d.sheet) {
+              const targetSheet = sheetByName(allSheets, d.sheet);
+              const targetColId = columnIdByName(targetSheet, d.column);
+              if (!targetColId) {
+                throw new FormulaError(`There is no column called "${d.column}" on sheet "${targetSheet.name}"`);
+              }
+              for (const targetRow of targetSheet.rows) {
+                deps.push(skey(targetSheet.id, targetRow.id, targetColId));
+              }
+            } else {
+              const colId = columnIdByName(s, d.column);
+              if (!colId) {
+                throw new FormulaError(`There is no column called "${d.column}"`);
+              }
+              for (const target of scopeRows(s, row, d.scope)) {
+                deps.push(skey(s.id, target.id, colId));
+              }
+            }
           }
-          for (const target of scopeRows(sheet, row, d.scope)) {
-            deps.push(key(target.id, colId));
-          }
+          cells.set(k, { sheet: s, row, ref: { rowId: row.id, columnId: col.id, sheetId: s.id }, ast, deps });
+        } catch (e) {
+          allErrors.set(k, e instanceof Error ? e.message : String(e));
         }
-        cells.set(k, { ref: { rowId: row.id, columnId: col.id }, ast, deps });
-      } catch (e) {
-        errors.set(k, e instanceof Error ? e.message : String(e));
       }
     }
   }
@@ -188,7 +233,7 @@ export function evaluateSheet(sheet: Sheet): EvaluationResult {
     if (s === "visiting") {
       // The loop is everything on the stack from this cell onward.
       const from = stack.indexOf(k);
-      const path = stack.slice(from).map(unkey);
+      const path = stack.slice(from).map((entry) => unskey(entry, multiSheetMode));
       cycles.push({ path });
       for (const c of stack.slice(from)) inCycle.add(c);
       return;
@@ -205,23 +250,25 @@ export function evaluateSheet(sheet: Sheet): EvaluationResult {
   for (const k of cells.keys()) visit(k);
 
   for (const k of inCycle) {
-    const path = cycles.find((c) => c.path.some((p) => key(p.rowId, p.columnId) === k));
-    const names = (path?.path ?? [])
+    const cycle = cycles.find((c) => c.path.some((p) => skey(p.sheetId ?? sheet.id, p.rowId, p.columnId) === k));
+    const crossSheetCycle = new Set((cycle?.path ?? []).map((p) => p.sheetId ?? sheet.id)).size > 1;
+    const names = (cycle?.path ?? [])
       .map((p) => {
-        const n = sheet.rows.findIndex((r) => r.id === p.rowId) + 1;
-        const col = sheet.columns.find((c) => c.id === p.columnId)?.name ?? "?";
-        return `row ${n} [${col}]`;
+        const s = sheetById.get(p.sheetId ?? sheet.id) ?? sheet;
+        const n = s.rows.findIndex((r) => r.id === p.rowId) + 1;
+        const col = s.columns.find((c) => c.id === p.columnId)?.name ?? "?";
+        return crossSheetCycle ? `${s.name}: row ${n} [${col}]` : `row ${n} [${col}]`;
       })
       .join(" → ");
-    errors.set(k, `Circular reference: ${names} → back to the start`);
+    allErrors.set(k, `Circular reference: ${names} → back to the start`);
   }
 
   // ---- 3. evaluate ----
-  const read = (rowId: string, columnId: string): Value => {
-    const k = key(rowId, columnId);
-    if (values.has(k)) return values.get(k)!;
-    if (errors.has(k)) throw new FormulaError("depends on a cell that could not be computed");
-    const raw = rowById.get(rowId)?.cells[columnId];
+  const read = (sheetId: string, rowId: string, columnId: string): Value => {
+    const k = skey(sheetId, rowId, columnId);
+    if (allValues.has(k)) return allValues.get(k)!;
+    if (allErrors.has(k)) throw new FormulaError("depends on a cell that could not be computed");
+    const raw = rowBySheetAndId.get(sheetId)?.get(rowId)?.cells[columnId];
     if (raw === undefined || raw === null) return null;
     if (Array.isArray(raw)) return raw.join(", ");
     return raw as Value;
@@ -303,24 +350,30 @@ export function evaluateSheet(sheet: Sheet): EvaluationResult {
     }
   };
 
-  const evaluate = (node: Node, row: Row, scope: string): Value | Value[] => {
+  const evaluate = (node: Node, currentSheet: Sheet, row: Row, scope: string): Value | Value[] => {
     switch (node.kind) {
       case "number":
       case "string":
       case "boolean":
         return node.value;
       case "column": {
-        const colId = columnIdByName(sheet, node.name);
+        const colId = columnIdByName(currentSheet, node.name);
         if (!colId) throw new FormulaError(`There is no column called "${node.name}"`);
-        const targets = scopeRows(sheet, row, scope);
-        const vals = targets.map((r) => read(r.id, colId));
+        const targets = scopeRows(currentSheet, row, scope);
+        const vals = targets.map((r) => read(currentSheet.id, r.id, colId));
         return scope === "row" || scope === "parent" ? (vals[0] ?? null) : vals;
       }
+      case "sheetColumn": {
+        const targetSheet = sheetByName(allSheets, node.sheet);
+        const colId = columnIdByName(targetSheet, node.name);
+        if (!colId) throw new FormulaError(`There is no column called "${node.name}" on sheet "${targetSheet.name}"`);
+        return targetSheet.rows.map((r) => read(targetSheet.id, r.id, colId));
+      }
       case "unary":
-        return -num(flat([evaluate(node.operand, row, scope)])[0]);
+        return -num(flat([evaluate(node.operand, currentSheet, row, scope)])[0]);
       case "binary": {
-        const l = flat([evaluate(node.left, row, scope)])[0];
-        const r = flat([evaluate(node.right, row, scope)])[0];
+        const l = flat([evaluate(node.left, currentSheet, row, scope)])[0];
+        const r = flat([evaluate(node.right, currentSheet, row, scope)])[0];
         switch (node.op) {
           case "+":
             return typeof l === "string" || typeof r === "string"
@@ -360,7 +413,7 @@ export function evaluateSheet(sheet: Sheet): EvaluationResult {
           DESCENDANTS: "descendants",
         };
         const inner = scopes[node.name] ?? scope;
-        const args = node.args.map((a) => evaluate(a, row, inner));
+        const args = node.args.map((a) => evaluate(a, currentSheet, row, inner));
         return call(node.name, args);
       }
     }
@@ -369,13 +422,22 @@ export function evaluateSheet(sheet: Sheet): EvaluationResult {
   for (const k of order) {
     if (inCycle.has(k)) continue;
     const cell = cells.get(k)!;
-    const row = rowById.get(cell.ref.rowId)!;
     try {
-      const v = evaluate(cell.ast, row, "row");
-      values.set(k, Array.isArray(v) ? (v[0] ?? null) : v);
+      const v = evaluate(cell.ast, cell.sheet, cell.row, "row");
+      allValues.set(k, Array.isArray(v) ? (v[0] ?? null) : v);
     } catch (e) {
-      errors.set(k, e instanceof Error ? e.message : String(e));
+      allErrors.set(k, e instanceof Error ? e.message : String(e));
     }
+  }
+
+  const values = new Map<string, Value>();
+  const errors = new Map<string, string>();
+  const prefix = `${sheet.id}\u0000`;
+  for (const [k, v] of allValues) {
+    if (k.startsWith(prefix)) values.set(k.slice(prefix.length), v);
+  }
+  for (const [k, v] of allErrors) {
+    if (k.startsWith(prefix)) errors.set(k.slice(prefix.length), v);
   }
 
   return { values, errors, cycles };
@@ -392,4 +454,28 @@ export function formulaError(
   columnId: string,
 ): string | undefined {
   return result.errors.get(key(rowId, columnId));
+}
+
+/** Shared formula cell display reader for Row Detail and action outputs. */
+export function makeFormulaCellReader(
+  formulas: EvaluationResult | null,
+  displayFormat?: DisplayFormat,
+): FormulaCellReader | undefined {
+  if (!formulas) return undefined;
+  return (row, col) => {
+    const source = formulaSource(col.formula, row.cells[col.id]);
+    if (source !== "cell" && source !== "column") return null;
+    if (formulaError(formulas, row.id, col.id)) return { text: "⚠" };
+    const v = formulaValue(formulas, row.id, col.id);
+    const value =
+      (col.type === "number" || col.type === "currency" || col.type === "formula") &&
+      typeof v === "number" &&
+      Number.isFinite(v)
+        ? v
+        : undefined;
+    return {
+      text: formatCell(v, col, displayFormat),
+      ...(value === undefined ? {} : { value }),
+    };
+  };
 }

@@ -468,3 +468,20 @@ export function findSystemColumn(
 ): Column | undefined {
   return columns.find((c) => c.system === system);
 }
+
+/**
+ * Whether a grid cell's Start or Finish date is directly editable because the row is manually
+ * scheduled (`Scheduling = manual`) and is neither a summary nor a hammock.
+ */
+export function isManualEditableDateCell(
+  columns: readonly Column[],
+  row: { cells: Record<string, unknown> },
+  col: { system?: string | null },
+  role?: string,
+): boolean {
+  if (col.system !== "start" && col.system !== "finish") return false;
+  if (role === "summary" || role === "hammock") return false;
+  const schedulingCol = columns.find((c) => c.system === "scheduling");
+  if (!schedulingCol) return false;
+  return String(row.cells[schedulingCol.id] ?? "").toLowerCase() === "manual";
+}

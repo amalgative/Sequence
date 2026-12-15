@@ -12,48 +12,117 @@
  * that test is what should stop it.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import type { Column, Row } from "../../model";
+import { activeBaseline } from "../../model/baseline";
+import { formatCell } from "../../model/coerce";
+import { isDerivedColumn } from "../../model/column";
+import { derivedCellText, summaryDurationText } from "../../model/derived";
+import { formatHammockRaw } from "../../model/hammockCell";
+import { formatPredecessorCell, readLinks, type SheetRef } from "../../model/predecessorCell";
+import { sheetBackedReader } from "../../model/sheetBacked";
+import { costOfFor } from "../../engine/cost";
+import { formulaError, formulaValue } from "../../engine/formula/evaluate";
+import { formulaSource } from "../../engine/formula/parse";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useSettingsStore } from "../../state/settingsStore";
 import { useSheetStore } from "../../store/sheetStore";
-import { buildBoard, canGroupBy, valueForLane, UNCATEGORIZED } from "./layout";
+import { buildBoard, canGroupBy, resolveBoardColumnSelection, valueForLane, UNCATEGORIZED } from "./layout";
 import { Select } from "../../common/Select";
 import { specRef } from "../../specRef";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
+  const formulas = useSheetStore((s) => s.formulas);
+  const pool = useResourcePoolStore((s) => s.pool);
+  const displayFormat = useSettingsStore((s) => s.settings.grid);
   const selection = useSheetStore((s) => s.selection);
   const select = useSheetStore((s) => s.select);
   const setCell = useSheetStore((s) => s.setCell);
   const boardWipLimits = useSheetStore((s) => s.view.boardWipLimits);
   const setBoardWipLimit = useSheetStore((s) => s.setBoardWipLimit);
+  const boardFieldColumnIds = useSheetStore((s) => s.view.boardFieldColumnIds);
+  const setBoardFieldColumnIds = useSheetStore((s) => s.setBoardFieldColumnIds);
 
   const groupable = sheet.columns.filter(canGroupBy);
   const [groupById, setGroupById] = useState<string>(() => groupable[0]?.id ?? "");
   const [swimlaneId, setSwimlaneId] = useState<string>("");
+  const { groupById: effectiveGroupById, swimlaneId: effectiveSwimlaneId } = resolveBoardColumnSelection(
+    groupable.map((c) => c.id),
+    groupById,
+    swimlaneId,
+  );
   const [dragging, setDragging] = useState<string | null>(null);
   const [editingWipLane, setEditingWipLane] = useState<string | null>(null);
   const [wipDraft, setWipDraft] = useState<string>("");
+  const [addingLane, setAddingLane] = useState<{ swimKey: string; laneKey: string } | null>(null);
+  const [addTitle, setAddTitle] = useState<string>("");
+
+  const candidateFieldColumns = useMemo(
+    () => sheet.columns.filter((c) => c.id !== effectiveGroupById && c.id !== sheet.columns[0]?.id),
+    [sheet.columns, effectiveGroupById],
+  );
+  const effectiveFieldColumnIds = useMemo(() => {
+    const valid = new Set(candidateFieldColumns.map((c) => String(c.id)));
+    const configured = boardFieldColumnIds.filter((id) => valid.has(id));
+    if (configured.length > 0) return configured;
+    return candidateFieldColumns.filter((c) => !c.hidden).slice(0, 2).map((c) => c.id);
+  }, [candidateFieldColumns, boardFieldColumnIds]);
+
+  const rowIds = useMemo(() => sheet.rows.map((r) => r.id), [sheet.rows]);
+  const otherSheets = useMemo<SheetRef[]>(
+    () => sheets.filter((s) => s.id !== sheet.id).map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => r.id) })),
+    [sheets, sheet.id],
+  );
+  const backedText = useMemo(() => sheetBackedReader(sheet, pool), [sheet, pool]);
+  const primaryBaseline = useMemo(() => activeBaseline(sheet), [sheet]);
+  const costOf = useMemo(() => costOfFor(sheet, derived, pool), [sheet, derived, pool]);
+
+  const cellText = useCallback(
+    (row: Row, col: Column): string => {
+      const backed = backedText(row.id, col.id);
+      if (backed !== null) return backed;
+      const result = derived?.tasks.get(row.id);
+      const summarySpan = summaryDurationText(col, result, displayFormat.durationDisplay);
+      if (summarySpan !== null) return summarySpan;
+      if (isDerivedColumn(col)) {
+        return derivedCellText(col, result, row.id, primaryBaseline, costOf(row.id)) ?? "";
+      }
+      if (col.type === "predecessors") {
+        return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds, otherSheets);
+      }
+      if (col.system === "hammock") {
+        return formatHammockRaw(row.cells[col.id], rowIds);
+      }
+      const raw = row.cells[col.id];
+      const source = formulaSource(col.formula, raw);
+      if ((source === "cell" || source === "column") && formulas) {
+        if (formulaError(formulas, row.id, col.id)) return "⚠";
+        return formatCell(formulaValue(formulas, row.id, col.id), col, displayFormat);
+      }
+      return formatCell(raw ?? null, col, displayFormat);
+    },
+    [backedText, derived, displayFormat, primaryBaseline, costOf, rowIds, otherSheets, formulas],
+  );
 
   const board = useMemo(() => {
-    if (!groupById) return null;
+    if (!effectiveGroupById) return null;
     // Summaries are rolled-up spans, not work anyone moves between lanes.
-    const rowIds = sheet.rows
+    const boardRowIds = sheet.rows
       .map((r) => r.id)
       .filter((id) => !derived || derived.tasks.get(id)?.role !== "summary");
     return buildBoard({
       sheet,
-      groupByColumnId: groupById,
-      swimlaneColumnId: swimlaneId || null,
-      // The first non-grouping column that is not the name — a sensible default
-      // field set until §6.3's configurable one has a UI.
-      fieldColumnIds: sheet.columns
-        .filter((c) => c.id !== groupById && c.id !== sheet.columns[0]?.id && !c.hidden)
-        .slice(0, 2)
-        .map((c) => c.id),
-      rowIds,
-      wipLimits: boardWipLimits[groupById],
+      groupByColumnId: effectiveGroupById,
+      swimlaneColumnId: effectiveSwimlaneId || null,
+      fieldColumnIds: effectiveFieldColumnIds,
+      rowIds: boardRowIds,
+      wipLimits: boardWipLimits[effectiveGroupById],
+      cellText,
     });
-  }, [sheet, derived, groupById, swimlaneId, boardWipLimits]);
+  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, effectiveFieldColumnIds, boardWipLimits, cellText]);
 
   if (groupable.length === 0) {
     return (
@@ -87,6 +156,24 @@ export function BoardView() {
     setEditingWipLane(null);
   };
 
+  const commitQuickAdd = (swimKey: string, laneKey: string) => {
+    const title = addTitle.trim();
+    setAddingLane(null);
+    setAddTitle("");
+    if (!title) return;
+    useSheetStore.getState().runAsOneStep(() => {
+      const store = useSheetStore.getState();
+      const createdId = store.addRow(undefined, "below");
+      const titleCol = store.sheet.columns[0];
+      if (titleCol) store.setCell(createdId, titleCol.id, title);
+      store.setCell(createdId, board.groupBy.id, valueForLane(laneKey, board.groupBy));
+      if (board.swimlaneBy && swimKey !== UNCATEGORIZED) {
+        store.setCell(createdId, board.swimlaneBy.id, valueForLane(swimKey, board.swimlaneBy));
+      }
+      store.select(createdId, store.selection.columnId);
+    });
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <div
@@ -104,20 +191,105 @@ export function BoardView() {
         <span>Lanes</span>
         <Select
           ariaLabel="Group by"
-          value={groupById}
+          value={effectiveGroupById}
           onChange={setGroupById}
           options={groupable.map((c) => ({ value: c.id, label: c.name }))}
         />
         <span>Swimlanes</span>
         <Select
           ariaLabel="Swimlane column"
-          value={swimlaneId}
+          value={effectiveSwimlaneId}
           onChange={setSwimlaneId}
           options={[
             { value: "", label: "— none —" },
-            ...groupable.filter((c) => c.id !== groupById).map((c) => ({ value: c.id, label: c.name })),
+            ...groupable.filter((c) => c.id !== effectiveGroupById).map((c) => ({ value: c.id, label: c.name })),
           ]}
         />
+        <details style={{ position: "relative" }}>
+          <summary
+            aria-label="Card fields"
+            style={{
+              cursor: "pointer",
+              listStyle: "none",
+              padding: "2px 6px",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              background: "var(--bg-app)",
+              color: "var(--text)",
+              userSelect: "none",
+            }}
+          >
+            Fields ({effectiveFieldColumnIds.length})
+          </summary>
+          <div
+            style={{
+              position: "absolute",
+              top: "100%",
+              left: 0,
+              marginTop: 4,
+              zIndex: 20,
+              minWidth: 190,
+              maxHeight: 240,
+              overflow: "auto",
+              padding: 8,
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Card fields</span>
+              <span style={{ flex: 1 }} />
+              {boardFieldColumnIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBoardFieldColumnIds([])}
+                  style={{
+                    background: "none",
+                    border: "1px solid var(--border)",
+                    borderRadius: 3,
+                    padding: "1px 5px",
+                    fontSize: 10,
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            {candidateFieldColumns.map((col) => {
+              const checked = effectiveFieldColumnIds.includes(col.id);
+              return (
+                <label
+                  key={col.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "2px 0",
+                    color: "var(--text)",
+                    fontSize: 11,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...effectiveFieldColumnIds, col.id]
+                        : effectiveFieldColumnIds.filter((id) => id !== col.id);
+                      setBoardFieldColumnIds(next);
+                    }}
+                  />
+                  <span>{col.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        </details>
         <span style={{ flex: 1 }} />
         <span>Dragging a card changes its {board.groupBy.name.toLowerCase()} — never its dates.</span>
       </div>
@@ -261,6 +433,57 @@ export function BoardView() {
                       ))}
                     </div>
                   ))}
+                  {addingLane && addingLane.swimKey === swim.key && addingLane.laneKey === lane.key ? (
+                    <input
+                      type="text"
+                      aria-label={`New card in ${lane.label}`}
+                      autoFocus
+                      placeholder="Card title…"
+                      value={addTitle}
+                      onChange={(e) => setAddTitle(e.target.value)}
+                      onBlur={() => commitQuickAdd(swim.key, lane.key)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitQuickAdd(swim.key, lane.key);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setAddingLane(null);
+                          setAddTitle("");
+                        }
+                      }}
+                      style={{
+                        width: "100%",
+                        boxSizing: "border-box",
+                        fontSize: 11,
+                        padding: "4px 6px",
+                        background: "var(--bg-app)",
+                        color: "var(--text)",
+                        border: "1px solid var(--border)",
+                        borderRadius: 4,
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingLane({ swimKey: swim.key, laneKey: lane.key });
+                        setAddTitle("");
+                      }}
+                      style={{
+                        width: "100%",
+                        textAlign: "left",
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-dim)",
+                        fontSize: 11,
+                        padding: "3px 4px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      + Add card
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

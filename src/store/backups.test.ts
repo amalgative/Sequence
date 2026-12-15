@@ -131,7 +131,7 @@ test("⛔ BOTH saves take a backup after they succeed — pinned in the source, 
    */
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const src = readFileSync(fileURLToPath(new URL("./sheetStore.ts", import.meta.url)), "utf8");
+  const src = readFileSync(fileURLToPath(new URL("./slices/ioSlice.ts", import.meta.url)), "utf8");
   for (const name of ["save", "saveAs"]) {
     const start = src.indexOf(`    ${name}: async () => {`);
     assert.ok(start > 0, `${name} not found — this test has gone blind`);

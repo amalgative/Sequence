@@ -106,3 +106,22 @@ test("⚠⚠ BOTH readers still go through this function — a source guard", ()
     );
   }
 });
+
+test("compileProgressCalendar honours projectCalendar workdays and exceptions within ±400 padding", () => {
+  const custom = {
+    ...DEFAULT_CALENDAR,
+    id: "cal_6day",
+    name: "Six-day + site shutdown",
+    workdays: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const,
+    exceptions: [{ date: "2026-04-06", working: false }],
+  };
+  const cal = compileProgressCalendar(WINDOW, { ...custom, workdays: [...custom.workdays] })!;
+  assert.equal(cal.id, "cal_6day");
+  // 2026-04-04 is Saturday (working in 6-day week); 2026-04-06 is Monday shutdown exception
+  assert.equal(cal.isWorking(toDayIndex("2026-04-04")), true);
+  assert.equal(cal.isWorking(toDayIndex("2026-04-06")), false);
+  const from = toDayIndex(WINDOW.from);
+  const to = toDayIndex(WINDOW.to);
+  assert.doesNotThrow(() => cal.isWorking(from - 400));
+  assert.throws(() => cal.isWorking(to + 401));
+});

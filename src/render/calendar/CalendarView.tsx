@@ -24,7 +24,7 @@ import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { compileCalendars, DEFAULT_CALENDAR } from "../../engine/calendar/calendar";
 import { fromDayIndex, toDayIndex, type DayIndex } from "../../model/dates";
-import { agenda, calendarGrid, shiftAnchor, weekdayHeadings, type CalendarMode } from "./layout";
+import { agenda, calendarExceptionMap, calendarGrid, shiftAnchor, weekdayHeadings, type CalendarMode } from "./layout";
 import { useSettingsStore } from "../../state/settingsStore";
 import { logicEarliest, rowNameOf } from "../scheduleMove";
 import { commitDragPlan, planBarDrag } from "../gantt/dragPreview";
@@ -56,6 +56,8 @@ export function CalendarView() {
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const select = useSheetStore((s) => s.select);
+  const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
+  const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);
   /**
    * Settings ▸ Grid ▸ Dates and units ▸ "First day of the week" — the same value
    * the Gantt header reads, through the same `startOfWeek`. ⚠ Until 2026-10-02
@@ -183,30 +185,30 @@ export function CalendarView() {
       ? [...lens.rows.rowIds]
       : sheet.rows
           .map((r) => r.id)
-          .filter((id) => derived.tasks.get(id)?.role !== "summary");
+          .filter((id) => {
+            const task = derived.tasks.get(id);
+            if (task?.role === "summary") return false;
+            return !criticalOnly || task?.critical === true;
+          });
     return calendarGrid({ anchor, mode: lens ? "week" : mode, result: derived, rowIds, weekStart, range: lensRange });
-  }, [derived, sheet.rows, anchor, mode, weekStart, lens, lensRange]);
+  }, [derived, sheet.rows, anchor, mode, weekStart, lens, lensRange, criticalOnly]);
 
   /**
-   * §6.4's holiday overlay.
-   *
-   * ⚠ **This is the DEFAULT calendar, not the project's** — because a sheet does
-   * not carry one yet. The engine takes calendars as a parameter and the
-   * `Calendars…` menu item is still greyed (ROADMAP 1.1 built the engine side,
-   * nothing persists a definition). So this shades the standard working week and
-   * will shade real site shutdowns the moment a sheet can hold them. Stated
-   * rather than left to look like the project calendar is being honoured.
+   * §6.4's holiday overlay, using the active sheet's project calendar when present
+   * and falling back to DEFAULT_CALENDAR otherwise.
    */
   const working = useMemo(() => {
     if (!grid) return () => true;
+    const projectCalendar = sheet.schedule.projectCalendar ?? DEFAULT_CALENDAR;
     try {
-      const cal = compileCalendars([DEFAULT_CALENDAR], grid.from, grid.to).get(DEFAULT_CALENDAR.id);
+      const cal = compileCalendars([projectCalendar], grid.from, grid.to).get(projectCalendar.id);
       return (d: DayIndex) => (cal ? cal.isWorking(d) : true);
     } catch {
       // A calendar window that does not cover the grid is not worth a blank view.
       return () => true;
     }
-  }, [grid]);
+  }, [grid, sheet.schedule.projectCalendar]);
+  const exceptions = useMemo(() => calendarExceptionMap(sheet.schedule.projectCalendar), [sheet.schedule.projectCalendar]);
 
   if (!derived || !grid) {
     return (
@@ -260,8 +262,40 @@ export function CalendarView() {
           ›
         </button>
         <strong style={{ fontSize: 13, color: "var(--text)" }}>{title}</strong>
+        {!lens && (
+          <button
+            type="button"
+            onClick={() => setAnchor(todayLocal())}
+            style={btn}
+          >
+            Today
+          </button>
+        )}
+        {sheet.schedule.projectCalendar && (
+          <span
+            data-project-calendar
+            title={`Project calendar: ${sheet.schedule.projectCalendar.name}`}
+            style={{
+              fontSize: 11,
+              color: "var(--text-dim)",
+              padding: "1px 6px",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+            }}
+          >
+            {sheet.schedule.projectCalendar.name}
+          </span>
+        )}
         <span style={{ flex: 1 }} />
         {!lens && (<>
+        <button
+          type="button"
+          aria-pressed={criticalOnly}
+          onClick={() => setCriticalOnly(!criticalOnly)}
+          style={{ ...btn, opacity: criticalOnly ? 1 : 0.6 }}
+        >
+          Critical only
+        </button>
         <button
           aria-pressed={mode === "month"}
           onClick={() => setMode("month")}
@@ -294,7 +328,11 @@ export function CalendarView() {
             result: derived,
             rowIds: sheet.rows
               .map((r) => r.id)
-              .filter((id) => derived.tasks.get(id)?.role !== "summary"),
+              .filter((id) => {
+                const task = derived.tasks.get(id);
+                if (task?.role === "summary") return false;
+                return !criticalOnly || task?.critical === true;
+              }),
           })}
           nameOf={nameOf}
           onSelect={(id) => select(id as never, selection.columnId)}
@@ -337,6 +375,7 @@ export function CalendarView() {
                 ? d >= lensRange.from && d <= lensRange.to
                 : mode === "week" ||
                   new Date(fromDayIndex(d) + "T00:00:00Z").getUTCMonth() === anchorMonth;
+              const exc = exceptions.get(fromDayIndex(d));
               return (
                 <div
                   key={d}
@@ -345,6 +384,7 @@ export function CalendarView() {
                   // down to the next one — with no geometry arithmetic, and so
                   // nothing to drift out of step with the layout module.
                   data-day={d}
+                  title={exc?.note}
                   style={{
                     borderRight: "1px solid var(--border)",
                     // §6.4's overlay. The SAME wash the Gantt uses for a
@@ -359,9 +399,25 @@ export function CalendarView() {
                     padding: "2px 5px",
                   }}
                 >
-                  <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-                    {new Date(fromDayIndex(d) + "T00:00:00Z").getUTCDate()}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
+                    <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                      {new Date(fromDayIndex(d) + "T00:00:00Z").getUTCDate()}
+                    </span>
+                    {exc?.note && (
+                      <span
+                        data-calendar-exception
+                        style={{
+                          fontSize: 10,
+                          color: "var(--text-dim)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {exc.note}
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}

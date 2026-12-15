@@ -319,7 +319,7 @@ export function ResourceLoadPane({
 
   if (blocker || !series) {
     return (
-      <div data-resource-load style={{ height: LOAD_PANE_HEIGHT, flex: "0 0 auto", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
+      <div data-resource-load style={{ height: LOAD_PANE_HEIGHT, maxHeight: "48%", flex: "0 1 auto", overflow: "hidden", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
         {header}
         <p data-load-blocker style={{ margin: 0, padding: "14px 16px", fontSize: 12, lineHeight: 1.6, color: "var(--text)", maxWidth: 760 }}>
           {blocker ?? "Nothing to chart."}
@@ -329,7 +329,7 @@ export function ResourceLoadPane({
   }
 
   return (
-    <div data-resource-load style={{ height: LOAD_PANE_HEIGHT, flex: "0 0 auto", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
+    <div data-resource-load style={{ height: LOAD_PANE_HEIGHT, maxHeight: "48%", flex: "0 1 auto", overflow: "hidden", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
       {header}
       <div style={{ flex: "1 1 auto", display: "flex", minHeight: 0 }}>
         {/* Under the grid: what the chart means, and — when the Gantt is hidden — where it went. */}

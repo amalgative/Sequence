@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../engine/schedule/schedule";
-import { DEFAULT_CALENDAR } from "../../engine/calendar/calendar";
+import { compileCalendars, DEFAULT_CALENDAR, type CalendarDef } from "../../engine/calendar/calendar";
 import { dayOfWeek, fromDayIndex, toDayIndex } from "../../model/dates";
 import { startOfWeek as sharedStartOfWeek } from "../../model/displayFormat";
 import { agenda, calendarGrid, gridRange, shiftAnchor, startOfWeek, weekdayHeadings } from "./layout";
@@ -509,4 +509,33 @@ test("calendarGrid honours the look-ahead span: four week rows for a mid-week 3-
   assert.equal(g.weeks.length, 4);
   assert.equal(fromDayIndex(g.from), "2026-01-05");
   assert.ok(g.weeks.some((w) => w.segments.length > 0), "the demo's January work is on it");
+});
+
+test("project calendar holidays and criticalOnly filtering drive CalendarView's layout inputs", () => {
+  const siteCal: CalendarDef = {
+    ...DEFAULT_CALENDAR,
+    id: "site",
+    name: "Site Holiday",
+    exceptions: [{ date: "2026-03-04", working: false }],
+  };
+  const customResult = schedule({
+    calendars: [siteCal],
+    projectCalendarId: siteCal.id,
+    projectStart: "2026-03-02",
+    tasks: [
+      { id: "crit", durationDays: 5 },
+      { id: "slack", durationDays: 1 },
+    ],
+  });
+  const compiled = compileCalendars([siteCal], toDayIndex("2026-03-01"), toDayIndex("2026-03-10")).get(siteCal.id)!;
+  assert.equal(compiled.isWorking(toDayIndex("2026-03-04")), false, "holiday from projectCalendar is non-working");
+  assert.equal(compiled.isWorking(toDayIndex("2026-03-03")), true);
+
+  const criticalIds = ["crit", "slack"].filter((id) => customResult.tasks.get(id)?.critical === true);
+  assert.deepEqual(criticalIds, ["crit"]);
+  const filteredGrid = calendarGrid({ anchor: "2026-03-02", mode: "week", result: customResult, rowIds: criticalIds });
+  assert.deepEqual(
+    filteredGrid.weeks[0]!.segments.map((s) => s.rowId),
+    ["crit"],
+  );
 });

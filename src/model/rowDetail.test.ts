@@ -84,3 +84,23 @@ test("⚠ every unbuilt section names the spec section AND what blocks it", () =
     assert.equal(s.blockedBy, undefined, "a built section cannot claim to be blocked");
   }
 });
+
+test("rowDetailFields renders computed formula column values via FormulaCellReader", () => {
+  const formulaCol = { ...sheet.columns[0]!, id: "col_formula" as never, name: "ChangeTotal", type: "formula" as const, hidden: false, formula: "=1500" };
+  const cols = [...sheet.columns, formulaCol];
+  const fields = rowDetailFields(
+    cols,
+    row,
+    result.tasks.get(row.id),
+    undefined,
+    null,
+    sheet.rows.map((r) => String(r.id)),
+    undefined,
+    undefined,
+    (_r, col) => (col.id === formulaCol.id ? { text: "1500", value: 1500 } : null),
+  );
+  const f = fields.find((x) => x.columnId === formulaCol.id)!;
+  assert.equal(f.text, "1500");
+  assert.equal(f.empty, false);
+  assert.equal(f.value, 1500);
+});

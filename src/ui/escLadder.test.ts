@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { escapeBelongsToMenuBar, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
+import { escapeBelongsToMenuBar, escapeBelongsToOpenSelect, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
 
 test("rung 0: Esc with focus in the MENU BAR is the menu bar's — the ladder defers; anywhere else it does not", () => {
   // A stand-in for `Element.closest`: the target sits inside whatever selectors it is given.
@@ -84,4 +84,19 @@ test("the shell asks the trace rung BEFORE the look-ahead, the last-panel guard 
   assert.ok(ask < lookAhead, "Esc would leave the look-ahead with a trace still drawn over it");
   assert.ok(ask < guard && ask < close, "with the schedule the only panel, the guard would return before the trace cleared");
   assert.ok(app.includes('dispatch("view.trace", { direction: "off" })'), "Esc must clear through the same action as Clear trace");
+});
+
+test("rung 0b: Esc inside an open Select belongs to Select and does not close the dock panel", async () => {
+  const inside = (...sel: string[]) => ({ closest: (s: string) => (sel.includes(s) ? {} : null) });
+  assert.equal(escapeBelongsToOpenSelect(null, true), true, "an open .uisel-popup must keep Esc out of the dock ladder");
+  assert.equal(escapeBelongsToOpenSelect(inside('[role="combobox"][aria-expanded="true"]'), false), true);
+  assert.equal(escapeBelongsToOpenSelect(inside('[role="combobox"][aria-expanded="false"]'), false), false);
+  assert.equal(escapeBelongsToOpenSelect(inside(".grid-root"), false), false);
+  assert.equal(escapeBelongsToOpenSelect(null, false), false);
+
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const askSelect = app.indexOf("escapeBelongsToOpenSelect(");
+  const close = app.indexOf("api.removePanel(active)");
+  assert.ok(askSelect > 0 && close > askSelect, "App must check escapeBelongsToOpenSelect before closing a dock panel");
 });

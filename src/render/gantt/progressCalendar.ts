@@ -1,5 +1,4 @@
-import { DEFAULT_CALENDAR, compileCalendars } from "../../engine/calendar/calendar";
-import type { WorkingCalendar } from "../../engine/calendar/calendar";
+import { DEFAULT_CALENDAR, compileCalendars, type CalendarDef, type WorkingCalendar } from "../../engine/calendar/calendar";
 import { toDayIndex } from "../../model/dates";
 
 /**
@@ -27,17 +26,19 @@ import { toDayIndex } from "../../model/dates";
  * percentage on a long task will do it. `progressLine` catches and degrades, so
  * too narrow a window is a silent unit change, not a crash.
  *
- * ⚠ §4.1's per-row calendars are not here yet: the line walks the DEFAULT
- * calendar for every row. When they arrive this is the seam that grows a
+ * ⚠ Follows `projectCalendar` when present (falling back to `DEFAULT_CALENDAR`).
+ * When per-row calendars arrive on progress lines, this is the seam that grows a
  * `rowId`, and `progressLine` already takes `calendarFor(rowId)` for that reason.
  */
 export function compileProgressCalendar(
   window_: { from: string; to: string } | null | undefined,
+  projectCalendar?: CalendarDef | null,
 ): WorkingCalendar | undefined {
   if (!window_) return undefined;
+  const cal = projectCalendar ?? DEFAULT_CALENDAR;
   return compileCalendars(
-    [DEFAULT_CALENDAR],
+    [cal],
     toDayIndex(window_.from) - 400,
     toDayIndex(window_.to) + 400,
-  ).get(DEFAULT_CALENDAR.id);
+  ).get(cal.id);
 }

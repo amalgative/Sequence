@@ -78,6 +78,8 @@ export interface DetailField {
   value?: number;
 }
 
+export type FormulaCellReader = (row: Row, col: Column) => { text: string; value?: number } | null;
+
 /**
  * Every column of one row, in the sheet's own column order.
  *
@@ -130,6 +132,7 @@ export function rowDetailFields(
    */
   backed?: SheetBackedReader,
   otherSheets?: readonly SheetRef[],
+  formula?: FormulaCellReader,
 ): DetailField[] {
   return columns.map((col) => {
     const derived = isDerivedColumn(col);
@@ -144,18 +147,21 @@ export function rowDetailFields(
     // of the fallbacks below are wrong for it: `engine` cannot know the value
     // and `row.cells` does not hold it.
     const backedText = backed?.(String(row.id), String(col.id)) ?? null;
-    const text = backedText ?? engine ?? (derived ? "" : authored);
+    const formulaResult = backedText === null && engine === null ? (formula?.(row, col) ?? null) : null;
+    const text = backedText ?? engine ?? (formulaResult ? formulaResult.text : derived ? "" : authored);
     /**
      * ⚠ Only when the AUTHORED branch above actually won. A sheet-backed or
      * engine-derived cell has a text that did not come from `row.cells`, so
      * reading a number out of `row.cells` beside it would attach a value to a
      * cell that is not showing it.
      */
-    const raw = backedText === null && engine === null && !derived ? row.cells[col.id] : undefined;
+    const raw = backedText === null && engine === null && formulaResult === null && !derived ? row.cells[col.id] : undefined;
     const value =
-      (col.type === "number" || col.type === "currency") && typeof raw === "number" && Number.isFinite(raw)
-        ? raw
-        : undefined;
+      formulaResult !== null
+        ? formulaResult.value
+        : (col.type === "number" || col.type === "currency") && typeof raw === "number" && Number.isFinite(raw)
+          ? raw
+          : undefined;
     return {
       columnId: col.id,
       name: col.name,

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboardPage, dashboardPages, DASHBOARD_PAGE, scaleOp, wrap } from "./dashboardPage";
-import { estimateTextWidth, type PlottedPage } from "./draw";
+import { dashboardPage, dashboardPages, DASHBOARD_PAGE, printOff, scaleOp, wrap } from "./dashboardPage";
+import { estimateTextWidth, type DrawOp, type PlottedPage } from "./draw";
 import { pagesToSvg } from "./svg";
 import type { DashboardData, WidgetData } from "../engine/dashboard";
 
@@ -109,4 +109,29 @@ test("⛔ the page becomes a real SVG through the plotter's own path", () => {
   const [svg] = pagesToSvg([p]);
   assert.match(svg, /^<svg[\s\S]*<\/svg>\s*$/);
   assert.match(svg, /10 passed · 1 failed · 6 could not run/);
+});
+
+test("printOff renders a wrapped line landing at exact bottom edge (y + 12 === b.y + b.h) and clips beyond it", () => {
+  const ctx = {
+    c: { text: "#111", dim: "#555", line: "#ccc", background: "#fff", card: "#eee", good: "#0a0", bad: "#a00", series: [] },
+    f: "Liberation Sans",
+    measure: estimateTextWidth,
+  };
+  const msg = "Costing is disabled.\nEnable it in settings.";
+
+  const exactOne: DrawOp[] = [];
+  printOff(msg, { x: 10, y: 20, w: 300, h: 12 }, exactOne, ctx);
+  assert.equal(exactOne.length, 1);
+
+  const clippedOne: DrawOp[] = [];
+  printOff(msg, { x: 10, y: 20, w: 300, h: 11 }, clippedOne, ctx);
+  assert.equal(clippedOne.length, 0);
+
+  const exactTwo: DrawOp[] = [];
+  printOff(msg, { x: 10, y: 20, w: 300, h: 26 }, exactTwo, ctx);
+  assert.equal(exactTwo.length, 2);
+
+  const clippedSecond: DrawOp[] = [];
+  printOff(msg, { x: 10, y: 20, w: 300, h: 25 }, clippedSecond, ctx);
+  assert.equal(clippedSecond.length, 1);
 });

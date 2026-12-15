@@ -32,6 +32,7 @@ import { AssignmentSchema, RESOURCE_DRAG_TYPE } from "../../model/assignment";
 import { newId } from "../../model/ids";
 import { barRect, buildTimescale, dayAt, isInWindow, tickLabelPlace, xOf, xOfDate } from "./timescale";
 import { commitDragPlan, planBarDrag, previewDrag, writesKey, type BarDragZone, type DragPreview } from "./dragPreview";
+import { planProgressDrag } from "./progressDrag";
 import { panPixels, panTo, wheelIntent, wheelZoomFactor, zoomAt } from "./wheelZoom";
 import { useNoticeStore } from "../../state/noticeStore";
 import { formatDate } from "../../model/displayFormat";
@@ -314,7 +315,6 @@ export function Gantt({
   const hScrollRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 800, h: 400 });
-  const setCell = useSheetStore((s) => s.setCell);
   /** §7.3 — the same writer the Resources panel's button uses. */
   const assign = useSheetStore((s) => s.assign);
   /**
@@ -530,7 +530,10 @@ export function Gantt({
   // SAYS this deviation as well as drawing it, and the two must not be able to
   // disagree. `window_` is what `ts` was built from, so the compiled range is
   // identical — see that module for why the ±400 padding is load-bearing.
-  const progressCalendar = useMemo(() => compileProgressCalendar(window_), [window_]);
+  const progressCalendar = useMemo(
+    () => compileProgressCalendar(window_, sheet.schedule.projectCalendar),
+    [window_, sheet.schedule.projectCalendar],
+  );
 
   /**
    * Which relationship lines are shown, and §4.7's progress points — both a function of the
@@ -566,14 +569,35 @@ export function Gantt({
   }, [derived, dataDate, rows, progressCalendar]);
 
 
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
+  const [visibleTick, setVisibleTick] = useState(0);
+
   useEffect(() => {
-    const el = wrapRef.current;
+    const el = wrapEl;
     if (!el) return;
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    const syncSize = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setSize({ w: el.clientWidth, h: el.clientHeight });
+      }
+    };
+    const ro = new ResizeObserver(syncSize);
     ro.observe(el);
-    setSize({ w: el.clientWidth, h: el.clientHeight });
-    return () => ro.disconnect();
-  }, []);
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          syncSize();
+          setVisibleTick((n) => n + 1);
+        }
+      });
+      io.observe(el);
+    }
+    syncSize();
+    return () => {
+      ro.disconnect();
+      io?.disconnect();
+    };
+  }, [wrapEl]);
 
   /**
    * ⚠⚠ **The canvas does not follow a theme change on its own.**
@@ -629,6 +653,7 @@ export function Gantt({
     const vy = Math.max(0, Math.min(wrap.scrollTop, h));
     const vw = Math.ceil(Math.max(0, Math.min(wrap.clientWidth || size.w, w - vx)));
     const vh = Math.ceil(Math.max(0, Math.min(wrap.clientHeight || size.h, h - vy)));
+    if (wrap.clientWidth === 0 || wrap.clientHeight === 0 || vw <= 0 || vh <= 0) return;
     /** Rows, links and days wholly outside this band are not painted. The margin covers strokes. */
     const MARGIN = 24;
     const seenY = (top: number, bottom: number) => bottom >= vy - MARGIN && top <= vy + vh + MARGIN;
@@ -771,8 +796,19 @@ export function Gantt({
     const firstDay = Math.max(ts.from, ts.from + Math.floor((vx - MARGIN) / ts.pxPerDay));
     const lastDay = Math.min(ts.to, ts.from + Math.ceil((vx + vw + MARGIN) / ts.pxPerDay));
     for (let d = firstDay; d <= lastDay; d++) {
-      const dow = (((d + 4) % 7) + 7) % 7;
-      if (dow === 0 || dow === 6) {
+      let nonWorking = false;
+      if (progressCalendar) {
+        try {
+          nonWorking = !progressCalendar.isWorking(d);
+        } catch {
+          const dow = (((d + 4) % 7) + 7) % 7;
+          nonWorking = dow === 0 || dow === 6;
+        }
+      } else {
+        const dow = (((d + 4) % 7) + 7) % 7;
+        nonWorking = dow === 0 || dow === 6;
+      }
+      if (nonWorking) {
         c.fillStyle = p.nonWorking;
         c.fillRect((d - ts.from) * ts.pxPerDay, 0, ts.pxPerDay, h);
       }
@@ -1204,7 +1240,10 @@ export function Gantt({
           c.fillRect(band.x, band.y, band.w, band.h);
         }
         // Progress shading — the solid part is what is done (§6.2).
-        const pct = Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
+        const pct =
+          drag?.zone === "progress" && drag.rowId === a.row.id && width > 0
+            ? Math.max(0, Math.min(1, (drag.startX + drag.dx - x) / width))
+            : Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
         if (pct > 0) c.fillRect(x, top, width * pct, barH);
         c.strokeStyle = fmt.barStroke ?? flattenFill(fill);
         if (fmt.barStrokeWidth) c.lineWidth = fmt.barStrokeWidth;
@@ -1609,7 +1648,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, lookAheadWindow]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow]);
 
   useEffect(() => {
     draw();
@@ -1933,7 +1972,7 @@ export function Gantt({
         zone: zoneAt(box, px, py, (r?.percentCompleteDuration ?? 0) / 100),
       };
     },
-    [lines, derived],
+    [lines, metrics, derived],
   );
 
   /**
@@ -1953,15 +1992,19 @@ export function Gantt({
   const rowAtDrop = useCallback(
     (e: React.DragEvent): string | null => {
       const rect = contentRef.current?.getBoundingClientRect();
-      if (!rect) return null;
+      if (!rect || !derived) return null;
       const py = e.clientY - rect.top;
       // ⚠ The bound is the CONTENT height, not the canvas height: the canvas is
       // as tall as the viewport and a short programme leaves real empty space
       // inside it.
       if (py < 0 || py >= metrics.total) return null;
-      return probe(e)?.rowId ?? null;
+      const line = lines[lineAt(metrics, py)];
+      if (!line || line.kind !== "row") return null;
+      const role = derived.tasks.get(line.arranged.row.id)?.role;
+      if (role === "summary" || role === "hammock") return null;
+      return line.arranged.row.id;
     },
-    [probe, metrics],
+    [derived, lines, metrics],
   );
 
   /**
@@ -2021,16 +2064,26 @@ export function Gantt({
     });
   }, []);
 
-  /** The progress handle — unchanged by the preview work: it writes % complete directly. */
+  /** The progress handle — writes % complete, Remaining Duration, and actuals in one undoable batch. */
   const commitProgress = useCallback(
     (d: Drag) => {
-      const pctCol = findSystemColumn(sheet.columns, "percentCompleteDuration");
+      const st = useSheetStore.getState();
       const box = boxes.current.get(d.rowId);
-      if (!box || !pctCol) return;
+      if (!box || !st.derived || box.width <= 0) return;
       const pct = Math.max(0, Math.min(1, (d.startX + d.dx - box.x) / box.width));
-      setCell(d.rowId as never, pctCol.id as never, Math.round(pct * 100) / 100);
+      const plan = planProgressDrag({
+        sheet: st.sheet,
+        result: st.derived,
+        rowId: d.rowId,
+        pct,
+        nameOf: rowNameOf(st.sheet),
+      });
+      if (!plan || plan.writes.length === 0) return;
+      const before = st.sheet;
+      st.setCells(plan.writes as never);
+      useNoticeStore.getState().show(plan.text, { tone: "info", undoAfter: before });
     },
-    [sheet, setCell],
+    [],
   );
 
   /**
@@ -2125,7 +2178,13 @@ export function Gantt({
       const onUp = () => {
         const { overId, refusal } = live;
         stop();
-        if (!overId || refusal) return;
+        if (!overId) return;
+        if (refusal) {
+          useNoticeStore
+            .getState()
+            .show(`Not linked — ${refusal.charAt(0).toLowerCase()}${refusal.slice(1)}.`, { tone: "refusal", undoAfter: null });
+          return;
+        }
         commit(overId, false);
       };
       const onPick = (m: MouseEvent) => {
@@ -2531,6 +2590,7 @@ export function Gantt({
         aria-describedby={surfaceDescribedBy}
         ref={(el) => {
           wrapRef.current = el;
+          setWrapEl(el);
           scrollRef?.(el);
         }}
         onScroll={(e) => {
@@ -2621,16 +2681,25 @@ export function Gantt({
           }}
           onDrop={(e) => {
             const resourceId = e.dataTransfer.getData(RESOURCE_DRAG_TYPE);
-            if (!resourceId || !sheet.resourcingEnabled) return;
+            const liveSheet = useSheetStore.getState().sheet;
+            if (!resourceId || !liveSheet.resourcingEnabled) return;
             // ⚠ The same refusal `resource.assign` makes. Without it a forged or
             // stale payload assigns a resource that does not exist, and the row
             // then reads "Unknown resource" — a state `assignmentLabel` handles
             // deliberately for FILES that arrive that way, not one this product
             // should be able to create.
-            if (!pool.some((r) => r.id === resourceId)) return;
+            const res = pool.find((r) => r.id === resourceId);
+            if (!res) return;
             const rowId = rowAtDrop(e);
             if (!rowId) return;
             e.preventDefault();
+            const taskName = rowNameOf(liveSheet)(rowId) || "the row";
+            if ((liveSheet.assignments[rowId as never] ?? []).some((a) => a.resourceId === resourceId && !a.from && !a.to)) {
+              select(rowId as never, selection.columnId);
+              useNoticeStore.getState().show(`${res.name} is already assigned to ${taskName}.`, { tone: "info", undoAfter: null });
+              return;
+            }
+            const before = liveSheet;
             // ⚠ Defaults do the rest — 100%, standard rate, driving, no
             // sub-range — which is the same `AssignmentSchema.parse` the panel's
             // button uses. A drop is the QUICK way to resource a row; units and
@@ -2643,6 +2712,7 @@ export function Gantt({
             // shows what was just added. A drop that changed a row you cannot
             // see reads as nothing having happened.
             select(rowId as never, selection.columnId);
+            useNoticeStore.getState().show(`Assigned ${res.name} to ${taskName}.`, { tone: "info", undoAfter: before });
           }}
           onContextMenu={(e) => {
             const hit = probe(e);

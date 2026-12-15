@@ -321,6 +321,9 @@ export function startHistoryRecorder(store: SheetStoreLike, opts: RecorderOption
   const record = useHistoryStore.getState().record;
   return store.subscribe((state, prev) => {
     if (state.sheet === prev.sheet) return;
+    // Switching between sheets in a workbook (or loading a different sheet) is not an edit
+    // to the previous sheet — diffing two distinct sheet IDs logs every row as deleted/created.
+    if (state.sheet.id !== prev.sheet.id) return;
     if (opts.isRemote?.()) return;
     const meta = { at: opts.now(), author: opts.author(), nextId: opts.newId };
     const diff = diffSheet(prev.sheet, state.sheet);

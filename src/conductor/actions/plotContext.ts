@@ -2,7 +2,8 @@ import { store } from "./context";
 import { activeBaseline } from "../../model/baseline";
 import { hasTauri } from "../../ipc/commands";
 import { useOutputStore } from "../../state/outputStore";
-import type { PlotInput } from "../../output/plot";
+import { projectCalendarForPlot, type PlotInput } from "../../output/plotTypes";
+import { revisedBudgetTitleNote } from "../../engine/changeControl";
 import { ensureFamilyLoaded, faceMeasurer, fallbackNote } from "../../output/faceStore";
 
 /** Everything §12 needs from the current sheet, assembled once. */
@@ -41,7 +42,7 @@ export async function readyPlotContext(templateId?: string) {
 }
 
 export function plotContext(templateId?: string) {
-  const { sheet, derived } = store();
+  const { sheet, sheets, derived } = store();
   if (!derived) return { error: "This sheet has no schedule enabled." as const };
   const template = plotTemplate(templateId);
   if (!template) return { error: `No output template "${templateId}"` as const };
@@ -52,6 +53,8 @@ export function plotContext(templateId?: string) {
       sheet,
       result: derived,
       baseline,
+      calendar: projectCalendarForPlot(sheet, derived),
+      revisedBudgetNote: revisedBudgetTitleNote(sheet, sheets),
       dataDate: sheet.schedule.dataDate ?? undefined,
       // §12.11 wants "who produced it" in the title block. Sequence has no user
       // identity until Phase 4 (§13), so it is left unset and the block omits
@@ -64,6 +67,7 @@ export function plotContext(templateId?: string) {
       measure: faceMeasurer(template.type.family) ?? undefined,
       // §6.6 — the Gantt view's underlays, which are the view's and not the template's.
       underlays: store().view.underlays,
+      activeViewId: store().view.activeViewId,
     } satisfies PlotInput,
     template,
   };

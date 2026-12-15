@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createColumn, createRow, createScheduleSheet } from "../../model/factory";
 import { scheduleSheet } from "../../engine/bridge";
-import { buildBoard, canGroupBy, laneKeysFor, UNCATEGORIZED, valueForLane } from "./layout";
+import { buildBoard, canGroupBy, laneKeysFor, resolveBoardColumnSelection, UNCATEGORIZED, valueForLane } from "./layout";
 import type { Row, Sheet } from "../../model";
 
 /** A programme with a Status dropdown (one option deliberately unused) and a Trade. */
@@ -295,4 +295,56 @@ test("⛔⛔ each swimlane holds ITS OWN rows — the partition is by equality",
   assert.ok(b.swimlanes.length >= 2, "control: the fixture must have two trades to confuse");
   assert.deepEqual(titlesIn("Groundworks"), ["Blinding", "Excavate"], "the Groundworks lane holds other trades' rows");
   assert.deepEqual(titlesIn("M&E"), ["First fix", "Snagging"], "the M&E lane holds other trades' rows");
+});
+
+test("valueForLane resolves typed values for quick-add cards across lanes and swimlanes", () => {
+  assert.equal(valueForLane("In progress", statusCol), "In progress");
+  assert.equal(valueForLane(UNCATEGORIZED, statusCol), null);
+  assert.equal(valueForLane("Groundworks", tradeCol), "Groundworks");
+  const doneCol = createColumn("Done", "checkbox");
+  assert.equal(valueForLane("true", doneCol), true);
+  assert.equal(valueForLane("false", doneCol), false);
+});
+
+test("resolveBoardColumnSelection keeps valid choices and recovers from empty or deleted columns", () => {
+  assert.deepEqual(resolveBoardColumnSelection(["col_status"], "", ""), {
+    groupById: "col_status",
+    swimlaneId: "",
+  });
+  assert.deepEqual(resolveBoardColumnSelection(["col_trade"], "col_deleted", "col_trade"), {
+    groupById: "col_trade",
+    swimlaneId: "",
+  });
+  assert.deepEqual(resolveBoardColumnSelection(["col_a", "col_b"], "col_a", "col_b"), {
+    groupById: "col_a",
+    swimlaneId: "col_b",
+  });
+  assert.deepEqual(resolveBoardColumnSelection([], "col_deleted", "col_other"), {
+    groupById: "",
+    swimlaneId: "",
+  });
+});
+
+test("buildBoard uses custom cellText reader for derived and formula field columns", () => {
+  const startCol = sheet.columns.find((c) => c.system === "start")!;
+  const pctCol = sheet.columns.find((c) => c.system === "percentCompleteDuration")!;
+  const formulaCol = createColumn("Total", "formula");
+  const withFormula = { ...sheet, columns: [...sheet.columns, formulaCol] };
+  const b = buildBoard({
+    sheet: withFormula,
+    groupByColumnId: statusCol.id,
+    fieldColumnIds: [startCol.id, pctCol.id, formulaCol.id],
+    cellText: (_row, col) => {
+      if (col.id === startCol.id) return "2026-04-06";
+      if (col.id === pctCol.id) return "50%";
+      if (col.id === formulaCol.id) return "1,500";
+      return "";
+    },
+  })!;
+  const firstCard = b.swimlanes[0]!.lanes.flatMap((l) => l.cards)[0]!;
+  assert.deepEqual(firstCard.fields, [
+    { label: startCol.name, value: "2026-04-06" },
+    { label: pctCol.name, value: "50%" },
+    { label: "Total", value: "1,500" },
+  ]);
 });

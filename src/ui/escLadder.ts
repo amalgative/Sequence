@@ -64,6 +64,17 @@ export function escapeBelongsToMenuBar(target: { closest?: (selector: string) =>
   return !!target?.closest?.('[role="menubar"]');
 }
 
+/**
+ * Rung 0b: `Esc` pressed while a `<Select>` popup is open belongs to the select popup, not the
+ * enclosing dock panel — closing an open `Lanes`/`Swimlanes` dropdown must not dismiss the Board tab.
+ */
+export function escapeBelongsToOpenSelect(
+  target: { closest?: (selector: string) => unknown } | null | undefined,
+  hasOpenPopup = false,
+): boolean {
+  return hasOpenPopup || !!target?.closest?.('[role="combobox"][aria-expanded="true"]');
+}
+
 /** What `Esc` does inside Print / plot's preview — see `previewEscape`. */
 export type PreviewEscape = "defer" | "cancel-region" | "cancel-drag" | "deselect" | "close";
 

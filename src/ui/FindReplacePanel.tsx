@@ -426,6 +426,9 @@ export function FindReplacePanel() {
       </div>
 
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <button className="tool" disabled={!canReplace} onClick={() => findNext(-1)}>
+          Find previous
+        </button>
         <button className="tool" disabled={!canReplace} onClick={() => findNext(1)}>
           Find next
         </button>

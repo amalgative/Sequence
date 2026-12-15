@@ -253,6 +253,10 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [10001, 10002],
     why: "backdrop + menu, ROOT context, deliberately above .uisel-popup (10000) so no tie resolves by DOM order",
   },
+  "render/board/BoardView.tsx": {
+    values: [20],
+    why: "card-fields dropdown popover anchored inside BoardView's toolbar (`position: relative`), above board lane cards inside the dock pane stacking context",
+  },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.
     values: [3, 4],

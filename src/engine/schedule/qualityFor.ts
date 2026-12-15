@@ -31,5 +31,13 @@ export function qualityChecksFor(
     // DCMA 10. ⚠ Only when §7.2's resourcing is ON, so an opted-out programme reports
     // `notApplicable` rather than failing every row.
     isResourced: sheet.resourcingEnabled ? (rowId) => isResourced(sheet.assignments, rowId) : undefined,
+    labelOf: (rowId) => {
+      const idx = sheet.rows.findIndex((r) => r.id === rowId);
+      if (idx < 0) return undefined;
+      const nameCol = sheet.columns[0]?.id;
+      const rawName = nameCol ? sheet.rows[idx]!.cells[nameCol] : undefined;
+      const name = typeof rawName === "string" ? rawName.trim() : "";
+      return name ? `Row ${idx + 1} (${name})` : `Row ${idx + 1}`;
+    },
   });
 }

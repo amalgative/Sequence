@@ -226,7 +226,7 @@ interface TimeAxis {
    * worked is `b` — §4.8's summary Duration. Inclusive of both ends, so a span
    * of one working day is 1, which `between` (a distance) would call 0.
    */
-  workingDaysIn(cal: WorkingCalendar, a: TimePoint, b: TimePoint): number;
+  workingDaysIn(cal: WorkingCalendar, a: TimePoint, b: TimePoint, exclusiveEnd?: boolean): number;
 }
 
 /**
@@ -415,11 +415,12 @@ const MINUTE_AXIS: TimeAxis = {
   nonWorkingDaysIn(cal, a, b) {
     return cal.nonWorkingDaysIn(Math.floor(a / MINUTES_PER_DAY), Math.floor(b / MINUTES_PER_DAY));
   },
-  // ⚠ `b` is the last minute WORKED, so the span runs to the minute after it.
-  workingDaysIn(cal, a, b) {
+  // ⚠ `b` is the last minute WORKED, so the span runs to the minute after it —
+  // except when `b` is a point milestone (`exclusiveEnd`), which consumes zero minutes.
+  workingDaysIn(cal, a, b, exclusiveEnd = false) {
     if (b < a) return 0;
     const from = cal.snapForwardInstant(at(a));
-    const to = cal.snapForwardInstant(at(b + 1));
+    const to = cal.snapForwardInstant(at(exclusiveEnd ? b : b + 1));
     return cal.workingMinutesBetween(from, to) / (cal.hoursPerDay * 60);
   },
 
@@ -1529,9 +1530,13 @@ function finish(
     }
     w.es = Math.min(...kids.map((k) => k.es));
     w.ef = Math.max(...kids.map((k) => k.ef));
-    w.spanDays = kids.every((k) => k.spanDays === 0 || (!k.hasChildren && !hammockIds.has(k.input.id) && isMilestone(k.input.durationDays)))
-      ? 0
-      : axis.workingDaysIn(w.cal, w.es, w.ef);
+    const allMilestones = kids.every(
+      (k) => k.spanDays === 0 || (!k.hasChildren && !hammockIds.has(k.input.id) && isMilestone(k.input.durationDays)),
+    );
+    const endIsMilestoneOnly = kids
+      .filter((k) => k.ef === w.ef)
+      .every((k) => !k.hasChildren && !hammockIds.has(k.input.id) && isMilestone(k.input.durationDays));
+    w.spanDays = allMilestones ? 0 : axis.workingDaysIn(w.cal, w.es, w.ef, endIsMilestoneOnly);
     w.ls = Math.min(...kids.map((k) => k.ls));
     w.lf = Math.max(...kids.map((k) => k.lf));
     w.remainingDays = kids.reduce((n, k) => n + k.remainingDays, 0);

@@ -763,7 +763,7 @@ export function ScheduleView() {
         ? (progressLine({
             rows: [{ id: rowId, result: task }],
             dataDate,
-            calendarFor: () => compileProgressCalendar(timelineWindow(derived)),
+            calendarFor: () => compileProgressCalendar(timelineWindow(derived), sheet.schedule.projectCalendar),
           })[0]?.deviationDays ?? null)
         : null;
 
@@ -885,7 +885,7 @@ export function ScheduleView() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
       {lens && <LookAheadBanner lens={lens} />}
       <Toolbar
         shown={model.rows.length}

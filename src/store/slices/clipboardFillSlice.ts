@@ -1,5 +1,5 @@
 import { type PasteReport, type SheetState } from "../sheetTypes";
-import { UNDO_LIMIT, workingDayPredicate, gated, recomputeFormulas, planFillSeries, notifyCommitted, unlockedOnly } from "../sheetHelpers";
+import { UNDO_LIMIT, workingDayPredicate, gated, syncProjectSheets, recomputeFormulas, planFillSeries, notifyCommitted, unlockedOnly } from "../sheetHelpers";
 import { newId, orderAtEnd, orderBetween, reconcileOrders, type RowId } from "../../model";
 import { fillValues } from "../../model/fill";
 import { isDerivedColumn } from "../../model/column";
@@ -265,10 +265,12 @@ export function createClipboardFillSlice(
       // keeps finding: a method that is correct, and a caller that never reaches it.
       const next = { ...sheet, rows: reconcileOrders(rows) };
       const derivedBefore = get().derived;
+      const nextSheets = syncProjectSheets(get().sheets, next);
       set({
         sheet: next,
-        ...gated(next, get().derived),
-        formulas: recomputeFormulas(next),
+        sheets: nextSheets,
+        ...gated(next, get().derived, nextSheets),
+        formulas: recomputeFormulas(next, nextSheets),
         past: [...get().past, sheet].slice(-UNDO_LIMIT),
         future: [],
         lastPaste: report,

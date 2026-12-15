@@ -19,19 +19,7 @@ import { conductor } from "../conductor/actions";
 import { askConsent } from "./consent";
 import type { ActionTool } from "../conductor/conductor";
 import { coerceParam, isGatherable, typesOf, type SchemaShape } from "../common/promptParam";
-
-/** Subsequence match — "sqc" finds "schedule.checkQuality". */
-function fuzzy(needle: string, haystack: string): boolean {
-  if (!needle) return true;
-  const n = needle.toLowerCase();
-  const h = haystack.toLowerCase();
-  let i = 0;
-  for (const ch of h) {
-    if (ch === n[i]) i++;
-    if (i === n.length) return true;
-  }
-  return false;
-}
+import { filterAndRankCommands } from "./commandRank";
 
 /**
  * ⚠ `SchemaShape` and the coercion moved to `./common/promptParam` when the
@@ -93,20 +81,7 @@ export function CommandPalette({
   useModalFocus(dialogRef, { open });
 
   const tools = useMemo(() => (open ? conductor.manifest() : []), [open]);
-  const matches = useMemo(
-    () =>
-      tools.filter(
-        (t) =>
-          fuzzy(query, t.name) ||
-          fuzzy(query, t.title) ||
-          // ⚠ BOTH: `summary` is what is on screen, so it must be searchable;
-          // `description` stays searchable because it holds the vocabulary
-          // somebody may remember the command by.
-          t.summary.toLowerCase().includes(query.toLowerCase()) ||
-          t.description.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [tools, query],
-  );
+  const matches = useMemo(() => filterAndRankCommands(tools, query), [tools, query]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

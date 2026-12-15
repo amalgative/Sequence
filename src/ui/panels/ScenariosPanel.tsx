@@ -147,6 +147,9 @@ export function ScenariosPanel() {
 
       {open && diff && (
         <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+          <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45, marginBottom: 6 }}>
+            Snapshot taken when forked. Grid edits change the live schedule; select rows below to merge from this scenario.
+          </div>
           {diff.blocked ? (
             /* ⚠ Surfaced, not swallowed — a diff that could not be computed is
                not "no differences". */

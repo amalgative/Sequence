@@ -150,3 +150,29 @@ export const DashboardSchema = z
   })
   .strict();
 export type Dashboard = z.infer<typeof DashboardSchema>;
+
+/** Build a pre-configured 4-widget Cost & Change Control starter dashboard draft with a unique name. */
+export function costAndChangesStarterDraft(existingNames: readonly string[]): {
+  name: string;
+  columns: number;
+  widgets: Record<string, unknown>[];
+} {
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  const base = "Cost & Change Control";
+  let name = base;
+  let suffix = 2;
+  while (taken.has(name.toLowerCase())) {
+    name = `${base} ${suffix}`;
+    suffix += 1;
+  }
+  return {
+    name,
+    columns: 3,
+    widgets: [
+      { kind: "costSummary", title: "Budget & Change Control", span: 2 },
+      { kind: "earnedValue", title: "Performance (CPI / SPI)", span: 1 },
+      { kind: "sCurve", title: "Cost S-curve", span: 2, unit: "month" },
+      { kind: "quality", title: "Schedule quality", span: 1 },
+    ],
+  };
+}

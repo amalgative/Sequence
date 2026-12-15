@@ -10,15 +10,31 @@ import { useSettingsStore } from "../state/settingsStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { CASHFLOW_NOTES, sCurve } from "../engine/cashflow";
 import { scheduledCostTotal } from "../engine/cost";
+import { evaluateChangeControl } from "../engine/changeControl";
 import { loadBlocker, programmeSpan, resourceLoad } from "../engine/resourceLoad";
+import { useSheetStore } from "../store/sheetStore";
 
 /**
  * Everything a §12.2 dashboard reads, assembled ONCE — for the `dashboard.*` actions, the screen
  * and the printed page alike, so the three cannot disagree about a number.
  */
-export function dashboardInputsFor(sheet: Sheet, derived: ScheduleResult | null, dashboardId?: string): DashboardInputs {
+export function dashboardInputsFor(
+  sheet: Sheet,
+  derived: ScheduleResult | null,
+  dashboardId?: string,
+  sheets?: readonly Sheet[],
+): DashboardInputs {
   const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality);
   const score = checks ? qualityScore(checks) : null;
+  const storeSheets = useSheetStore.getState().sheets;
+  const projectSheets =
+    sheets ?? (storeSheets.some((sh) => sh.id === sheet.id) ? storeSheets : [sheet]);
+  const changeControl = evaluateChangeControl(
+    projectSheets,
+    sheet.cost?.baseCurrency ?? "USD",
+    sheet.cost?.exchangeRates ?? [],
+    sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01",
+  );
   return {
     sheet,
     read: makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)),
@@ -36,6 +52,7 @@ export function dashboardInputsFor(sheet: Sheet, derived: ScheduleResult | null,
     previous: latestSnapshotOf(sheet, dashboardId),
     // §8.2 — the grid's own cost map, summed over the work rows; the cost tiles read it.
     scheduledCost: scheduledCostTotal(sheet, derived, useResourcePoolStore.getState().pool),
+    changeControl: changeControl.sheetCount > 0 ? changeControl : null,
     // §7.5 for this schedule — the reading the load chart under the Gantt and levelling share.
     resourceLoad: (unit, resourceId) => {
       const pool = useResourcePoolStore.getState().pool;

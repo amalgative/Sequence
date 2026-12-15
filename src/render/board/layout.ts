@@ -98,6 +98,8 @@ export interface BoardInput {
   rowIds?: string[];
   /** Soft per-lane WIP limits keyed by lane key (`UNCATEGORIZED` supported). */
   wipLimits?: Readonly<Record<string, number>>;
+  /** Optional per-cell display reader (handles derived, formula, sheet-backed, predecessor, and hammock columns). */
+  cellText?: (row: Row, column: Column) => string;
 }
 
 export interface Board {
@@ -186,15 +188,20 @@ export function laneKeysFor(column: Column, rows: Row[]): string[] {
   return keys;
 }
 
-function cardFor(sheet: Sheet, row: Row, fieldColumnIds: string[]): BoardCard {
+function cardFor(
+  sheet: Sheet,
+  row: Row,
+  fieldColumnIds: string[],
+  cellText?: (row: Row, column: Column) => string,
+): BoardCard {
   const nameCol = sheet.columns[0];
   return {
     rowId: row.id,
-    title: nameCol ? formatCell(row.cells[nameCol.id] ?? null, nameCol) : row.id,
+    title: nameCol ? (cellText ? cellText(row, nameCol) : formatCell(row.cells[nameCol.id] ?? null, nameCol)) : row.id,
     fields: fieldColumnIds
       .map((id) => sheet.columns.find((c) => c.id === id))
       .filter((c): c is Column => Boolean(c))
-      .map((c) => ({ label: c.name, value: formatCell(row.cells[c.id] ?? null, c) }))
+      .map((c) => ({ label: c.name, value: cellText ? cellText(row, c) : formatCell(row.cells[c.id] ?? null, c) }))
       .filter((f) => f.value !== ""),
   };
 }
@@ -220,7 +227,9 @@ export function buildBoard(input: BoardInput): Board | null {
 
   const makeLanes = (subset: Row[]): BoardLane[] =>
     laneKeys.map((key) => {
-      const cards = subset.filter((r) => keyOf(r, groupBy) === key).map((r) => cardFor(sheet, r, fieldColumnIds));
+      const cards = subset
+        .filter((r) => keyOf(r, groupBy) === key)
+        .map((r) => cardFor(sheet, r, fieldColumnIds, input.cellText));
       const rawLimit = wipLimits[key];
       const wipLimit = typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : null;
       return {
@@ -270,4 +279,18 @@ export function valueForLane(laneKey: string, column: Column): CellValue {
   if (laneKey === UNCATEGORIZED) return null;
   if (column.type === "checkbox") return laneKey === TRUE_LANE;
   return laneKey;
+}
+
+/** Resolve effective lane & swimlane column ids so adding/deleting columns or switching sheets never leaves Board blank. */
+export function resolveBoardColumnSelection(
+  groupableIds: readonly string[],
+  groupById: string,
+  swimlaneId: string,
+): { groupById: string; swimlaneId: string } {
+  const effectiveGroupById = groupableIds.includes(groupById) ? groupById : (groupableIds[0] ?? "");
+  const effectiveSwimlaneId =
+    swimlaneId && swimlaneId !== effectiveGroupById && groupableIds.includes(swimlaneId)
+      ? swimlaneId
+      : "";
+  return { groupById: effectiveGroupById, swimlaneId: effectiveSwimlaneId };
 }

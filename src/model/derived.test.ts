@@ -87,3 +87,14 @@ test("⚠ a cost renders even with no schedule result — §8.1 allows fixed-cos
   // case must be checked before the `!result` guard.
   assert.equal(derivedCellText({ system: "cost" }, undefined, "row_1", undefined, 400), "400");
 });
+
+test("derivedCellText rounds IEEE-754 float tails on cost, baselineCost, and costVariance", () => {
+  assert.equal(derivedCellText({ system: "cost" }, result, "row_1", undefined, 495.00000000000006), "495");
+  assert.equal(derivedCellText({ system: "cost" }, result, "row_1", undefined, 3960.0000000000005), "3960");
+  assert.equal(derivedCellText({ system: "cost" }, result, "row_1", undefined, 123.45000000000001), "123.45");
+  const costBaseline = {
+    ...baseline,
+    rows: { row_1: { start: "2026-01-01", finish: "2026-01-05", durationDays: 5, cost: 100.1 } },
+  };
+  assert.equal(derivedCellText({ system: "costVariance" }, result, "row_1", costBaseline, 150.2), "+50.1");
+});

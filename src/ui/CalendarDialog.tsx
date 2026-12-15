@@ -20,6 +20,7 @@ import { Dialog, DialogField } from "../common/Dialog";
 import { useSheetStore } from "../store/sheetStore";
 import { WEEKDAY_NAMES, type WeekdayName } from "../model/dates";
 import { DEFAULT_CALENDAR } from "../engine/calendar/calendar";
+import { formatCalendarExceptions, parseCalendarExceptions } from "../model/calendarExceptions";
 import { shiftMinutes, type ShiftDef } from "../model/shifts";
 import type { ProjectCalendar } from "../model/scheduleSettings";
 import { specRef } from "./specRef";
@@ -56,17 +57,6 @@ function parseShifts(raw: string): { shifts: ShiftDef[]; bad: string[] } {
   return { shifts, bad };
 }
 
-/** `2026-01-05, 2026-04-03` → the dates, ignoring blanks and spacing. */
-function parseDates(raw: string): { dates: string[]; bad: string[] } {
-  const dates: string[] = [];
-  const bad: string[] = [];
-  for (const part of raw.split(",").map((p) => p.trim()).filter(Boolean)) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(part)) dates.push(part);
-    else bad.push(part);
-  }
-  return { dates, bad };
-}
-
 export function CalendarDialog({ onClose }: { onClose: () => void }) {
   const current = useSheetStore((s) => s.sheet.schedule.projectCalendar);
   const setProjectCalendar = useSheetStore((s) => s.setProjectCalendar);
@@ -83,10 +73,10 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
   const [workdays, setWorkdays] = useState<WeekdayName[]>([...base.workdays]);
   const [name, setName] = useState(current?.name ?? "Project calendar");
   const [holidays, setHolidays] = useState(
-    (base.exceptions ?? []).filter((e) => !e.working).map((e) => e.date).join(", "),
+    formatCalendarExceptions(base.exceptions ?? [], false),
   );
   const [extras, setExtras] = useState(
-    (base.exceptions ?? []).filter((e) => e.working).map((e) => e.date).join(", "),
+    formatCalendarExceptions(base.exceptions ?? [], true),
   );
   const [hours, setHours] = useState(
     (base.shifts ?? []).map((w) => `${w.start}-${w.end}`).join(", "),
@@ -128,10 +118,11 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
     dayHoursNumber !== null &&
     (!Number.isFinite(dayHoursNumber) || dayHoursNumber <= 0);
 
-  const parsedOff = parseDates(holidays);
-  const parsedOn = parseDates(extras);
+  const parsedOff = parseCalendarExceptions(holidays, false);
+  const parsedOn = parseCalendarExceptions(extras, true);
   const bad = [...parsedOff.bad, ...parsedOn.bad];
-  const clash = parsedOff.dates.filter((d) => parsedOn.dates.includes(d));
+  const offDates = parsedOff.exceptions.map((e) => e.date);
+  const clash = parsedOn.exceptions.map((e) => e.date).filter((d) => offDates.includes(d));
 
   /**
    * ⚠⚠ **No working day is refused, not clamped.** Every duration is a calendar
@@ -157,7 +148,7 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
             precise && parsedShifts.shifts.length === 0
             ? "Hour precision needs working hours — give the day a shape, e.g. 08:00-12:00, 13:00-17:00."
             : bad.length > 0
-        ? `Not a date (use YYYY-MM-DD): ${bad.join(", ")}`
+        ? `Not a date (use YYYY-MM-DD or YYYY-MM-DD: Label): ${bad.join(", ")}`
         : clash.length > 0
           ? `Listed as both a non-working day and an extra working day: ${clash.join(", ")}`
           : null;
@@ -165,8 +156,8 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
   const confirm = () => {
     if (error) return;
     const exceptions = [
-      ...parsedOff.dates.map((date) => ({ date, working: false })),
-      ...parsedOn.dates.map((date) => ({ date, working: true })),
+      ...parsedOff.exceptions,
+      ...parsedOn.exceptions,
     ];
     const next: ProjectCalendar = {
       id: current?.id ?? "cal_project",
@@ -285,11 +276,11 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
         </label>
       </DialogField>
 
-      <DialogField label="Non-working" hint="shutdowns, holidays">
+      <DialogField label="Non-working" hint="YYYY-MM-DD or YYYY-MM-DD: Label">
         <input
           aria-label="Non-working dates"
           value={holidays}
-          placeholder="2026-12-25, 2026-12-28…"
+          placeholder="2026-12-25: Christmas, 2026-12-28…"
           onChange={(e) => setHolidays(e.target.value)}
           style={input}
         />
@@ -298,11 +289,11 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
       {/* ⚠ §4.1's exceptions run BOTH ways, and this is the half every other
           tool forgets: a Saturday pour is a working day inside a non-working
           weekend, and without it a calendar can only ever take days away. */}
-      <DialogField label="Extra working" hint="a Saturday pour">
+      <DialogField label="Extra working" hint="e.g. 2026-07-04: Saturday pour">
         <input
           aria-label="Extra working dates"
           value={extras}
-          placeholder="2026-07-04…"
+          placeholder="2026-07-04: Saturday pour…"
           onChange={(e) => setExtras(e.target.value)}
           style={input}
         />

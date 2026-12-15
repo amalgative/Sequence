@@ -45,7 +45,8 @@ import { useGanttImageDialogStore } from "./ganttImageForm";
 import { useTemplatesStore } from "../state/templatesStore";
 import { ActivityBar } from "./panels/ActivityBar";
 import { RailResizer } from "./shell/RailResizer";
-import { escapeBelongsToMenuBar, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
+import { escapeBelongsToMenuBar, escapeBelongsToOpenSelect, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
+import { shouldHandleGlobalUndoRedo } from "./globalUndo";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
 import { hydrateLayout } from "../state/layoutPersistence";
 import { automationActor, startAutomation } from "../conductor/automation";
@@ -357,6 +358,7 @@ export default function App() {
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const railWidth = dragWidth ?? storedRailWidth;
   const dockApi = useRef<DockviewReadyEvent["api"] | null>(null);
+  const dockWrapRef = useRef<HTMLDivElement | null>(null);
   /** Set by `onReady`. ⚠ State, not a ref — the effect below has to re-run on it. */
   const [dockReady, setDockReady] = useState(false);
   /** §18.2.1's Interface ▸ Layout waits on this — see `settingsStore.hydrated`. */
@@ -810,6 +812,22 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /** Global Mod+Z / Mod+Shift+Z / Mod+Y when focus is outside Grid/inputs (e.g. Timeline, Board, Calendar). */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const cmd = commandFor(e, shellContext());
+      if (cmd !== "edit.undo" && cmd !== "edit.redo") return;
+      if (!shouldHandleGlobalUndoRedo(e.target as HTMLElement | null, useSheetStore.getState().editing)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      if (cmd === "edit.undo") useSheetStore.getState().undo();
+      else useSheetStore.getState().redo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   /**
    * Where each dock panel belongs when it has to be recreated.
    *
@@ -935,6 +953,8 @@ export default function App() {
       if (e.key !== "Escape") return;
       // 0: the menu bar has focus — it closes one level of menu itself (`MenuBar.tsx`).
       if (escapeBelongsToMenuBar(e.target as Element | null)) return;
+      // 0b: an open <Select> popup handles Esc itself — do not close the dock panel beneath it.
+      if (escapeBelongsToOpenSelect(e.target as Element | null, Boolean(document.querySelector(".uisel-popup")))) return;
       // 1–2: something inner owns this keystroke. Ask the DOM, not a store.
       if (document.querySelector('[aria-modal="true"]')) return;
       if (document.querySelector('[data-surface="timeline"][data-dragging="true"]')) return;
@@ -1084,6 +1104,7 @@ export default function App() {
             detail && height > 0
               ? Math.min(1, Math.max(0, (detail.api.height ?? 0) / height))
               : 0.26,
+          splitRatio: useSheetStore.getState().view.splitRatio,
         };
       },
       apply: (dock) => {
@@ -1100,6 +1121,7 @@ export default function App() {
           detail.api.setSize({ height: Math.round(api.height * dock.detailHeight) });
         }
         if (dock.active) api.getPanel(dock.active)?.api.setActive();
+        if (dock.splitRatio !== undefined) useSheetStore.getState().setSplitRatio(dock.splitRatio);
       },
     });
     return () => setDockBridge(null);
@@ -1353,6 +1375,27 @@ export default function App() {
     }
   }, [dockReady, settingsHydrated]);
 
+  /** Keep Dockview dimensions synchronized with its flex wrapper when viewport resizes (e.g. 900x700 -> 1280x800). */
+  useEffect(() => {
+    if (!documentOpen || !dockReady) return;
+    const el = dockWrapRef.current;
+    if (!el) return;
+    const sync = () => {
+      const api = dockApi.current;
+      if (api && el.clientWidth > 0 && el.clientHeight > 0) {
+        api.layout(el.clientWidth, el.clientHeight);
+      }
+    };
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    window.addEventListener("resize", sync);
+    sync();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [documentOpen, dockReady]);
+
   const onReady = (event: DockviewReadyEvent) => {
     // §6.4 opens as a TAB beside the schedule rather than replacing it: a
     // calendar and a Gantt answer different questions about the same week, and
@@ -1514,7 +1557,7 @@ export default function App() {
         <FileDialog />
       </Suspense>
 
-      <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+      <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", display: "flex" }}>
         <ActivityBar
           active={panel}
           onSelect={(id) => {
@@ -1557,7 +1600,9 @@ export default function App() {
               style={{
                 width: railWidth,
                 flex: "0 0 auto",
+                height: "100%",
                 minHeight: 0,
+                overflow: "hidden",
                 background: "var(--bg-panel)",
               }}
             >
@@ -1578,7 +1623,7 @@ export default function App() {
             />
           </>
         )}
-        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+        <div ref={dockWrapRef} style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden" }}>
           {/*
             ⛔⛔ **NO DOCUMENT OPEN: THE DOCK IS REPLACED, THE APP UI IS NOT.** Decided 2026-09-14:
             the app UI stays, and the start screen is ported from Draft or Redline, which built

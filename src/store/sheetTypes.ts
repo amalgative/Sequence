@@ -221,6 +221,8 @@ export interface ViewState {
   boardWipLimits: Record<string, Record<string, number>>;
   /** Currently active saved view id, if a saved view is active (`null` otherwise; runtime view state). */
   activeViewId: string | null;
+  /** §6.3 — columns shown on Board cards in order (empty uses default first two visible non-grouping columns). */
+  boardFieldColumnIds: string[];
   /**
    * §5.5's look-ahead, as the view is using it RIGHT NOW: how far the window has been stepped, and
    * whether the main Gantt or Calendar is showing it (2026-10-03).
@@ -456,6 +458,8 @@ export interface SheetState {
   setUnderlays: (underlays: Underlay[]) => void;
   /** §6.3 — set or clear a soft WIP limit for a board lane (`null` or `<= 0` clears). View state, not a commit. */
   setBoardWipLimit: (columnId: string, laneKey: string, limit: number | null) => void;
+  /** §6.3 — configure columns shown on each Board card (`[]` resets to default). View state, not a commit. */
+  setBoardFieldColumnIds: (columnIds: string[]) => void;
   /** §6.2 — bind a bar-label slot to a column, or `null` to switch it off. */
   setBarLabelSlot: (slot: BarLabelSlot, columnId: string | null) => void;
   /** §6.2 — row height for BOTH panels. Clamped so a row stays a row. */
@@ -1117,6 +1121,7 @@ export interface SheetState {
 
   /** Multi-sheet project operations (spec.md §1.1, §4.4, plan.md D20). */
   addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
+  addChangeSheet: (name?: string, switchTo?: boolean) => SheetId;
   switchSheet: (sheetId: SheetId) => boolean;
   renameSheet: (sheetId: SheetId, name: string) => boolean;
   duplicateSheet: (sheetId: SheetId, name?: string) => SheetId | null;

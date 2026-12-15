@@ -10,6 +10,8 @@ import { useSheetStore, hasUnsavedWork } from "../../store/sheetStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { PANELS, VISIBLE_PANELS } from "../../panels/panels";
 import { DETAIL_SECTIONS, rowDetailFields } from "../../model/rowDetail";
+import { sheetBackedReader } from "../../model/sheetBacked";
+import { makeFormulaCellReader } from "../../engine/formula/evaluate";
 import { useHistoryStore } from "../../state/historyStore";
 import { bytesToBase64 } from "../../sync/publish";
 import { SEARCH_KINDS, SEARCH_NOT_YET, SavedSearchSchema } from "../../model/savedSearch";
@@ -403,19 +405,23 @@ register({
   kind: "read",
   params: NO_ARGS,
   handler: () => {
-    const { selection, sheet, derived } = useSheetStore.getState();
+    const { selection, sheet, sheets, derived, formulas } = useSheetStore.getState();
     if (!selection.rowId) return { error: "Select a row first." };
     const row = sheet.rows.find((r) => r.id === selection.rowId);
     if (!row) return { error: "The selected row no longer exists." };
     openPanel("detail");
     const primaryBaseline = activeBaseline(sheet);
+    const pool = useResourcePoolStore.getState().pool;
     const fields = rowDetailFields(
       sheet.columns,
       row,
       derived?.tasks.get(row.id),
       primaryBaseline,
-      costOfFor(sheet, derived, useResourcePoolStore.getState().pool)(row.id),
+      costOfFor(sheet, derived, pool)(row.id),
       sheet.rows.map((r) => String(r.id)),
+      sheetBackedReader(sheet, pool),
+      sheets.filter((s) => s.id !== sheet.id).map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => r.id) })),
+      makeFormulaCellReader(formulas),
     );
     return {
       row: sheet.rows.findIndex((r) => r.id === row.id) + 1,

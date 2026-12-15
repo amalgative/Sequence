@@ -189,8 +189,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [target] = useState(takeSettingsSection);
   const [groupId, setGroupId] = useState(target?.group ?? opening?.id ?? "");
   const [sectionId, setSectionId] = useState(target?.section ?? openingSection?.id ?? "");
-  // §19 — a search result that jumps to a setting leaves its query here, taken once.
-  const [query, setQuery] = useState(() => useSearchStore.getState().takeSettingsQuery() ?? "");
+  // §19 — a search result that jumps to a setting leaves its query here, taken once after mount.
+  const [query, setQuery] = useState(() => useSearchStore.getState().settingsQuery ?? "");
+  useEffect(() => {
+    if (useSearchStore.getState().settingsQuery !== null) {
+      useSearchStore.getState().takeSettingsQuery();
+    }
+  }, []);
 
   /**
    * Escape closes it — the affordance every other modal in the shell has.

@@ -127,7 +127,7 @@ test("⛔⛔ NOBODY writes this rule out again — the source guard", () => {
 
   // ⚠ And every caller reaches the shared function rather than merely importing it.
   for (const caller of [
-    "src/conductor/actions/editScheduleActions.ts",
+    "src/conductor/actions/costScenarioActions.ts",
     "src/conductor/actions/viewFormatActions.ts",
     "src/conductor/actions/mapReportPackActions.ts",
     "src/state/notificationsStore.ts",

@@ -21,6 +21,8 @@ import { useSheetStore } from "../store/sheetStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { costOfFor } from "../engine/cost";
 import { plot } from "../output/plot";
+import { projectCalendarForPlot } from "../output/plotTypes";
+import { revisedBudgetTitleNote } from "../engine/changeControl";
 import { pageToSvg } from "../output/svg";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
@@ -80,9 +82,11 @@ export function OutputPreview() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
   const underlays = useSheetStore((s) => s.view.underlays);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
 
   const template = templates.find((t) => t.id === activeId) ?? templates[0];
   // ⚠ Recomputed each render: the family can finish loading after the first paint (`ensureFamilyLoaded`).
@@ -96,6 +100,8 @@ export function OutputPreview() {
       sheet,
       result: derived,
       baseline,
+      calendar: projectCalendarForPlot(sheet, derived),
+      revisedBudgetNote: revisedBudgetTitleNote(sheet, sheets),
       dataDate: sheet.schedule.dataDate ?? undefined,
       // §8.2. ⚠ The SAME reader the grid and §3.7's panel use — a printed cost
       // disagreeing with the one on screen is the drift `model/derived.ts` exists
@@ -103,6 +109,7 @@ export function OutputPreview() {
       costOf: costOfFor(sheet, derived, pool),
       // §6.6 — the Gantt view's underlays, as `readyPlotContext` hands them to an export.
       underlays,
+      activeViewId,
       // §7.3's Resources column — `plan.md` D21. ⚠ The SAME pool `costOf` above
       // already closes over: without it that column prints blank on the page
       // while the grid shows who is on the row, which is the disagreement this
@@ -116,7 +123,7 @@ export function OutputPreview() {
       // drawn in, or a brand typeface truncates at the shipped face's metrics.
       measure: faceMeasurer(template.type.family) ?? undefined,
     });
-  }, [open, derived, sheet, template, pool, underlays]);
+  }, [open, derived, sheet, sheets, template, pool, underlays, activeViewId]);
 
   /**
    * The page on screen, and its anchor frame.

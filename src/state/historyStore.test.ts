@@ -337,3 +337,19 @@ test("⛔⛔ the permissions recorder fires when EITHER list changes", () => {
   );
   void seen;
 });
+
+test("switching to a different sheet id does NOT log spurious row deletions/creations", () => {
+  const { stop, entries } = fresh();
+  try {
+    const other = demoSheet();
+    useSheetStore.getState().setSheet({ ...other, id: "sheet_other" as never, name: "Change Control" });
+    assert.deepEqual(entries(), [], "switching sheets logged diff entries across unrelated sheet IDs");
+
+    const row = useSheetStore.getState().sheet.rows[0]!;
+    const col = authoredColumn();
+    useSheetStore.getState().setCell(row.id as RowId, col.id as ColumnId, "after switch");
+    assert.equal(entries().filter((e) => e.kind === "cell").length, 1, "editing the new sheet still records");
+  } finally {
+    stop();
+  }
+});

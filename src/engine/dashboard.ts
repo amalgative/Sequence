@@ -6,6 +6,7 @@ import { columnByName, runReport, summarise, type ReportResult } from "../model/
 import type { ReportSummaryFn } from "../model/report";
 import { activeBaseline } from "../model/baseline";
 import { projectEarnedValue } from "./earnedValue";
+import { evaluateBudgetRevision, type ChangeControlSummary } from "./changeControl";
 import { bucketLabel, type LoadUnit, type ResourceLoadResult } from "./resourceLoad";
 
 /**
@@ -71,6 +72,8 @@ export interface DashboardInputs {
    * an idle programme.
    */
   resourceLoad?: (unit: LoadUnit, resourceId: string | null) => { blocked: string } | { result: ResourceLoadResult };
+  /** Rolled-up Change Control ledger summary across sibling project sheets, when present. */
+  changeControl?: ChangeControlSummary | null;
 }
 
 /** The most periods a resource-load widget lays across — past this it says so and stops. */
@@ -99,7 +102,7 @@ export const COSTING_OFF_NOTE =
 
 /** One line of the cost summary. `raw` null is "cannot be measured", and `value` is then "". */
 export interface CostFigure {
-  key: "bac" | "scheduled" | "pv" | "ev" | "ac";
+  key: "bac" | "approvedDelta" | "revisedBac" | "pendingDelta" | "committed" | "scheduled" | "pv" | "ev" | "ac";
   label: string;
   value: string;
   raw: number | null;
@@ -383,10 +386,37 @@ function costSummaryData(inputs: DashboardInputs): WidgetData {
     if (p.ac === null) notes.push("No actual cost has been entered, so actual cost cannot be shown.");
     notes.push(...p.missing);
   }
+  const fig = (key: CostFigure["key"], label: string, raw: number | null): CostFigure => ({ key, label, value: money(raw), raw });
+  const cc = inputs.changeControl && inputs.changeControl.sheetCount > 0 ? inputs.changeControl : null;
+  if (cc) {
+    const rev = evaluateBudgetRevision(p.bac ?? 0, cc);
+    notes.push(
+      `Approved budget changes and commitments reflect ${cc.sheetCount} Change Control sheet${cc.sheetCount === 1 ? "" : "s"} (${cc.baseCurrency}).`,
+    );
+    if (cc.missingRates.length > 0) {
+      notes.push(`Missing exchange rate for ${cc.missingRates.join(", ")} in Change Control lines.`);
+    }
+    return {
+      kind: "costSummary",
+      off: null,
+      dataDate,
+      figures: [
+        fig("bac", "Budget at completion (baseline cost)", p.bac),
+        fig("approvedDelta", "Approved budget changes", rev.approvedBudgetDelta),
+        fig("revisedBac", "Revised budget (BAC)", p.bac !== null ? rev.revisedBac : null),
+        fig("pendingDelta", "Pending changes", rev.pendingBudgetDelta),
+        fig("committed", "Committed (Change Control)", rev.committedTotal),
+        fig("scheduled", "Total cost (current plan)", scheduled.total),
+        fig("pv", "Planned value to the data date", p.pv),
+        fig("ev", "Earned value", p.ev),
+        fig("ac", "Actual cost", p.ac),
+      ],
+      notes,
+    };
+  }
   // ⚠ Budget and Committed are Record's figures (approved budget, placed orders). Nothing here
   //   reads Record, so they are SAID to be absent rather than shown as blanks that look like zero.
   notes.push("Approved budget and committed cost are kept in Amalgative Record, which is not connected to this schedule, so neither is shown.");
-  const fig = (key: CostFigure["key"], label: string, raw: number | null): CostFigure => ({ key, label, value: money(raw), raw });
   return {
     kind: "costSummary",
     off: null,

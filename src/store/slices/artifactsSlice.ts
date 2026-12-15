@@ -216,6 +216,8 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             underlays: view.underlays,
             // §6.3 — soft per-lane board WIP limits travel with the view.
             boardWipLimits: view.boardWipLimits,
+            // §6.3 — configured board card fields travel with the view.
+            boardFieldColumnIds: view.boardFieldColumnIds,
             // §6.8 — the COLUMN SELECTION is part of "a saved way of looking at
             // a sheet", and leaving it out was the gap ROADMAP 3.8 named. Stored
             // as the visible set: an empty array already means "every column",
@@ -261,6 +263,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
           splitRatio: v.splitRatio ?? null,
           underlays: v.underlays ?? [],
           boardWipLimits: v.boardWipLimits ?? {},
+          boardFieldColumnIds: v.boardFieldColumnIds ?? [],
           // ⚠ Collapse is carried across, not restored from the view. Which
           // phases you have folded shut is where you are in the sheet, not what
           // the view says about it — and a view saved by someone else snapping

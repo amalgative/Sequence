@@ -6,6 +6,7 @@ import { applyVariant } from "./template";
 import { pageCaption } from "./layout";
 import type { OutputScale } from "./scale";
 import { fitText, estimateTextWidth, type DrawOp } from "./draw";
+import { EAC_FORMULA_NAMES } from "../engine/earnedValue";
 
 export function titleBlock(ctx: PageContext): DrawOp[] {
   const { input, page, palette, m } = ctx;
@@ -41,6 +42,9 @@ export function titleBlock(ctx: PageContext): DrawOp[] {
     input.dataDate ? `Data date ${input.dataDate}` : "",
     input.snapshotName ? `Snapshot ${input.snapshotName}` : "Live data",
     `${template.name}${input.templateVersion ? ` v${input.templateVersion}` : ""}`,
+    input.sheet.costingEnabled ? `Currency ${input.sheet.cost?.baseCurrency ?? "USD"}` : "",
+    input.sheet.costingEnabled ? `EAC: ${EAC_FORMULA_NAMES[input.sheet.cost?.eacFormula ?? "cpi"]}` : "",
+    input.sheet.costingEnabled && input.revisedBudgetNote ? input.revisedBudgetNote : "",
     input.producedBy ? `Produced by ${input.producedBy}` : "",
   ]
     .filter(Boolean)

@@ -80,7 +80,10 @@ test("⛔⛔ EVERY place that installs a new sheet raises the flag in the SAME s
    * ⚠ Read as SOURCE because the alternative is mocking the platform layer, which would test the
    * mock. ⚠ Anchored on `sheet: opened.sheet`, the shape both file paths use.
    */
-  const src = readFileSync(join(REPO, "src/store/sheetStore.ts"), "utf8");
+  const src = [
+    readFileSync(join(REPO, "src/store/sheetStore.ts"), "utf8"),
+    readFileSync(join(REPO, "src/store/slices/ioSlice.ts"), "utf8"),
+  ].join("\n");
   const lines = src.split("\n");
   const installs = lines.map((l, i) => [l, i] as const).filter(([l]) => l.trim() === "sheet: opened.sheet,");
   assert.ok(installs.length >= 2, `expected the open paths to be found, got ${installs.length}`);
@@ -102,7 +105,10 @@ test("⛔ EVERY place that installs an opened sheet leaves look-ahead mode first
    * start and its `sheet: opened.sheet,` install, the call must appear. ⚠ Weaker than driving it, as
    * the pin above says of itself; the other doors are driven in `conductor/lookAheadView.test.ts`.
    */
-  const src = readFileSync(join(REPO, "src/store/sheetStore.ts"), "utf8");
+  const src = [
+    readFileSync(join(REPO, "src/store/sheetStore.ts"), "utf8"),
+    readFileSync(join(REPO, "src/store/slices/ioSlice.ts"), "utf8"),
+  ].join("\n");
   const lines = src.split("\n");
   const installs = lines.map((l, i) => [l, i] as const).filter(([l]) => l.trim() === "sheet: opened.sheet,");
   assert.ok(installs.length >= 3, `expected openRecent, openAsNew and openFile, got ${installs.length}`);
