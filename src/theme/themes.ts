@@ -33,9 +33,9 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#2a2e37",
     text: "#e6e8ec",
     textDim: "#9aa0ab",
-    accent: "#00a2ff",
-    selection: "#00a2ff",
-    grip: "#00a2ff",
+    accent: "#22c55e",
+    selection: "#22c55e",
+    grip: "#22c55e",
     danger: "#ff5c5c",
   },
   /**
@@ -47,14 +47,11 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
    * `.tool.danger` and `.hint.warn`. Error messages were the least readable text in the
    * light theme. `#c92a1e` clears it at 4.58:1.
    *
-   * ⚠⚠ **`accent` was NOT strictly required, and that is worth knowing.** Nothing in
-   * `tokens.css` paints TEXT with it — zero `color: var(--accent)` rules — so it is a
-   * UI colour, held to WCAG 1.4.11's 3:1, which `#0a84ff` passed at **3.05**. It was
-   * moved anyway for two reasons: 3.05 is five hundredths above the bar, and it would
-   * fail the moment anyone painted text with it; and Redline and Draft moved to
-   * `#0868c9`, so leaving this one behind would newly diverge a palette the three apps
-   * had byte-identical. ⚠ If a brighter highlight is wanted here, that is a design
-   * decision and this is the comment to argue with.
+   * ⚠ Sequence Green (`#22c55e`, 142° hue / 71% sat) is darkened in value to
+   * `#157a3a` for Light so `--accent` clears WCAG AA `4.5:1` on `bgElev` (`4.53:1`,
+   * `5.42:1` on `bgPanel`, `4.78:1` on `bgApp`) — required because `tokens.css` paints
+   * link text (`:where(a[href])`) with `color: var(--accent)` — and its derived
+   * `--accent-fg` (`#f5f7fa`) clears at `5.05:1`.
    *
    * ⚠ **Why the existing test did not catch it:** it checks `accent`/`danger` as FILLS
    * — whether the DERIVED foreground is readable ON them — and `text`/`textDim` on the
@@ -63,10 +60,7 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
    * `tokens.css` and holds to 4.5:1 whichever tokens are actually painted as text, so
    * it follows the stylesheet instead of a hardcoded list.
    *
-   * ⚠ Hue and saturation preserved (4° and 210°); only value moved.
-   * ⚠⚠ Found in Redline (`@3064ed9f`), ported via Draft (`@4297c7bf`). Three SEPARATE
-   * repos with three separate gates — `themes.ts` is not a portable file and no drift
-   * gate names it.
+   * ⚠ Hue and saturation preserved; only value moved.
    */
   light: {
     bgApp: "#eef1f5",
@@ -75,9 +69,9 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#ccd3dd",
     text: "#1b1f27",
     textDim: "#5b636f",
-    accent: "#0868c9",
-    selection: "#0868c9",
-    grip: "#0868c9",
+    accent: "#157a3a",
+    selection: "#157a3a",
+    grip: "#157a3a",
     danger: "#c92a1e",
   },
   oled: {
@@ -87,9 +81,9 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     border: "#26282e",
     text: "#e6e8ec",
     textDim: "#8b909a",
-    accent: "#00a2ff",
-    selection: "#00a2ff",
-    grip: "#00a2ff",
+    accent: "#22c55e",
+    selection: "#22c55e",
+    grip: "#22c55e",
     danger: "#ff5c5c",
   },
 };

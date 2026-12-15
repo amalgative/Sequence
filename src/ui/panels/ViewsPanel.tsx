@@ -148,7 +148,7 @@ export function ViewsPanel() {
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
               <strong style={{ color: "var(--text)", fontSize: 12 }}>{v.name}</strong>
               {isDefault && (
-                <span style={{ color: "var(--accent, #4a9eff)", fontSize: 10 }}>default</span>
+                <span style={{ color: "var(--accent, #22c55e)", fontSize: 10 }}>default</span>
               )}
               {/* Intent, not protection — see the file header. */}
               <span style={{ color: "var(--text-dim)", fontSize: 10 }}>

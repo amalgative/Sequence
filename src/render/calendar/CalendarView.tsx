@@ -454,7 +454,7 @@ export function CalendarView() {
                       ? "transparent"
                       : s.critical
                         ? "var(--danger, #c0392b)"
-                        : "var(--accent, #2c6fb5)",
+                        : "var(--accent, #22c55e)",
                     border: selected ? "1px solid var(--text)" : "1px solid transparent",
                     // ⚠ A solid ring, never a dash — dash is reserved on the Gantt (§6.2) and the
                     // two surfaces should mark the same row the same way.

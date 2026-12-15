@@ -108,7 +108,7 @@ function palette(el: HTMLElement): Palette {
     border: v("--border", "#2a2e37"),
     text: v("--text", "#e6e8ec"),
     dim: v("--text-dim", "#9aa0ab"),
-    accent: v("--accent", "#00a2ff"),
+    accent: v("--accent", "#22c55e"),
     danger: v("--danger", "#ff5c5c"),
     // Weekend shading has to read as "nothing happens here" without competing
     // with the bars, so it is a wash over the background rather than its own hue.

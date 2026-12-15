@@ -13,9 +13,9 @@
   --border: #2a2e37;
   --text: #e6e8ec;
   --text-dim: #9aa0ab;
-  --accent: #00a2ff;
-  --accent-fg: #001018; /* auto-set to a contrasting color by the theme engine */
-  --selection: #00a2ff; /* selected-item highlight */
+  --accent: #22c55e;
+  --accent-fg: #0a0a0a; /* auto-set to a contrasting color by the theme engine */
+  --selection: #22c55e; /* selected-item highlight */
   --danger: #ff5c5c;
   --danger-fg: #0a0a0a; /* auto-set to a contrasting color by the theme engine */
   /* The "nothing happens here" wash — weekends, and the selected row band.
@@ -910,7 +910,7 @@ button:not(:disabled):hover {
  */
 .timeline-surface:focus-visible,
 [data-surface="timeline"]:focus-visible {
-  outline: 2px solid var(--accent, #4a9eff);
+  outline: 2px solid var(--accent, #22c55e);
   outline-offset: -2px;
 }
 

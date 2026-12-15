@@ -21,6 +21,19 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.8.1 — 2026-12-15
+### Added
+
+### Changed
+
+- **Sequence Green default accent.** The Dark, OLED, and Light themes now use Sequence Green (`#22c55e` on Dark/OLED, `#157a3a` on Light for WCAG AA contrast) as the default accent and selection colour.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.8.0 — 2026-12-15
 ### Added
 

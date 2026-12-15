@@ -297,7 +297,7 @@ export function OutputSettings({
             style={{
               marginTop: 6,
               width: "100%",
-              background: "var(--accent, #2c6fb5)",
+              background: "var(--accent, #22c55e)",
               border: 0,
               borderRadius: 4,
               color: "var(--accent-fg)",

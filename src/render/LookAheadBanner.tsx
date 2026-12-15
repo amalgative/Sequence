@@ -36,7 +36,7 @@ export function LookAheadBanner({ lens }: { lens: LookAheadLens }) {
         alignItems: "center",
         gap: 8,
         padding: "4px 10px",
-        background: "var(--accent, #2c6fb5)",
+        background: "var(--accent, #22c55e)",
         color: "var(--accent-fg, #fff)",
         fontSize: 12,
         flex: "0 0 auto",

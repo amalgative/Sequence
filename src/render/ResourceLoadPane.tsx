@@ -154,7 +154,7 @@ export function ResourceLoadPane({
     const text = v("--text", "#e6e8ec");
     const dim = v("--text-dim", "#9aa0ab");
     const border = v("--border", "#2a2e37");
-    const accent = v("--accent", "#00a2ff");
+    const accent = v("--accent", "#22c55e");
     const danger = v("--danger", "#ff5c5c");
     c.clearRect(0, 0, size.w, size.h);
 

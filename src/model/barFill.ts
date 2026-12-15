@@ -54,8 +54,8 @@ export const PatternFillSchema = z
 export const GradientFillSchema = z
   .object({
     kind: z.literal("gradient"),
-    from: z.string().default("#00a2ff"),
-    to: z.string().default("#004a7a"),
+    from: z.string().default("#22c55e"),
+    to: z.string().default("#0d6e32"),
     /** 0° runs left→right; 90° top→bottom. */
     angleDeg: z.number().default(0),
   })

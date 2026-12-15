@@ -180,6 +180,17 @@ test("⚠⚠ a hardcoded WHITE wash would FAIL this on the light preset", () => 
  * already uses elsewhere. A solid-only test would pass while a gradient bar
  * stayed unreadable.
  */
+test("default preset accent uses Sequence Green", () => {
+  for (const name of ["dark", "oled"] as const) {
+    assert.equal(THEME_PRESETS[name].accent, "#22c55e");
+    assert.equal(THEME_PRESETS[name].selection, "#22c55e");
+    assert.equal(THEME_PRESETS[name].grip, "#22c55e");
+  }
+  assert.equal(THEME_PRESETS.light.accent, "#157a3a");
+  assert.equal(THEME_PRESETS.light.selection, "#157a3a");
+  assert.equal(THEME_PRESETS.light.grip, "#157a3a");
+});
+
 test("⚠⚠ an inside bar label is readable on the fill it is drawn over", () => {
   const bad: string[] = [];
   for (const name of PRESETS) {
@@ -187,7 +198,7 @@ test("⚠⚠ an inside bar label is readable on the fill it is drawn over", () =
     const fills: { label: string; fill: Parameters<typeof flattenFill>[0] }[] = [
       { label: "accent (default task bar)", fill: p.accent },
       { label: "danger (default critical bar)", fill: p.danger },
-      { label: "gradient", fill: { kind: "gradient", from: p.accent, to: "#004a7a", angleDeg: 0 } },
+      { label: "gradient", fill: { kind: "gradient", from: p.accent, to: "#0d6e32", angleDeg: 0 } },
       { label: "hatch", fill: { kind: "pattern", style: "crosshatch", color: "#333333", spacing: 5, weight: 1 } },
     ];
     for (const { label, fill } of fills) {

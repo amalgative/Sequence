@@ -117,7 +117,7 @@ export function WhyPanel() {
         border: 0,
         padding: 0,
         font: "inherit",
-        color: "var(--accent, #4a9eff)",
+        color: "var(--accent, #22c55e)",
         cursor: "pointer",
         textAlign: "left",
       }}
@@ -198,7 +198,7 @@ export function WhyPanel() {
                   border: 0,
                   padding: 0,
                   font: "inherit",
-                  color: "var(--accent, #4a9eff)",
+                  color: "var(--accent, #22c55e)",
                   cursor: "pointer",
                   textAlign: "left",
                 }}
