@@ -386,6 +386,47 @@ if (!scanned.length) {
   );
 }
 
+/* -- 6. circular static ESM chunk imports --------------------------------- *
+ *
+ * Cross-chunk static ESM cycles (`a.js` <-> `b.js`) throw a TDZ ReferenceError
+ * when the browser evaluates modules, crashing the web and desktop bundles before
+ * React mounts (measured in 0.8.0/0.8.1 from manual `conductor-actions` splits).
+ */
+{
+  const STATIC_IMPORT = /\bimport(?:\s*\{[^}]*\}|\s*\*[^"']+|\s+[\w$,{}\s*]+)?\s*(?:from\s*)?["']\.\/([^"']+\.js)["']/g;
+  const assetJs = files
+    .filter((f) => f.startsWith(join(DIST, "assets")) && extname(f) === ".js")
+    .map((f) => basename(f));
+  if (!assetJs.length) {
+    note("chunk-cycle", `no JS chunks found under ${join(DIST, "assets")} — cycle check would be vacuous.`);
+  } else {
+    const edges = new Map();
+    for (const name of assetJs) {
+      const code = readFileSync(join(DIST, "assets", name), "utf8");
+      edges.set(name, [...new Set([...code.matchAll(STATIC_IMPORT)].map((m) => m[1]))]);
+    }
+    const visiting = new Set();
+    const visited = new Set();
+    const dfs = (u, stack) => {
+      visiting.add(u);
+      for (const v of edges.get(u) ?? []) {
+        if (!edges.has(v)) continue;
+        if (visiting.has(v)) {
+          const cycle = [...stack.slice(stack.indexOf(v)), v];
+          note("chunk-cycle", `circular static ESM import: ${cycle.join(" -> ")}`);
+        } else if (!visited.has(v)) {
+          dfs(v, [...stack, v]);
+        }
+      }
+      visiting.delete(u);
+      visited.add(u);
+    };
+    for (const name of assetJs) {
+      if (!visited.has(name)) dfs(name, [name]);
+    }
+  }
+}
+
 /* -- report --------------------------------------------------------------- */
 const byCheck = new Map();
 for (const f of failures) byCheck.set(f.check, [...(byCheck.get(f.check) ?? []), f.detail]);

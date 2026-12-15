@@ -21,6 +21,19 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.8.2 — 2026-12-15
+### Added
+
+### Changed
+
+### Fixed
+
+- **Web & production bundle startup crash.** Removed a circular Rollup chunk split between action modules that caused a \`ReferenceError\` before the app mounted in \`0.8.0\` and \`0.8.1\`, and added a circular-chunk guard to the release bundle audit.
+
+### Removed
+
+---
+
 ## 0.8.1 — 2026-12-15
 ### Added
 

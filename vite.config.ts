@@ -43,21 +43,10 @@ export default defineConfig(async () => ({
           ) {
             return "vendor-misc";
           }
-          if (
-            id.includes("/src/conductor/actions/mapReportPackActions.") ||
-            id.includes("/src/conductor/actions/outputLookaheadActions.") ||
-            id.includes("/src/conductor/actions/resourceAutomationActions.") ||
-            id.includes("/src/conductor/actions/workspaceCollabActions.")
-          ) {
-            return "conductor-actions-ext";
-          }
-          if (
-            id.includes("/src/conductor/actions/") ||
-            id.includes("/src/conductor/registry.") ||
-            id.includes("/src/conductor/automation.")
-          ) {
-            return "conductor-actions";
-          }
+          // Keep `src/conductor/*` in Rollup's natural chunk graph rather than
+          // splitting `actions/` subsets manually: manual splits across tightly
+          // coupled action files caused a static ESM cycle (`conductor-actions` <->
+          // `conductor-actions-ext`) and TDZ ReferenceError on startup in 0.8.0/0.8.1.
           if (id.includes("/src/engine/")) {
             return "engine-core";
           }
