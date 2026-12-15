@@ -63,18 +63,75 @@ export type Comment = z.infer<typeof CommentSchema>;
  * §13.1's @mentions, as they appear in a body.
  *
  * ⚠ **A conservative pattern, deliberately.** It matches `@` followed by a name or
- * an email and stops at whitespace — it does not try to know who exists, because
+ * an email and stops at whitespace — it does not REQUIRE knowing who exists, because
  * the model has no directory and a mention of somebody unknown is still a mention
- * the author meant. Resolving it to a person is the caller's job.
+ * the author meant. Who is known only decides where a `#` ends a name (below).
  *
  * ⚠ **A trailing `.` or `,` is not part of a name.** "@ann." at the end of a
  * sentence is a mention of ann, and treating the stop as part of the address is how
  * a grant lands on nobody.
+ *
+ * ## ⚠⚠ An identity may contain `#` — so `known` is asked, and only at a `#`
+ *
+ * An identity is whatever somebody typed into Settings ▸ Collaboration, and "ann#site2" is a
+ * real one (the room reads an identity as the text before the LAST `#` of an author). Stopping
+ * at the first `#` turned "@ann#site2" into a mention — and a GRANT — of "ann": somebody else.
+ * But "@ann#urgent" is how people tag a note, and reading the whole thing would grant sight of
+ * the row to nobody. The two cannot be told apart by their spelling, only by who exists.
+ *
+ * So the rule, decided 2026-10-21: **the longest reading that is a KNOWN identity wins**, where
+ * the readings are the text after `@` cut at each of its `#`s. `known` is the caller's list of
+ * the people this room is known to hold (`state/knownIdentities.ts`). With `known` absent or
+ * empty, or holding none of the readings, it is the old rule — the name stops at the first
+ * `#` — because a mention nobody can resolve is still the mention the author most likely meant.
  */
-export function mentionsIn(body: string): string[] {
-  const found = body.match(/@[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?/g) ?? [];
-  const cleaned = found.map((m) => m.slice(1).replace(/[.,;:!?]+$/, "")).filter(Boolean);
+export function mentionsIn(body: string, known?: ReadonlySet<string>): string[] {
+  const found = body.match(/@[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?(?:#[A-Za-z0-9._%+-]+)*/g) ?? [];
+  const cleaned = found.map((m) => readMention(m.slice(1), known)).filter(Boolean);
   return [...new Set(cleaned)];
+}
+
+/**
+ * The people a room is known to hold, for `mentionsIn`.
+ *
+ * Pure: the caller hands over what it can see — who it is (`self`), the people §14's grants and a
+ * mention grant name (`people`), and the conversation, whose authors, resolvers and reactors are
+ * people who were here. ⚠ An empty name is nobody and is not kept.
+ */
+export function knownIdentities(src: {
+  self?: string;
+  people?: Iterable<string>;
+  comments?: readonly Comment[];
+}): Set<string> {
+  const out = new Set<string>();
+  const add = (who: string | null | undefined) => {
+    if (who) out.add(who);
+  };
+  add(src.self);
+  for (const p of src.people ?? []) add(p);
+  for (const c of src.comments ?? []) {
+    add(c.author);
+    add(c.resolvedBy);
+    for (const who of Object.values(c.reactions)) for (const w of who) add(w);
+  }
+  return out;
+}
+
+const TRAILING_STOP = /[.,;:!?]+$/;
+
+/** One matched mention (without its `@`) as a person — see `mentionsIn`. */
+function readMention(raw: string, known: ReadonlySet<string> | undefined): string {
+  const text = raw.replace(TRAILING_STOP, "");
+  const firstHash = text.indexOf("#");
+  // ⚠ Today's rule, and the answer whenever nothing better is known: stop at the first `#`.
+  const fallback = (firstHash === -1 ? text : text.slice(0, firstHash)).replace(TRAILING_STOP, "");
+  if (firstHash === -1 || !known || known.size === 0) return fallback;
+  // Longest first: the whole text, then cut at each `#` from the right.
+  for (let end = text.length; end > firstHash; end = text.lastIndexOf("#", end - 1)) {
+    const reading = text.slice(0, end);
+    if (known.has(reading)) return reading;
+  }
+  return fallback;
 }
 
 /** Roots of a row's (or the sheet's) conversation, oldest first. */
@@ -166,7 +223,21 @@ export function setResolved(c: Comment, actor: string, resolved: boolean, at: nu
  * ⚠ **Tombstones are not counted.** "3 comments" that opens onto two and a
  * "(deleted)" is a count nobody can reconcile — the tombstone is for the record,
  * not for the tally.
+ *
+ * ⚠ **Counted once per list, then looked up** (0.6.6 performance pass). The grid asks for every row
+ * it draws, twice where the Comment count column is shown, on every render — and each ask walked
+ * the whole list: 60 rows on screen against a few thousand comments was hundreds of thousands of
+ * comparisons per scroll frame. The tally is kept against the list itself (`WeakMap`), so a new
+ * list — the comments store makes one on every change, it never edits one in place — is counted
+ * afresh, and a list nobody holds any more is let go.
  */
+const tallies = new WeakMap<readonly Comment[], Map<string | null, number>>();
 export function commentCount(comments: Comment[], rowId: string | null): number {
-  return comments.filter((c) => c.rowId === rowId && c.deletedAt === null).length;
+  let tally = tallies.get(comments);
+  if (!tally) {
+    tally = new Map();
+    for (const c of comments) if (c.deletedAt === null) tally.set(c.rowId, (tally.get(c.rowId) ?? 0) + 1);
+    tallies.set(comments, tally);
+  }
+  return tally.get(rowId) ?? 0;
 }

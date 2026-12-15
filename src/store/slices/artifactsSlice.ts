@@ -6,6 +6,10 @@ import { hiddenByView } from "../../model/columnPlacement";
 import { captureBaseline, type Baseline, type BaselineRowInput } from "../../model/baseline";
 import { costOfFor } from "../../engine/cost";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useBoardViewStore } from "../../state/boardViewStore";
+import { useCalendarViewStore } from "../../state/calendarViewStore";
+import { boardChoiceFromView, boardSettingsToSave, calendarPersonFromView, calendarSettingsToSave } from "../../state/savedViewSettings";
+import { planCreateRecurring, planEditRecurrence, planStopRecurrence } from "../../model/recurrence";
 import { ViewSchema } from "../../model/view";
 import { FormatRuleSchema } from "../../model/formatting";
 import { applyRuleSet as addRuleSet } from "../../model/ruleSet";
@@ -57,6 +61,10 @@ type ArtifactsSlice = Pick<
   | "setPrimaryBaseline"
   | "setProjectCalendar"
   | "setCalendars"
+  | "setResourceCalendar"
+  | "createRecurring"
+  | "editRecurrence"
+  | "stopRecurrence"
   | "setHourPrecision"
   | "setAutoCalculate"
   | "recalculate"
@@ -223,6 +231,9 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             // as the visible set: an empty array already means "every column",
             // so hiding one and saving must record the ones that remain.
             columnIds: s2.columns.filter((c) => !c.hidden).map((c) => c.id),
+            // §6.3's board axes and §6.4's calendar person (0.6.6)
+            board: boardSettingsToSave(s2, useBoardViewStore.getState()),
+            calendar: calendarSettingsToSave(useCalendarViewStore.getState().person),
           }),
         ],
       }));
@@ -278,6 +289,14 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
           lookAhead: s.view.lookAhead,
         },
       }));
+
+      // §6.3 / §6.4 — the board's axes and the calendar's person.
+      const sheetNow = get().sheet;
+      const board = useBoardViewStore.getState();
+      const nextBoard = boardChoiceFromView(sheetNow, v.board, { lanesBy: board.lanesBy, swimlanesBy: board.swimlanesBy });
+      useBoardViewStore.setState({ lanesBy: nextBoard.lanesBy, swimlanesBy: nextBoard.swimlanesBy });
+      const calendar = useCalendarViewStore.getState();
+      calendar.setPerson(calendarPersonFromView(sheetNow, useResourcePoolStore.getState().pool, v.calendar, calendar.person));
 
       // ⚠ Column visibility DOES live on the sheet, so restoring it is a commit
       // — it is the one part of a view that is not purely a way of looking.
@@ -460,8 +479,8 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
     },
 
     takeBaseline: (name, takenAt, takenBy, rowIds) => {
-      const { derived } = get();
-      if (!derived) return;
+      const { derived, scenarioEdit } = get();
+      if (!derived || scenarioEdit) return;
       commit((sheet) => {
         const targets = rowIds ?? sheet.rows.map((r) => r.id);
         const rows: Record<string, BaselineRowInput> = {};
@@ -536,6 +555,47 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
      */
     setCalendars: (calendars) =>
       commit((sheet) => ({ ...sheet, schedule: { ...sheet.schedule, calendars } })),
+
+    setResourceCalendar: (resourceId, calendar) =>
+      commit((sheet) => {
+        if (calendar === null) {
+          if (!(resourceId in sheet.resourceCalendars)) return sheet;
+          const rest = { ...sheet.resourceCalendars };
+          delete rest[resourceId];
+          return { ...sheet, resourceCalendars: rest };
+        }
+        return { ...sheet, resourceCalendars: { ...sheet.resourceCalendars, [resourceId]: calendar } };
+      }),
+
+    createRecurring: (input) => {
+      const plan = planCreateRecurring(get().sheet, input);
+      if ("error" in plan) return plan;
+      commit(() => plan.sheet);
+      const collapsed = new Set(get().view.collapsed);
+      collapsed.add(plan.summaryId);
+      const columnId = get().sheet.columns[0]?.id ?? null;
+      set((s) => ({
+        view: { ...s.view, collapsed },
+        selection: { rowId: plan.summaryId, columnId, anchorRowId: plan.summaryId, anchorColumnId: columnId },
+        editing: false,
+      }));
+      return plan;
+    },
+
+    editRecurrence: (summaryId, pattern) => {
+      const plan = planEditRecurrence(get().sheet, summaryId, pattern);
+      if ("error" in plan) return plan;
+      if (plan.sheet !== get().sheet) commit(() => plan.sheet);
+      return plan;
+    },
+
+    stopRecurrence: (summaryId) => {
+      const before = get().sheet;
+      const next = planStopRecurrence(before, summaryId);
+      if (next === before) return false;
+      commit(() => next);
+      return true;
+    },
 
     /**
      * ⚠ Through `commit` like every other per-sheet setting, so it joins the

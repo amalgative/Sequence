@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { conductor } from "./actions";
 import { useSheetStore } from "../store/sheetStore";
 import { useFormatPainterStore } from "../state/formatPainterStore";
+import { useNoticeStore } from "../state/noticeStore";
+import { paintedSentence, painterArmed, paintRows } from "../render/formatPainterClick";
 import { createScheduleSheet } from "../model/factory";
 import { KeyRegistry } from "../keys/registry";
 import { DEFAULT_BINDINGS } from "../keys/defaults";
@@ -117,6 +119,53 @@ test("⚠ locked rows are left alone and counted; a paste only onto locked rows 
   assert.equal(res(mixed).locked, 1);
   assert.deepEqual(own(b), TARGET);
   assert.deepEqual(own(c), SOURCE);
+});
+
+/* ── the CLICK path (`render/formatPainterClick.ts`), pinned by the 0.6.5 mutation sweep ───────── */
+
+test("paintedSentence: none, one by name, one unnamed, several — and the locked rows left alone", () => {
+  assert.equal(paintedSentence({ painted: 0, unchanged: 1, locked: 0 }, ""), "Already formatted like that.");
+  assert.equal(paintedSentence({ painted: 1, unchanged: 0, locked: 0 }, "Pour"), "Formatting applied to Pour.");
+  assert.equal(paintedSentence({ painted: 1, unchanged: 0, locked: 0 }, ""), "Formatting applied to 1 row.");
+  assert.equal(paintedSentence({ painted: 3, unchanged: 0, locked: 1 }, ""), "Formatting applied to 3 rows. 1 locked row was left alone.");
+  assert.equal(paintedSentence({ painted: 2, unchanged: 0, locked: 2 }, ""), "Formatting applied to 2 rows. 2 locked rows were left alone.");
+});
+
+test("paintRows: armed only once copied; one row is named; the notice offers Undo of the paste; a refusal is said as one", async () => {
+  const { a, b, c, nameCol } = sheet();
+  assert.equal(painterArmed(), false);
+  await conductor.dispatch("format.copy", { row: a, sticky: true });
+  assert.equal(painterArmed(), true);
+  st().setCell(c as never, nameCol as never, "Pour");
+  useNoticeStore.setState({ notice: null });
+  await paintRows([]);
+  assert.equal(useNoticeStore.getState().notice, null, "nothing to paint, nothing said");
+  await paintRows([c]);
+  const done = useNoticeStore.getState().notice!;
+  assert.equal(done.text, "Formatting applied to Pour.");
+  assert.equal(done.undoAfter, st().sheet, "Undo is offered for the paste's own commit");
+  st().setRowsLocked([b as never], true);
+  await paintRows([b]);
+  const refused = useNoticeStore.getState().notice!;
+  assert.equal(refused.tone, "refusal");
+  assert.match(refused.text, /locked/);
+});
+
+/** ⚠ Pinned by the 0.6.5 mutation sweep: the words for ONE locked row and for several. */
+test("a paste refused on locked rows says 'That row' for one and 'Those rows' for several", async () => {
+  const { a, b, c } = sheet();
+  st().setRowsLocked([b as never, c as never], true);
+  await conductor.dispatch("format.copy", { row: a, sticky: true });
+  assert.equal(err(await conductor.dispatch("format.paste", { rows: [b] })), "That row is locked — unlock it to change its formatting.");
+  assert.equal(err(await conductor.dispatch("format.paste", { rows: [b, c] })), "Those rows are locked — unlock them to change their formatting.");
+});
+
+test("format.copy from a FORMATTED row carries no note; from a plain one it says pasting will clear", async () => {
+  const { a, c } = sheet();
+  const formatted = res(await conductor.dispatch("format.copy", { row: a }));
+  assert.equal("note" in formatted, false);
+  const plain = res(await conductor.dispatch("format.copy", { row: c }));
+  assert.match(String(plain.note), /pasting it will clear/);
 });
 
 test("⚠ single-use by default: the first paste spends it", async () => {

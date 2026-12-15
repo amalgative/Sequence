@@ -19,6 +19,7 @@ import { findSystemColumn, type Row, type Sheet } from "../model";
 import { describe } from "../ui/resultSentence";
 import { greyedWhy } from "../ui/actionAvailability";
 import { linkWhysFor } from "../ui/useAvailability";
+import { planLinkChain, rowLabel } from "../model/linkChain";
 import { barMenuEntries } from "../render/gantt/barMenu";
 import { MENUS, type Item } from "../ui/MenuBar";
 import { DEFAULT_BINDINGS, UNWIRED } from "../keys/defaults";
@@ -155,6 +156,33 @@ test("⛔ a link that would close a LOOP refuses the whole chain and names the p
   assert.equal(useSheetStore.getState().past.length, 0);
 });
 
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep. `hasLoop` is the one-pass filter; a sheet whose EVERY row has a
+ * predecessor once the chain is added (no row it can start a walk from that has none) is where a
+ * walk that skips a row's predecessors finds nothing — and the loop would be written.
+ */
+test("⛔ a loop is refused on a sheet where every row has a predecessor once the chain is added", () => {
+  const base = createScheduleSheet("Three");
+  const name = base.columns[0].id;
+  const pred = findSystemColumn(base.columns, "predecessors")!.id;
+  const rows: Row[] = [];
+  for (const n of ["A", "B", "C"]) rows.push(appendRow(rows, { [name]: n }));
+  const [a, b, c] = rows.map((r) => r.id as string);
+  rows[0] = { ...rows[0]!, cells: { ...rows[0]!.cells, [pred]: [`${c}:FS:0`] } }; // A already depends on C
+  const sheet = { ...base, rows } as Sheet;
+  assert.deepEqual(planLinkChain(sheet, [a!, b!, c!]), { error: "Nothing was linked: B → C would make a loop, because C already leads to B." });
+});
+
+test("rowLabel: a row with no name is its row NUMBER, counted from 1", () => {
+  const base = createScheduleSheet("Labels");
+  const name = base.columns[0].id;
+  const rows: Row[] = [];
+  for (const n of ["Named", "", "Third"]) rows.push(appendRow(rows, { [name]: n }));
+  const label = rowLabel({ ...base, rows } as Sheet);
+  assert.equal(label(rows[1]!.id as string), "row 2");
+  assert.equal(label(rows[2]!.id as string), "Third");
+});
+
 test("a loop the sheet ALREADY had, elsewhere, does not block a chain that adds none", async () => {
   // X and Y depend on each other — a loop that is not this chain's doing.
   const ctx = open([["X", "Y"], ["Y", "X"]]);
@@ -228,6 +256,20 @@ test("⛔ Unlink selected removes links BETWEEN the selected tasks only — eith
   assert.deepEqual(predsOf("C"), ["B FS", "A SS"], "undo puts both back");
 });
 
+/** ⚠ Pinned by the 0.6.5 mutation sweep: the locked rows' words, for one and for several. */
+test("Unlink selected keeps the links into LOCKED rows and says so — 'it is' for one, 'they are' for several", async () => {
+  // A→B, A→C, A→D; B and C locked.
+  const ctx = open([["B", "A"], ["C", "A"], ["D", "A"]], ["B", "C"]);
+  ctrlPick(["A", "B", "D"], ctx);
+  const some = result(await conductor.dispatch("rows.unlink", {}));
+  assert.equal(some.unlinked, 1);
+  assert.equal(useNoticeStore.getState().notice!.text, "Removed 1 link between the 3 selected tasks. Links to other tasks are left alone. Kept the links into B — it is locked.");
+  ctrlPick(["A", "B", "C"], ctx);
+  assert.deepEqual(result(await conductor.dispatch("rows.unlink", {})), { error: "Nothing was unlinked: B, C are locked." });
+  ctrlPick(["A", "B"], ctx);
+  assert.deepEqual(result(await conductor.dispatch("rows.unlink", {})), { error: "Nothing was unlinked: B is locked." });
+});
+
 test("⛔ Unlink selected acts on the rows SHOWN — a row the view hides inside the range is not selected", async () => {
   const ctx = open([["B", "A"], ["C", "B"], ["C", "A"]]);
   const s = useSheetStore.getState();
@@ -274,6 +316,18 @@ test("⛔ the menus grey both items by the action's own rule, with its sentence"
   w = why();
   assert.equal(w.unlink, "The selected tasks are not linked to each other. Links to other tasks are left alone.");
   assert.equal(w.link, null);
+});
+
+/** ⚠ Pinned by the 0.6.5 mutation sweep: the memo's key is all THREE — sheet, selection and view. */
+test("linkWhysFor remembers one answer for the same sheet, selection and view — and asks again when any of them is new", () => {
+  const ctx = open([["B", "A"]]);
+  ctrlPick(["A", "B"], ctx);
+  const s = useSheetStore.getState();
+  const first = linkWhysFor(s.sheet, s.selection, s.view);
+  assert.equal(linkWhysFor(s.sheet, s.selection, s.view), first, "the same three: the remembered answer");
+  assert.notEqual(linkWhysFor({ ...s.sheet }, s.selection, s.view), first, "a new sheet was answered from the old one");
+  const again = linkWhysFor(s.sheet, s.selection, s.view);
+  assert.notEqual(linkWhysFor(s.sheet, s.selection, { ...s.view }), again, "a new view was answered from the old one");
 });
 
 test("the Schedule menu offers both, and their chords are bound (out of the not-built list)", () => {

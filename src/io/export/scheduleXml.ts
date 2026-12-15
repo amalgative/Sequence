@@ -38,11 +38,14 @@ import { activeBaseline } from "../../model/baseline";
 import type { Sheet } from "../../model/sheet";
 import type { ScheduleSystemColumn } from "../../model/column";
 import type { ColumnId } from "../../model/ids";
-import type { ScheduleResult } from "../../engine/schedule/types";
-import { CONSTRAINTS, ELAPSED_DAYS_LAG_FORMAT, LINK_TYPES } from "../import/scheduleXml";
+import type { ScheduleResult, TaskResult } from "../../engine/schedule/types";
+import { fromDayIndex } from "../../model/dates";
+import { CONSTRAINTS, ELAPSED_DAYS_LAG_FORMAT, LINK_TYPES, NO_RESOURCE_UID } from "../import/scheduleXml";
 import type { ReportBuilder } from "../fidelity";
 import { headlinePercentOf } from "../../model/headlinePercent";
 import { isMilestone } from "../../model/duration";
+import type { Resource } from "../../model/resource";
+import { scheduleXmlResourceBlocks } from "./scheduleXmlResources";
 
 /**
  * The importer's tables, inverted once at module load.
@@ -125,6 +128,65 @@ export function xmlEscape(s: string): string {
 const startAt = (date: string) => `${date}T08:00:00`;
 const finishAt = (date: string) => `${date}T17:00:00`;
 
+/**
+ * §4.2's split tasks, in the format's own terms — the `<Assignments>` block.
+ *
+ * The format has no "pause" field. A task's work is laid out in its assignments' `TimephasedData`
+ * (type `1`, remaining work: a start, a finish and the work in that stretch), and a split is a
+ * stretch of working time with NO work in it. So each split task gets one assignment to the
+ * format's "no resource" placeholder — what the writing scheduler gives an unresourced task — with
+ * a stretch of work per piece and a zero stretch per pause, both read off the engine's pieces.
+ * `import/scheduleXml.ts` reads the pauses back from the days worked, which is the round trip.
+ *
+ * ⚠ The work per piece comes from the Splits cell's own counts (`explanation.pauses[].after` is
+ * the work done before each pause), so the pieces add up to the Duration exactly — not from the
+ * pieces' calendar spans, which include weekends this module has no calendar to count out.
+ * ⚠ Only split tasks get one: an assignment on every row would be a block of noise in every file
+ * this product has ever written, and a task with none is read the same way without it.
+ */
+function splitAssignments(tasks: { uid: number; task: TaskResult; days: number }[], hoursPerDay: number, firstId = 1): string[] {
+  const out: string[] = [];
+  tasks.forEach(({ uid, task, days }, i) => {
+    const segs = task.segments!;
+    const pauses = task.explanation.pauses ?? [];
+    const work = segs.map((_, k) => {
+      const from = k === 0 ? 0 : (pauses[k - 1]?.after ?? 0);
+      const to = k === segs.length - 1 ? days : (pauses[k]?.after ?? days);
+      return Math.max(0, to - from);
+    });
+    const id = firstId + i;
+    const stretch = (start: string, finish: string, hours: number) => [
+      `      <TimephasedData>`,
+      `        <Type>1</Type>`,
+      `        <UID>${id}</UID>`,
+      `        <Start>${start}</Start>`,
+      `        <Finish>${finish}</Finish>`,
+      `        <Unit>2</Unit>`,
+      `        <Value>${hoursToIsoDuration(hours)}</Value>`,
+      `      </TimephasedData>`,
+    ];
+    out.push(
+      `    <Assignment>`,
+      `      <UID>${id}</UID>`,
+      `      <TaskUID>${uid}</TaskUID>`,
+      `      <ResourceUID>${NO_RESOURCE_UID}</ResourceUID>`,
+      `      <Finish>${finishAt(task.finish)}</Finish>`,
+      `      <Start>${startAt(task.start)}</Start>`,
+      `      <Units>1</Units>`,
+      `      <Work>${hoursToIsoDuration(days * hoursPerDay)}</Work>`,
+    );
+    segs.forEach((seg, k) => {
+      if (k > 0) {
+        // The pause: from the day after the last piece ends to the day before this one starts.
+        out.push(...stretch(startAt(fromDayIndex(segs[k - 1]!.finishDay + 1)), finishAt(fromDayIndex(seg.startDay - 1)), 0));
+      }
+      out.push(...stretch(startAt(seg.start), finishAt(seg.finish), work[k]! * hoursPerDay));
+    });
+    out.push(`    </Assignment>`);
+  });
+  return out;
+}
+
 export interface ScheduleXmlInput {
   sheet: Sheet;
   /** `null` when the sheet is unscheduled — dates are then omitted, not invented. */
@@ -147,6 +209,11 @@ export interface ScheduleXmlInput {
    * the code does, and a drifted fidelity report is worse than none.
    */
   report?: ReportBuilder;
+  /**
+   * The workspace's resource pool — only to NAME the resources the sheet assigns. A resource it
+   * cannot name is written under its id; the assignment and the person's calendar still travel.
+   */
+  pool?: readonly Resource[];
 }
 
 export function toScheduleXml(input: ScheduleXmlInput): string {
@@ -195,6 +262,16 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
    */
   out.push(`  <HoursPerDay>${hoursPerDay}</HoursPerDay>`);
   out.push(`  <ScheduleFromStart>1</ScheduleFromStart>`);
+  /**
+   * §4.1's resource calendars, with the resources and assignments they belong to (0.6.5). ⚠ `null`
+   * when the sheet assigns nobody, and then not one byte of the document changes. The format orders
+   * `Calendars` BEFORE `Tasks` and `Resources` / `Assignments` after, so it is split around them.
+   */
+  const people = scheduleXmlResourceBlocks(sheet, uidOf, input.pool ?? []);
+  if (people) {
+    out.push(`  <CalendarUID>${people.projectCalendarUid}</CalendarUID>`);
+    out.push(...people.calendars);
+  }
   out.push(`  <Tasks>`);
 
   let links = 0;
@@ -203,6 +280,9 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
   let notes = 0;
   let manual = 0;
   let hammocks = 0;
+  let recurring = 0;
+  /** Tasks whose work the engine laid in pieces — written as timephased work below. */
+  const splitTasks: { uid: number; task: TaskResult; days: number }[] = [];
 
   // ⚠ The tree indexed ONCE — `childrenOf` and `depthOf` per row each scanned the whole sheet,
   // which made this export quadratic (6 s at 5,000 rows, 2026-10-02). Same children, same depths.
@@ -221,6 +301,15 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
     out.push(`      <Name>${xmlEscape(str(row, nameId) ?? "")}</Name>`);
     out.push(`      <OutlineLevel>${(depths.get(row.id) ?? 0) + 1}</OutlineLevel>`);
     out.push(`      <Summary>${isSummary ? 1 : 0}</Summary>`);
+    /**
+     * A recurring task (0.6.5) — the format's own flag on the summary. ⚠ The PATTERN has no element
+     * in the format, so only the flag travels; the occurrences are written as ordinary tasks with their
+     * Start No Earlier Than dates, which is what the importer reads the pattern back from.
+     */
+    if (isSummary && (sheet.recurrences ?? {})[id]) {
+      out.push(`      <Recurring>1</Recurring>`);
+      recurring++;
+    }
 
     /**
      * ⚠⚠ **A SUMMARY WRITES NO `<Duration>` AT ALL, and that is a correction.**
@@ -294,6 +383,7 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
      */
     const milestone = task ? task.role === "milestone" : days !== null && isMilestone(days);
     if (days !== null) out.push(`      <Duration>${hoursToIsoDuration(days * hoursPerDay)}</Duration>`);
+    if (task && days !== null && !isSummary && (task.segments?.length ?? 0) > 1) splitTasks.push({ uid, task, days });
     out.push(`      <Milestone>${milestone ? 1 : 0}</Milestone>`);
 
     if (task) {
@@ -378,6 +468,17 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
   }
 
   out.push(`  </Tasks>`);
+  if (people) out.push(...people.resources);
+  /**
+   * ONE `<Assignments>` block for both kinds the format carries here: the people assigned to rows
+   * (§7.3, with their calendars above) and the split tasks' timephased work (§4.2). The UIDs run on
+   * from one to the other, so no two assignments share one.
+   */
+  const assignmentLines = [
+    ...(people?.assignments ?? []),
+    ...(splitTasks.length ? splitAssignments(splitTasks, hoursPerDay, (people?.counts.assignments ?? 0) + 1) : []),
+  ];
+  if (assignmentLines.length) out.push("  <Assignments>", ...assignmentLines, "  </Assignments>");
   out.push(`</Project>`);
 
   if (report) {
@@ -386,6 +487,13 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
     if (constraints) report.carried("constraint", constraints);
     if (notes) report.carried("notes", notes);
     if (manual) report.carried("manually scheduled task", manual);
+    if (recurring) {
+      report.approximated(
+        "recurring task",
+        "Each recurring task is flagged as recurring and its occurrences are written as ordinary tasks on their dates. The format has no place for the pattern itself, so it is worked out again from the occurrences' dates when the file is opened here; another scheduler shows the occurrences but not the pattern.",
+        recurring,
+      );
+    }
     if (elapsed) {
     report.approximated(
         "elapsed duration",
@@ -394,19 +502,12 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
       );
     }
     /**
-     * ⚠⚠ §4.2's split task — the pause is NOT written, and the report must say so. The duration is
-     * the WORK and the start and finish are the engine's (they include the pause), so the file is
-     * honest about the dates; but a reader that reschedules lays the work straight through and pulls
-     * the finish in. Counted from the schedule, so only a pause that actually moved a date is named.
+     * §4.2's split task — CARRIED since 2026-10-18: the pause is written as the format writes one,
+     * a stretch of no work in the task's timephased work (`splitAssignments`). Until then it was
+     * reported approximated, with only the dates holding the pause. Counted from the schedule, so
+     * only a pause that actually moved a date is named — the same rows the block was written for.
      */
-    const split = result ? sheet.rows.filter((r) => (result.tasks.get(String(r.id))?.segments?.length ?? 0) > 1).length : 0;
-    if (split) {
-    report.approximated(
-        "split task",
-        "A task paused part-way is written with its work as the duration and its start and finish as scheduled, so the dates include the pause. The pause itself is not written: a reader that reschedules runs the work straight through and brings the finish in.",
-        split,
-      );
-    }
+    if (splitTasks.length) report.carried("split task", splitTasks.length);
 
     /**
      * ⚠⚠ **The mirror of the importer's dropped list, and it must stay a
@@ -460,7 +561,19 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
       );
     }
     const assigned = Object.values(sheet.assignments).filter((a) => a.length > 0).length;
-    if (assigned) {
+    if (people) {
+      report.carried("resource", people.counts.resources);
+      report.carried("resource assignment", people.counts.assignments);
+      if (people.counts.personCalendars) report.carried("resource calendar", people.counts.personCalendars);
+      const hours = Object.values(sheet.assignments).flat().filter((a) => a.unitKind === "hours").length;
+      if (hours) {
+        report.approximated(
+          "assignment in hours",
+          "An assignment stated as a number of hours is written as one full unit; the format's units are a rate, not a total.",
+          hours,
+        );
+      }
+    } else if (assigned) {
       report.dropped(
         "resource assignment",
         "People and plant assigned to rows are not written as assignments yet.",
@@ -483,7 +596,9 @@ export function toScheduleXml(input: ScheduleXmlInput): string {
     }
     report.approximated(
       "calendar",
-      `No calendar definitions are written; every task carries a ${hoursPerDay}-hour day. Dates are exported as scheduled, so they do not move.`,
+      people
+        ? `The project calendar and people's own calendars are written; other named calendars on rows are not, and every task carries a ${hoursPerDay}-hour day. Dates are exported as scheduled, so they do not move.`
+        : `No calendar definitions are written; every task carries a ${hoursPerDay}-hour day. Dates are exported as scheduled, so they do not move.`,
     );
   }
 

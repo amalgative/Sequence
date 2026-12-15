@@ -133,6 +133,34 @@ test("a STARTED row pauses only its remaining work — a pause in the work alrea
   assert.equal(a.lateStart, "2026-01-07", "the remainder's late start is where it resumes");
 });
 
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep. `pausesWithin` takes the pauses STRICTLY inside the work it
+ * lays; a pause sitting exactly where the remainder resumes (after 2 days, with 2 done) is at its
+ * start, not inside it — as `after 0d` is refused on an unstarted row — and moves nothing.
+ */
+test("a STARTED row's pause exactly where the remainder resumes is not inside it, and moves nothing", () => {
+  const base: TaskInput = { id: "A", durationDays: 6, actualStart: "2026-01-05", remainingDurationDays: 4 };
+  const opts = { dataDate: "2026-01-07" };
+  assert.equal(run([base], opts).tasks.get("A")!.finish, "2026-01-12", "control: 4 days from Wed");
+  const atEdge = run([{ ...base, splits: [{ after: 2, days: 2 }] }], opts).tasks.get("A")!;
+  assert.equal(atEdge.finish, "2026-01-12");
+  assert.equal(atEdge.segments, undefined);
+  // Control: one day further in, it IS inside the remainder and pushes the finish by its two days.
+  assert.equal(run([{ ...base, splits: [{ after: 3, days: 2 }] }], opts).tasks.get("A")!.finish, "2026-01-14");
+});
+
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep. The compiled window is sized from each row's SPAN, and a
+ * pause lengthens the span exactly as work would; leave the pause out of the sizing and a long one
+ * (a permit lapsing for two years) runs the row off the end of the window.
+ */
+test("a LONG pause is inside the compiled window — 1 day, 500 days paused, 1 day ends where 502 days of work would", () => {
+  const work = run([{ id: "A", durationDays: 502 }]).tasks.get("A")!.finish;
+  const paused = run([{ id: "A", durationDays: 2, splits: [{ after: 1, days: 500 }] }]).tasks.get("A")!;
+  assert.equal(paused.finish, work);
+  assert.equal(paused.start, "2026-01-05");
+});
+
 test("a FINISHED row's dates are its actuals — a pause it carries is history, not drawn and not added", () => {
   const r = run([{ id: "A", durationDays: 5, actualStart: "2026-01-05", actualFinish: "2026-01-13", splits: [{ after: 3, days: 2 }] }], { dataDate: "2026-01-20" });
   const a = r.tasks.get("A")!;

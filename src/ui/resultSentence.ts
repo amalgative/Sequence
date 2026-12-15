@@ -90,6 +90,74 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     const runs = Array.isArray(r.runs) ? (r.runs as { rule: string; outcome: string; cause: string }[]) : [];
     return runs.length ? { kind: "message", text: `${plural(runs.length, "rule")} came due.`, lines: runs.map((x) => `${x.rule} — ${x.outcome}: ${x.cause}`) } : { kind: "message", text: "Nothing has come due since the last check." };
   },
+  "automation.listRequests": (r) => ({
+    kind: "message",
+    text: `${plural(num(r.pendingCount) ?? 0, "pending request")} (${num(r.total) ?? 0} total).`,
+  }),
+  "automation.respondUpdate": (r) => {
+    const cols = Array.isArray(r.updatedColumns) ? (r.updatedColumns as string[]) : [];
+    return cols.length ? { kind: "message", text: `Updated ${cols.join(", ")} from the update request.` } : { kind: "message", text: "Update request recorded." };
+  },
+  "automation.respondApproval": (r) => {
+    const status = str(r.status) ?? "recorded";
+    return { kind: "message", text: `Approval response recorded (${status}).` };
+  },
+  /* ---- §16 cross-app interoperability ------------------------------------ */
+  "interop.setTimeFeedMode": (r) => ({
+    kind: "message",
+    text: `Approved hours feed mode set to ${str(r.mode) ?? "suggest"}.`,
+  }),
+  "interop.importRecordTime": (r) => {
+    if (r.applied) {
+      return { kind: "message", text: `Applied approved hours to ${plural(num(r.updatedRows) ?? 0, "row")}.` };
+    }
+    const diffs = Array.isArray(r.diffs) ? r.diffs.length : 0;
+    return { kind: "message", text: `Previewed ${plural(diffs, "row update")} from approved hours (${str(r.mode) ?? "suggest"} mode).` };
+  },
+  "interop.importChangeFragnet": (r) => ({
+    kind: "message",
+    text: `Modeled change ${str(r.changeId) ?? ""} in scenario “${str(r.scenarioName) ?? ""}”.`,
+  }),
+  "interop.exportSovHandoff": (r) =>
+    str(r.text)
+      ? {
+          kind: "message",
+          text: `Prepared SOV handoff for application #${num(r.applicationNumber) ?? 1} (${str(r.status) ?? "draft"}, ${plural(num(r.lineCount) ?? 0, "line")}).`,
+        }
+      : null,
+  "interop.linkDocument": () => ({
+    kind: "message",
+    text: "Linked document to row.",
+  }),
+  "interop.checkLinks": (r) => ({
+    kind: "message",
+    text: `Checked links: ${plural(num(r.buildBindingsTotal) ?? 0, "quantity binding")} (${num(r.buildBindingsStale) ?? 0} out of date), ${plural(num(r.documentLinksTotal) ?? 0, "document link")} (${num(r.documentAtRiskCount) ?? 0} at risk, ${num(r.documentLateCount) ?? 0} late).`,
+  }),
+  /* ---- §2.4 / §18.4 column sets ------------------------------------------ */
+  "columnSet.list": (r) => ({
+    kind: "message",
+    text: `${plural(Array.isArray(r.sets) ? r.sets.length : 0, "saved column set")} in this workspace.`,
+  }),
+  "columnSet.save": (r) =>
+    str(r.saved)
+      ? {
+          kind: "message",
+          text: `${r.replaced ? "Updated" : "Saved"} column set “${str(r.name)}” (${plural(num(r.columns) ?? 0, "column")}).`,
+        }
+      : null,
+  "columnSet.apply": (r) => {
+    const added = Array.isArray(r.added) ? (r.added as string[]) : [];
+    const conflicts = Array.isArray(r.conflicts) ? (r.conflicts as { name: string }[]) : [];
+    const extra = conflicts.length ? ` (${conflicts.length} type conflict${conflicts.length === 1 ? "" : "s"} skipped)` : "";
+    return {
+      kind: "message",
+      text: added.length
+        ? `Added ${plural(added.length, "column")} from “${str(r.name)}”: ${added.join(", ")}${extra}.`
+        : `All columns from “${str(r.name)}” are already present${extra}.`,
+    };
+  },
+  "columnSet.delete": (r) =>
+    str(r.deleted) ? { kind: "message", text: `Deleted column set “${str(r.name)}”.` } : null,
 
   /* ---- find and replace ----------------------------------------------------- */
   "edit.findReplace": () => ({ kind: "quiet" }), // the dialog is on screen
@@ -211,6 +279,34 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     }
     return { kind: "message", text: "Not in a room." };
   },
+  // §15.4 — every line a person needs to act on: what is waiting, what was refused and why, what replaced whose.
+  "collab.pendingChanges": (r) => {
+    const items = (k: string) => (Array.isArray(r[k]) ? r[k].map(rec).filter((x): x is Record<string, unknown> => !!x) : []);
+    const changes = items("changes");
+    const refused = items("refused");
+    const overwritten = items("overwritten");
+    const lines = [
+      ...changes.map((c) => `Waiting: ${str(c.change) ?? "?"}${str(c.state) === "sent, not yet confirmed" ? " (sent, not yet confirmed)" : ""}`),
+      ...refused.map((c) => `Refused: ${str(c.change) ?? "?"} — ${str(c.why) ?? ""}`),
+      ...overwritten.map(
+        (o) =>
+          `${String(o.number)}. ${str(o.where) ?? "?"}: your offline change “${str(o.yours) ?? ""}” replaced “${str(o.theirs) ?? ""}”, written meanwhile by ${str(o.by) ?? "a colleague"}`,
+      ),
+    ];
+    return { kind: "message", text: `${str(r.status) ?? "Not in a room"}.`, lines };
+  },
+  "collab.retrySend": (r) =>
+    r.retrying === true
+      ? { kind: "message", text: typeof r.waiting === "number" && r.waiting > 0 ? `Sending ${plural(r.waiting, "change")} now.` : "Reconnecting now." }
+      : null,
+  "collab.keepTheirs": (r) =>
+    Array.isArray(r.restored)
+      ? { kind: "message", text: `Put back ${plural(r.restored.length, "colleague's value", "colleagues' values")}.`, lines: r.restored.map(String) }
+      : null,
+  "collab.keepMine": (r) =>
+    typeof r.kept === "number" ? { kind: "message", text: `Kept ${plural(r.kept, "offline change")} of yours.` } : null,
+  "collab.dismissRefused": (r) =>
+    typeof r.cleared === "number" ? { kind: "message", text: `Cleared ${plural(r.cleared, "refused change")}.` } : null,
   "collab.createRoom": (r) =>
     str(r.room) ? { kind: "message", text: `Created room ${str(r.room)}.`, lines: str(r.note) ? [str(r.note)!] : undefined } : null,
   "collab.setRoom": (r) => (str(r.room) ? { kind: "message", text: `This schedule is now in room ${str(r.room)}.` } : null),
@@ -276,9 +372,11 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "history.points": () => ({ kind: "panel", panel: "history" }),
   "history.recoverable": () => ({ kind: "panel", panel: "history" }),
   "history.export": (r) =>
-    str(r.csv)
-      ? { kind: "files", files: [{ filename: "activity-log.csv", mime: "text/csv", artifact: "csv", text: str(r.csv) }] }
-      : null,
+    str(r.json)
+      ? { kind: "files", files: [{ filename: "activity-audit.json", mime: "application/json", artifact: "json", text: str(r.json) }] }
+      : str(r.csv)
+        ? { kind: "files", files: [{ filename: "activity-log.csv", mime: "text/csv", artifact: "csv", text: str(r.csv) }] }
+        : null,
   "history.recoverRow": (r) => ({ kind: "message", text: str(r.note) ?? "Row recovered." }),
   "history.restoreRow": (r) =>
     r.restored === false

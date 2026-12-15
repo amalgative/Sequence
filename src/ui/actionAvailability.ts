@@ -45,12 +45,27 @@ export interface AvailabilityState {
   unlinkWhy?: string | null;
   setHammockWhy?: string | null;
   clearHammockWhy?: string | null;
+  /**
+   * Whether a scenario is open for editing (0.6.5) — *Return to the live schedule* greys without
+   * one. Absent reads as "one is", so a caller that does not know greys nothing by it.
+   */
+  scenarioOpen?: boolean;
+  /**
+   * Whether this schedule is open in a shared session (0.6.6) — *Share a scenario with the room…*
+   * greys without one: there is nobody to share with. Absent reads as "it is".
+   */
+  inRoom?: boolean;
+  /** Whether a colleague has shared a scenario with the room (0.6.6) — *Look at a shared scenario…* greys without one. */
+  roomScenarios?: boolean;
 }
 
 /** The sentences a greyed Undo and Redo give, on the menu row and the toolbar button alike. */
 export const UNAVAILABLE = {
   undo: "Nothing to undo.",
   redo: "Nothing to redo.",
+  stopEditing: "No scenario is open — the live schedule is the one on screen.",
+  share: "This schedule is not shared — there is nobody to share a scenario with.",
+  view: "Nobody has shared a scenario with the room.",
 } as const;
 
 /**
@@ -67,6 +82,9 @@ function stateWhy(action: string, state: AvailabilityState): string | null {
   if (action === "rows.unlink") return state.unlinkWhy || null;
   if (action === "row.setHammock") return state.setHammockWhy || null;
   if (action === "row.clearHammock") return state.clearHammockWhy || null;
+  if (action === "schedule.scenario.stopEditing") return state.scenarioOpen === false ? UNAVAILABLE.stopEditing : null;
+  if (action === "schedule.scenario.share") return state.inRoom === false ? UNAVAILABLE.share : null;
+  if (action === "schedule.scenario.view") return state.roomScenarios === false ? UNAVAILABLE.view : null;
   return null;
 }
 

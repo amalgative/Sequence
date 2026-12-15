@@ -25,9 +25,12 @@
  */
 
 import { activeBaseline, varianceFor } from "../model/baseline";
+import { comparisonBars } from "../engine/scenarioCompare";
+import { reviewGhostFor, useLevellingReviewStore } from "../state/levellingReviewStore";
+import { describePattern } from "../model/recurrence";
 import { readLinks } from "../model/predecessorCell";
 import { progressLine } from "../engine/progressLine";
-import { compileProgressCalendar } from "./gantt/progressCalendar";
+import { progressCalendarFor } from "./gantt/progressCalendar";
 import { describeSelection, speakSelection, type SpokenSelection } from "./gantt/selectionSpeech";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Grid } from "./grid/Grid";
@@ -39,7 +42,7 @@ import { makeValueReader } from "../model/formatting";
 import { DEFAULT_SPLIT_RATIO } from "../model/view";
 import { screenHeaderHeight } from "./layout";
 import { measureScreenText } from "./textMetrics";
-import { useSheetStore } from "../store/sheetStore";
+import { sharedScenarioList, useSheetStore } from "../store/sheetStore";
 import { selectedRowIds } from "../store/rowSelection";
 import { setDisplayOrderReader } from "../store/displayOrder";
 import { zoomIn, zoomOut } from "./gantt/hitTest";
@@ -722,6 +725,8 @@ export function ScheduleView() {
    * `gantt/selectionSpeech.ts`, which holds the ruling, the sentence and its
    * accepted cost. Everything below only GATHERS; not one word is assembled here.
    */
+  const levellingGhost = useLevellingReviewStore((s) => reviewGhostFor(s, sheet));
+  const sharedScenarios = useSheetStore(sharedScenarioList);
   const selectionFacts = useMemo<SpokenSelection | null>(() => {
     const rowId = selection.rowId;
     if (!rowId) return null;
@@ -763,7 +768,7 @@ export function ScheduleView() {
         ? (progressLine({
             rows: [{ id: rowId, result: task }],
             dataDate,
-            calendarFor: () => compileProgressCalendar(timelineWindow(derived), sheet.schedule.projectCalendar),
+            calendarFor: progressCalendarFor(sheet, derived, timelineWindow(derived)),
           })[0]?.deviationDays ?? null)
         : null;
 
@@ -773,8 +778,9 @@ export function ScheduleView() {
      * leave indistinguishable — deliberately. `selectionSpeech.ts` records why,
      * and its tests pin it so nobody closes the gap by lengthening the sentence.
      */
+    const bars = comparisonBars(sheet, view.compareBaselineId, view.compareScenarioId, levellingGhost, sharedScenarios);
     const variance = varianceFor(
-      activeBaseline(sheet, view.compareBaselineId),
+      bars.baseline,
       rowId,
       // ⚠ `durationDays` is required by the signature and is NOT what this reads:
       // only `finishDays` is announced, and that is a difference of two finish
@@ -791,8 +797,11 @@ export function ScheduleView() {
       successors,
       progressDeviationDays,
       baselineFinishDays: variance.finishDays,
+      ...(bars.comparedTo ? { comparedTo: bars.comparedTo } : {}),
+      ...(bars.proposal ? { levellingFinishDays: variance.finishDays === null ? null : -variance.finishDays } : {}),
+      repeats: sheet.recurrences?.[rowId] ? describePattern(sheet.recurrences[rowId]!) : null,
     };
-  }, [selection.rowId, sheet, derived, view.compareBaselineId]);
+  }, [selection.rowId, sheet, derived, view.compareBaselineId, view.compareScenarioId, levellingGhost, sharedScenarios]);
 
   /**
    * ⚠⚠ **ONE GATHER, TWO SENTENCES.** `Alt`+`Shift`+`D` speaks the FULL

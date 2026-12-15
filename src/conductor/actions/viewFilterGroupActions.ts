@@ -1,7 +1,12 @@
 import { idleReason, NO_ARGS, register, store } from "./context";
 import { z } from "zod";
-import type { Column, ColumnId, RowId } from "../../model";
+import type { Column, ColumnId, RowId, Sheet } from "../../model";
 import { CREATABLE_COLUMN_TYPES, type ColumnType, isGroupable } from "../../model/column";
+import { canGroupBy, planCardMove } from "../../model/boardLanes";
+import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
+import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useNoticeStore } from "../../state/noticeStore";
 import { collapsedForLevel } from "../../model/row";
 import { SYMBOL_SET_IDS } from "../../model/symbols";
 import { resolveInsertAfter } from "../../model/columnPlacement";
@@ -698,5 +703,127 @@ register({
       drives: fwd.rows.slice(1).map(label),
       ...(fwd.rows.length === 1 ? { note: "This task drives nothing — a slip here moves no other task." } : {}),
     };
+  },
+});
+
+const columnByIdOrName = (sheet: Sheet, ref: string) => {
+  const want = ref.trim().toLowerCase();
+  return sheet.columns.find((c) => c.id === ref) ?? sheet.columns.find((c) => c.name.trim().toLowerCase() === want) ?? null;
+};
+
+const boardLaneColumn = (sheet: Sheet) => {
+  const chosen = useBoardViewStore.getState().lanesBy;
+  return sheet.columns.find((c) => c.id === chosen && canGroupBy(c)) ?? sheet.columns.find(canGroupBy) ?? null;
+};
+
+register({
+  name: "board.setLanes",
+  title: "Board lanes by…",
+  summary: "Choose which column the board's lanes come from",
+  description:
+    "Make the board's lanes the values of `column` (its id or its name) — a dropdown, contact, symbol or checkbox column of your own. Columns the schedule owns (Constraint, Critical and the like) cannot be lanes: a drag between lanes writes the lane column, and a board drag must never change a date. Changes how the board looks, not the sheet, so it is not an undo step; a view saved from View ▸ Saved views… remembers it.",
+  kind: "mutate",
+  params: z.object({ column: z.string().min(1).describe("The column's id or name") }),
+  handler: ({ column }) => {
+    const sheet = store().sheet;
+    const col = columnByIdOrName(sheet, column);
+    if (!col) return { error: `No column called "${column}".` };
+    if (!canGroupBy(col)) {
+      const can = sheet.columns.filter(canGroupBy).map((c) => c.name);
+      return { error: `${col.name} cannot be the board's lanes — a board groups by a dropdown, contact, symbol or checkbox column of your own.${can.length ? ` These can: ${can.join(", ")}.` : " This sheet has none."}` };
+    }
+    useBoardViewStore.getState().setLanesBy(col.id);
+    return { lanes: col.name };
+  },
+});
+
+register({
+  name: "board.setSwimlanes",
+  title: "Board swimlanes by…",
+  summary: "Split the board into swimlanes by person, by another column, or not at all",
+  description:
+    "Give the board a second axis: `by` is \"people\" (one swimlane per person assigned to the tasks, plus \"Nobody assigned\"; a task with several people appears in each of their swimlanes and its card names the others), \"none\", or a column's id or name (a dropdown, contact, symbol or checkbox column other than the lanes). ⚠ Swimlanes by person are for reading: moving a card into another person's swimlane does NOT reassign it, because reassigning can move dates (a person's own calendar, a fixed-work task's length) and a board drag never changes a date. Changes how the board looks, not the sheet; a view saved from View ▸ Saved views… remembers it.",
+  kind: "mutate",
+  params: z.object({ by: z.string().min(1).describe('"people", "none", or a column id or name') }),
+  handler: ({ by }) => {
+    const sheet = store().sheet;
+    const want = by.trim().toLowerCase();
+    const set = useBoardViewStore.getState().setSwimlanesBy;
+    if (want === "none" || want === "off") {
+      set("");
+      return { swimlanes: "none" };
+    }
+    if (want === "people" || want === "person" || want === "by person") {
+      set(PEOPLE_SWIMLANES);
+      return { swimlanes: "people" };
+    }
+    const col = columnByIdOrName(sheet, by);
+    if (!col) return { error: `No column called "${by}". Say "people", "none", or a column's name.` };
+    if (!canGroupBy(col)) return { error: `${col.name} cannot be swimlanes — use a dropdown, contact, symbol or checkbox column of your own, or "people".` };
+    if (col.id === boardLaneColumn(sheet)?.id) return { error: `${col.name} is already the lanes — swimlanes need a different column.` };
+    set(col.id);
+    return { swimlanes: col.name };
+  },
+});
+
+register({
+  name: "board.moveCard",
+  title: "Move a card to another lane…",
+  summary: "Move the selected task's card one lane left or right on the board, or into a lane by name",
+  description:
+    "Move a task's card on the board — what dragging it between lanes does: write the board's lane column for that task, ONE cell, and never a date. `step` moves it that many lanes to the right (negative is left), in the order the board shows them; `lane` names the lane instead (its heading, or \"Uncategorized\" to clear the cell). `rowId` defaults to the selected row. Refused, with the reason, at the first or last lane, for a summary (not on the board), and for a locked row. One undo step, with a notice and Undo. The board's Alt+Shift+← / → run this.",
+  kind: "mutate",
+  params: z.object({
+    step: z.number().int().optional().describe("Lanes to the right; negative is left"),
+    lane: z.string().optional().describe("A lane's heading, instead of a step"),
+    rowId: z.string().optional().describe("Defaults to the selected row"),
+  }),
+  handler: ({ step, lane, rowId }) => {
+    const s = store();
+    const col = boardLaneColumn(s.sheet);
+    if (!col) return { error: "A board groups by a dropdown, contact, symbol or checkbox column, and this sheet has none." };
+    const id = rowId ?? s.selection.rowId;
+    if (!id) return { error: "Select a task first." };
+    if ((step === undefined) === (lane === undefined)) return { error: "Give either a step or a lane." };
+    const rows = s.sheet.rows.filter((r) => s.derived?.tasks.get(r.id)?.role !== "summary");
+    const plan = planCardMove(col, rows, String(id), step !== undefined ? { step } : { lane: lane! });
+    if ("error" in plan) return plan;
+    const before = s.sheet;
+    s.setCell(plan.rowId as RowId, plan.columnId as ColumnId, plan.value);
+    if (store().sheet === before) return { error: "Nothing was changed — that row is locked. Unlock it (Edit ▸ Unlock row) to move it." };
+    const name = String(store().sheet.rows.find((r) => r.id === plan.rowId)?.cells[store().sheet.columns[0]?.id ?? ""] ?? "") || "The task";
+    const said = `${name}: moved to ${plan.to} (from ${plan.from}). Its dates did not change.`;
+    useNoticeStore.getState().show(said, { undoAfter: store().sheet });
+    return { moved: true, row: plan.rowId, lane: plan.to, from: plan.from, said };
+  },
+});
+
+register({
+  name: "calendar.showPerson",
+  title: "Calendar: show one person's tasks…",
+  summary: "Show only the tasks one person is on in the Calendar view, or everyone's again",
+  description:
+    "Filter the Calendar view by person: `person` is a person's name or resource id (only the tasks they are assigned to show), \"nobody\" (only tasks nobody is assigned to), or \"everyone\" to show every task again. The Calendar's header says whose tasks are showing. A way of looking, not an edit; a view saved from View ▸ Saved views… remembers it.",
+  kind: "mutate",
+  params: z.object({ person: z.string().min(1).describe('A name or resource id, "nobody", or "everyone"') }),
+  handler: ({ person }) => {
+    const want = person.trim().toLowerCase();
+    const set = useCalendarViewStore.getState().setPerson;
+    if (want === "everyone" || want === "all") {
+      set(null);
+      return { showing: "everyone" };
+    }
+    if (want === "nobody" || want === "nobody assigned" || want === "unassigned") {
+      set(NOBODY_ASSIGNED);
+      return { showing: "tasks nobody is assigned to" };
+    }
+    const pool = useResourcePoolStore.getState().pool;
+    const assigned = new Set(Object.values(store().sheet.assignments).flat().map((a) => a.resourceId));
+    const hit = pool.find((r) => r.id === person) ?? pool.find((r) => r.name.trim().toLowerCase() === want);
+    const id = hit?.id ?? (assigned.has(person) ? person : null);
+    if (!id) return { error: `Nobody called "${person}" is in the resource pool.` };
+    if (!assigned.has(id)) return { error: `${hit?.name ?? person} is not assigned to any task in this schedule.` };
+    set(id);
+    return { showing: hit?.name ?? id };
   },
 });

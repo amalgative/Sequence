@@ -102,6 +102,33 @@ test("⚠⚠ a colleague mentioning SOMEBODY ELSE is not kept on this machine", 
   assert.deepEqual(s.notifications(), []);
 });
 
+test("⚠⚠ I am ann#site2: a colleague's '@ann#site2' reaches me — the identity at this keyboard is known", () => {
+  const s = fresh({ identity: "ann#site2" });
+  useCommentsStore.getState().applyRemote(remotePost({ body: "over to you @ann#site2" }));
+  assert.deepEqual(s.notifications().map((n) => [n.recipient, n.kind]), [["ann#site2", "mention"]]);
+});
+
+test("⚠ I am ann: '@ann#site2' is not mine when ann#site2 is known — and is when nobody is", () => {
+  // Known from the conversation: ann#site2 has spoken here.
+  const s = fresh({ identity: "ann" });
+  useCommentsStore.getState().load([
+    CommentSchema.parse({ id: "cmt_site2aaaaaaaaaaaaaaaaa", rowId: null, author: "ann#site2", at: AT, body: "hi" }),
+  ]);
+  useCommentsStore.getState().applyRemote(remotePost({ body: "over to you @ann#site2" }));
+  assert.deepEqual(s.notifications(), [], "a mention of somebody else rang this bell");
+  // Nobody with a `#` known: the old rule reads it as ann, and the bell rings.
+  useCommentsStore.getState().load([]);
+  useCommentsStore.getState().applyRemote(remotePost({ commentId: "cmt_rrrrrrrrrrrrrrrrrrrrr2", body: "over to you @ann#site2" }));
+  assert.deepEqual(s.notifications().map((n) => n.recipient), ["ann"]);
+});
+
+test("⚠ `me` passed in is known too, whatever Settings says", () => {
+  const s = fresh({ identity: "" });
+  const c = CommentSchema.parse({ id: "cmt_meaaaaaaaaaaaaaaaaaaaa", rowId: null, author: THEM, at: AT, body: "@ann#site2 look" });
+  useNotificationsStore.getState().recordComment({ kind: "post", comment: c }, { allComments: [c], at: AT, me: "ann#site2" });
+  assert.deepEqual(s.notifications().map((n) => n.recipient), ["ann#site2"]);
+});
+
 test("⚠ with nobody identified, nothing is recorded — the solo case has no notifier", () => {
   const s = fresh({ identity: "" });
   useCommentsStore.getState().applyRemote(remotePost());

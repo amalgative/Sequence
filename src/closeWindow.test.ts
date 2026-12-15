@@ -140,10 +140,20 @@ test("⛔⛔ THE FRONTEND PUSHES `dirty` ON EVERY CHANGE, AND ON MOUNT", () => {
    */
   const app = read("src/ui/App.tsx");
   const code = app.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  assert.match(code, /void setUnsaved\(hasUnsavedWork\(useSheetStore\.getState\(\)\)\)/, "the state at mount is pushed");
+  /*
+   * ⚠ §15.4 (0.6.6): the question is "unsaved work OR changes not yet sent to the room", one
+   * predicate, so both subscriptions push the same answer and neither can clear the other's reason.
+   */
+  assert.match(
+    code,
+    /const mustAsk = \(\) => hasUnsavedWork\(useSheetStore\.getState\(\)\) \|\| closeShouldMentionUnsent\(useCollabStore\.getState\(\)\);/,
+    "the one predicate both stores push",
+  );
+  assert.match(code, /void setUnsaved\(mustAsk\(\)\)/, "the state at mount is pushed");
   assert.match(code, /useSheetStore\.subscribe\(\(st, prev\) =>/, "and every later change");
+  assert.match(code, /useCollabStore\.subscribe\(\(c, p\) =>/, "and every change to what is waiting for the room");
   assert.ok(
-    code.indexOf("setUnsaved(hasUnsavedWork(useSheetStore.getState()))") < code.indexOf("useSheetStore.subscribe"),
+    code.indexOf("void setUnsaved(mustAsk())") < code.indexOf("useSheetStore.subscribe"),
     "the initial push must come before the subscription, or the first dirty state is missed",
   );
   /*

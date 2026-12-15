@@ -37,6 +37,9 @@ import { ColumnSchema } from "./column";
 import { RowSchema } from "./row";
 import { ScheduleSettingsSchema } from "./scheduleSettings";
 import { idSchema } from "./ids";
+import { RecurrenceSchema, type Recurrence } from "./recurrence";
+import { insertColumnAfter } from "./columnPlacement";
+import type { Sheet } from "./sheet";
 
 /**
  * ⚠⚠ **Declared explicitly rather than inferred, and that is load-bearing.**
@@ -56,6 +59,12 @@ export interface Scenario {
   columns: z.infer<typeof ColumnSchema>[];
   rows: z.infer<typeof RowSchema>[];
   schedule: z.infer<typeof ScheduleSettingsSchema>;
+  /**
+   * Recurring tasks' patterns, by summary row id — `Sheet.recurrences`, forked with the rows they
+   * generated. ⚠ Without it a scenario held the occurrences and not the pattern, so "Change how it
+   * repeats…" found nothing to change while editing a scenario, and adopting one dropped the pattern.
+   */
+  recurrences: Record<string, Recurrence>;
 }
 
 export const ScenarioSchema: z.ZodType<Scenario, z.ZodTypeDef, unknown> = z
@@ -70,14 +79,25 @@ export const ScenarioSchema: z.ZodType<Scenario, z.ZodTypeDef, unknown> = z
     columns: z.array(ColumnSchema).default([]),
     rows: z.array(RowSchema).default([]),
     schedule: ScheduleSettingsSchema.default({}),
+    /**
+     * ⚠ Under schema 9, still unreleased (`io/amsq.ts`): `.default({})`, so a scenario written
+     * before it opens with nothing repeating — which is what it held.
+     */
+    recurrences: z.record(RecurrenceSchema).default({}),
   })
   .strict();
 
-/** The live sheet's forkable content — what a scenario is a copy of. */
+/**
+ * The live sheet's forkable content — what a scenario is a copy of.
+ *
+ * ⚠ `recurrences` is optional HERE so a caller holding only rows, columns and settings (a test, the
+ * compare engine's sides) still fits; every function below reads a missing one as `{}`.
+ */
 export interface Forkable {
   columns: z.infer<typeof ColumnSchema>[];
   rows: z.infer<typeof RowSchema>[];
   schedule: z.infer<typeof ScheduleSettingsSchema>;
+  recurrences?: Record<string, Recurrence>;
 }
 
 /**
@@ -107,6 +127,7 @@ export function forkScenario(
     columns: structuredClone(live.columns),
     rows: structuredClone(live.rows),
     schedule: structuredClone(live.schedule),
+    recurrences: structuredClone(live.recurrences ?? {}),
   });
 }
 
@@ -163,6 +184,8 @@ export interface ScenarioDiff {
  * ⚠ Columns are NOT merged. A scenario that added a column is a change to the
  * programme's shape rather than to its plan, and folding that in silently would
  * let a what-if restructure the live sheet. Stated rather than half-done.
+ * Adopt — the scenario taken WHOLE — is the one exception, and adds the columns the scenario made
+ * (`adoptedColumns`); it never changes or removes a live one. A partial merge keeps this rule.
  */
 export function mergeScenario(
   live: Forkable,
@@ -205,5 +228,150 @@ export function mergeScenario(
     columns: live.columns,
     rows: merged,
     schedule: whole ? structuredClone(scenario.schedule) : live.schedule,
+    recurrences: mergeRecurrences(live.recurrences ?? {}, scenario.recurrences ?? {}, accepted),
   };
+}
+
+/**
+ * The recurring-task patterns after a merge — decided per SUMMARY row, the row a pattern is keyed by.
+ *
+ * ⚠ An accepted summary takes the scenario's pattern, or loses the live one when the scenario has
+ * none (it stopped repeating there, or removed the task). A summary nobody accepted keeps the live
+ * pattern untouched. So adopting a scenario whole brings back exactly its patterns, and merging three
+ * rows cannot change how an unrelated task repeats.
+ */
+function mergeRecurrences(
+  live: Record<string, Recurrence>,
+  scenario: Record<string, Recurrence>,
+  accepted: Set<string>,
+): Record<string, Recurrence> {
+  const out: Record<string, Recurrence> = {};
+  for (const [id, r] of Object.entries(live)) if (!accepted.has(id)) out[id] = r;
+  for (const [id, r] of Object.entries(scenario)) if (accepted.has(id)) out[id] = structuredClone(r);
+  return out;
+}
+
+/**
+ * The row ids that make a merge-back WHOLE — every row the scenario has, plus every live row it
+ * does not (accepting one of those deletes it).
+ *
+ * ⚠ "Adopt this scenario" (the Compare view, `schedule.scenario.adopt`) is this list handed to
+ * `mergeScenario`, not a second way of replacing the schedule: the rows become the scenario's,
+ * the rows it dropped go, and — because every scenario row is accepted — its schedule settings
+ * (data date included) come across too. The columns are the one thing Adopt does that a merge
+ * does not — `adoptedColumns`, below.
+ */
+export function adoptionRowIds(live: Forkable, scenario: Scenario): string[] {
+  const inScenario = new Set(scenario.rows.map((r) => String(r.id)));
+  return [
+    ...scenario.rows.map((r) => String(r.id)),
+    ...live.rows.map((r) => String(r.id)).filter((id) => !inScenario.has(id)),
+  ];
+}
+
+type ScenarioColumn = Scenario["columns"][number];
+
+/**
+ * The columns adopting `scenario` ADDS to the live sheet — the ones it has and the live sheet does
+ * not, matched by column id (a fork keeps ids), in the scenario's order. Ruled 2026-10-19: a column
+ * made while editing a scenario comes across on Adopt, values and all; before that it was lost.
+ *
+ * ⚠ ADOPT ONLY. A partial merge keeps the live columns (`mergeScenario`'s rule): taking three rows
+ * of forty must not change the sheet's shape.
+ * ⚠ A system column the live sheet already holds under another id is not added a second time — the
+ * engine finds its columns by `system`, and two Durations would leave it reading one of them.
+ */
+export function adoptionColumns(live: Pick<Forkable, "columns">, scenario: Pick<Scenario, "columns">): ScenarioColumn[] {
+  const liveIds = new Set(live.columns.map((c) => String(c.id)));
+  const liveSystems = new Set(live.columns.map((c) => c.system).filter((s) => s !== undefined));
+  return scenario.columns.filter((c) => !liveIds.has(String(c.id)) && !(c.system !== undefined && liveSystems.has(c.system)));
+}
+
+/**
+ * The live sheet's columns once Adopt has brought `scenario`'s new ones across (`adoptionColumns`).
+ *
+ * ⚠⚠ **The live columns are left exactly as they are** — not renamed, retyped, reordered or removed,
+ * even where the scenario changed or deleted one: a what-if adds to the programme's shape, it does
+ * not get to restructure it. The scenario's rows already carry their values for the new columns, so
+ * the values come across with the rows.
+ *
+ * Each new column goes after the column that precedes it in the scenario (the nearest one the result
+ * already holds, so two new columns side by side stay side by side), else at the end — placed by
+ * `insertColumnAfter`, the placement `addColumn` uses. Returns the live array itself when nothing is
+ * added.
+ */
+export function adoptedColumns(live: Pick<Forkable, "columns">, scenario: Pick<Scenario, "columns">): Forkable["columns"] {
+  const adding = new Set(adoptionColumns(live, scenario).map((c) => String(c.id)));
+  if (adding.size === 0) return live.columns;
+  let out: Forkable["columns"] = [...live.columns];
+  const held = new Set(out.map((c) => String(c.id)));
+  let after: string | null = null;
+  for (const c of scenario.columns) {
+    const id = String(c.id);
+    if (adding.has(id)) {
+      out = insertColumnAfter(out, structuredClone(c), after);
+      held.add(id);
+    }
+    if (held.has(id)) after = id;
+  }
+  return out;
+}
+
+
+/**
+ * What a scenario OWNS — the four fields that change when you edit inside one. Everything else on
+ * the sheet (views, rules, baselines, people's calendars, the scenarios list itself) is the
+ * programme's, the same whichever version is on screen.
+ */
+export const SCENARIO_CONTENT_KEYS = ["columns", "rows", "schedule", "recurrences"] as const;
+
+/** A scenario's own content — see `SCENARIO_CONTENT_KEYS`. */
+export type ScenarioContent = Pick<Sheet, (typeof SCENARIO_CONTENT_KEYS)[number]>;
+
+/** The four owned fields of a sheet or a scenario, by reference. */
+export function contentOf(x: ScenarioContent | Forkable): ScenarioContent {
+  return { columns: x.columns, rows: x.rows, schedule: x.schedule, recurrences: x.recurrences ?? {} };
+}
+
+/** Do two holders carry the very same content — the same four objects? A reference test, so it is cheap. */
+export function sameContent(a: ScenarioContent | Forkable, b: ScenarioContent | Forkable): boolean {
+  return a.columns === b.columns && a.rows === b.rows && a.schedule === b.schedule && (a.recurrences ?? {}) === (b.recurrences ?? {});
+}
+
+/**
+ * Editing a scenario (0.6.5): while one is open, the sheet ON SCREEN holds the scenario's content and
+ * the live schedule's own is parked beside it. This is the live schedule rebuilt from the two — what a
+ * save writes, what the room hears, what Compare calls "the current schedule".
+ *
+ * ⚠ `parked` null means no scenario is open and the sheet on screen IS the live one, returned as is.
+ * ⚠ Memoised on the sheet object, so a React selector reading it gets the same object back until
+ * something changes — a fresh object on every call would re-render forever.
+ */
+const liveCache = new WeakMap<Sheet, { parked: ScenarioContent; live: Sheet }>();
+export function liveSheetOf(onScreen: Sheet, parked: ScenarioContent | null | undefined): Sheet {
+  if (!parked) return onScreen;
+  const hit = liveCache.get(onScreen);
+  if (hit && hit.parked === parked) return hit.live;
+  const live: Sheet = { ...onScreen, ...contentOf(parked) };
+  liveCache.set(onScreen, { parked, live });
+  return live;
+}
+
+/**
+ * The sheet with scenario `scenarioId`'s stored copy brought up to the content on screen — the
+ * write that keeps `sheet.scenarios` true while that scenario is being edited, so Compare, the
+ * ghost bars, Adopt and a save all read the edits as they are made.
+ *
+ * ⚠ Returns the SAME sheet when the stored copy already matches (by reference), so a write that did
+ * not touch the content costs nothing and allocates nothing. ⚠ An id that is not on the sheet is
+ * left alone rather than re-created: a scenario discarded is gone.
+ */
+export function withScenarioContent(sheet: Sheet, scenarioId: string): Sheet {
+  const i = sheet.scenarios.findIndex((s) => s.id === scenarioId);
+  if (i < 0) return sheet;
+  const stored = sheet.scenarios[i]!;
+  if (sameContent(stored, sheet)) return sheet;
+  const scenarios = [...sheet.scenarios];
+  scenarios[i] = { ...stored, ...contentOf(sheet) };
+  return { ...sheet, scenarios };
 }

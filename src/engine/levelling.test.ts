@@ -120,6 +120,22 @@ test("⚠⚠ within float only — the DEFAULT — refuses a move that costs the
   assert.equal(allowed.moves.length, 1);
 });
 
+test("⛔⛔ an option given as UNDEFINED is absent — the default, not a falsy value", () => {
+  // `schedule.levelPropose` hands the engine `{ withinFloatOnly: undefined }` when the param is
+  // omitted, and `{ ...DEFAULTS, ...options }` let that overwrite the default (true): the finish moved.
+  const { sheet, assignments } = clashingSheet();
+  const undef = proposeLevelling(sheet, assignments, [mason], { withinFloatOnly: undefined });
+  assert.deepEqual(undef.moves, [], "an undefined withinFloatOnly let the finish move");
+});
+
+test("⛔ maxPasses given as UNDEFINED is the default limit (20) — not no limit at all", () => {
+  // Twenty-two one-day tasks on one person need twenty-one moves; the default stops at twenty and says so.
+  const { sheet, assignments } = programme(Array.from({ length: 22 }, () => ({ dur: "1d", assigned: true })));
+  const p = proposeLevelling(sheet, assignments, [mason], { withinFloatOnly: false, maxPasses: undefined });
+  assert.equal(p.moves.length, 20, "an undefined maxPasses lifted the limit");
+  assert.ok(p.unresolved.some((u) => u.reason === "limit"), "and what the limit left is named");
+});
+
 test("§7.6's knock-on to the project finish is reported", () => {
   const { sheet, assignments } = clashingSheet();
   const p = proposeLevelling(sheet, assignments, [mason], { withinFloatOnly: false });

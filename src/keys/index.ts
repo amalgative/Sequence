@@ -13,7 +13,12 @@
  * chord to rebind it, `render/ScheduleView.tsx`, which matches the timeline's
  * own chords, `ui/SearchPanel.tsx`, §19's search box, which resolves its own
  * chord as the palette does, and `ui/FindReplacePanel.tsx`, the Find and replace dialog (2026-10-06),
- * which does the same — plus `ui/MenuBar.tsx`, which labels menu items AND, since keyboard
+ * which does the same, `ui/selectionChords.ts`, which resolves the chords that act on the selected
+ * rows (Link, Unlink, Duplicate) for the shell's listener (2026-10-18), `ui/undoChords.ts`, which
+ * resolves Undo and Redo for the shell's listener from every surface but the grid (2026-10-19),
+ * `render/calendar/calendarKeys.ts`, which resolves the Calendar's and the Board's drags by keyboard
+ * with each surface's own context (0.6.6)
+ * — plus `ui/MenuBar.tsx`, which labels menu items AND, since keyboard
  * menu navigation (2026-10-02), resolves `F10` and `Alt`+letter so that a person's own binding on
  * either wins over the menu bar — and more read the registry without resolving anything:
  * `ui/AppToolbar.tsx` labels its tooltips
@@ -21,7 +26,9 @@
  * formats `when` clauses for the Help shortcuts reference, `conductor/actions.ts` formats and inspects,
  * `state/keybindingsStore.ts` manages the registry itself, and
  * `state/keybindingsEdit.ts` decides what a rebind writes (ROADMAP 2.9), and `ui/WelcomeTour.tsx`
- * asks the registry's platform whether to say Ctrl or Cmd in the tour (2026-10-03).
+ * asks the registry's platform whether to say Ctrl or Cmd in the tour (2026-10-03), and
+ * `render/board/BoardView.tsx` and `render/calendar/CalendarView.tsx` name their own keys on screen
+ * (0.6.6).
  *
  * ⚠ **The three it named were all still there.** Nothing had been removed; the
  * count simply stopped counting, which is why a stale count reads as true — every
@@ -107,8 +114,27 @@ export function shortcutLabel(
   args?: Readonly<Record<string, unknown>>,
 ): string | null {
   const b = keys.bindingsFor(command, args)[0];
-  return b ? formatChord(b.chord, platform) + (timelineOnly(b) ? TIMELINE_NOTE : "") : null;
+  return b ? formatChord(b.chord, platform) + surfaceNote(b) : null;
 }
+
+/**
+ * The surface note a chord's label carries when it works on ONE surface and not on the grid —
+ * " (Gantt)", " (Calendar)" or " (Board)" (0.6.6 added the last two: the Calendar's and the
+ * Board's drags by keyboard reuse chords the grid gives to the outline). `TIMELINE_NOTE`'s reason.
+ */
+export function surfaceNote(b: ResolvedBinding): string {
+  if (timelineOnly(b)) return TIMELINE_NOTE;
+  const base = { app: true, editing: false, desktop: true, timeline: false };
+  const off = !b.test({ ...base, grid: true });
+  if (off && b.test({ ...base, grid: false, calendar: true })) return CALENDAR_NOTE;
+  if (off && b.test({ ...base, grid: false, board: true })) return BOARD_NOTE;
+  return "";
+}
+
+/** What a label adds to a chord that works only with the Calendar view focused. */
+export const CALENDAR_NOTE = " (Calendar)";
+/** What a label adds to a chord that works only with the Board view focused. */
+export const BOARD_NOTE = " (Board)";
 
 /**
  * What a label adds to a chord that works ONLY with the timeline focused — " (Gantt)".

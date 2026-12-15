@@ -22,6 +22,7 @@ import { conductor } from "../../conductor/actions";
 import { costReadersFor, rowCosts } from "../../engine/cost";
 import { projectEarnedValue } from "../../engine/earnedValue";
 import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
+import { SovSection } from "./SovSection";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import type { RowId } from "../../model/ids";
@@ -519,6 +520,17 @@ export function CostPanel() {
           </div>
         )}
       </div>
+
+      <SovSection
+        sheet={sheet}
+        sheets={sheets}
+        codes={codes}
+        baseCurrency={baseCurrency}
+        exchangeRates={exchangeRates}
+        asOfDate={asOfDate}
+        fieldStyle={field}
+        ghostStyle={ghost}
+      />
     </div>
   );
 }

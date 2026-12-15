@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isTopModalNow, useModalFocus } from "../common/modalFocus";
 import { useSheetStore } from "../store/sheetStore";
 import { useReportViewStore } from "../state/reportViewStore";
-import { makeValueReader } from "../model/formatting";
-import { activeBaseline } from "../model/baseline";
-import { runReport, type ReportColumn } from "../model/reportRun";
+import { runProjectReport } from "../engine/projectReport";
+import { isEditableInReport, type ReportColumn } from "../model/reportRun";
 import { coerce } from "../model/coerce";
 import type { ColumnId, RowId } from "../model";
 import { TakeSnapshot } from "./SnapshotView";
@@ -13,86 +12,80 @@ import { CellPicker, choiceDomId } from "../render/grid/CellPicker";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { usePermissionsStore } from "../state/permissionsStore";
 import { useSettingsStore } from "../state/settingsStore";
+import { useCostCodeStore } from "../state/costCodeStore";
 
 /**
- * §12.1 — a report, open: its rows, group subtotals and summary rows, over the schedule AS IT IS
- * NOW, and **editable in place** where a cell is editable in the grid (owner's ruling, 2026-09-23).
- *
- * ⚠ An overlay, like the output preview, rather than a dock panel: a report is a wide table, and
- * the dock's set of panels is part of what a workspace profile saves — adding one is its own
- * change. ⚠ It re-runs on every render from the store's sheet and schedule result, so an edit made
- * here, or anywhere else, shows at once; a report that kept yesterday's numbers after an edit is
- * the failure §12.3's snapshots exist to make DELIBERATE.
- *
- * ⚠ An edit goes through `setCell`, the grid's own write — so it is one undo step, it lands in
- * the history, and it is coerced by the column's type exactly as typing into the grid is.
+ * §12.1 — a report, open: its rows (across one or many project sheets, or as a
+ * sheet summary), group subtotals and summary rows, and editable in place where
+ * a source cell is editable in the grid.
  */
 export function ReportView() {
   const openId = useReportViewStore((s) => s.openId);
   const close = useReportViewStore((s) => s.close);
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
-  const setCell = useSheetStore((s) => s.setCell);
-  /** `seed` is what the editor OPENED with — the picker shows every choice until the draft differs. */
-  const [editing, setEditing] = useState<{ rowId: string; columnId: string; draft: string; seed: string } | null>(null);
+  const setCellOnSheet = useSheetStore((s) => s.setCellOnSheet);
+  const costCodes = useCostCodeStore((s) => s.codes);
+
+  const [editing, setEditing] = useState<{ sheetId: string; rowId: string; columnId: string; draft: string; seed: string } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  /**
-   * §2.1's cell picker, in place here as in the grid — "editable in place where a
-   * cell is editable in the grid" would be half true if the report's editor were a
-   * bare text box for a symbol or a contact. The same `choicesFor` and the same
-   * `CellPicker`, so the two editors offer the same thing.
-   */
   const [pick, setPick] = useState(-1);
   const [editorEl, setEditorEl] = useState<HTMLInputElement | null>(null);
   const pool = useResourcePoolStore((s) => s.pool);
   const grants = usePermissionsStore((s) => s.assignments);
   const collab = useSettingsStore((s) => s.settings.collab);
-  const choiceCtx = useMemo(
-    () => choiceContext({ pool, grants, collab, columns: sheet.columns, rows: sheet.rows }),
-    [pool, grants, collab, sheet.columns, sheet.rows],
+
+  const editSheet = useMemo(
+    () => (editing ? sheets.find((s) => String(s.id) === editing.sheetId) ?? sheet : sheet),
+    [editing, sheets, sheet],
   );
-  const editColumn = editing ? sheet.columns.find((c) => c.id === editing.columnId) : undefined;
+  const choiceCtx = useMemo(
+    () => choiceContext({ pool, grants, collab, columns: editSheet.columns, rows: editSheet.rows }),
+    [pool, grants, collab, editSheet.columns, editSheet.rows],
+  );
+
+  const report = (sheet.reports ?? []).find((r) => r.id === openId) ?? null;
+  const result = useMemo(() => {
+    if (!report) return null;
+    return runProjectReport({ activeSheet: sheet, sheets, report, activeDerived: derived, costCodes });
+  }, [sheet, sheets, derived, report, costCodes]);
+
+  const resolveTargetColumn = (sheetId: string, col: ReportColumn) => {
+    const targetSheet = sheets.find((s) => String(s.id) === sheetId) ?? sheet;
+    const targetColId = col.sheetColumnIds?.[sheetId] ?? col.id;
+    return { targetSheet, column: targetSheet.columns.find((c) => c.id === targetColId) };
+  };
+
+  const editingReportCol = editing && result?.ok ? result.columns.find((c) => c.id === editing.columnId) : undefined;
+  const editColumn = editing && editingReportCol ? resolveTargetColumn(editing.sheetId, editingReportCol).column : undefined;
   const picker = useMemo(() => (editColumn ? choicesFor(editColumn, choiceCtx) : null), [editColumn, choiceCtx]);
   const shown = picker && editing ? visibleChoices(picker.choices, editing.draft, editing.seed, picker.many) : [];
-  const begin = (rowId: string, columnId: string, text: string) => {
-    const column = sheet.columns.find((c) => c.id === columnId);
-    const offered = column ? choicesFor(column, choiceCtx) : null;
-    setEditing({ rowId, columnId, draft: text, seed: text });
+
+  const begin = (sheetId: string, rowId: string, col: ReportColumn, text: string) => {
+    const { targetSheet, column } = resolveTargetColumn(sheetId, col);
+    if (!column || !isEditableInReport(column)) return;
+    const ctx = choiceContext({ pool, grants, collab, columns: targetSheet.columns, rows: targetSheet.rows });
+    const offered = choicesFor(column, ctx);
+    setEditing({ sheetId, rowId, columnId: col.id, draft: text, seed: text });
     setPick(offered ? highlightFor(visibleChoices(offered.choices, text, text, offered.many), text, text, offered) : -1);
   };
+
   const type = (next: string) => {
     if (!editing) return;
     setEditing({ ...editing, draft: next });
     if (picker) setPick(highlightFor(visibleChoices(picker.choices, next, editing.seed, picker.many), next, editing.seed, picker));
   };
 
-  const report = (sheet.reports ?? []).find((r) => r.id === openId) ?? null;
-  const result = useMemo(() => {
-    if (!report) return null;
-    return runReport(sheet, report, makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)));
-  }, [sheet, derived, report]);
-
-  /*
-   * ⚠ Escape closes the report from ANYWHERE while it is open — a listener on the overlay alone
-   * missed it once focus had left the table, which it does the moment a cell edit commits. The
-   * app's own Escape ladder defers to an `aria-modal` surface, so this is the only handler.
-   * ⚠ Not while a cell is being edited: there Escape cancels the edit, and that handler stops it.
-   */
   useEffect(() => {
     if (!openId) return;
     const onKey = (e: KeyboardEvent) => {
-      // ⚠ Only while it is the modal on top — `isTopModalNow`; else the key is left for the one that is.
       if (e.key === "Escape" && !editing && isTopModalNow(dialogRef.current)) close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [openId, editing, close]);
 
-  /*
-   * ⚠ Focus goes back where it came from when the report closes. Found by driving: after closing
-   * it, focus sat on <body>, which the app's shortcuts do not reach — Ctrl+Z did nothing, so the
-   * edit just made in the report could not be undone from the keyboard (Edit ▸ Undo still could).
-   */
   useEffect(() => {
     if (!openId) return;
     const before = document.activeElement as HTMLElement | null;
@@ -102,7 +95,6 @@ export function ReportView() {
     };
   }, [openId]);
 
-  // ⚠ Focus in on open and kept in by Tab — the grid behind is live (`modalFocus.ts`).
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(dialogRef, { open: !!openId });
 
@@ -110,10 +102,8 @@ export function ReportView() {
 
   const commit = (col: ReportColumn, chosen?: string) => {
     if (!editing) return;
-    const column = sheet.columns.find((c) => c.id === col.id);
-    if (!column) return setEditing(null);
-    // ⚠ The grid's rule: a pick writes itself; a TYPED name on a free list is
-    // written the way the list spells it (`resolveTyped`).
+    const { targetSheet, column } = resolveTargetColumn(editing.sheetId, col);
+    if (!column || !isEditableInReport(column)) return setEditing(null);
     const offered = chosen === undefined ? choicesFor(column, choiceCtx) : null;
     const text =
       chosen ??
@@ -125,7 +115,7 @@ export function ReportView() {
       setRefusal(`${col.name}: ${r.reason}`);
       return;
     }
-    setCell(editing.rowId as RowId, col.id as ColumnId, r.value);
+    setCellOnSheet(targetSheet.id, editing.rowId as RowId, column.id as ColumnId, r.value);
     setRefusal(null);
     setEditing(null);
   };
@@ -188,15 +178,21 @@ export function ReportView() {
                       ))}
                     </tr>
                   ) : (
-                    <tr key={line.rowId} data-report-row={line.rowId}>
+                    <tr key={line.sheetId ? `${line.sheetId}:${line.rowId}` : line.rowId} data-report-row={line.rowId}>
                       {result.columns.map((c, ci) => {
-                        const isEditing = editing?.rowId === line.rowId && editing.columnId === c.id;
+                        const rowSheetId = line.sheetId ?? String(sheet.id);
+                        const { column: targetCol } = resolveTargetColumn(rowSheetId, c);
+                        const cellEditable = c.editable && Boolean(targetCol && isEditableInReport(targetCol));
+                        const isEditing =
+                          editing?.sheetId === rowSheetId &&
+                          editing.rowId === line.rowId &&
+                          editing.columnId === c.id;
                         return (
                           <td
                             key={c.id}
-                            style={{ ...td, paddingLeft: ci === 0 ? 8 + line.depth * 14 : td.paddingLeft, cursor: c.editable ? "text" : "default" }}
-                            title={c.editable ? "Double-click to edit" : "Calculated — edit the schedule to change it"}
-                            onDoubleClick={() => c.editable && begin(line.rowId, c.id, line.text[c.id] ?? "")}
+                            style={{ ...td, paddingLeft: ci === 0 ? 8 + line.depth * 14 : td.paddingLeft, cursor: cellEditable ? "text" : "default" }}
+                            title={cellEditable ? "Double-click to edit" : "Calculated or read-only"}
+                            onDoubleClick={() => cellEditable && begin(rowSheetId, line.rowId, c, line.text[c.id] ?? "")}
                           >
                             {isEditing ? (
                               <>
@@ -272,7 +268,6 @@ export function ReportView() {
 }
 
 const SUMMARY_LABEL = { count: "Count", sum: "Sum", average: "Average", min: "Minimum", max: "Maximum", earliest: "Earliest", latest: "Latest", worst: "Worst" } as const;
-
 const backdrop: React.CSSProperties = {
   position: "fixed",
   inset: 0,

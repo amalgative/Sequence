@@ -1,5 +1,31 @@
 import { durationCellOf, NO_ARGS, register, store } from "./context";
-import { ACTION_KINDS, AutomationRuleSchema, TRIGGER_KINDS, UNAVAILABLE_ACTIONS, UNAVAILABLE_TRIGGERS, type AutomationRule } from "../../model/automation";
+import { ACTION_KINDS, AutomationRuleSchema, RECURRENCES, TRIGGER_KINDS, UNAVAILABLE_ACTIONS, UNAVAILABLE_TRIGGERS, type AutomationRule } from "../../model/automation";
+import { APPROVAL_DECISIONS, WORKFLOW_REQUEST_STATUSES } from "../../model/workflowRequest";
+import { calendarsFor, peopleCalendarsOf, scheduleProject } from "../../engine/bridge";
+import { RESOURCE_LOAD_SCOPES } from "../../model/dashboard";
+import { WEEKDAY_NAMES } from "../../model/dates";
+import { personCalendarDef } from "../../engine/resourceCalendar";
+import {
+  datesBetween,
+  exceptionRuns,
+  mergeExceptions,
+  removeExceptions,
+  ResourceCalendarSchema,
+  type ResourceCalendar,
+} from "../../model/resourceCalendar";
+import {
+  describePattern,
+  MONTH_BY,
+  NTH_NAMES,
+  NTHS,
+  occurrenceDates,
+  occurrencesOf,
+  patternProblem,
+  RecurrencePatternSchema,
+  recurrenceWorkingDay,
+  recurringTaskOf,
+  type RecurrencePattern,
+} from "../../model/recurrence";
 import { ruleSentence } from "../../model/automationSentence";
 import { findLoop, loopSentence, ruleProblems } from "../../engine/automation";
 import { answerCatchUp, answerPaused, automationNow, checkDue, MAX_DEPTH, runNow, sentenceNames } from "../automation";
@@ -8,7 +34,7 @@ import { z } from "zod";
 import { type RowId } from "../../model";
 import { newId } from "../../model/ids";
 import { assignmentLabel, AssignmentSchema, UNIT_KINDS } from "../../model/assignment";
-import { LOAD_UNITS, bucketLabel, loadBlocker, resourceLoad } from "../../engine/resourceLoad";
+import { LOAD_UNITS, bucketLabel, loadBlocker, projectLoadBlocker, projectResourceLoad, resourceLoad, type ProjectResourceLoadResult } from "../../engine/resourceLoad";
 import { useResourceLoadStore } from "../../state/resourceLoadStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -140,36 +166,57 @@ register({
   title: "Resource load over time",
   summary: "Each resource's load per day, week or month, against its capacity, with over-allocated periods flagged",
   description:
-    "Each resource's load on this schedule over time, in periods of a day, a week or a month: the busiest day's load in each period (percent of one full-time unit) beside the lowest capacity in it, the person-days demanded, every task contributing, and whether any day in the period is over capacity. ⚠ A period is over-allocated exactly when it holds one of the days levelling would resolve — the same reading, not a second calculation. ⚠ Load counts working days only, and not summary rows or finished rows. ⚠ This schedule only: load from other projects sharing the same people is not included. When there is nothing to show, `blocked` says why and how to fix it.",
+    "Each resource's load over time, in periods of a day, a week or a month: the busiest day's load in each period (percent of one full-time unit) beside the lowest capacity in it, the person-days demanded, every task contributing, and whether any day in the period is over capacity. A period is over-allocated when it holds an over-capacity day. Load counts working days only, excluding summary and finished rows. Pass scope='allProjectSheets' to aggregate demand across every scheduled sheet in this project, or omit for the active schedule only. When there is nothing to show, `blocked` says why and how to fix it.",
   kind: "read",
   params: z.object({
     resource: z.string().optional().describe("One resource, by id or name. Omit for every resource the schedule assigns."),
     unit: z.enum(LOAD_UNITS).optional().describe("Period length: day, week (the default) or month."),
     from: z.string().optional().describe("First day to cover, YYYY-MM-DD. Omit to start at the first loaded day."),
     to: z.string().optional().describe("Last day to cover, YYYY-MM-DD. Omit to end at the last loaded day."),
+    scope: z.enum(RESOURCE_LOAD_SCOPES).optional().describe("activeSheet (default) or allProjectSheets"),
   }),
-  handler: ({ resource, unit, from, to }) => {
-    const { sheet, derived } = store();
+  handler: ({ resource, unit, from, to, scope }) => {
+    const { sheet, sheets, derived } = store();
     const pool = useResourcePoolStore.getState().pool;
-    const blocked = loadBlocker(sheet, pool, derived);
-    if (blocked) return { blocked, resources: [] };
+    const allProject = scope === "allProjectSheets";
+
+    const resultsBySheetId = new Map<string, typeof derived>();
+    const peopleBySheet = new Map<string, ReturnType<typeof peopleCalendarsOf>>();
+    if (allProject) {
+      for (const s of sheets) {
+        if (!s.scheduleEnabled) continue;
+        resultsBySheetId.set(String(s.id), s.id === sheet.id ? derived : scheduleProject(sheets, s.id));
+        peopleBySheet.set(String(s.id), peopleCalendarsOf(s));
+      }
+      const blocked = projectLoadBlocker(sheets, pool, resultsBySheetId, peopleBySheet);
+      if (blocked) return { blocked, resources: [] };
+    } else {
+      const blocked = loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
+      if (blocked) return { blocked, resources: [] };
+    }
+
     let resourceIds: string[] | undefined;
     if (resource) {
       const found = pool.find((r) => r.id === resource) ?? pool.find((r) => r.name === resource);
-      const assigned = Object.values(sheet.assignments).some((l) => l.some((a) => a.resourceId === resource));
+      const assigned = allProject
+        ? sheets.some((s) => Object.values(s.assignments ?? {}).some((l) => l.some((a) => a.resourceId === resource)))
+        : Object.values(sheet.assignments).some((l) => l.some((a) => a.resourceId === resource));
       if (!found && !assigned) return { error: `No resource ${resource} in the pool or on this schedule. Call resource.pool to list them.` };
       resourceIds = [found?.id ?? resource];
     }
     const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
     const u = unit ?? "week";
-    const r = resourceLoad(derived!, sheet.assignments, pool, { unit: u, weekStart, resourceIds, from, to });
+    const r = allProject
+      ? projectResourceLoad(sheets, resultsBySheetId, pool, { unit: u, weekStart, resourceIds, from, to, peopleBySheet })
+      : resourceLoad(derived!, sheet.assignments, pool, { unit: u, weekStart, resourceIds, from, to, people: peopleCalendarsOf(sheet) });
+    const rowMeta = allProject ? (r as ProjectResourceLoadResult).rowMeta : null;
     const nameCol = sheet.columns[0]?.id ?? "";
-    const rowName = (id: string) => String(sheet.rows.find((row) => String(row.id) === id)?.cells[nameCol] ?? "") || null;
+    const rowName = (id: string) => rowMeta?.get(id)?.rowName ?? (String(sheet.rows.find((row) => String(row.id) === id)?.cells[nameCol] ?? "") || null);
     const r1 = (n: number) => Math.round(n * 10) / 10;
     return {
       unit: u,
       range: r.range,
-      scope: "This schedule only.",
+      scope: allProject ? "All project sheets." : "This schedule only.",
       resources: r.series.map((sr) => ({
         resourceId: sr.resourceId,
         name: sr.name,
@@ -189,7 +236,13 @@ register({
           overAllocated: b.over,
           overDays: b.overDays,
           indeterminateDays: b.indeterminateDays,
-          rows: b.rows.map((x) => ({ rowId: x.rowId, name: rowName(x.rowId), personDays: r1(x.personDays), atPeak: r1(x.atPeak) })),
+          rows: b.rows.map((x) => ({
+            rowId: x.rowId,
+            name: rowName(x.rowId),
+            ...(rowMeta?.get(x.rowId) ? { sheetId: rowMeta.get(x.rowId)!.sheetId, sheetName: rowMeta.get(x.rowId)!.sheetName } : {}),
+            personDays: r1(x.personDays),
+            atPeak: r1(x.atPeak),
+          })),
         })),
       })),
     };
@@ -201,7 +254,7 @@ register({
   title: "Show resource load under the Gantt",
   summary: "Show or hide the resource load chart under the Gantt, and choose the resource and period it shows",
   description:
-    "Show or hide the chart of resource load under the Gantt — lined up with the Gantt's own zoom and scroll, over-allocated periods in red. Omit `shown` to toggle. `resource` (id or name) chooses whose load is drawn, `unit` the period (auto follows the zoom), `mode` stacks each bar by task or draws one bar per period. ⚠ A view setting only: it changes nothing in the schedule and is not saved. resource.load returns the same figures as data.",
+    "Show or hide the chart of resource load under the Gantt — lined up with the Gantt's own zoom and scroll, over-allocated periods in red. Omit `shown` to toggle. `resource` (id or name) chooses whose load is drawn, `unit` the period (auto follows the zoom), `mode` stacks each bar by task or draws one bar per period, `scope` picks activeSheet or allProjectSheets. A view setting only: it changes nothing in the schedule and is not saved. resource.load returns the same figures as data.",
   kind: "read",
   params: z
     .object({
@@ -209,9 +262,10 @@ register({
       resource: z.string().optional().describe("Resource id or name to chart"),
       unit: z.enum(["auto", ...LOAD_UNITS]).optional(),
       mode: z.enum(["stacked", "single"]).optional(),
+      scope: z.enum(RESOURCE_LOAD_SCOPES).optional(),
     })
     .strict(),
-  handler: ({ shown, resource, unit, mode }) => {
+  handler: ({ shown, resource, unit, mode, scope }) => {
     const st = useResourceLoadStore.getState();
     if (resource !== undefined) {
       const pool = useResourcePoolStore.getState().pool;
@@ -221,9 +275,10 @@ register({
     }
     if (unit !== undefined) st.setUnit(unit);
     if (mode !== undefined) st.setMode(mode);
+    if (scope !== undefined) st.setScope(scope);
     st.setShown(shown ?? !st.shown);
     const after = useResourceLoadStore.getState();
-    return { shown: after.shown, resourceId: after.resourceId, unit: after.unit, mode: after.mode };
+    return { shown: after.shown, resourceId: after.resourceId, unit: after.unit, mode: after.mode, scope: after.scope };
   },
 });
 
@@ -385,6 +440,414 @@ register({
   },
 });
 
+function calendarPerson(resource: string): { id: string; name: string | null } | { error: string } {
+  const pool = useResourcePoolStore.getState().pool;
+  const found = pool.find((r) => r.id === resource) ?? pool.find((r) => r.name === resource);
+  if (found) return { id: found.id, name: found.name };
+  const sheet = store().sheet;
+  const assigned = Object.values(sheet.assignments).some((l) => l.some((a) => a.resourceId === resource));
+  if (assigned || resource in sheet.resourceCalendars) return { id: resource, name: null };
+  return { error: `No resource ${resource} in the pool or on this schedule. Call resource.pool to list them.` };
+}
+
+function calendarView(id: string, name: string | null) {
+  const sheet = store().sheet;
+  const entry = sheet.resourceCalendars[id] ?? null;
+  const calendars = calendarsFor(sheet);
+  const project = calendars[0]!;
+  const baseId = entry?.baseCalendarId ?? null;
+  const base = baseId === null ? project : (calendars.find((c) => c.id === baseId) ?? project);
+  const def = entry ? personCalendarDef(id, entry, calendars) : null;
+  const rows = [...(store().derived?.tasks ?? new Map()).entries()].filter(
+    ([, t]) => t.explanation?.calendar.source === "resource" && t.explanation.calendar.id.split(/[:+]/).includes(id),
+  );
+  return {
+    resourceId: id,
+    name,
+    hasOwnCalendar: entry !== null,
+    basedOn: { id: base.id, name: base.name, isProjectCalendar: base.id === project.id },
+    workdays: def?.workdays ?? base.workdays,
+    ownWorkdays: entry?.workdays !== undefined,
+    hoursPerDay: (def ?? base).hoursPerDay ?? null,
+    leave: exceptionRuns(entry?.exceptions ?? []).map((r) => ({
+      from: r.from,
+      to: r.to,
+      days: r.dates.length,
+      kind: r.working ? "extra working day" : "leave",
+      ...(r.note ? { note: r.note } : {}),
+    })),
+    rowsWorkedToIt: rows.length,
+    note: !sheet.resourcingEnabled
+      ? "Resourcing is off for this schedule, so nobody's own calendar moves any dates until it is turned on."
+      : entry === null
+        ? "No calendar of their own: the rows they drive work to the project calendar."
+        : "Rows this person drives work to this calendar unless the row names its own; rows several people drive work only the days they all work.",
+  };
+}
+
+function baseRefusal(base: string | null | undefined): string | null {
+  if (base === undefined || base === null) return null;
+  const calendars = calendarsFor(store().sheet);
+  if (calendars.some((c) => c.id === base)) return null;
+  return `No calendar ${base} on this schedule. Call schedule.calendars to list them, or pass null for the project calendar.`;
+}
+
+register({
+  name: "resource.calendar",
+  title: "A person's own calendar",
+  summary: "The working week, hours and leave a person works to on this schedule",
+  description:
+    "A person's own working calendar on this schedule: which calendar it starts from, their working weekdays and hours, and their dated leave and extra working days, with how many rows currently work to it. Tasks they drive follow it, so their leave moves those tasks. A person with no calendar of their own works to the project calendar.",
+  kind: "read",
+  params: z.object({
+    resource: z.string().min(1).describe("The person, by name or id"),
+  }),
+  handler: ({ resource }) => {
+    const who = calendarPerson(resource);
+    if ("error" in who) return who;
+    return calendarView(who.id, who.name);
+  },
+});
+
+register({
+  name: "resource.setCalendar",
+  title: "Set a person's working week",
+  summary: "Give a person their own calendar — which calendar it starts from, their weekdays and their hours",
+  description:
+    "Gives a person their own working calendar on this schedule, or changes it. Choose the calendar it starts from (one of this schedule's calendars, or null for the project calendar), and optionally their own working weekdays and hours a day. Leave a field out to keep it as it is. Tasks this person drives then follow their calendar: a task with only them on it works their days, and a task several people drive works only the days they all work. A row with its own calendar keeps it. Pass clear: true to remove their calendar and return them to the project calendar.",
+  kind: "mutate",
+  params: z.object({
+    resource: z.string().min(1).describe("The person, by name or id"),
+    base: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("The calendar theirs starts from — a calendar id from schedule.calendars, or null for the project calendar"),
+    workdays: z
+      .array(z.enum(WEEKDAY_NAMES))
+      .min(1)
+      .nullable()
+      .optional()
+      .describe("Their own working weekdays, e.g. [\"monday\",\"tuesday\",\"wednesday\"]. null goes back to the base calendar's week."),
+    hoursPerDay: z
+      .number()
+      .positive()
+      .max(24)
+      .nullable()
+      .optional()
+      .describe("Their own working hours a day. null goes back to the base calendar's hours."),
+    clear: z.boolean().optional().describe("true removes their calendar entirely, leave included"),
+  }),
+  handler: ({ resource, base, workdays, hoursPerDay, clear }) => {
+    const who = calendarPerson(resource);
+    if ("error" in who) return who;
+    const s = store();
+    const finishBefore = s.derived?.projectFinish ?? null;
+    if (clear) {
+      s.setResourceCalendar(who.id, null);
+      return { ...calendarView(who.id, who.name), projectFinish: { before: finishBefore, after: store().derived?.projectFinish ?? null } };
+    }
+    const refused = baseRefusal(base);
+    if (refused) return { error: refused };
+    const current = s.sheet.resourceCalendars[who.id] ?? ResourceCalendarSchema.parse({});
+    const next: ResourceCalendar = { ...current };
+    if (base !== undefined) next.baseCalendarId = base;
+    if (workdays === null) delete next.workdays;
+    else if (workdays !== undefined) next.workdays = workdays;
+    if (hoursPerDay === null) delete next.hoursPerDay;
+    else if (hoursPerDay !== undefined) next.hoursPerDay = hoursPerDay;
+    if (next.hoursPerDay !== undefined) {
+      const calendars = calendarsFor(s.sheet);
+      const b = next.baseCalendarId === null ? calendars[0] : calendars.find((c) => c.id === next.baseCalendarId);
+      if (b?.shifts && b.shifts.length > 0) {
+        return {
+          error: `${b.name} sets its working day as shifts, which fix the hours. Choose a calendar without shifts, or leave the hours to it.`,
+        };
+      }
+    }
+    s.setResourceCalendar(who.id, ResourceCalendarSchema.parse(next));
+    return { ...calendarView(who.id, who.name), projectFinish: { before: finishBefore, after: store().derived?.projectFinish ?? null } };
+  },
+});
+
+register({
+  name: "resource.addLeave",
+  title: "Add leave for a person",
+  summary: "Mark days a person is away — or extra days they work — so the tasks they drive follow",
+  description:
+    "Records dates a person is away (leave, training, a site visit elsewhere) on their own calendar, from one date to another inclusive. Tasks they drive then stop for those days and finish later; a task whose row names its own calendar keeps working, and the load chart shows the person booked on leave. Pass working: true instead to record extra days they DO work, such as a Saturday. A person with no calendar yet gets one based on the project calendar. A later entry for the same date replaces the earlier one.",
+  kind: "mutate",
+  params: z.object({
+    resource: z.string().min(1).describe("The person, by name or id"),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("First day, YYYY-MM-DD"),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day, YYYY-MM-DD, inclusive. Omit for one day."),
+    note: z.string().optional().describe("What it is, e.g. \"Annual leave\""),
+    working: z.boolean().optional().describe("true records extra working days instead of leave"),
+  }),
+  handler: ({ resource, from, to, note, working }) => {
+    const who = calendarPerson(resource);
+    if ("error" in who) return who;
+    const dates = datesBetween(from, to ?? from);
+    if (!Array.isArray(dates)) return { error: dates.error };
+    const s = store();
+    const finishBefore = s.derived?.projectFinish ?? null;
+    const current = s.sheet.resourceCalendars[who.id] ?? ResourceCalendarSchema.parse({});
+    const added = dates.map((date) => ({ date, working: working ?? false, ...(note ? { note } : {}) }));
+    s.setResourceCalendar(who.id, { ...current, exceptions: mergeExceptions(current.exceptions, added) });
+    return {
+      added: dates.length,
+      ...calendarView(who.id, who.name),
+      projectFinish: { before: finishBefore, after: store().derived?.projectFinish ?? null },
+    };
+  },
+});
+
+register({
+  name: "resource.removeLeave",
+  title: "Remove a person's leave",
+  summary: "Take dates off a person's leave or extra working days",
+  description:
+    "Removes the leave (or extra working days) recorded on a person's own calendar from one date to another inclusive, so those days follow their working week again. Dates with nothing recorded are ignored, and the answer says how many were removed.",
+  kind: "mutate",
+  params: z.object({
+    resource: z.string().min(1).describe("The person, by name or id"),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("First day, YYYY-MM-DD"),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day, YYYY-MM-DD, inclusive. Omit for one day."),
+  }),
+  handler: ({ resource, from, to }) => {
+    const who = calendarPerson(resource);
+    if ("error" in who) return who;
+    const dates = datesBetween(from, to ?? from);
+    if (!Array.isArray(dates)) return { error: dates.error };
+    const s = store();
+    const current = s.sheet.resourceCalendars[who.id];
+    if (!current) return { removed: 0, ...calendarView(who.id, who.name) };
+    const kept = removeExceptions(current.exceptions, dates);
+    const removed = current.exceptions.length - kept.length;
+    if (removed > 0) s.setResourceCalendar(who.id, { ...current, exceptions: kept });
+    return { removed, ...calendarView(who.id, who.name) };
+  },
+});
+
+const RECURRENCE_DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const recurrencePatternParams = {
+  every: z.enum(RECURRENCES).describe("How often: day (every working day), week or month"),
+  interval: z.number().int().min(1).max(52).optional().describe("Every 1st, 2nd, 3rd… day, week or month. Default 1."),
+  weekdays: z
+    .array(z.enum(WEEKDAY_NAMES))
+    .min(1)
+    .optional()
+    .describe('For a weekly pattern: the days it falls on, e.g. ["monday","wednesday"]'),
+  monthBy: z.enum(MONTH_BY).optional().describe("For a monthly pattern: on a day of the month, or on the nth weekday"),
+  dayOfMonth: z.number().int().min(1).max(31).optional().describe("For monthly by day: 1–31. A shorter month uses its last day."),
+  nth: z.enum(NTH_NAMES).optional().describe("For monthly by weekday: first, second, third, fourth or last"),
+  weekday: z.enum(WEEKDAY_NAMES).optional().describe("For monthly by weekday: which weekday"),
+  start: RECURRENCE_DAY.describe("The first day it may fall on, YYYY-MM-DD"),
+  count: z.number().int().min(1).optional().describe("End after this many occurrences in all"),
+  until: RECURRENCE_DAY.optional().describe("Or end by this date, YYYY-MM-DD, inclusive"),
+  duration: z.string().min(1).optional().describe('Each occurrence\'s duration, e.g. "1d", "2h", or "0d" for a milestone. Default 1d.'),
+};
+
+type PatternParams = {
+  every?: "day" | "week" | "month";
+  interval?: number;
+  weekdays?: (typeof WEEKDAY_NAMES)[number][];
+  monthBy?: "day" | "weekday";
+  dayOfMonth?: number;
+  nth?: (typeof NTH_NAMES)[number];
+  weekday?: (typeof WEEKDAY_NAMES)[number];
+  start?: string;
+  count?: number;
+  until?: string;
+  duration?: string;
+};
+
+function patternParamsOf(p: RecurrencePattern) {
+  return {
+    every: p.every,
+    interval: p.interval,
+    ...(p.every === "week" ? { weekdays: [...new Set(p.weekdays)].sort((a, b) => a - b).map((d) => WEEKDAY_NAMES[d]!) } : {}),
+    ...(p.every === "month"
+      ? p.monthBy === "day"
+        ? { monthBy: "day" as const, dayOfMonth: p.dayOfMonth }
+        : { monthBy: "weekday" as const, nth: NTH_NAMES[NTHS.indexOf(p.nth)]!, weekday: WEEKDAY_NAMES[p.weekday]! }
+      : {}),
+    start: p.start,
+    ...(p.endBy === "count" ? { count: p.count } : { until: p.until }),
+    duration: p.duration,
+  };
+}
+
+function patternFrom(params: PatternParams, base?: RecurrencePattern): { pattern: RecurrencePattern } | { error: string } {
+  if (params.count !== undefined && params.until !== undefined) {
+    return { error: "Say how it ends one way: after a number of times (count) or by a date (until), not both." };
+  }
+  if (!base && params.count === undefined && params.until === undefined) {
+    return { error: "Say how it ends: after a number of times (count) or by a date (until)." };
+  }
+  const raw: Record<string, unknown> = {
+    ...(base ? RecurrencePatternSchema.strip().parse(base) : {}),
+    ...(params.every !== undefined ? { every: params.every } : {}),
+    ...(params.interval !== undefined ? { interval: params.interval } : {}),
+    ...(params.weekdays !== undefined ? { weekdays: params.weekdays.map((w) => WEEKDAY_NAMES.indexOf(w)) } : {}),
+    ...(params.monthBy !== undefined ? { monthBy: params.monthBy } : {}),
+    ...(params.dayOfMonth !== undefined ? { dayOfMonth: params.dayOfMonth } : {}),
+    ...(params.nth !== undefined ? { nth: NTHS[NTH_NAMES.indexOf(params.nth)] } : {}),
+    ...(params.weekday !== undefined ? { weekday: WEEKDAY_NAMES.indexOf(params.weekday) } : {}),
+    ...(params.start !== undefined ? { start: params.start } : {}),
+    ...(params.count !== undefined ? { endBy: "count", count: params.count } : {}),
+    ...(params.until !== undefined ? { endBy: "date", until: params.until } : {}),
+    ...(params.duration !== undefined ? { duration: params.duration } : {}),
+  };
+  if (!base && params.every === "week" && params.weekdays === undefined && params.start) {
+    raw.weekdays = [new Date(`${params.start}T00:00:00Z`).getUTCDay()];
+  }
+  if (!base && params.every === "month" && params.monthBy === undefined && params.start) {
+    if (params.nth !== undefined || params.weekday !== undefined) raw.monthBy = "weekday";
+    else if (params.dayOfMonth === undefined) raw.dayOfMonth = Number(params.start.slice(8));
+  }
+  const parsed = RecurrencePatternSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { error: `That pattern cannot be used: ${issue?.path.join(".") || "pattern"} — ${issue?.message ?? "invalid"}.` };
+  }
+  return { pattern: parsed.data };
+}
+
+function recurringTarget(row: string | undefined): { summaryId: string } | { error: string } {
+  const s = store();
+  const id = row ?? (s.selection.rowId as string | null) ?? null;
+  if (!id) return { error: "Select a recurring task, or one of its occurrences, first." };
+  const summaryId = recurringTaskOf(s.sheet, id);
+  if (!summaryId) return { error: "That row does not repeat. Insert one with Insert ▸ Recurring task…" };
+  return { summaryId };
+}
+
+function recurrenceView(summaryId: string) {
+  const s = store();
+  const rec = s.sheet.recurrences[summaryId]!;
+  const nameCol = s.sheet.columns[0]?.id;
+  const row = s.sheet.rows.find((r) => String(r.id) === summaryId);
+  const occurrences = occurrencesOf(s.sheet, summaryId);
+  const count = (st: string) => occurrences.filter((o) => o.status === st).length;
+  return {
+    rowId: summaryId,
+    name: nameCol && row ? String(row.cells[nameCol] ?? "") : "",
+    description: describePattern(rec),
+    pattern: patternParamsOf(rec),
+    occurrences,
+    notStarted: count("notStarted"),
+    started: count("started"),
+    finished: count("finished"),
+  };
+}
+
+register({
+  name: "recurrence.preview",
+  title: "Preview a repeating pattern",
+  summary: "The dates a repeating pattern would fall on, without inserting anything",
+  description:
+    "Works out the dates a repeating pattern falls on, on this schedule's working calendar, without changing anything. A daily pattern skips non-working days; a weekly or monthly one that falls on a non-working day moves to the next working day. Returns the dates and the pattern in words, or what is wrong with it.",
+  kind: "read",
+  params: z.object(recurrencePatternParams),
+  handler: (params) => {
+    const checked = patternFrom(params);
+    if ("error" in checked) return checked;
+    const isWorking = recurrenceWorkingDay(store().sheet);
+    const problem = patternProblem(checked.pattern, isWorking);
+    if (problem) return { error: problem };
+    return { description: describePattern(checked.pattern), dates: occurrenceDates(checked.pattern, isWorking) };
+  },
+});
+
+register({
+  name: "recurrence.create",
+  title: "Recurring task",
+  summary: "Insert a task that repeats — daily, weekly or monthly — as one row with its occurrences under it",
+  description:
+    "Inserts a recurring task: one summary row named as given, with a row under it for every occurrence of the pattern. Each occurrence is an ordinary task held on its date by a Start No Earlier Than constraint, so it can be linked, progressed, commented on and slipped by its predecessors one at a time. A daily pattern skips non-working days; a weekly or monthly one that falls on a non-working day moves to the next working day. The task goes below the selected row (or the row given), folded so it shows as one line. One undo step takes it all away.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1).describe("The recurring task's name, e.g. Site meeting"),
+    after: z.string().optional().describe("Insert below this row id. Default: the selected row, or the end."),
+    ...recurrencePatternParams,
+  }),
+  handler: ({ name, after, ...params }) => {
+    const s = store();
+    if (!s.sheet.scheduleEnabled) return { error: "Recurring tasks need the schedule turned on for this sheet." };
+    const checked = patternFrom(params);
+    if ("error" in checked) return checked;
+    const made = s.createRecurring({ name, pattern: checked.pattern, after: after ?? (s.selection.rowId as string | null) });
+    if ("error" in made) return made;
+    return { ...recurrenceView(String(made.summaryId)), created: made.occurrences.length };
+  },
+});
+
+register({
+  name: "recurrence.read",
+  title: "How a task repeats",
+  summary: "A recurring task's pattern in words, and where each of its occurrences stands",
+  description:
+    "Describes a recurring task: its pattern in words and as fields, and each occurrence with its date and whether it has not started, started or finished. Pass the task's row or one of its occurrences; the selected row is used when none is given.",
+  kind: "read",
+  params: z.object({ row: z.string().optional().describe("The recurring task or one of its occurrences, by row id") }),
+  handler: ({ row }) => {
+    const target = recurringTarget(row);
+    if ("error" in target) return target;
+    return recurrenceView(target.summaryId);
+  },
+});
+
+register({
+  name: "recurrence.edit",
+  title: "Change how a task repeats",
+  summary: "Change a recurring task's pattern; occurrences already started or finished are kept",
+  description:
+    "Changes how a recurring task repeats. Give only what changes — the rest of the pattern stays. Occurrences that have started or finished are kept exactly as they are and count toward an end-after total; the not-started ones are moved to the new pattern's dates after the last started one, keeping their links, comments and notes; any left over are removed and extra dates get new occurrences. One undo step reverses it.",
+  kind: "mutate",
+  params: z.object({
+    row: z.string().optional().describe("The recurring task or one of its occurrences, by row id. Default: the selected row."),
+    ...recurrencePatternParams,
+    every: recurrencePatternParams.every.optional(),
+    start: recurrencePatternParams.start.optional(),
+  }),
+  handler: ({ row, ...params }) => {
+    const target = recurringTarget(row);
+    if ("error" in target) return target;
+    const s = store();
+    const checked = patternFrom(params, s.sheet.recurrences[target.summaryId]!);
+    if ("error" in checked) return checked;
+    const edit = s.editRecurrence(target.summaryId, checked.pattern);
+    if ("error" in edit) return edit;
+    return {
+      ...recurrenceView(target.summaryId),
+      kept: edit.kept,
+      moved: edit.redated,
+      added: edit.added,
+      removed: edit.removed,
+    };
+  },
+});
+
+register({
+  name: "recurrence.stop",
+  title: "Stop a task repeating",
+  summary: "Keep a recurring task's occurrences as ordinary tasks and forget its pattern",
+  description:
+    "Stops a task repeating: its pattern is forgotten and every occurrence stays where it is as an ordinary task under the same summary row. Nothing moves. To remove occurrences, delete those rows.",
+  kind: "mutate",
+  params: z.object({ row: z.string().optional().describe("The recurring task or one of its occurrences, by row id. Default: the selected row.") }),
+  handler: ({ row }) => {
+    const target = recurringTarget(row);
+    if ("error" in target) return target;
+    const s = store();
+    const view = recurrenceView(target.summaryId);
+    s.stopRecurrence(target.summaryId);
+    return { rowId: target.summaryId, name: view.name, kept: view.occurrences.length };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // §11 — automation
 //
@@ -413,8 +876,12 @@ function automationView(rule: AutomationRule) {
 
 /** Everything that stops a rule being saved — its own problems, then a loop through it (§11.5). */
 function automationRefusal(rule: AutomationRule, others: AutomationRule[]): string | null {
-  const { sheet } = store();
-  const problems = ruleProblems(rule, sheet, { resourceIds: new Set(useResourcePoolStore.getState().pool.map((r) => r.id)) });
+  const { sheet, sheets } = store();
+  const problems = ruleProblems(rule, sheet, {
+    resourceIds: new Set(useResourcePoolStore.getState().pool.map((r) => r.id)),
+    sheetIds: new Set(sheets.map((s) => s.id)),
+    currentSheetId: sheet.id,
+  });
   if (problems.length) return `That rule cannot be saved: ${problems.join("; ")}.`;
   const loop = findLoop([...others, rule], rule.id, sheet.columns);
   if (loop) return `That rule would trigger itself, so it was not saved: ${loopSentence(loop, sheet.columns)}. Narrow a trigger to named columns or values, or change what the rule sets.`;
@@ -430,7 +897,7 @@ register({
     TRIGGER_KINDS.join(", ") +
     ". Actions: " +
     ACTION_KINDS.join(", ") +
-    ". Conditions are groups of filter conditions ({columnId, op, value}) combined AND/OR, read through the same value reader as conditional formatting, so derived values (Start, Finish, Total float, Critical, variance) are conditions like any column. Messages, comments and baseline names interpolate {Column name}, {row}, {rule} and {today}. Also returns what is NOT available (email, update and approval requests, cross-sheet rows, form triggers) with the reason, and the row count above which a run pauses to ask.",
+    ". Conditions are groups of filter conditions ({columnId, op, value}) combined AND/OR, read through the same value reader as conditional formatting, so derived values (Start, Finish, Total float, Critical, variance) are conditions like any column. Messages, comments and baseline names interpolate {Column name}, {row}, {rule} and {today}. Also returns what is not available in local builds (email and external form triggers) with the reason, and the row count above which a run pauses to ask.",
   kind: "read",
   params: NO_ARGS,
   handler: () => ({
@@ -459,7 +926,7 @@ register({
   title: "Save an automation rule…",
   summary: "Create or replace an automation rule: a trigger, conditions and actions",
   description:
-    "Create or replace a rule. `trigger` is one of: {kind:'rowAdded'}; {kind:'rowChanged', columnIds?}; {kind:'valueChanged', columnId, from?, to?}; {kind:'dateReached', columnId, offsetDays?, time?}; {kind:'recurring', every:'day'|'week'|'month', weekday?, dayOfMonth?, time?, workingDaysOnly?}; {kind:'qualityCheck', check?, onlyWhenFailing?}; {kind:'datesMoved', days, measure?}. `conditions` is {combinator, groups:[{combinator, conditions:[{columnId, op, value}]}]}. `actions`, in order: alert {to:{owner, me, people}, message}; setCell {columnId, value — text, or '=formula' for its result}; assignOwner {owner}; assignResource {resourceId, units}; lockRow {locked}; comment {body}; baseline {name}; snapshot {source, sourceId}; producePack {packId}. ⚠ Refused at SAVE — with the loop shown — when the rule would trigger itself, directly or through other rules, and when it names columns, reports or resources this sheet does not have. New rules go last; one undo step.",
+    "Create or replace a rule. `trigger` is one of: {kind:'rowAdded'}; {kind:'rowChanged', columnIds?}; {kind:'valueChanged', columnId, from?, to?}; {kind:'dateReached', columnId, offsetDays?, time?}; {kind:'recurring', every:'day'|'week'|'month', weekday?, dayOfMonth?, time?, workingDaysOnly?}; {kind:'qualityCheck', check?, onlyWhenFailing?}; {kind:'datesMoved', days, measure?}. `conditions` is {combinator, groups:[{combinator, conditions:[{columnId, op, value}]}]}. `actions`, in order: alert {to:{owner, me, people}, message}; setCell {columnId, value — text, or '=formula' for its result}; assignOwner {owner}; assignResource {resourceId, units}; lockRow {locked}; comment {body}; baseline {name}; snapshot {source, sourceId}; producePack {packId}; moveRow {targetSheetId}; copyRow {targetSheetId}; createLinkedRow {targetSheetId, linkType?, lagDays?}; requestUpdate {to:{owner, me, people}, columnIds, message}; requestApproval {approvers, mode?, outcomeColumnId?, approvedValue?, rejectedValue?, lockOnApprove?, message}. Refused at save — with the loop shown — when the rule would trigger itself, directly or through other rules, or names columns, target sheets, reports or resources that do not exist. New rules go last; one undo step.",
   kind: "mutate",
   params: z.object({
     id: z.string().optional().describe("Omit to create. Pass an existing rule's id to replace it in place."),
@@ -631,6 +1098,57 @@ register({
     await checkDue();
     const ran = (store().sheet.automationRuns ?? []).slice(before);
     return { runs: ran.map((r) => ({ rule: r.ruleName, outcome: r.outcome, cause: r.cause })) };
+  },
+});
+
+register({
+  name: "automation.listRequests",
+  title: "List update and approval requests",
+  summary: "List in-app update and approval requests created by automation rules",
+  description: "Lists pending and completed update and approval requests on this sheet, newest first, optionally filtered by status.",
+  kind: "read",
+  params: z.object({ status: z.enum(WORKFLOW_REQUEST_STATUSES).optional().describe("Optional status filter") }),
+  handler: ({ status }) => {
+    const all = store().sheet.workflowRequests ?? [];
+    const filtered = status ? all.filter((r) => r.status === status) : all;
+    return {
+      total: all.length,
+      pendingCount: all.filter((r) => r.status === "pending").length,
+      requests: [...filtered].reverse(),
+    };
+  },
+});
+
+register({
+  name: "automation.respondUpdate",
+  title: "Submit an update request response",
+  summary: "Apply requested cell values for a pending automation update request",
+  description: "Submits values for the editable columns named in an in-app update request, validating each through the column type, applying them in one undo step, and marking the request completed.",
+  kind: "mutate",
+  params: z.object({
+    requestId: z.string().min(1).describe("Update request id"),
+    values: z.record(z.string(), z.string()).describe("Map of requested columnId to submitted text value"),
+    comment: z.string().optional().describe("Optional response comment"),
+  }),
+  handler: ({ requestId, values, comment }) => {
+    return store().respondUpdateRequest(requestId, values, { comment, at: automationNow() });
+  },
+});
+
+register({
+  name: "automation.respondApproval",
+  title: "Approve or reject a workflow request",
+  summary: "Record an approver's decision on a pending approval request",
+  description: "Records an approval or rejection for a pending workflow approval request. When decided, writes the configured outcome value and optionally locks the row.",
+  kind: "mutate",
+  params: z.object({
+    requestId: z.string().min(1).describe("Approval request id"),
+    approver: z.string().min(1).describe("Name of the person recording the decision"),
+    decision: z.enum(APPROVAL_DECISIONS).describe("approved or rejected"),
+    comment: z.string().optional().describe("Optional decision note"),
+  }),
+  handler: ({ requestId, approver, decision, comment }) => {
+    return store().respondApprovalRequest(requestId, approver, decision, { comment, at: automationNow() });
   },
 });
 

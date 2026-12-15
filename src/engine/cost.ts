@@ -495,7 +495,11 @@ export function scheduledCostTotal(
   return { total: priced > 0 ? total : null, priced, indeterminate };
 }
 
-const CACHE = new WeakMap<ScheduleResult, Map<string, Map<string, RowCost>>>();
+const CACHE = new WeakMap<ScheduleResult, Map<string, { pool: Resource[]; map: Map<string, RowCost> }>>();
+
+function samePool(a: Resource[], b: Resource[]): boolean {
+  return a === b || (a.length === b.length && a.every((r, i) => r === b[i]));
+}
 
 function readerCacheKey(readers: CostReaders): string {
   if (!readers.currency && !readers.fixedCostCurrency && !readers.unitRateCurrency) return "";
@@ -511,13 +515,13 @@ export function costMapFor(
   const key = readerCacheKey(readers);
   let byKey = CACHE.get(result);
   const hit = byKey?.get(key);
-  if (hit) return hit;
+  if (hit && samePool(hit.pool, pool)) return hit.map;
   const map = new Map(rowCosts(result, assignments, pool, readers).map((c) => [c.rowId, c]));
   if (!byKey) {
     byKey = new Map();
     CACHE.set(result, byKey);
   }
-  byKey.set(key, map);
+  byKey.set(key, { pool, map });
   return map;
 }
 

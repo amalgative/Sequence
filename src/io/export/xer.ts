@@ -49,6 +49,8 @@ import type { ScheduleSystemColumn } from "../../model/column";
 import type { ColumnId } from "../../model/ids";
 import type { ScheduleResult } from "../../engine/schedule/types";
 import type { ReportBuilder } from "../fidelity";
+import type { Resource } from "../../model/resource";
+import { xerPeople } from "./xerResources";
 import { headlinePercentOf, percentOf } from "../../model/headlinePercent";
 import { isMilestone } from "../../model/duration";
 
@@ -103,6 +105,8 @@ export interface ScheduleXerInput {
   compareBaselineId?: string | null;
   /** §17.3's report, filled HERE so it cannot drift from what the code does. */
   report?: ReportBuilder;
+  /** The workspace's pool — only to NAME the resources the sheet assigns. */
+  pool?: readonly Resource[];
 }
 
 export function toScheduleXer(input: ScheduleXerInput): string {
@@ -196,9 +200,21 @@ export function toScheduleXer(input: ScheduleXerInput): string {
    * declares an eight-hour day and nothing else. A reader applies its own
    * working pattern, which is exactly the approximation being reported.
    */
+  /**
+   * §4.1's resource calendars (0.6.5) — `xerResources.ts`. ⚠ `null` when the sheet assigns nobody,
+   * and then the CALENDAR table is written exactly as before. When people travel, the table gains
+   * `clndr_type` and `clndr_data` so each person's own calendar can be a `CA_Rsrc` row.
+   */
+  const people = xerPeople(sheet, taskOf, PROJ_ID, CLNDR_ID, input.pool ?? []);
   out.push(record("%T", ["CALENDAR"]));
-  out.push(record("%F", ["clndr_id", "clndr_name", "day_hr_cnt", "week_hr_cnt", "default_flag"]));
-  out.push(record("%R", [CLNDR_ID, "Sequence default", hoursPerDay, hoursPerDay * 5, "Y"]));
+  if (people) {
+    out.push(record("%F", ["clndr_id", "clndr_name", "day_hr_cnt", "week_hr_cnt", "default_flag", "clndr_type", "clndr_data"]));
+    out.push(record("%R", [CLNDR_ID, "Sequence default", hoursPerDay, hoursPerDay * 5, "Y", "CA_Base", ""]));
+    for (const r of people.calendarRows) out.push(record("%R", r));
+  } else {
+    out.push(record("%F", ["clndr_id", "clndr_name", "day_hr_cnt", "week_hr_cnt", "default_flag"]));
+    out.push(record("%R", [CLNDR_ID, "Sequence default", hoursPerDay, hoursPerDay * 5, "Y"]));
+  }
 
   out.push(record("%T", ["PROJWBS"]));
   out.push(record("%F", ["wbs_id", "proj_id", "wbs_short_name", "wbs_name", "parent_wbs_id", "proj_node_flag", "seq_num"]));
@@ -393,6 +409,15 @@ export function toScheduleXer(input: ScheduleXerInput): string {
     }
   }
 
+  if (people) {
+    out.push(record("%T", ["RSRC"]));
+    out.push(record("%F", ["rsrc_id", "rsrc_name", "rsrc_short_name", "rsrc_type", "clndr_id"]));
+    for (const r of people.resourceRows) out.push(record("%R", r));
+    out.push(record("%T", ["TASKRSRC"]));
+    out.push(record("%F", ["taskrsrc_id", "task_id", "proj_id", "rsrc_id", "target_qty_per_hr", "remain_qty_per_hr"]));
+    for (const r of people.assignmentRows) out.push(record("%R", r));
+  }
+
   out.push("%E");
 
   if (report) {
@@ -419,13 +444,32 @@ export function toScheduleXer(input: ScheduleXerInput): string {
      * the WORK and the start and finish are the engine's (they include the pause), so the file is
      * honest about the dates; but a reader that reschedules lays the work straight through and pulls
      * the finish in. Counted from the schedule, so only a pause that actually moved a date is named.
+     * ⚠ Re-checked 2026-10-18, when Schedule XML began writing the pause: XER has no field for one.
+     * Its suspend and resume dates are ONE dated interruption of work already under way, so they
+     * cannot hold a pause in work not started, nor more than one — and a dated pause would be left
+     * behind the moment the task moved, which is the thing the Splits cell is built to avoid.
      */
     const split = result ? sheet.rows.filter((r) => (result.tasks.get(String(r.id))?.segments?.length ?? 0) > 1).length : 0;
     if (split) {
       report.approximated(
         "split task",
-        "A task paused part-way is written with its work as the duration and its start and finish as scheduled, so the dates include the pause. The pause itself is not written: a reader that reschedules runs the work straight through and brings the finish in.",
+        "A task paused part-way is written with its work as the duration and its start and finish as scheduled, so the dates include the pause. The pause itself is not written — XER has nowhere to put a pause in work — so a reader that reschedules runs the work straight through and brings the finish in. Export Schedule XML to keep the pauses.",
         split,
+      );
+    }
+
+    /**
+     * Recurring tasks (0.6.5) — FLATTENED: XER has no repeating activity, so the task is written as a
+     * WBS node like any summary and each occurrence as its own activity. Said, because the pattern is
+     * gone from the file and — with constraints not written either — so is what held each occurrence
+     * on its date for a reader that reschedules.
+     */
+    const recurring = Object.keys(sheet.recurrences ?? {}).filter((id) => sheet.rows.some((r) => String(r.parentId) === id)).length;
+    if (recurring) {
+      report.approximated(
+        "recurring task",
+        "XER has no repeating activity, so each recurring task is written as a WBS node with every occurrence as its own activity on its scheduled dates. The repeat pattern is not carried, and neither is the start-no-earlier-than date holding each occurrence in place, so a reader that reschedules will pull the occurrences forward. Export Schedule XML to keep them on their dates.",
+        recurring,
       );
     }
 
@@ -445,10 +489,24 @@ export function toScheduleXer(input: ScheduleXerInput): string {
       "constraint",
       "XER's constraint codes are not verified against a real export, and a wrong code reschedules the programme rather than failing. Export Schedule XML alongside if constraints matter.",
     );
-    report.dropped(
-      "cost and resources",
-      "RSRC and TASKRSRC are not written. Export CSV or XLSX alongside if you need them.",
-    );
+    if (people) {
+      report.carried("resource", people.counts.resources);
+      if (people.counts.assignments) report.carried("resource assignment", people.counts.assignments);
+      if (people.counts.personCalendars) report.carried("resource calendar", people.counts.personCalendars);
+      if (people.counts.onSummaries) {
+        report.dropped(
+          "resource assignment",
+          "An assignment on a summary row has nowhere to go — XER assigns resources to activities, and a summary is a WBS node.",
+          people.counts.onSummaries,
+        );
+      }
+      report.dropped("cost", "Resource rates and costs are not written. Export CSV or XLSX alongside if you need them.");
+    } else {
+      report.dropped(
+        "cost and resources",
+        "RSRC and TASKRSRC are not written. Export CSV or XLSX alongside if you need them.",
+      );
+    }
     if (input.compareBaselineId) {
       report.approximated("baseline comparison", "Variance is not written; XER carries baselines as separate projects.");
     }

@@ -153,7 +153,11 @@ test("⚠ there is no cell DELETE — clearing a cell is an edit", () => {
   // A tombstone is for a row that is gone. Conflating "someone cleared a cell"
   // with "someone deleted the row" makes §13.4's history unauditable.
   const kinds = SheetOpSchema.options.map((o) => o.shape.kind.value);
-  assert.deepEqual(kinds.sort(), ["cell", "row", "rowDelete"]);
+  // ⚠ `resourceCalendar` (wire 1.1.0) is a person's whole calendar, written or cleared — not a cell.
+  // ⚠ `recurrence` (wire 1.2.0) is a recurring task's whole pattern, written or cleared — not a cell.
+  // ⚠ `column` (wire 1.3.0) is a column's whole shared definition, or its deletion — not a cell either.
+  // ⚠ `scenario` (wire 1.4.0) is one part of a shared scenario, written or cleared — not a cell.
+  assert.deepEqual(kinds.sort(), ["cell", "column", "recurrence", "resourceCalendar", "row", "rowDelete", "scenario"]);
   assert.deepEqual(validateCellOp(cell(nameCol.id, null) as never, sheet.columns), { ok: true });
 });
 

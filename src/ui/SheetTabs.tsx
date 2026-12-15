@@ -119,7 +119,9 @@ export function SheetTabs() {
             >
               {s.name}
               {!s.scheduleEnabled && (
-                <span style={{ marginLeft: 4, fontSize: 9, color: "var(--text-dim)" }}>(unscheduled)</span>
+                <span style={{ marginLeft: 4, fontSize: 9, color: "var(--text-dim)" }}>
+                  {s.sov ? (s.sov.direction === "incoming" ? "(SOV · in)" : "(SOV · out)") : "(unscheduled)"}
+                </span>
               )}
             </button>
             {sheets.length > 1 && (

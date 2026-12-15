@@ -22,7 +22,7 @@ export type Described =
 export type FileToSave = {
   filename: string;
   mime: string;
-  artifact: "pdf" | "pptx" | "svg" | "png" | "json" | "csv" | "zip" | "amsq";
+  artifact: "pdf" | "pptx" | "svg" | "png" | "json" | "csv" | "xlsx" | "zip" | "amsq" | "amtask";
   text?: string;
   base64?: string;
 };
@@ -66,6 +66,52 @@ export const KIND_WORD: Record<string, string> = {
  * fell through as `startNoEarlierThan` (`constraintWords.test.ts`). One table now, in the model.
  */
 export const CONSTRAINT: Readonly<Record<string, string>> = CONSTRAINT_LABELS;
+
+/** "A. Mason's" — or "Their" for someone this workspace cannot name. */
+export function calendarWho(r: Record<string, unknown>): string {
+  const name = str(r.name);
+  return name ? `${name}'s` : "Their";
+}
+
+/** Where the programme now finishes, when a calendar change moved it. */
+export function finishNote(r: Record<string, unknown>): string {
+  const f = rec(r.projectFinish);
+  const before = f ? str(f.before) : undefined;
+  const after = f ? str(f.after) : undefined;
+  if (!before || !after) return "";
+  return before === after ? " The project finish did not move." : ` The project now finishes ${after} (was ${before}).`;
+}
+
+/** "5 working days later (to 2026-01-23)" / "unchanged at 2026-01-16" — a levelling finish, in words. */
+export function finishClause(f: Record<string, unknown> | null): string {
+  if (!f) return "";
+  const d = num(f.deltaWorkingDays) ?? num(f.deltaDays) ?? 0;
+  if (d === 0) return `The project finish stays at ${str(f.before) ?? "its date"}.`;
+  return `The project finish moves ${plural(Math.abs(d), "working day")} ${d > 0 ? "later" : "earlier"} (to ${str(f.after) ?? "—"}).`;
+}
+
+/**
+ * `schedule.levelPropose` and `schedule.levelApply` — what was proposed or applied, the finish, and
+ * what is left. ⚠ A proposal says nothing has changed and where to accept it; an applied one says
+ * Undo puts it back, because one step is what it is.
+ */
+export const levellingSentence: Rule = (r) => {
+  if (str(r.blocked)) return { kind: "message", text: str(r.blocked)! };
+  const moves = Array.isArray(r.moves) ? r.moves.length : 0;
+  const left = Array.isArray(r.unresolved) ? r.unresolved.length : 0;
+  const leftText = left ? ` ${plural(left, "over-allocated day")} ${left === 1 ? "is" : "are"} left, each with its reason.` : "";
+  const finish = finishClause(rec(r.projectFinish));
+  if (r.applied === true) {
+    return { kind: "message", text: `Levelling applied — ${plural(moves, "task")} moved. ${finish}${leftText} Undo puts them all back in one step.` };
+  }
+  if (moves === 0) {
+    return { kind: "message", text: left ? `Levelling has no move to suggest.${leftText}` : "Nobody is booked beyond their capacity — there is nothing to level." };
+  }
+  return {
+    kind: "message",
+    text: `Levelling would move ${plural(moves, "task")}. ${finish}${leftText} Nothing has changed — review and apply the moves in Schedule ▸ Level resources….`,
+  };
+};
 
 /**
  * §7.4's duration triangle: an assignment change can re-plan the row. When it did,

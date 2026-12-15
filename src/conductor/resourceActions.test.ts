@@ -190,8 +190,12 @@ test("⚠ the actions are UNGUARDED — assigning is authoring, not bulk movemen
    * §3.1's proposal guard has nothing to propose.
    * ⚠ 2026-10-03: `resource.load` made it 7, and the same review says UNGUARDED: it is a
    * READ — load over time against capacity — and changes nothing at all.
+   * ⚠ 2026-10-18: a person's own calendar made it 11 — `resource.calendar` (a read),
+   * `resource.setCalendar`, `resource.addLeave` and `resource.removeLeave`. UNGUARDED on
+   * `schedule.setCalendar`'s precedent: a calendar is authored, and it moves the rows that person
+   * drives because that is what the calendar MEANS — the answer states the finish before and after.
    */
-  assert.equal(listed.length, 7);
+  assert.equal(listed.length, 11);
   for (const a of listed) assert.equal(a.guard, "none", `${a.name} grew a guard`);
 });
 

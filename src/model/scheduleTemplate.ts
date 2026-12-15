@@ -121,7 +121,7 @@ export function localToday(now: Date = new Date()): DateStr {
 }
 
 /** Move one stored date (or date-and-time) by whole days. Anything that is not a date is returned untouched. */
-function shiftDate(value: unknown, days: number): unknown {
+export function shiftDate(value: unknown, days: number): unknown {
   if (typeof value !== "string") return value;
   const m = ISO_DATE.exec(value);
   if (!m || !isDateStr(m[1])) return value;

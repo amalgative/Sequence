@@ -14,8 +14,9 @@
 
 import type { Sheet } from "../../model/sheet";
 import type { ReportBuilder } from "../fidelity";
-import type { ScheduleResult } from "../../engine/schedule/types";
+import type { ScheduleResult, TaskResult } from "../../engine/schedule/types";
 import { addMinutes, fromDayIndex, type Instant } from "../../model/dates";
+import { recurringTaskReader } from "../../model/recurrence";
 
 export interface ScheduleIcsInput {
   sheet: Sheet;
@@ -123,6 +124,13 @@ export function toIcs(input: ScheduleIcsInput): string {
     `X-WR-CALNAME:${icsText(sheet.name || "Schedule")}`,
   ];
 
+  /**
+   * Recurring tasks (0.6.5) whose occurrences went into the file as events — counted as they are
+   * written, so a series the milestones-only default left out is not reported.
+   */
+  const recurringWritten = new Set<string>();
+  // ⚠ Indexed once — `recurringTaskOf` per row scanned every row for each (0.6.5 performance pass).
+  const recurringTaskOf = recurringTaskReader(sheet);
   for (const row of sheet.rows) {
     const task = result?.tasks.get(String(row.id));
     if (!task || !task.start) continue;
@@ -140,50 +148,87 @@ export function toIcs(input: ScheduleIcsInput): string {
 
     report?.carried(milestone ? "Milestones" : "Dated rows");
     const title = nameOf(row) || "(untitled)";
-    lines.push(
-      "BEGIN:VEVENT",
-      // ⚠ Stable across re-exports, so a calendar UPDATES its event rather than
-      // adding a second one. Row ids are stable; positions are not.
-      `UID:${row.id}@manage.amalgative.com`,
-      `DTSTAMP:${stamp(now)}`,
-      `SUMMARY:${icsText(title)}`,
-      /**
-       * ⚠⚠ **DTEND IS EXCLUSIVE EITHER WAY (RFC 5545 3.8.2.2) — but the "+1"
-       * MEANS SOMETHING DIFFERENT ON EACH.** All-day: a task finishing the 9th
-       * ends `20260110`, and using the finish date directly is the classic ICS
-       * bug — every event renders a day short and a one-day milestone renders as
-       * nothing at all. Timed: the end is the moment work STOPS, so it is
-       * `finishAt` plus ONE MINUTE, because `finishAt` is the last minute worked.
-       *
-       * ⚠ A minute, not a day. Adding a day here would give every four-hour task
-       * a twenty-eight hour event — the same off-by-one, one unit up.
-       *
-       * ⚠⚠ A MILESTONE needs no special case at hour precision. Its `startAt`
-       * and `finishAt` are the same moment, so the rule above yields a
-       * one-minute event — which is why the all-day branch has to name the
-       * milestone and this one does not. A zero-length event renders as nothing
-       * in most clients, which is the same reason the all-day branch adds a day.
-       */
-      ...(task.startAt && task.finishAt
-        ? [
-            `DTSTART:${dateTime(task.startAt)}`,
-            `DTEND:${dateTime(addMinutes(task.finishAt, 1))}`,
-          ]
-        : [
-            `DTSTART;VALUE=DATE:${dateOnly(task.start)}`,
-            `DTEND;VALUE=DATE:${dateOnly(fromDayIndex((milestone ? task.startDay : task.finishDay) + 1))}`,
-          ]),
-      // Float and criticality are why a date moves; a bare date in a calendar
-      // invites "why is this the date?" with nowhere to look.
-      `DESCRIPTION:${icsText(
-        // ⚠ No float clause on a FINISHED row — it has none (`null`; decided 2026-10-02:
-        // blank, as the established schedulers show it), and "total float nulld" or "0d" would both be wrong.
-        `${milestone ? "Milestone" : "Task"}${task.totalFloat === null ? "" : ` · total float ${task.totalFloat}d`}${task.critical ? " · critical" : ""}`,
-      )}`,
-      "END:VEVENT",
+    /**
+     * §4.2's split task — ONE EVENT PER PIECE OF WORK, decided 2026-10-18. A calendar answers
+     * "when is this happening", and a single event across a pause says the work is happening
+     * while it is stopped: the crew is booked on days nobody is on site. So each piece is its own
+     * event, titled "(part 1 of 2)", and the pause is the gap between them, as on the bar.
+     * ⚠ The FIRST piece keeps the row's own UID, so an event already in somebody's calendar from
+     * before the split is updated into the first piece rather than left beside it; the later
+     * pieces add `-2`, `-3`, … — stable while the pause stays where it is.
+     */
+    const series = recurringTaskOf(String(row.id));
+    if (series !== null && series !== String(row.id)) recurringWritten.add(series);
+    const pieces: Piece[] = !milestone && (task.segments?.length ?? 0) > 1 ? task.segments! : [task];
+    if (pieces.length > 1) report?.carried("Split tasks, an event for each piece of work");
+    pieces.forEach((piece, k) => {
+      const part = pieces.length > 1 ? `part ${k + 1} of ${pieces.length}` : "";
+      lines.push(...eventLines(String(row.id), k, part ? `${title} (${part})` : title, piece, milestone, part, task, now));
+    });
+  }
+
+  /**
+   * ⚠ Each occurrence is its OWN event, not one repeating event (no RRULE): an occurrence can be
+   * moved, slipped or progressed on its own, and a rule would put it back on the pattern's date. So
+   * the calendar has every date right and nothing that says they belong together — in the Schedule
+   * XML and XER lines' words.
+   */
+  if (recurringWritten.size > 0) {
+    report?.approximated(
+      "recurring task",
+      "Each occurrence of a recurring task is written as its own event on its scheduled date, not as one repeating event, so an occurrence moved off the pattern keeps its own date. The calendar shows every occurrence but not the pattern, and does not know they belong together.",
+      recurringWritten.size,
     );
   }
 
   lines.push("END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";
+}
+
+/** What an event is drawn from — the whole task, or one piece of a split one. */
+type Piece = Pick<TaskResult, "start" | "startDay" | "finishDay" | "startAt" | "finishAt">;
+
+function eventLines(rowId: string, k: number, title: string, task: Piece, milestone: boolean, part: string, facts: TaskResult, now: number): string[] {
+  return [
+    "BEGIN:VEVENT",
+    // ⚠ Stable across re-exports, so a calendar UPDATES its event rather than
+    // adding a second one. Row ids are stable; positions are not.
+    `UID:${rowId}${k > 0 ? `-${k + 1}` : ""}@manage.amalgative.com`,
+    `DTSTAMP:${stamp(now)}`,
+    `SUMMARY:${icsText(title)}`,
+    /**
+     * ⚠⚠ **DTEND IS EXCLUSIVE EITHER WAY (RFC 5545 3.8.2.2) — but the "+1"
+     * MEANS SOMETHING DIFFERENT ON EACH.** All-day: a task finishing the 9th
+     * ends `20260110`, and using the finish date directly is the classic ICS
+     * bug — every event renders a day short and a one-day milestone renders as
+     * nothing at all. Timed: the end is the moment work STOPS, so it is
+     * `finishAt` plus ONE MINUTE, because `finishAt` is the last minute worked.
+     *
+     * ⚠ A minute, not a day. Adding a day here would give every four-hour task
+     * a twenty-eight hour event — the same off-by-one, one unit up.
+     *
+     * ⚠⚠ A MILESTONE needs no special case at hour precision. Its `startAt`
+     * and `finishAt` are the same moment, so the rule above yields a
+     * one-minute event — which is why the all-day branch has to name the
+     * milestone and this one does not. A zero-length event renders as nothing
+     * in most clients, which is the same reason the all-day branch adds a day.
+     */
+    ...(task.startAt && task.finishAt
+      ? [
+          `DTSTART:${dateTime(task.startAt)}`,
+          `DTEND:${dateTime(addMinutes(task.finishAt, 1))}`,
+        ]
+      : [
+          `DTSTART;VALUE=DATE:${dateOnly(task.start)}`,
+          `DTEND;VALUE=DATE:${dateOnly(fromDayIndex((milestone ? task.startDay : task.finishDay) + 1))}`,
+        ]),
+    // Float and criticality are why a date moves; a bare date in a calendar
+    // invites "why is this the date?" with nowhere to look.
+    `DESCRIPTION:${icsText(
+      // ⚠ No float clause on a FINISHED row — it has none (`null`; decided 2026-10-02:
+      // blank, as the established schedulers show it), and "total float nulld" or "0d" would both be wrong.
+      `${milestone ? "Milestone" : "Task"}${part ? ` · ${part}` : ""}${facts.totalFloat === null ? "" : ` · total float ${facts.totalFloat}d`}${facts.critical ? " · critical" : ""}`,
+    )}`,
+    "END:VEVENT",
+  ];
 }

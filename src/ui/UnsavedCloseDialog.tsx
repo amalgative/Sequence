@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSheetStore } from "../store/sheetStore";
 import { isTopModalNow, useModalFocus } from "../common/modalFocus";
+import { useCollabStore } from "../state/collabStore";
+import { closeShouldMentionUnsent } from "../state/offlineChanges";
+import { rescueFocusSoon } from "./focusRescue";
 
 /**
  * Closing a window with unsaved changes — **Save**, **Don't save**, **Cancel**.
@@ -25,10 +28,57 @@ import { isTopModalNow, useModalFocus } from "../common/modalFocus";
  * ⚠ A schedule with no path routes through Save-As inside `save()`, so **Save** reaches the file
  * dialog by itself. There is no second path here that could disagree with the File menu's.
  */
+/**
+ * §15.4 — the schedule is saved, but changes have not reached the room yet.
+ *
+ * ⚠ Two answers, not three, and neither is destructive: there is nothing to save and nothing is lost
+ * by closing (the outbox is on disk). So Close is the affirming button and focus starts on it; Cancel
+ * and Escape keep the window open, for somebody who would rather wait for the connection.
+ */
+function UnsentOnlyDialog({ line, onClose, onStay }: { line: string; onClose: () => void; onStay: () => void }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const lineId = useId();
+  useModalFocus(frameRef, { initial: closeRef });
+  useEffect(() => closeRef.current?.focus(), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTopModalNow(frameRef.current)) return;
+      if (e.key === "Escape") onStay();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onStay]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
+      {/* ⚠ DESCRIBED by its sentence (0.6.6 accessibility walk): focus lands on the button, so a
+          screen reader read the title and "Close — send next time" and never how many were waiting. */}
+      <div ref={frameRef} className="modal" role="dialog" aria-modal="true" aria-label="Changes not yet sent" aria-describedby={lineId} data-unsent-close>
+        <div className="modal-head">
+          <strong>Changes not yet sent</strong>
+        </div>
+        <div className="modal-body">
+          <p id={lineId} style={{ margin: 0 }} data-unsent-changes>{line}</p>
+        </div>
+        <div className="modal-foot" style={{ whiteSpace: "nowrap" }}>
+          <span className="spacer" style={{ flex: 1 }} />
+          <button className="tool" onClick={onStay}>
+            Cancel
+          </button>
+          <button ref={closeRef} className="btn" onClick={() => onClose()}>
+            Close — send next time
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function UnsavedCloseDialog({ onDiscard, onStay }: { onDiscard: () => void; onStay: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
+  const bodyId = useId();
 
   /*
    * ⚠ CAPTURE phase, the same hazard the update panel records: a bubble-phase listener never saw a
@@ -72,6 +122,9 @@ export function UnsavedCloseDialog({ onDiscard, onStay }: { onDiscard: () => voi
       setError(ioError);
     } finally {
       setBusy(false);
+      // ⚠ Save disabled itself while it worked, and a disabled button drops focus to <body>: back on
+      // Save, still open, so Enter tries again (0.6.6 accessibility walk). Not when it closed.
+      rescueFocusSoon(() => [saveRef.current]);
     }
   };
 
@@ -89,14 +142,30 @@ export function UnsavedCloseDialog({ onDiscard, onStay }: { onDiscard: () => voi
    * ▶ So it names the situation and the one action that keeps it: Cancel, then Enter.
    */
   const pendingEdit = useSheetStore((s) => s.pendingEdit);
+  /*
+   * §15.4 — changes the room has not received yet. ⚠ They are NOT lost by closing: the outbox is on
+   * disk and goes the next time this person connects to the room. So this is a sentence, never a
+   * reason to make Close look dangerous — but closing while offline must say it, with the number.
+   */
+  const unsent = useCollabStore((s) => (closeShouldMentionUnsent(s) ? s.pendingCount : 0));
+  const unsentLine =
+    unsent > 0
+      ? `${unsent} ${unsent === 1 ? "change has" : "changes have"} not reached the room yet. ${unsent === 1 ? "It is" : "They are"} kept on this computer and will be sent the next time you connect to this schedule's room — closing does not lose ${unsent === 1 ? "it" : "them"}.`
+      : null;
+
+  if (unsentLine && !useSheetStore.getState().dirty && !pendingEdit) {
+    return <UnsentOnlyDialog line={unsentLine} onClose={onDiscard} onStay={onStay} />;
+  }
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onStay()}>
-      <div ref={frameRef} className="modal" role="dialog" aria-modal="true" aria-label="Unsaved changes" data-unsaved-close>
+      {/* ⚠ DESCRIBED by its body — what is unsaved, the open cell, the changes waiting for the room —
+          since focus lands on Save and nothing else would read them (0.6.6 accessibility walk). */}
+      <div ref={frameRef} className="modal" role="dialog" aria-modal="true" aria-label="Unsaved changes" aria-describedby={bodyId} data-unsaved-close>
         <div className="modal-head">
           <strong>Unsaved changes</strong>
         </div>
-        <div className="modal-body">
+        <div className="modal-body" id={bodyId}>
           {/* ⚠ Name the FILE when there is one. "This schedule" is ambiguous the moment somebody has
               two windows open, and this is the message where being sure matters most. */}
           {/* ⚠ A sheet that is clean apart from an open editor must not be told it "has changes you
@@ -115,11 +184,11 @@ export function UnsavedCloseDialog({ onDiscard, onStay }: { onDiscard: () => voi
               Cancel, then Enter, to keep what you have typed.
             </p>
           )}
-          {error && (
-            <p style={{ margin: "8px 0 0", color: "var(--danger)" }}>
-              It could not be saved: {error}
-            </p>
-          )}
+          {unsentLine && <p style={{ margin: "8px 0 0" }} data-unsent-changes>{unsentLine}</p>}
+          {/* ⚠ An always-mounted alert: a refusal that arrives holding its words may go unread. */}
+          <p role="alert" data-unsaved-error style={{ margin: error ? "8px 0 0" : 0, color: "var(--danger)" }}>
+            {error ? `It could not be saved: ${error}` : ""}
+          </p>
         </div>
         {/* ⚠ nowrap: Draft saw "Install and restart" break inside its button, and these are longer. */}
         <div className="modal-foot" style={{ whiteSpace: "nowrap" }}>

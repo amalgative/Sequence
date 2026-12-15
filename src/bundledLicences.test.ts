@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyFileSync, existsSync, rmSync, chmodSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error — untyped tool module, imported so the REAL rules are tested
-import { LICENCE_DIR, isBundledObject, resolveSystemPath, collect, writeInto, indexText, sourceOffer, rpmAdapter, dpkgAdapter, archiveOrigins, releaseOrigins, appImagesToProcess } from "../tools/bundledLicences.mjs";
+import { LICENCE_DIR, isBundledObject, resolveSystemPath, elfIdentity, collect, writeInto, indexText, sourceOffer, rpmAdapter, dpkgAdapter, archiveOrigins, releaseOrigins, appImagesToProcess } from "../tools/bundledLicences.mjs";
 
 /**
  * ⛔ THE LINUX APPIMAGE CARRIES ~165 SYSTEM LIBRARIES — MOSTLY LGPL — AND NOW THEIR LICENCES AND A
@@ -63,6 +64,151 @@ test("⛔ the system copy: same path under / first, else the loader's name; a -d
   assert.equal(resolveSystemPath("usr/lib64/gtk-3.0/3.0.0/printbackends/libprintbackend-cups.so", io), "/usr/lib64/gtk-3.0/3.0.0/printbackends/libprintbackend-cups.so");
   assert.equal(resolveSystemPath("usr/lib/libgio-2.0.so", io), "/usr/lib64/libgio-2.0.so.0.8800.3", "followed to the file whose package owns the bytes");
   assert.equal(resolveSystemPath("usr/lib/libnowhere.so.1", io), null);
+});
+
+/* -- multilib: the system copy is the one with the bundled file's machine code -------------------- */
+/**
+ * ⛔ 2026-10-18. linuxdeploy flattens libraries into `usr/lib/`; on a Fedora-family host with the i686
+ * libraries installed, `/usr/lib/libglib-2.0.so.0` is the 32-bit copy and `/usr/lib64/…` the one the
+ * AppImage carries. The same-path-first rule named the i686 package and path in INDEX.tsv. The ELF
+ * header decides now — of the bundled file and of each candidate.
+ */
+
+/** The first 64 bytes of an ELF file: class (1 = 32-bit, 2 = 64-bit), byte order (1 = LE, 2 = BE), e_machine. */
+const elfHeader = (cls: number, order: number, machine: number) => {
+  const b = new Uint8Array(64);
+  b.set([0x7f, 0x45, 0x4c, 0x46, cls, order, 1]);
+  if (order === 1) b.set([machine & 0xff, machine >> 8], 18);
+  else b.set([machine >> 8, machine & 0xff], 18);
+  return b;
+};
+const X64 = "64-bit LE machine 62";
+const I686 = "32-bit LE machine 3";
+const A64 = "64-bit LE machine 183";
+
+test("⛔ elfIdentity: class, byte order and machine from the header — null for anything that is not ELF", () => {
+  assert.equal(elfIdentity(elfHeader(2, 1, 62)), X64);
+  assert.equal(elfIdentity(elfHeader(1, 1, 3)), I686);
+  assert.equal(elfIdentity(elfHeader(2, 1, 183)), A64);
+  assert.equal(elfIdentity(elfHeader(2, 2, 21)), "64-bit BE machine 21", "big-endian e_machine is read high byte first");
+  assert.equal(elfIdentity(elfHeader(2, 1, 0x1234)), "64-bit LE machine 4660", "both bytes of e_machine count");
+  assert.equal(elfIdentity(new TextEncoder().encode("#!/bin/sh\necho not an ELF file at all\n")), null);
+  assert.equal(elfIdentity(elfHeader(2, 1, 62).subarray(0, 19)), null, "too short to hold e_machine");
+  assert.equal(elfIdentity(elfHeader(3, 1, 62)), null, "an unknown class");
+});
+
+/** A fake host: path → ELF identity (every key exists), with the bundled files under /App. */
+const host = (files: Record<string, string>, byName: Record<string, string[]> = {}) => ({
+  exists: (p: string) => p in files,
+  byName: (b: string) => byName[b] ?? [],
+  realpath: (p: string) => p,
+  elf: (p: string) => files[p] ?? null,
+  appDir: "/App",
+});
+
+test("⛔ multilib Fedora: a 64-bit bundled library is /usr/lib64's copy, not the i686 one at the same path", () => {
+  const io = host({ "/App/usr/lib/libglib-2.0.so.0": X64, "/usr/lib/libglib-2.0.so.0": I686, "/usr/lib64/libglib-2.0.so.0": X64 }, { "libglib-2.0.so.0": ["/usr/lib/libglib-2.0.so.0", "/usr/lib64/libglib-2.0.so.0"] });
+  assert.equal(resolveSystemPath("usr/lib/libglib-2.0.so.0", io), "/usr/lib64/libglib-2.0.so.0");
+  // ...and a 32-bit bundled file (an i686 AppImage) is the /usr/lib copy — it is the header, not "prefer lib64".
+  const i686 = host({ "/App/usr/lib/libglib-2.0.so.0": I686, "/usr/lib/libglib-2.0.so.0": I686, "/usr/lib64/libglib-2.0.so.0": X64 });
+  assert.equal(resolveSystemPath("usr/lib/libglib-2.0.so.0", i686), "/usr/lib/libglib-2.0.so.0");
+});
+
+test("⛔ multiarch Debian: the bundled file's own arch directory, past an i386 copy the loader lists first", () => {
+  const io = host(
+    { "/App/usr/lib/libglib-2.0.so.0": X64, "/usr/lib/i386-linux-gnu/libglib-2.0.so.0": I686, "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0": X64, "/usr/lib/aarch64-linux-gnu/libglib-2.0.so.0": A64 },
+    { "libglib-2.0.so.0": ["/usr/lib/i386-linux-gnu/libglib-2.0.so.0"] },
+  );
+  assert.equal(resolveSystemPath("usr/lib/libglib-2.0.so.0", io), "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0");
+  const arm = host({ "/App/usr/lib/libglib-2.0.so.0": A64, "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0": X64, "/usr/lib/aarch64-linux-gnu/libglib-2.0.so.0": A64 });
+  assert.equal(resolveSystemPath("usr/lib/libglib-2.0.so.0", arm), "/usr/lib/aarch64-linux-gnu/libglib-2.0.so.0", "an aarch64 AppImage's library is aarch64's, though x86_64's directory is asked first");
+  // The loader's own list is searched by header too: the 64-bit one, though listed second.
+  const listed = host({ "/App/usr/lib/libpulsecommon-17.0.so": X64, "/opt/a/libpulsecommon-17.0.so": I686, "/opt/b/libpulsecommon-17.0.so": X64 }, { "libpulsecommon-17.0.so": ["/opt/a/libpulsecommon-17.0.so", "/opt/b/libpulsecommon-17.0.so"] });
+  assert.equal(resolveSystemPath("usr/lib/libpulsecommon-17.0.so", listed), "/opt/b/libpulsecommon-17.0.so");
+});
+
+test("⛔ only copies of the WRONG machine code: no system copy (a failure), never the wrong one", () => {
+  const io = host({ "/App/usr/lib/libglib-2.0.so.0": X64, "/usr/lib/libglib-2.0.so.0": I686 }, { "libglib-2.0.so.0": ["/usr/lib/libglib-2.0.so.0"] });
+  assert.equal(resolveSystemPath("usr/lib/libglib-2.0.so.0", io), null);
+  // A bundled file that is not ELF has nothing to match: the first copy that exists, as before.
+  const script = host({ "/usr/lib/libweird.so": I686, "/usr/lib64/libweird.so": X64 });
+  assert.equal(resolveSystemPath("usr/lib/libweird.so", script), "/usr/lib/libweird.so");
+});
+
+/* -- the CLI end to end, on a fake rpm host: tools/appimage-licences.mjs itself -------------------- */
+/**
+ * ⚠ The CLI's own plumbing — the loader index, the ELF reads, the config it hands `collect` — driven
+ * for real: a fake `rpm` and `ldconfig` first on PATH, a fake os-release (a Fedora DERIVATIVE, `ID=derivlinux`),
+ * and a fake tree holding BOTH copies of one library, the i686 one listed first — a file name no real host
+ * has, so the host's own /usr/lib64 cannot answer for it (hyphen's own name did, on Fedora). Under node_modules/
+ * (`fixtureIsolation.test.ts`). ⚠ POSIX `sh` scripts stand in for the package manager, so not on Windows,
+ * where the AppImage is never built.
+ */
+function fakeRpmHost(run: (r: { status: number | null; out: string; index: () => string[] }) => void) {
+  const base = mkdtempSync(join(REPO, "node_modules", ".appimage-multilib-"));
+  try {
+    const bin = join(base, "bin");
+    const sys32 = join(base, "sys32");
+    const sys64 = join(base, "sys64");
+    const doc = join(base, "doc", "hyphen");
+    const appDir = join(base, "App.AppDir");
+    for (const d of [bin, sys32, sys64, doc, join(appDir, "usr", "lib")]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(sys32, "libamalgative-multilib-fixture.so.0"), elfHeader(1, 1, 3));
+    writeFileSync(join(sys64, "libamalgative-multilib-fixture.so.0"), elfHeader(2, 1, 62));
+    writeFileSync(join(appDir, "usr", "lib", "libamalgative-multilib-fixture.so.0"), elfHeader(2, 1, 62));
+    writeFileSync(join(doc, "README"), "LibHnj is dual licensed under LGPL and MPL.\n");
+    writeFileSync(join(base, "os-release"), 'ID=derivlinux\nID_LIKE="fedora"\nPRETTY_NAME="Deriv Linux 44"\n');
+    const sh = (name: string, body: string) => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    sh("ldconfig", `printf '2 libs found in cache\\n\\tlibamalgative-multilib-fixture.so.0 (libc6) => %s\\n\\tlibamalgative-multilib-fixture.so.0 (libc6,x86-64) => %s\\n' '${sys32}/libamalgative-multilib-fixture.so.0' '${sys64}/libamalgative-multilib-fixture.so.0'`);
+    sh(
+      "rpm",
+      [
+        `case "$1 $2" in`,
+        `  "-qf --qf") case "$4" in`,
+        `      '${sys32}/libamalgative-multilib-fixture.so.0') printf 'hyphen\\t2.8.8-27.fc44\\ti686\\tGPL-2.0-or-later OR LGPL-2.1-or-later OR MPL-1.1\\thyphen-2.8.8-27.fc44.src.rpm\\tFedora Project\\n' ;;`,
+        `      '${sys64}/libamalgative-multilib-fixture.so.0') printf 'hyphen\\t2.8.8-27.fc44\\tx86_64\\tGPL-2.0-or-later OR LGPL-2.1-or-later OR MPL-1.1\\thyphen-2.8.8-27.fc44.src.rpm\\tFedora Project\\n' ;;`,
+        `      *) echo "file $4 is not owned by any package"; exit 1 ;;`,
+        `    esac ;;`,
+        `  "-qL hyphen") ;;`,
+        `  "-qd hyphen") printf '%s\\n' '${doc}/README' ;;`,
+        `  "-qa --qf") printf 'hyphen\\thyphen-2.8.8-27.fc44.src.rpm\\n' ;;`,
+        `  *) echo "fake rpm: $*" >&2; exit 2 ;;`,
+        `esac`,
+      ].join("\n"),
+    );
+    const tool = join(REPO, "tools", "appimage-licences.mjs");
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, APPIMAGE_OS_RELEASE: join(base, "os-release") };
+    const r = spawnSync(process.execPath, [tool, appDir], { encoding: "utf8", env });
+    run({ status: r.status, out: `${r.stdout}${r.stderr}`, index: () => readFileSync(join(appDir, LICENCE_DIR, "INDEX.tsv"), "utf8").trim().split("\n") });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+const posixOnly = process.platform === "win32" ? "fake package managers are POSIX sh scripts; the AppImage is built on Linux only" : false;
+
+test("⛔ the CLI on a multilib host: INDEX.tsv names the 64-bit package and path, though ldconfig lists the i686 copy first", { skip: posixOnly }, () => {
+  fakeRpmHost(({ status, out, index }) => {
+    assert.equal(status, 0, out);
+    const row = index().find((l) => l.startsWith("usr/lib/libamalgative-multilib-fixture.so.0\t"));
+    assert.ok(row, index().join("\n"));
+    const cols = row.split("\t");
+    assert.equal(cols[3], "x86_64", `the arch column: ${row}`);
+    assert.match(cols[7]!, /[/\\]sys64[/\\]libamalgative-multilib-fixture\.so\.0$/, `copied from: ${row}`);
+  });
+});
+
+test("⛔ the CLI hands collect the committed docFallback whole — keyed by package origin, so a Fedora derivative's Fedora hyphen passes", { skip: posixOnly }, () => {
+  // Reverted to `config.docFallback?.[m.distro.id]`, the host's ID (`derivlinux`) finds no entry and the
+  // README-only hyphen fails the build — the unreachable entry found on a Fedora derivative on 2026-10-18.
+  fakeRpmHost(({ status, out }) => {
+    assert.doesNotMatch(out, /installs no licence file/, out);
+    assert.equal(status, 0, out);
+    assert.match(out, /1 bundled files → 1 attributed to 1 packages installed on Deriv Linux 44/);
+  });
 });
 
 test("⛔ collect: every file attributed to its package, each package once with its licence files", () => {

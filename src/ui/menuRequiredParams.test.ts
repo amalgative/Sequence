@@ -62,9 +62,21 @@ test("⛔ every live menu item supplies every argument its action requires — o
 
 test("the Scenarios submenu opens the Scenarios panel — where a scenario is named, compared and merged", () => {
   const scenarios = MENUS.find((m) => m.label === "Schedule")!.items.find((i) => i.label === "Scenarios")!;
+  // ⚠ Two items need nothing named, so their click supplies every argument (the test above holds
+  // them to that): Compare scenarios… opens its own view on the current schedule and up to three
+  // scenarios, and Return to the live schedule leaves whichever scenario is open (0.6.5). Shared
+  // scenarios lists what is shared with the room, naming none (0.6.6).
+  const NEEDS_NOTHING = ["view.compareScenarios", "schedule.scenario.stopEditing", "schedule.scenario.shared"];
   for (const item of scenarios.items!) {
+    if (item.action === null) continue; // the separator
+    if (NEEDS_NOTHING.includes(item.action!)) continue;
     assert.deepEqual(MENU_SURFACE[item.action!], { panel: "scenarios" }, `${item.label} opens the Scenarios panel`);
   }
+  for (const a of NEEDS_NOTHING) {
+    assert.ok(scenarios.items!.some((i) => i.action === a), `the exemption above names ${a}, which is no longer in the submenu`);
+  }
+  // Edit a scenario… is the one that DOES need a name — WHICH scenario — so it goes to the panel.
+  assert.ok(scenarios.items!.some((i) => i.action === "schedule.scenario.edit"), "Edit a scenario… is in the submenu");
 });
 
 test("Duplicate template… copies the template IN USE, under the name the person types", () => {

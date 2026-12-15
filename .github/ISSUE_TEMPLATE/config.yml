@@ -1,0 +1,7 @@
+# ⚠ blank_issues_enabled stays TRUE: Help ▸ Open an Issue on GitHub… opens `issues/new` with the
+# title and body (version, platform) filled in, and that pre-filled blank issue must still open.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem (by e-mail, not here)
+    url: mailto:support@amalgative.com
+    about: Issues here are public. Send a security problem, or anything confidential, to support@amalgative.com.

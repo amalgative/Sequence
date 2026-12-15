@@ -5,6 +5,8 @@ import type { Dashboard } from "../model/dashboard";
 import type { Snapshot } from "../model/snapshot";
 import type { Pack } from "../model/pack";
 import type { AutomationRule, AutomationRun } from "../model/automation";
+import type { WorkflowRequest } from "../model/workflowRequest";
+import type { DocumentLink, RecordTimeFeedMode } from "../model/interop";
 import type { Media, MilestoneMap } from "../model/milestoneMap";
 import type { Underlay } from "../model/underlay";
 import type { DockLayout } from "../model/workspace";
@@ -14,17 +16,23 @@ import { type ImportReport } from "../model/quantityBinding";
 import type { CellValue, ColumnId, ColumnType, RowId, SchedulingMode, Sheet, SheetId } from "../model";
 import type { ScopedValue } from "../model/settingScope";
 import type { ColumnValidation } from "../model/column";
+import type { ColumnSetConflict, ColumnSetEntry } from "../model/columnSet";
 import type { SymbolSetId } from "../model/symbols";
 import type { Assignment } from "../model/assignment";
 import type { EacFormula } from "../model/costSettings";
 import type { CostAllocation } from "../model/costCode";
-import type { ImpactRecord } from "../model/fragnet";
+import type { Fragnet, ImpactRecord } from "../model/fragnet";
 import type { Scenario } from "../model/scenario";
 import type { EvaluationResult } from "../engine/formula/evaluate";
 import type { FormatRule, RowFormat } from "../model/formatting";
 import type { RuleSet } from "../model/ruleSet";
 import type { PeriodBand } from "../model/periodBand";
 import type { DuplicatePlan } from "../model/duplicateRows";
+import type { TaskTemplateInsertPlan } from "../model/taskTemplate";
+import type { ResourceCalendar } from "../model/resourceCalendar";
+import type { CreatedRecurring, RecurrenceEdit, RecurrencePattern } from "../model/recurrence";
+import type { SharedScenario } from "../model/scenarioShare";
+import type { ScenarioContent } from "../model/scenario";
 import * as files from "../platform/file";
 import type { SavedSearch } from "../model/savedSearch";
 import type { ScheduleResult, Cycle } from "../engine/schedule/types";
@@ -102,6 +110,12 @@ export interface ViewState {
    * back rather than blanking every variance column.
    */
   compareBaselineId?: string | null;
+  /**
+   * Compare scenarios — which scenario the Gantt draws as ghost bars under the current schedule's,
+   * in the baseline bars' place. View state like `compareBaselineId`: looking at a what-if changes
+   * no cell. A dangling id (the scenario was discarded) draws the baseline again.
+   */
+  compareScenarioId?: string | null;
   /**
    * §2.2 — "Freeze applies to a count of leading columns; the frozen block is
    * always visible in Grid and Gantt."
@@ -244,6 +258,41 @@ export interface TraceState {
   direction: "drivers" | "successors";
 }
 
+/**
+ * A scenario open for editing (0.6.5) — see `sheetHelpers.ts` / `liveSheet`.
+ */
+export interface ScenarioEdit {
+  scenarioId: string;
+  /** The live schedule's own rows, columns, settings and patterns, parked while the scenario is on screen. */
+  live: ScenarioContent;
+  /** The scenario's content as it was when opened — what Undo of the visit puts back. */
+  entry: ScenarioContent;
+  /** The live schedule's undo history, parked: the scenario starts with an empty one of its own. */
+  livePast: Sheet[];
+  liveFuture: Sheet[];
+  /** A colleague's SHARED scenario, open to look at (0.6.6) — every edit refused. */
+  readOnly?: boolean;
+}
+
+/**
+ * A scenario the room holds (0.6.6) — shared by a colleague, or by this person and held in the room
+ * whether or not this file has it. `mine` is "shared by this person's identity".
+ */
+export interface RoomScenario extends SharedScenario {
+  mine: boolean;
+}
+
+/**
+ * A room scenario that was withdrawn by its sharer (0.6.6).
+ */
+export interface ScenarioUnshared {
+  scenarioId: string;
+  name: string;
+  /** Who unshared it, as the badge names them — only the person who shared it can. */
+  by: string;
+  wasOpen: boolean;
+}
+
 /** Which main surface is showing the look-ahead. */
 export type LookAheadTarget = LookaheadTarget;
 
@@ -370,6 +419,14 @@ export interface SheetState {
   ioError: string | null;
   past: Sheet[];
   future: Sheet[];
+  /** The scenario open for editing, or null when the live schedule is on screen. */
+  scenarioEdit: ScenarioEdit | null;
+  /** The scenarios the ROOM holds (0.6.6). Session state, never in the file. */
+  sharedScenarios: RoomScenario[];
+  /** This person's own scenarios that are shared with the room, by id -> sharedAt epoch ms. */
+  scenarioShares: Readonly<Record<string, number>>;
+  /** The last room scenario its sharer withdrew while visible (0.6.6), or null. */
+  scenarioUnshared: ScenarioUnshared | null;
 
   select: (rowId: RowId | null, columnId: ColumnId | null) => void;
   extendSelection: (rowId: RowId, columnId: ColumnId) => void;
@@ -404,6 +461,8 @@ export interface SheetState {
    * the undo stack beside a data edit — the rule `applyView` states.
    */
   setCompareBaseline: (baselineId: string | null) => void;
+  /** The scenario the Gantt overlays as ghost bars, or null. View state, not a commit. */
+  setCompareScenario: (scenarioId: string | null) => void;
   /**
    * `keymap.md`'s **Toggle filter** — set the saved filter aside, or put it back.
    *
@@ -608,6 +667,24 @@ export interface SheetState {
    * undo steps and N diffs on the wire.
    */
   mergeScenario: (scenarioId: string, acceptedRowIds: string[]) => void;
+  /** §4.10's Adopt — merge whole + new columns from scenario in one commit. */
+  adoptScenario: (scenarioId: string) => string[] | null;
+  /** Open a scenario for editing (0.6.5). Returns null when opened, or reason why not. */
+  editScenario: (scenarioId: string) => string | null;
+  /** Return to live schedule; pushes one Undo step on live history if the scenario changed. */
+  stopEditingScenario: () => { name: string; changed: boolean } | null;
+  /** Share one of this schedule's scenarios with the room (0.6.6). */
+  shareScenario: (scenarioId: string, at: number) => string | null;
+  /** Stop sharing one of this person's scenarios. */
+  unshareScenario: (scenarioId: string) => string | null;
+  /** Share a copy of a scenario under a new id when a colleague already holds that id. */
+  shareScenarioAsCopy: (scenarioId: string, at: number) => { copy: Scenario } | { error: string };
+  /** Apply or withdraw a shared scenario from the room (0.6.6). */
+  applyRemoteScenario: (scenarioId: string, shared: SharedScenario | null, mine: boolean) => void;
+  /** End of session: clear room scenarios and local share tracking. */
+  clearRoomScenarios: () => void;
+  /** Open a room scenario read-only to look at (0.6.6), or edit if own. */
+  viewScenario: (scenarioId: string) => string | null;
   /**
    * §5.6 — insert a fragnet into a scenario and record the impact.
    *
@@ -615,6 +692,8 @@ export interface SheetState {
    * effect straight away. ⚠ ONE commit: the inserted rows and the impact record
    * are one decision, and §5.6 requires them "captured together".
    */
+  /** §5.6 — save or replace a reusable fragnet template on the sheet. */
+  saveFragnet: (fragnet: Fragnet) => void;
   insertFragnet: (
     fragnetId: string,
     scenarioId: string,
@@ -623,6 +702,12 @@ export interface SheetState {
     createdAt: string,
   ) => ImpactRecord | null;
   setColumnWidth: (columnId: ColumnId, width: number) => void;
+  /** Apply a reusable column set onto the active sheet in one undo step. */
+  applyColumnSet: (entries: readonly ColumnSetEntry[]) => {
+    added: string[];
+    skipped: string[];
+    conflicts: ColumnSetConflict[];
+  };
   /**
    * §2.2's per-column validation rules. `null` clears them.
    *
@@ -739,7 +824,7 @@ export interface SheetState {
    * deliberate: `plan.md` A16 makes the `.ammg` a CACHE of the room, so a room edge
    * this cache has not written down is exactly what `dirty` is for.
    */
-  applyRemoteCells: (writes: { rowId: RowId; columnId: ColumnId; value: CellValue }[]) => void;
+  applyRemoteCells: (writes: { rowId: RowId; columnId: ColumnId; value: CellValue }[], options?: { inOrder?: boolean }) => void;
   /**
    * Apply a row that arrived from the room — creation, re-parenting and reordering,
    * which are one op on the wire because they are one statement: *this row is here*.
@@ -778,6 +863,12 @@ export interface SheetState {
    * silently stop being drawn, which is the worst of the three outcomes.
    */
   applyRemoteRowDelete: (rowId: RowId) => void;
+  /** Apply a person's resource calendar that arrived from the room. */
+  applyRemoteResourceCalendar: (resourceId: string, value: unknown) => boolean;
+  /** Apply a recurring task pattern that arrived from the room. */
+  applyRemoteRecurrence: (summaryId: string, value: unknown) => boolean;
+  /** Apply a column schema change or deletion that arrived from the room (wire 1.3.0). */
+  applyRemoteColumn: (columnId: string, value: unknown, after?: string | null) => "unreadable" | "system-column" | null;
   /**
    * Add a row beside another. ⚠ `position` defaults to `"below"`, which is what
    * every existing caller meant and what `Mod+Enter` has always done.
@@ -790,6 +881,8 @@ export interface SheetState {
    * Returns the plan that was applied, or null when none of `rowIds` is on the sheet.
    */
   duplicateRows: (rowIds: RowId[]) => DuplicatePlan | null;
+  /** Insert a planned task template in one commit, folding any new recurring summaries. */
+  insertTaskTemplate: (plan: TaskTemplateInsertPlan) => void;
   indent: (rowId: RowId) => void;
   outdent: (rowId: RowId) => void;
   moveRow: (rowId: RowId, direction: -1 | 1) => void;
@@ -975,6 +1068,14 @@ export interface SheetState {
    * caller retries, and the caller already holds the list it means.
    */
   setCalendars: (calendars: ProjectCalendar[]) => void;
+  /** §4.1's resource calendar — one person's week, hours and dated leave, or null. */
+  setResourceCalendar: (resourceId: string, calendar: ResourceCalendar | null) => void;
+  /** Insert a recurring task (summary row + occurrence rows) in one commit. */
+  createRecurring: (input: { name: string; pattern: RecurrencePattern; after?: string | null }) => CreatedRecurring | { error: string };
+  /** Change how a recurring task repeats, preserving started/finished occurrences. */
+  editRecurrence: (summaryId: string, pattern: RecurrencePattern) => RecurrenceEdit | { error: string };
+  /** Stop a task repeating; occurrences stay as ordinary tasks. */
+  stopRecurrence: (summaryId: string) => boolean;
   /**
    * §4.2's hour precision — *"a per-sheet setting, off by default"*.
    *
@@ -1122,6 +1223,51 @@ export interface SheetState {
   /** Multi-sheet project operations (spec.md §1.1, §4.4, plan.md D20). */
   addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
   addChangeSheet: (name?: string, switchTo?: boolean) => SheetId;
+  addSovSheet: (opts?: {
+    name?: string;
+    direction?: "outgoing" | "incoming";
+    counterparty?: string;
+    contractRef?: string;
+    currency?: string;
+    defaultRetentionPercent?: number;
+    materialsRetentionPercent?: number | null;
+    switchTo?: boolean;
+  }) => SheetId;
+  updateSovConfig: (
+    sheetId: SheetId,
+    updater: (prev: NonNullable<Sheet["sov"]>) => NonNullable<Sheet["sov"]>,
+  ) => boolean;
+  applySovCells: (
+    sheetId: SheetId,
+    updates: readonly { rowId: RowId; colId: ColumnId; value: CellValue }[],
+  ) => boolean;
+  /** Edit a single cell on any sheet in the project (routes through `setCell` when active). */
+  setCellOnSheet: (sheetId: SheetId, rowId: RowId, columnId: ColumnId, value: CellValue) => boolean;
+  /** Copy, move, or create a cross-sheet linked row on a sibling sheet in this project. */
+  copyRowToSheet: (
+    sourceRowId: RowId,
+    targetSheetId: SheetId,
+    opts?: { move?: boolean; link?: { type: "FS" | "SS" | "FF" | "SF"; lagDays: number } },
+  ) => { createdRowId: RowId; targetSheetName: string } | { error: string };
+  /** Record an in-app update or approval request created by automation. */
+  addWorkflowRequest: (req: WorkflowRequest) => void;
+  /** Apply values submitted in response to an in-app update request. */
+  respondUpdateRequest: (
+    requestId: string,
+    values: Record<string, string>,
+    opts?: { comment?: string; at?: number },
+  ) => { updatedColumns: string[]; problems: string[] } | { error: string };
+  /** Record an approval or rejection against a workflow approval request. */
+  respondApprovalRequest: (
+    requestId: string,
+    approver: string,
+    decision: "approved" | "rejected",
+    opts?: { comment?: string; at?: number },
+  ) => { status: "pending" | "approved" | "rejected"; locked: boolean; outcomeWritten: boolean } | { error: string };
+  /** Configure how approved external time entries feed Units % complete. */
+  setRecordTimeFeedMode: (mode: RecordTimeFeedMode) => void;
+  /** Attach a document link (or plain URL fallback) to a row for days-of-cover tracking. */
+  addDocumentLink: (rowId: RowId, link: DocumentLink) => void;
   switchSheet: (sheetId: SheetId) => boolean;
   renameSheet: (sheetId: SheetId, name: string) => boolean;
   duplicateSheet: (sheetId: SheetId, name?: string) => SheetId | null;

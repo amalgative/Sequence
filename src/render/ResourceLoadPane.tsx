@@ -22,10 +22,13 @@ import { useSheetStore } from "../store/sheetStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { autoUnit, useResourceLoadStore, type LoadUnitChoice } from "../state/resourceLoadStore";
-import { bucketLabel, loadBlocker, pct, resourceLoad, type LoadBucket, type LoadUnit } from "../engine/resourceLoad";
+import { peopleCalendarsOf, scheduleProject } from "../engine/bridge";
+import { bucketLabel, loadBlocker, pct, projectLoadBlocker, projectResourceLoad, resourceLoad, type LoadBucket, type LoadScope, type LoadUnit, type ProjectResourceLoadResult } from "../engine/resourceLoad";
 import { fromDayIndex, toDayIndex } from "../model/dates";
 import { timelineWindow } from "./gantt/viewport";
-import { bucketAt, bucketRect, chartMax, stackSegments, yOf, type LoadViewport } from "./resourceLoadGeometry";
+import { bucketAt, bucketRect, chartMax, overPeriods, overPeriodWords, stackSegments, yOf, type LoadViewport } from "./resourceLoadGeometry";
+import { useLevellingReviewStore } from "../state/levellingReviewStore";
+import { conductor } from "../conductor/actions";
 import { Select } from "../common/Select";
 import { jumpTo } from "../conductor/search";
 import { timelineReveal } from "../model/timelineSurface";
@@ -55,39 +58,91 @@ export function ResourceLoadPane({
   ganttScroll: () => HTMLDivElement | null;
 }) {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
   const weekStart = useSettingsStore((s) => s.settings.grid.firstDayOfWeek);
-  const { resourceId, unit: unitChoice, mode, setResource, setUnit, setMode, setShown } = useResourceLoadStore();
+  const { resourceId, unit: unitChoice, mode, scope, setResource, setUnit, setMode, setScope, setShown } = useResourceLoadStore();
 
   const unit: LoadUnit = unitChoice === "auto" ? autoUnit(pxPerDay) : unitChoice;
-  const blocker = loadBlocker(sheet, pool, derived);
+  const proposedResult = useLevellingReviewStore((s) => (s.open && s.basis?.sheet === sheet ? s.result : null));
+  const [showProposal, setShowProposal] = useState(true);
+  const proposing = proposedResult !== null && showProposal;
+  const multiSheet = scope === "allProjectSheets" && sheets.length > 1 && !proposing;
+
+  const projectInputs = useMemo(() => {
+    if (!multiSheet) return null;
+    const results = new Map<string, typeof derived>();
+    const people = new Map<string, ReturnType<typeof peopleCalendarsOf>>();
+    for (const s of sheets) {
+      if (!s.scheduleEnabled) continue;
+      results.set(String(s.id), s.id === sheet.id ? derived : scheduleProject(sheets, s.id));
+      people.set(String(s.id), peopleCalendarsOf(s));
+    }
+    return { results, people };
+  }, [multiSheet, sheets, sheet.id, derived]);
+
+  const blocker = multiSheet && projectInputs
+    ? projectLoadBlocker(sheets, pool, projectInputs.results, projectInputs.people)
+    : loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
 
   const win = timelineWindow(derived);
-  // ⚠ Across the timeline's whole window, so the capacity line runs the width of the Gantt
-  // and an idle stretch reads as idle rather than as the edge of the chart. ⚠ Run on past the
-  // window's end: the Gantt draws further than it when its last labels need room (`drawnWindow`).
   const load = useMemo(
-    () =>
-      derived && !blocker
+    () => {
+      if (blocker) return null;
+      if (multiSheet && projectInputs) {
+        return projectResourceLoad(sheets, projectInputs.results, pool, {
+          unit,
+          weekStart,
+          peopleBySheet: projectInputs.people,
+          ...(win ? { from: win.from, to: fromDayIndex(toDayIndex(win.to) + RUN_ON_DAYS) } : {}),
+        });
+      }
+      return derived
         ? resourceLoad(derived, sheet.assignments, pool, {
             unit,
             weekStart,
+            people: peopleCalendarsOf(sheet),
+            ...(win ? { from: win.from, to: fromDayIndex(toDayIndex(win.to) + RUN_ON_DAYS) } : {}),
+          })
+        : null;
+    },
+    [derived, blocker, multiSheet, projectInputs, sheets, sheet, pool, unit, weekStart, win?.from, win?.to],
+  );
+  const proposedLoad = useMemo(
+    () =>
+      proposing && proposedResult && !blocker
+        ? resourceLoad(proposedResult, sheet.assignments, pool, {
+            unit,
+            weekStart,
+            people: peopleCalendarsOf(sheet),
             ...(win ? { from: win.from, to: fromDayIndex(toDayIndex(win.to) + RUN_ON_DAYS) } : {}),
           })
         : null,
-    [derived, blocker, sheet.assignments, pool, unit, weekStart, win?.from, win?.to],
+    [proposing, proposedResult, blocker, sheet, pool, unit, weekStart, win?.from, win?.to],
   );
-  const series = load?.series.find((s) => s.resourceId === resourceId) ?? load?.series[0] ?? null;
+  const nowSeries = load?.series.find((s) => s.resourceId === resourceId) ?? load?.series[0] ?? null;
+  // ⚠ The same person in both: the proposal is looked up by the id the reader chose (or was shown).
+  const series = proposedLoad ? (proposedLoad.series.find((s) => s.resourceId === nowSeries?.resourceId) ?? nowSeries) : nowSeries;
+  /** In words, beside the chart: the over-allocated stretches of what is drawn. */
+  const periods = useMemo(() => (series ? overPeriods(series.buckets) : []), [series]);
 
+  const projectRowMeta = load && "rowMeta" in load ? (load as ProjectResourceLoadResult).rowMeta : null;
   const rowName = useCallback(
     (id: string) => {
+      const meta = projectRowMeta?.get(id);
+      if (meta) {
+        return meta.sheetId === String(sheet.id) ? meta.rowName : `${meta.sheetName} · ${meta.rowName}`;
+      }
       const row = sheet.rows.find((r) => String(r.id) === id);
       return row ? String(row.cells[sheet.columns[0]?.id ?? ""] ?? "") || "Untitled" : "A row no longer on this sheet";
     },
-    [sheet],
+    [projectRowMeta, sheet],
   );
-  const rowOrder = useMemo(() => sheet.rows.map((r) => String(r.id)), [sheet.rows]);
+  const rowOrder = useMemo(
+    () => (multiSheet ? sheets.flatMap((s) => s.rows.map((r) => String(r.id))) : sheet.rows.map((r) => String(r.id))),
+    [multiSheet, sheets, sheet.rows],
+  );
 
   // ---- the chart ----
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -180,6 +235,34 @@ export function ResourceLoadPane({
     c.lineTo(size.w, base + 0.5);
     c.stroke();
 
+    // §7.5 — "availability gaps (leave…) are drawn on the same surface". The person's own leave,
+    // at DAY resolution, as a hatched band along the base: the capacity line drops to nothing
+    // across it too, so a booking on leave stands up out of a gap. Drawn FIRST, so the bars sit on top.
+    c.strokeStyle = dim;
+    c.lineWidth = 1;
+    for (const run of series.leave) {
+      const x0 = (run.startDay - viewport.fromDay) * pxPerDay - scrollLeft;
+      const x1 = (run.endDay + 1 - viewport.fromDay) * pxPerDay - scrollLeft;
+      if (x1 < 0 || x0 > size.w) continue;
+      c.globalAlpha = 0.18;
+      c.fillStyle = dim;
+      c.fillRect(x0, top, x1 - x0, base - top);
+      c.globalAlpha = 0.6;
+      c.save();
+      c.beginPath();
+      c.rect(x0, top, x1 - x0, base - top);
+      c.clip();
+      c.beginPath();
+      const h = base - top;
+      for (let hx = x0 - h; hx < x1; hx += 6) {
+        c.moveTo(hx, base);
+        c.lineTo(hx + h, top);
+      }
+      c.stroke();
+      c.restore();
+      c.globalAlpha = 1;
+    }
+
     series.buckets.forEach((b, i) => {
       if (b.peak <= 0 && b.indeterminateDays === 0) return;
       const r = bucketRect(b, viewport);
@@ -210,6 +293,18 @@ export function ResourceLoadPane({
         c.strokeStyle = danger;
         c.lineWidth = 1.5;
         c.strokeRect(x + 0.75, y(b.peak) + 0.75, Math.max(0, w - 1.5), base - y(b.peak) - 1.5);
+        // ⚠ A SHAPE as well as the colour (0.6.6): a small triangle over every over-capacity
+        // bar, so it reads in a monochrome theme, a print of the screen, or to a reader who cannot
+        // tell the red from the blue.
+        const cx = r.x + r.w / 2;
+        const ty = Math.max(2, y(b.peak) - (r.w >= 24 ? 15 : 8));
+        c.fillStyle = danger;
+        c.beginPath();
+        c.moveTo(cx - 4, ty + 6);
+        c.lineTo(cx + 4, ty + 6);
+        c.lineTo(cx, ty);
+        c.closePath();
+        c.fill();
       }
       // §7.5: "shows the figure, not just the colour".
       if (b.over && r.w >= 24) {
@@ -217,6 +312,15 @@ export function ResourceLoadPane({
         c.textAlign = "center";
         c.fillText(pct(b.peak), r.x + r.w / 2, Math.max(10, y(b.peak) - 3));
         c.textAlign = "left";
+      }
+      // 0.6.6 — the load NOW, as a dashed outline, under a bar drawn from the levelling proposal.
+      const was = proposing ? nowSeries?.buckets[i] : undefined;
+      if (was && was.peak !== b.peak && was.peak > 0) {
+        c.strokeStyle = text;
+        c.lineWidth = 1;
+        c.setLineDash([3, 2]);
+        c.strokeRect(x + 0.5, y(was.peak) + 0.5, Math.max(0, w - 1), base - y(was.peak) - 1);
+        c.setLineDash([]);
       }
       if (i === hover || i === pinned) {
         c.strokeStyle = text;
@@ -254,23 +358,46 @@ export function ResourceLoadPane({
       c.fillStyle = dim;
       c.fillText(label, 5, y(g) - 2);
     }
-  }, [series, viewport?.fromDay, pxPerDay, scrollLeft, size, mode, max, hover, pinned, rowOrder]);
+  }, [series, nowSeries, proposing, viewport?.fromDay, pxPerDay, scrollLeft, size, mode, max, hover, pinned, rowOrder]);
 
   const shownBucket: LoadBucket | null = series ? (series.buckets[pinned >= 0 ? pinned : hover] ?? null) : null;
   const shownRect = shownBucket && viewport ? bucketRect(shownBucket, viewport) : null;
 
   const goTo = (rowId: string) => {
-    jumpTo({ kind: "row", id: rowId });
+    const targetSheetId = projectRowMeta?.get(rowId)?.sheetId;
+    jumpTo({ kind: "row", id: rowId, ...(targetSheetId ? { sheetId: targetSheetId } : {}) });
     requestAnimationFrame(() => void timelineReveal(rowId));
   };
 
-  const close = () => setShown(false);
+  // ⚠ The ✕ takes the whole pane away, itself included: focus to the grid, not `<body>` (0.6.6
+  // accessibility walk). ⚠ `render/` may not import `ui/` (`architecture.test.ts`), so the grid is
+  // found here rather than through `focusRescue.ts` — the same rule: only focus that was lost moves.
+  const close = () => {
+    setShown(false);
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      document.querySelector<HTMLElement>(".grid-root")?.focus();
+    });
+  };
 
   // ---- layout ----
   const header = (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 8px", borderBottom: "1px solid var(--border)", fontSize: 11 }}>
       <strong style={{ fontSize: 10, letterSpacing: 0.4, color: "var(--text-dim)" }}>RESOURCE LOAD</strong>
-      <span style={{ color: "var(--text-dim)", fontSize: 10 }}>this schedule only</span>
+      {sheets.length > 1 ? (
+        <Select
+          ariaLabel="Resource load scope"
+          value={scope}
+          options={[
+            { value: "activeSheet", label: "This schedule" },
+            { value: "allProjectSheets", label: "All project sheets" },
+          ]}
+          onChange={(v) => setScope(v as LoadScope)}
+        />
+      ) : (
+        <span style={{ color: "var(--text-dim)", fontSize: 10 }}>this schedule only</span>
+      )}
       {load && load.series.length > 0 && (
         <>
           <Select
@@ -304,13 +431,51 @@ export function ResourceLoadPane({
       )}
       {series && (
         <span data-load-summary style={{ color: series.overDays ? "var(--danger)" : "var(--text-dim)", fontSize: 10 }}>
+          {proposing && "With the proposal: "}
           {series.overDays
             ? `Peak ${pct(series.peak)} · over capacity on ${series.overDays} day${series.overDays === 1 ? "" : "s"}`
             : `Peak ${pct(series.peak)} · never over capacity`}
           {series.indeterminateDays > 0 && ` · ${series.indeterminateDays} day${series.indeterminateDays === 1 ? "" : "s"} cannot be measured (hours with no hours-per-day)`}
+          {leaveTotal(series) > 0 && ` · off ${leaveTotal(series)} working day${leaveTotal(series) === 1 ? "" : "s"} by their own calendar (hatched)`}
         </span>
       )}
       <span style={{ flex: 1 }} />
+      {/*
+        ⚠ Words that say what pressing DOES, and no `aria-pressed` (0.6.6 accessibility walk): it was
+        "Showing: with the proposal", pressed — a state in the words AND in the pressed flag, both
+        flipping, so a screen reader heard "Showing: now, toggle button, not pressed". One button whose
+        words change, as the Scenarios panel's Share/Unshare is; what is shown is said beside the chart.
+      */}
+      {proposedResult && (
+        <button
+          className="tool"
+          data-load-proposal-toggle
+          onClick={() => setShowProposal(!showProposal)}
+          title="Switch between the load now and the load with the levelling moves you have accepted"
+        >
+          {showProposal ? "Show the load now" : "Show the load with the proposal"}
+        </button>
+      )}
+      {series && (
+        <button
+          className="tool"
+          data-load-level-person
+          onClick={() => void conductor.dispatch("schedule.levelReview", { resource: series.resourceId })}
+          title="Propose moves that clear this person's over-allocation — you review them before anything changes"
+        >
+          Level this person…
+        </button>
+      )}
+      {!blocker && (
+        <button
+          className="tool"
+          data-load-level-selected
+          onClick={() => void conductor.dispatch("schedule.levelReview", { selected: true })}
+          title="Propose moves for the selected tasks only — you review them before anything changes"
+        >
+          Level selected tasks…
+        </button>
+      )}
       <button className="tool" onClick={close} aria-label="Close the resource load chart" title="Close">
         ✕
       </button>
@@ -339,10 +504,32 @@ export function ResourceLoadPane({
               <div style={{ color: "var(--text)", fontSize: 11, marginBottom: 2 }}>{series.name ?? "Unknown resource"}</div>
               <div>
                 {mode === "stacked" ? "Each bar is the busiest day in the period, stacked by task." : "Each bar is the busiest day in the period."} The line is capacity
-                {series.capacity.length > 1 ? ", stepping where it changes" : ""}. <span style={{ color: "var(--danger)" }}>Red</span> is over capacity on at least one day — the same days levelling
-                would resolve.
+                {series.capacity.length > 1 ? ", stepping where it changes" : ""}. <span style={{ color: "var(--danger)" }}>Red</span>, with a ▲ over the bar, is over capacity on at least one day — the same days
+                levelling would resolve.
               </div>
               <div style={{ marginTop: 3 }}>{round(series.personDays)} person-days in all. Point at a bar for its tasks; click to keep the list open.</div>
+              {proposing && (
+                <div data-load-proposal style={{ marginTop: 3, color: "var(--text)" }}>
+                  With the levelling moves you have accepted — over capacity on {series.overDays} day{series.overDays === 1 ? "" : "s"}, now{" "}
+                  {nowSeries?.overDays ?? 0}. The dashed outline is the load now.
+                </div>
+              )}
+              <div data-load-over-periods style={{ marginTop: 4 }}>
+                {periods.length === 0 ? (
+                  "Never over capacity in this range."
+                ) : (
+                  <>
+                    <span style={{ color: "var(--text)" }}>▲ Over capacity:</span>
+                    <ul style={{ margin: "2px 0 0", paddingLeft: 14 }}>
+                      {periods.slice(0, 6).map((p) => (
+                        <li key={p.from}>{overPeriodWords(p)}</li>
+                      ))}
+                    </ul>
+                    {/* ⚠ Invariant 8 — a truncated list says it was truncated. */}
+                    {periods.length > 6 && <div>…and {periods.length - 6} more.</div>}
+                  </>
+                )}
+              </div>
               {split >= 0.98 && <div style={{ marginTop: 4, color: "var(--text)" }}>The chart lines up under the Gantt — choose Split or drag the divider to see it.</div>}
             </>
           )}
@@ -370,7 +557,15 @@ export function ResourceLoadPane({
             if (dx) el.scrollLeft += dx;
           }}
         >
-          <canvas ref={canvasRef} data-load-chart aria-label={`Resource load for ${series.name ?? "an unknown resource"}`} role="img" style={{ display: "block" }} />
+          <canvas
+            ref={canvasRef}
+            data-load-chart
+            aria-label={`Resource load for ${series.name ?? "an unknown resource"}${proposing ? ", with the levelling proposal" : ""}: ${
+              periods.length ? `over capacity ${periods.map(overPeriodWords).join("; ")}` : "never over capacity"
+            }`}
+            role="img"
+            style={{ display: "block" }}
+          />
           {shownBucket && shownRect && (
             <div
               data-load-detail
@@ -399,6 +594,12 @@ export function ResourceLoadPane({
                 {shownBucket.over && ` · over on ${shownBucket.overDays.length} day${shownBucket.overDays.length === 1 ? "" : "s"}`}
                 {` · ${round(shownBucket.personDays)} person-days`}
               </div>
+              {shownBucket.leaveDays.length > 0 && (
+                <div style={{ color: "var(--text-dim)", marginBottom: 4 }} data-load-leave={shownBucket.leaveDays.length}>
+                  Off by their own calendar {shownBucket.leaveDays.length === 1 ? shownBucket.leaveDays[0] : `${shownBucket.leaveDays.length} days`}
+                  {" "}— no capacity{shownBucket.leaveDays.length === 1 ? " that day" : " on those days"}.
+                </div>
+              )}
               {shownBucket.indeterminateDays > 0 && (
                 <div style={{ color: "var(--text-dim)", marginBottom: 4 }}>
                   {shownBucket.indeterminateDays} day{shownBucket.indeterminateDays === 1 ? "" : "s"} cannot be measured — an assignment is in hours and the resource has no hours per day.
@@ -435,3 +636,7 @@ export function ResourceLoadPane({
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Days of leave across the chart's range. */
+const leaveTotal = (s: { leave: { startDay: number; endDay: number }[] }) =>
+  s.leave.reduce((n, r) => n + r.endDay - r.startDay + 1, 0);

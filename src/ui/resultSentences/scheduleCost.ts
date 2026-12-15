@@ -3,7 +3,19 @@
  * resources, quantities, rows, columns, and project sheets/settings.
  */
 
-import { CONSTRAINT, durationNote, num, plural, progressSentence, rec, str, type Rule } from "./helpers";
+import {
+  CONSTRAINT,
+  calendarWho,
+  durationNote,
+  finishNote,
+  levellingSentence,
+  num,
+  plural,
+  progressSentence,
+  rec,
+  str,
+  type Rule,
+} from "./helpers";
 
 export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "row.insert": () => ({ kind: "quiet" }),
@@ -22,11 +34,61 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     r.applied === true
       ? { kind: "message", text: `Levelling applied — ${plural(Array.isArray(r.moves) ? r.moves.length : 0, "row")} moved.` }
       : { kind: "panel", panel: "resources" },
+  // 0.6.6 — the split verbs. ⚠ A proposal is never quiet (its consent step): it is SAID, with the
+  // way to the review where it can be accepted.
+  "schedule.levelPropose": (r) => levellingSentence(r),
+  "schedule.levelApply": (r) => levellingSentence(r),
+  // The review dialog opening is the feedback.
+  "schedule.levelReview": () => ({ kind: "quiet" }),
   "schedule.scenario.new": () => ({ kind: "panel", panel: "scenarios" }),
   "schedule.scenario.merge": (r) =>
     r.applied === true
       ? { kind: "message", text: `Merged ${plural(num(r.merged) ?? 0, "change")} from the scenario into the schedule.` }
       : { kind: "panel", panel: "scenarios" },
+  // Compare scenarios — the comparison itself lives in its view; from the palette, its headline.
+  "schedule.scenario.compare": (r) => {
+    const sides = Array.isArray(r.sides) ? r.sides.map(rec).filter((s): s is Record<string, unknown> => !!s) : [];
+    const lines = sides.map(
+      (s) =>
+        `${str(s.name) ?? ""}: ${str(s.blocked) ?? `finish ${str(s.finish) ?? "—"}, ${plural(num(s.criticalCount) ?? 0, "critical task")}, ${plural(num(s.changedCount) ?? 0, "task")} different`}`,
+    );
+    return { kind: "message", text: `Compared ${plural(sides.length, "version")}.`, lines };
+  },
+  // Editing a scenario — the banner above the grid and the status bar say which one is open.
+  "schedule.scenario.edit": () => ({ kind: "quiet" }),
+  // Sharing a scenario (0.6.6) — the action's own sentence: who can now do what with it.
+  "schedule.scenario.share": (r) => ({ kind: "notice", text: str(r.sentence) ?? "The scenario is shared with the room." }),
+  "schedule.scenario.unshare": (r) => ({ kind: "notice", text: str(r.sentence) ?? "The scenario is no longer shared." }),
+  // Looking at a colleague's — the banner says whose, and that it is read-only.
+  "schedule.scenario.view": () => ({ kind: "quiet" }),
+  "schedule.scenario.shared": (r) => {
+    const mine = Array.isArray(r.mine) ? r.mine.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    const theirs = Array.isArray(r.colleagues) ? r.colleagues.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    if (mine.length + theirs.length === 0) {
+      return { kind: "message", text: r.inRoom === true ? "No scenarios are shared with the room." : "This schedule is not shared, so no scenarios are." };
+    }
+    return {
+      kind: "message",
+      text: `${plural(mine.length + theirs.length, "shared scenario")}.`,
+      lines: [
+        ...mine.map((m) => `“${str(m.name) ?? ""}” — shared by you, ${plural(num(m.comments) ?? 0, "comment")}${str(m.problem) ? ` ⚠ ${str(m.problem)}` : ""}`),
+        ...theirs.map((t) => `“${str(t.name) ?? ""}” — shared by ${str(t.sharedBy) ?? "a colleague"}, ${plural(num(t.comments) ?? 0, "comment")}`),
+      ],
+    };
+  },
+  // ⚠ Said when the visit changed something, because that is when Undo means something new.
+  "schedule.scenario.stopEditing": (r) =>
+    r.changed === true
+      ? { kind: "notice", text: `Back on the live schedule. "${str(r.scenario) ?? ""}" keeps your edits — Undo here takes them back in one step.` }
+      : { kind: "quiet" },
+  // ⚠ Never quiet: without apply it is the proposal, and its sentence is what adopting would do.
+  "schedule.scenario.adopt": (r) =>
+    r.applied === true
+      ? {
+          kind: "message",
+          text: `Adopted "${str(r.scenario) ?? ""}" — ${plural(num(r.changed) ?? 0, "task")} changed, ${num(r.added) ?? 0} added, ${num(r.removed) ?? 0} removed${Array.isArray(r.addsColumns) && r.addsColumns.length > 0 ? `, ${plural(r.addsColumns.length, "column")} added` : ""}. Undo puts the schedule back.`,
+        }
+      : { kind: "message", text: str(r.sentence) ?? "Nothing was adopted." },
 
   // §5.5's wall print — the look-ahead panel saves it itself; from the palette it is a file to save.
   "schedule.exportLookAheadPdf": (r) =>
@@ -49,6 +111,33 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   // or why it moved nothing — saying a refusal here too printed it twice. A refusal with NO notice
   // comes back as `error`, which `describeRaw` shows before reaching this rule.
   "row.nudge": (r) => (typeof r.said === "string" ? { kind: "quiet" } : null),
+  // 0.6.6 — quiet for the same reason: a resize and a card's move each show their own notice, with Undo.
+  "row.resize": (r) => (typeof r.said === "string" ? { kind: "quiet" } : null),
+  "board.moveCard": (r) => (typeof r.said === "string" ? { kind: "quiet" } : null),
+  // The board's axes and the Calendar's person — a way of looking, said in words.
+  "board.setLanes": (r) => (typeof r.lanes === "string" ? { kind: "message", text: `The board's lanes are now ${r.lanes}.` } : null),
+  "board.setSwimlanes": (r) =>
+    typeof r.swimlanes === "string"
+      ? {
+          kind: "message",
+          text:
+            r.swimlanes === "none"
+              ? "The board has no swimlanes now."
+              : r.swimlanes === "people"
+                ? "The board's swimlanes are now the people on each task."
+                : `The board's swimlanes are now ${r.swimlanes}.`,
+        }
+      : null,
+  "calendar.showPerson": (r) =>
+    typeof r.showing === "string"
+      ? {
+          kind: "message",
+          text:
+            r.showing === "everyone"
+              ? "The Calendar shows everyone's tasks."
+              : `The Calendar shows ${r.showing === "tasks nobody is assigned to" ? r.showing : `${r.showing}'s tasks`}.`,
+        }
+      : null,
   // §4.2's split task — the action's own sentence ("Cure: split — a 1-day pause after 3 days of work.").
   "row.split": (r) => (typeof r.said === "string" ? { kind: "message", text: `${r.said} Undo takes it back.` } : null),
   "row.unsplit": (r) => (typeof r.said === "string" ? { kind: "message", text: `${r.said} Undo takes it back.` } : null),
@@ -200,6 +289,10 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Added Change Control sheet "${str(r.name) ?? "Change Control"}".`,
   }),
+  "project.addSovSheet": (r) => ({
+    kind: "message",
+    text: `Added ${r.direction === "incoming" ? "Subcontract Claim In" : "Owner Claim Out"} SOV sheet "${str(r.name) ?? "Schedule of Values"}".`,
+  }),
   "project.switchSheet": (r) => ({
     kind: "message",
     text: `Switched to "${str(r.name) ?? "sheet"}".`,
@@ -286,6 +379,47 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "resource.unassign": (r) => ({ kind: "message", text: `Assignment removed.${durationNote(r)}` }),
   "resource.update": (r) => ({ kind: "message", text: `Assignment updated.${durationNote(r)}` }),
   "resource.setDetails": (r) => ({ kind: "message", text: `Updated ${str(r.name) ?? "the resource"}.` }),
+  // A person's own calendar. ⚠ The finish is the number somebody wanted: leave MOVES the tasks
+  // they drive, so the sentence says where the programme now ends, or that it did not move.
+  "resource.calendar": () => ({ kind: "panel", panel: "resources" }),
+  "resource.setCalendar": (r) => ({ kind: "message", text: `${calendarWho(r)} calendar updated.${finishNote(r)}` }),
+  "resource.addLeave": (r) => {
+    const n = typeof r.added === "number" ? r.added : 0;
+    return { kind: "message", text: `Added ${n} day${n === 1 ? "" : "s"} to ${calendarWho(r)} calendar.${finishNote(r)}` };
+  },
+  "resource.removeLeave": (r) => {
+    const n = typeof r.removed === "number" ? r.removed : 0;
+    return {
+      kind: "message",
+      text: n === 0 ? "Nothing was recorded on those dates." : `Removed ${n} day${n === 1 ? "" : "s"} from ${calendarWho(r)} calendar.`,
+    };
+  },
+  // Recurring tasks — the pattern in words, and what happened to the occurrences.
+  "recurrence.preview": (r) => {
+    const dates = Array.isArray(r.dates) ? r.dates.length : 0;
+    return { kind: "message", text: `${str(r.description) ?? "That pattern"} — ${dates} occurrence${dates === 1 ? "" : "s"}.` };
+  },
+  "recurrence.create": (r) => {
+    const n = typeof r.created === "number" ? r.created : 0;
+    return { kind: "message", text: `Inserted "${str(r.name) ?? ""}" with ${n} occurrence${n === 1 ? "" : "s"}: ${str(r.description) ?? ""}.` };
+  },
+  "recurrence.read": (r) => ({ kind: "message", text: `"${str(r.name) ?? ""}" repeats: ${str(r.description) ?? ""}.` }),
+  "recurrence.edit": (r) => {
+    const n = (k: string) => (typeof r[k] === "number" ? (r[k] as number) : 0);
+    const kept = n("kept");
+    const changes = [
+      n("moved") ? `${n("moved")} moved` : "",
+      n("added") ? `${n("added")} added` : "",
+      n("removed") ? `${n("removed")} removed` : "",
+    ].filter(Boolean);
+    const what = changes.length ? `${changes.join(", ")}.` : "No occurrence moved.";
+    const keptNote = kept ? ` ${kept} already started or finished ${kept === 1 ? "was" : "were"} kept as ${kept === 1 ? "it was" : "they were"}.` : "";
+    return { kind: "message", text: `"${str(r.name) ?? ""}" now repeats: ${str(r.description) ?? ""}. ${what}${keptNote}` };
+  },
+  "recurrence.stop": (r) => {
+    const n = typeof r.kept === "number" ? r.kept : 0;
+    return { kind: "message", text: `"${str(r.name) ?? ""}" no longer repeats; its ${n} occurrence${n === 1 ? "" : "s"} stay as ordinary tasks.` };
+  },
 
   "cost.byCode": () => ({ kind: "panel", panel: "cost" }),
   "cost.earnedValue": () => ({ kind: "panel", panel: "cost" }),
@@ -344,6 +478,87 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
           ],
         }
       : null,
+  "sov.summary": (r) => {
+    const sheets = num(r.sheetCount) ?? 0;
+    const base = str(r.baseCurrency) ?? "USD";
+    if (sheets === 0) {
+      return { kind: "message", text: "No Schedule of Values sheets in this project yet." };
+    }
+    const out = rec(r.outgoing);
+    const inc = rec(r.incoming);
+    return {
+      kind: "message",
+      text: `SOV portfolio (${base}): ${plural(sheets, "sheet")}, Owner claim out ${num(out?.totalClaimed) ?? 0}, Subcontract actuals ${num(r.subcontractActualsRecognized) ?? 0}, Net spread ${num(r.netSpread) ?? 0}.`,
+      lines: inc && num(inc.sheetCount)
+        ? [`Incoming subcontract sum: ${num(inc.revisedContractSum) ?? 0}, certified actuals: ${num(inc.certifiedTotal) ?? 0}`]
+        : undefined,
+    };
+  },
+  "sov.configure": (r) =>
+    str(r.name)
+      ? { kind: "message", text: `Updated Schedule of Values settings for "${str(r.name)}".` }
+      : null,
+  "sov.proposeFromProgress": (r) => {
+    if (r.applied === true) {
+      const changes = Array.isArray(r.changes) ? r.changes.length : 0;
+      return {
+        kind: "message",
+        text: `Applied progress-derived claim updates to ${plural(changes, "SOV line")}.`,
+      };
+    }
+    return null;
+  },
+  "sov.submitApplication": (r) => {
+    const app = rec(r.application);
+    return app
+      ? {
+          kind: "message",
+          text: `Saved Payment Application #${num(app.number) ?? "?"} (${str(app.periodLabel) ?? "period"}) as ${str(app.status) ?? "submitted"}.`,
+        }
+      : null;
+  },
+  "sov.certifyApplication": (r) => {
+    const app = rec(r.application);
+    const totals = rec(app?.totals);
+    return app
+      ? {
+          kind: "message",
+          text: `Application #${num(app.number) ?? "?"} marked ${str(app.status) ?? "certified"}: certified ${num(totals?.certifiedTotal) ?? 0}, payment due ${num(totals?.currentPaymentDue) ?? 0}${r.advanced === true ? " (advanced to next period)" : ""}.`,
+        }
+      : null;
+  },
+  "sov.releaseRetention": (r) => {
+    const step = rec(r.step);
+    return step
+      ? {
+          kind: "message",
+          text: `Released "${str(step.label) ?? "retention"}" (${Math.round((num(r.releasedFraction) ?? 0) * 100)}% total released; +${num(r.releasedAmount) ?? 0} ${str(r.currency) ?? ""}).`,
+        }
+      : null;
+  },
+  "sov.export": (r) => {
+    const artifact = str(r.artifact);
+    if (
+      typeof r.filename === "string" &&
+      typeof r.mime === "string" &&
+      (artifact === "csv" || artifact === "xlsx" || artifact === "json") &&
+      (typeof r.text === "string" || typeof r.base64 === "string")
+    ) {
+      return {
+        kind: "files",
+        files: [
+          {
+            filename: r.filename,
+            mime: r.mime,
+            artifact,
+            ...(typeof r.text === "string" ? { text: r.text } : {}),
+            ...(typeof r.base64 === "string" ? { base64: r.base64 } : {}),
+          },
+        ],
+      };
+    }
+    return null;
+  },
 
   "schedule.dataDateCadence": (r) => {
     const status = str(r.status);
@@ -409,5 +624,24 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "schedule.setHourPrecision": (r) => ({
     kind: "message",
     text: str(r.note) ?? (r.hourPrecision === true ? "Hour precision is on." : "Hour precision is off."),
+  }),
+  "work.openMyWork": () => ({ kind: "quiet" }),
+  "work.myWork": (r) => {
+    const sum = rec(r.summary);
+    const total = num(sum?.total) ?? 0;
+    const overdue = num(sum?.overdue) ?? 0;
+    const dueWeek = num(sum?.dueThisWeek) ?? 0;
+    const sheets = num(r.sheetCount) ?? 1;
+    return {
+      kind: "message",
+      text: `My Work (${str(r.person) ?? "all people"} across ${plural(sheets, "sheet")}): ${plural(total, "open item")} (${overdue} overdue, ${dueWeek} due this week).`,
+    };
+  },
+  "work.updateItem": (r) => ({
+    kind: "message",
+    text:
+      r.markComplete === true
+        ? `Marked item complete on "${str(r.sheetName) ?? "sheet"}".`
+        : `Updated item on "${str(r.sheetName) ?? "sheet"}" (${plural(num(r.updated) ?? 1, "field")}).`,
   }),
 };

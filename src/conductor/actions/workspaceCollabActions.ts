@@ -4,8 +4,10 @@ import { z } from "zod";
 import { viewExposure, viewIsShareable } from "../../model/permissions";
 import { newId } from "../../model/ids";
 import { matchesFilter } from "../../model/arrange";
-import { useSheetStore } from "../../store/sheetStore";
+import { liveSheet, useSheetStore } from "../../store/sheetStore";
 import { useCollabStore } from "../../state/collabStore";
+import { changeLine, describeChange, refusalWords, showValue, syncStatusWords, whoWrote } from "../../state/offlineChanges";
+import type { OfflineOverwrite } from "../../sync/client";
 import { useSecretsStore } from "../../state/secretsStore";
 import { PANELS, VISIBLE_PANELS } from "../../panels/panels";
 import { MENU_IDS, resolveVisibleMenus } from "../../model/menus";
@@ -566,7 +568,132 @@ register({
       peers: c.peers.map((p) => ({ name: p.name, at: p.sheet?.rowId ?? null })),
       pending: c.pendingCount,
       conflicts: c.conflicts.length,
+      ...(syncStatusWords(c) ? { sync: syncStatusWords(c)!.text } : {}),
+      refused: c.refusals.length + c.commentRefusals.length,
+      overwritten: c.overwrites.length,
     };
+  },
+});
+
+function pickOverwrites(index: number | undefined): { picked: OfflineOverwrite[] } | { error: string } {
+  const all = useCollabStore.getState().overwrites;
+  if (all.length === 0) return { error: "None of your offline changes replaced a value written meanwhile." };
+  if (index === undefined) return { picked: [...all] };
+  const one = all[index - 1];
+  return one ? { picked: [one] } : { error: `There is no overwritten cell number ${index} — there ${all.length === 1 ? "is 1" : `are ${all.length}`}.` };
+}
+
+register({
+  name: "collab.pendingChanges",
+  title: "Changes not yet sent",
+  summary: "List your changes the room has not received yet, any it refused and why, and any offline change that replaced a colleague's value",
+  description:
+    "Lists, in plain words: every change of yours the room has not yet received (waiting, or sent and not yet confirmed), kept on this computer so a restart or a crash does not lose them; every change the room REFUSED, with why and the value in full so it can be copied back; and every change you made offline that replaced a value a colleague wrote meanwhile, with who wrote it. Numbers in `overwritten` are what `collab.keepTheirs` and `collab.keepMine` take.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const c = useCollabStore.getState();
+    const sheet = liveSheet(useSheetStore.getState());
+    const words = syncStatusWords(c);
+    return {
+      status: words?.text ?? (c.status === "live" ? "All changes sent" : "Not in a room"),
+      waiting: c.pendingCount,
+      changes: c.outbox.map((e) => ({
+        change: changeLine(e.label ?? describeChange(sheet, e.op), e.op),
+        state: c.unconfirmedSeqs.includes(e.seq) ? "sent, not yet confirmed" : "waiting",
+      })),
+      refused: [
+        ...c.refusals.map((r) => ({
+          change: changeLine(r.label ?? describeChange(sheet, r.op), r.op),
+          why: refusalWords(r.reason, r.detail),
+        })),
+        ...c.commentRefusals.map((r) => ({ change: changeLine(describeChange(sheet, r.op), r.op), why: refusalWords(r.reason) })),
+      ],
+      overwritten: c.overwrites.map((o, i) => ({
+        number: i + 1,
+        where: describeChange(sheet, { kind: "cell", sheetId: o.sheetId, rowId: o.rowId, columnId: o.columnId, value: o.mine, ts: 0, author: "" }),
+        yours: showValue(o.mine),
+        theirs: showValue(o.theirs),
+        by: whoWrote(o.by),
+      })),
+    };
+  },
+});
+
+register({
+  name: "collab.retrySend",
+  title: "Send now",
+  summary: "Reconnect to the room now instead of waiting, and send whatever is waiting",
+  description:
+    "Reconnects to the room straight away rather than at the next backoff step, or — when already connected — sends a waiting backlog without waiting for its next batch. Changes are never lost by waiting: they are kept on this computer until the room confirms it has them.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const c = useCollabStore.getState();
+    if (!c.retrySend()) {
+      return {
+        error:
+          c.pendingCount > 0
+            ? `You are not connected to a room. ${c.pendingCount} ${c.pendingCount === 1 ? "change is" : "changes are"} waiting — connect to the room (Tools ▸ Connect to the room) to send ${c.pendingCount === 1 ? "it" : "them"}.`
+            : "You are not connected to a room.",
+      };
+    }
+    return { retrying: true, waiting: useCollabStore.getState().pendingCount };
+  },
+});
+
+register({
+  name: "collab.keepTheirs",
+  title: "Keep their value",
+  summary: "Undo an offline change of yours that replaced a value a colleague wrote meanwhile, putting their value back",
+  description:
+    "For a change you made offline that replaced a value a colleague wrote while you were away: put their value back. It is an ordinary new edit — it shows here, reaches the room and goes on your undo history. `number` is the one from `collab.pendingChanges`; without it, every listed cell gets their value back.",
+  kind: "mutate",
+  params: z.object({ number: z.number().int().positive().optional().describe("Which overwritten cell, from collab.pendingChanges; all when absent") }).strict(),
+  handler: ({ number }) => {
+    const pick = pickOverwrites(number);
+    if ("error" in pick) return pick;
+    const sheet = liveSheet(useSheetStore.getState());
+    if (pick.picked.some((o) => String(useSheetStore.getState().sheet.id) !== o.sheetId)) {
+      return { error: "That change belongs to another schedule. Open it to put their value back." };
+    }
+    for (const o of pick.picked) useCollabStore.getState().keepTheirs(o);
+    return {
+      restored: pick.picked.map((o) => `${describeChange(sheet, { kind: "cell", sheetId: o.sheetId, rowId: o.rowId, columnId: o.columnId, value: o.theirs, ts: 0, author: "" })}: ${showValue(o.theirs)}`),
+    };
+  },
+});
+
+register({
+  name: "collab.keepMine",
+  title: "Keep my value",
+  summary: "Keep an offline change of yours that replaced a colleague's value, and stop showing the notice",
+  description:
+    "Keep the change you made offline, which replaced a value a colleague wrote meanwhile, and stop showing it. Writes nothing — your value is already what everyone has. `number` is the one from `collab.pendingChanges`; without it, every notice is cleared.",
+  kind: "mutate",
+  params: z.object({ number: z.number().int().positive().optional().describe("Which overwritten cell, from collab.pendingChanges; all when absent") }).strict(),
+  handler: ({ number }) => {
+    const pick = pickOverwrites(number);
+    if ("error" in pick) return pick;
+    for (const o of pick.picked) useCollabStore.getState().keepMine(o);
+    return { kept: pick.picked.length };
+  },
+});
+
+register({
+  name: "collab.dismissRefused",
+  title: "Clear refused changes",
+  summary: "Clear the list of changes the room refused — they were never sent anywhere",
+  description:
+    "Clear the list of changes the room refused. ⚠ Those changes never reached anyone; the list is the only record of what was in them, so copy anything you still need first (`collab.pendingChanges` lists them with their values).",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const c = useCollabStore.getState();
+    const n = c.refusals.length + c.commentRefusals.length;
+    if (n === 0) return { error: "No refused changes to clear." };
+    c.dismissRefusals();
+    return { cleared: n };
   },
 });
 

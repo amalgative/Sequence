@@ -11,7 +11,7 @@ export function groupableWords(): string {
 }
 import type { ValueReader } from "./formatting";
 import { groupRows } from "./group";
-import type { Report, ReportSummaryFn } from "./report";
+import type { Report, ReportSource, ReportSummaryFn } from "./report";
 
 /** §12.1's report RUNNER — the schema and the reasoning are in `report.ts`. */
 
@@ -21,11 +21,13 @@ export interface ReportColumn {
   type: string;
   /** §12.1's "editable in place" — false for a derived value (a date the engine owns, a formula). */
   editable: boolean;
+  /** Multi-sheet mapping (`sheetId -> source columnId`) for in-place editing across sibling sheets. */
+  sheetColumnIds?: Record<string, string>;
 }
 
 export type ReportLine =
   | { kind: "group"; depth: number; label: string; count: number; subtotals: Record<string, string> }
-  | { kind: "row"; rowId: string; depth: number; values: Record<string, unknown>; text: Record<string, string> };
+  | { kind: "row"; rowId: string; depth: number; values: Record<string, unknown>; text: Record<string, string>; sheetId?: string; sheetName?: string };
 
 export interface ReportSummaryResult {
   column: string;
@@ -211,4 +213,65 @@ function why(fn: ReportSummaryFn, col: Column): string {
   if (fn === "earliest" || fn === "latest") return "it holds no dates";
   if (fn === "worst") return col.system ? "no row has a value" : "worst applies to a variance or float column";
   return "it holds no numbers";
+}
+
+/** Case-insensitive glob (`*`, `?`) or substring match against a sheet name (§12.1). */
+export function matchesSheetNamePattern(name: string, pattern: string): boolean {
+  const trimmed = pattern.trim();
+  if (!trimmed) return false;
+  if (!/[*?]/.test(trimmed)) {
+    return name.toLowerCase().includes(trimmed.toLowerCase());
+  }
+  const escaped = trimmed.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${escaped}$`, "i").test(name);
+}
+
+/** Resolve configured report sources against the project's sheets without silent dropping. */
+export function resolveReportSources(
+  activeSheet: Sheet,
+  allSheets: readonly Sheet[],
+  sources: readonly ReportSource[],
+): { sheets: Sheet[]; scope: string; problems: string[] } {
+  const projectList = allSheets.some((s) => s.id === activeSheet.id) ? [...allSheets] : [activeSheet, ...allSheets];
+  const matchedIds = new Set<string>();
+  const problems: string[] = [];
+
+  for (const src of sources) {
+    if (src.kind === "thisSchedule") {
+      matchedIds.add(String(activeSheet.id));
+    } else if (src.kind === "allProjectSheets") {
+      for (const sh of projectList) matchedIds.add(String(sh.id));
+    } else if (src.kind === "sheets") {
+      for (const id of src.sheetIds) {
+        if (projectList.some((sh) => String(sh.id) === id)) {
+          matchedIds.add(id);
+        } else {
+          problems.push(`Source sheet "${id}" is no longer in this project.`);
+        }
+      }
+    } else if (src.kind === "namePattern") {
+      let count = 0;
+      for (const sh of projectList) {
+        if (matchesSheetNamePattern(sh.name, src.pattern)) {
+          matchedIds.add(String(sh.id));
+          count++;
+        }
+      }
+      if (count === 0) {
+        problems.push(`No project sheet matches the pattern "${src.pattern}".`);
+      }
+    }
+  }
+
+  const resolved = projectList.filter((sh) => matchedIds.has(String(sh.id)));
+  const scope =
+    resolved.length === 1 && resolved[0]!.id === activeSheet.id && sources.every((s) => s.kind === "thisSchedule")
+      ? `This schedule only (${activeSheet.name || "untitled"}).`
+      : resolved.length === 0
+        ? "No matching project sheets."
+        : resolved.length <= 4
+          ? `${resolved.length} project sheet${resolved.length === 1 ? "" : "s"} (${resolved.map((s) => s.name || "untitled").join(", ")}).`
+          : `${resolved.length} project sheets.`;
+
+  return { sheets: resolved, scope, problems };
 }

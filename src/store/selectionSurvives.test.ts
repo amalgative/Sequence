@@ -155,3 +155,23 @@ test("survivingSelection: a row the view was not showing is placed by the sheet'
   const out = survivingSelection(sel, new Set([A, B, D, E]), [A, E], [A, B, C, D, E]);
   assert.equal(out.rowId, B);
 });
+
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep: what is left of a PICKED set. A list of one that is just the
+ * active row is no list; one picked row beside a different active row is kept; none is no list.
+ */
+test("survivingSelection: the picked rows that are left — none, just the active row, or one beside it", () => {
+  const order = [A, B, C, D, E];
+  // Picked B and D, D active; D goes. B is left and becomes the active row — a list of just it is no list.
+  const onlyActive = survivingSelection({ rowId: D, columnId: null, rows: [B, D] }, new Set([A, B, C, E]), order, order);
+  assert.equal(onlyActive.rowId, B);
+  assert.equal("rows" in onlyActive, false);
+  // Active A (not picked) beside picked B and C; C goes. B is left beside A, and stays picked.
+  const beside = survivingSelection({ rowId: A, columnId: null, rows: [B, C] }, new Set([A, B, D, E]), order, order);
+  assert.equal(beside.rowId, A);
+  assert.deepEqual(beside.rows, [B]);
+  // Picked only C, active C; C goes. Nothing picked is left — no list, not an empty one.
+  const none = survivingSelection({ rowId: C, columnId: null, rows: [C] }, new Set([A, B, D, E]), order, order);
+  assert.equal(none.rowId, B);
+  assert.equal("rows" in none, false);
+});

@@ -655,6 +655,26 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_view_s_board_and_calendar_settings_survive_the_desktop_round_trip() {
+        // Schema 10's saved-view `board` and `calendar` settings: written and kept verbatim inside
+        // `sheetMeta` (`src/model/view.ts`), so a desktop save must preserve them cleanly.
+        let path = tmp("view_settings");
+        let mut d: serde_json::Value = serde_json::from_str(&doc()).unwrap();
+        d["schemaVersion"] = serde_json::json!(AMSQ_SCHEMA);
+        let board = serde_json::json!({ "lanes": "col_status", "swimlanes": { "by": "people" } });
+        let calendar = serde_json::json!({ "person": { "show": "person", "resourceId": "res_alice" } });
+        d["sheet"]["views"] = serde_json::json!([{
+            "id": "viw_1", "name": "Site board", "type": "board", "sheetId": "sheet_1",
+            "board": board, "calendar": calendar
+        }]);
+        amsq_write(path.to_string_lossy().into_owned(), d.to_string()).unwrap();
+
+        let back = read_back(&path);
+        assert_eq!(back["sheet"]["views"][0]["board"], board, "a view's board settings did not survive a desktop save");
+        assert_eq!(back["sheet"]["views"][0]["calendar"], calendar, "a view's calendar person did not survive a desktop save");
+    }
+
+    #[test]
     fn multi_sheet_and_project_settings_round_trip() {
         let p = tmp("multi_sheet_proj");
         let doc = serde_json::json!({

@@ -10,6 +10,10 @@ test("an empty cell is no pauses; a typed list reads, in order, with or without 
   assert.deepEqual(readSplits(null), { splits: [] });
   assert.deepEqual(readSplits("1d after 7d, 2d after 3d"), { splits: [{ after: 3, days: 2 }, { after: 7, days: 1 }] });
   assert.deepEqual(readSplits("2 after 3; 1ed AFTER 5ed"), { splits: [{ after: 3, days: 2 }, { after: 5, days: 1 }] });
+  // Pinned by the 0.6.5 mutation sweep: an empty part between separators — a trailing comma, a
+  // doubled semicolon — is nothing, not an unreadable pause.
+  assert.deepEqual(readSplits("2d after 3d, "), { splits: [{ after: 3, days: 2 }] });
+  assert.deepEqual(readSplits("2d after 3d;; 1d after 5d"), { splits: [{ after: 3, days: 2 }, { after: 5, days: 1 }] });
 });
 
 test("⚠ text that does not read is an ERROR, not 'no pauses' — a typo must not close a planned gap", () => {

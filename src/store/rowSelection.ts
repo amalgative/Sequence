@@ -132,7 +132,10 @@ export function survivingSelection(
   const order = active !== null && shown.includes(active) ? shown : sheetOrder;
   // ⚠ When other picked rows survive, the active row moves to the nearest of THEM — the selection
   // shrinks by the rows that went and never grows by a row nobody picked.
-  const next = activeGone ? nearestSurvivor(active, kept.length ? new Set(kept) : alive, order) : active;
+  // ⚠ An active row neither order holds (a selection written after its row had already gone — the
+  // store checks every write, not only those that change the rows) has no "nearest": the first
+  // picked row left stands in, and only with none left is nothing selected.
+  const next = activeGone ? (nearestSurvivor(active, kept.length ? new Set(kept) : alive, order) ?? kept[0] ?? null) : active;
   if (next === null) return { rowId: null, columnId: sel.columnId };
   const rest: Selection = { ...sel };
   delete rest.rows;
@@ -144,11 +147,51 @@ export function survivingSelection(
   };
 }
 
-/** The nearest row of `order` to `id` that is `alive` — above first, then below; null if none. */
+/**
+ * The nearest entry of `order` to `id` that is `alive` — before first (the row above, the column to
+ * the left), then after; null if none.
+ */
 function nearestSurvivor(id: string, alive: ReadonlySet<string>, order: readonly string[]): string | null {
   const i = order.indexOf(id);
   if (i < 0) return null;
   for (let k = i - 1; k >= 0; k--) if (alive.has(order[k]!)) return order[k]!;
   for (let k = i + 1; k < order.length; k++) if (alive.has(order[k]!)) return order[k]!;
   return null;
+}
+
+/**
+ * The selection once some COLUMNS have gone — an Undo of an inserted column (2026-10-18). The rows
+ * were repaired (`survivingSelection`, above) and the column was not: insert a column, select a cell
+ * in it, Undo — and the selection went on naming a column that no longer existed. The same rule as
+ * the rows, applied by the store in the same write (`sheetStore.ts`, `keepSelectionOnRows`):
+ *
+ * - A column that went moves to the NEAREST SURVIVING VISIBLE COLUMN in the order before the change —
+ *   left first, then right, as a row goes to the one above first. Else the first visible column, else
+ *   the first column, else none.
+ * - An anchor column that went becomes the active column, so no range reaches back to it.
+ *
+ * ⚠ `before` is the column order BEFORE the change (the gone column is in it). A hidden column is
+ * never chosen: the grid could not show the selection on it. Returns `sel` itself when neither
+ * column it names went, so the store can tell "unchanged" by identity.
+ */
+export function survivingColumn(
+  sel: Selection,
+  columns: readonly { id: string; hidden?: boolean }[],
+  before: readonly string[],
+): Selection {
+  const alive = new Set(columns.map((c) => c.id as string));
+  const active = sel.columnId as string | null;
+  const anchor = (sel.anchorColumnId ?? null) as string | null;
+  const activeGone = active !== null && !alive.has(active);
+  const anchorGone = anchor !== null && !alive.has(anchor);
+  if (!activeGone && !anchorGone) return sel;
+  const visible = new Set(columns.filter((c) => !c.hidden).map((c) => c.id as string));
+  const next = activeGone
+    ? (nearestSurvivor(active, visible, before) ?? columns.find((c) => !c.hidden)?.id ?? columns[0]?.id ?? null)
+    : active;
+  return {
+    ...sel,
+    columnId: next as Selection["columnId"],
+    ...(sel.anchorColumnId !== undefined ? { anchorColumnId: (anchorGone ? next : anchor) as Selection["columnId"] } : {}),
+  };
 }

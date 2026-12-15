@@ -21,6 +21,50 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.1 — 2026-12-15
+### Added
+
+- **Schedule of Values & Payment Applications.** Create outgoing main-contract or incoming subcontract SOV sheets in the Cost panel, track previous/this-period/stored materials and retention (including stepped release milestones), record certifications and disallowances, propose billing from physical progress, and export US continuation, UK interim valuation/notice, and neutral CSV/JSON/XLSX schedules.
+- **Multi-sheet & Sheet Summary portfolio reports.** Scope any report to `All project sheets`, explicit sheet sets, or a sheet name pattern (`*Phase*`), or switch to Sheet Summary mode to build live portfolio rollups across schedules, SOV sheets, and Change Control sheets with in-place editing back into sibling sheets.
+- **My Work & cross-sheet workload view.** View every task and upcoming milestone grouped by bucket (`Overdue`, `Today`, `This week`, `Later`, `Unscheduled`, `Completed`) for any project person across all sheets via the Resources panel (**Open My Work…**), update progress directly, and jump straight to the underlying task.
+- **Cross-sheet automation & in-app update/approval requests.** Rules can now move or copy rows to sibling sheets, create cross-sheet linked tasks (`FS`/`SS`/`FF`/`SF` with lag), request structured column updates, and run sequential or parallel approval workflows with outcome column writes and lock-on-approval—all actionable from the Automation panel's **Requests** view.
+- **Cross-app interoperability workflows.** Import approved timesheet hours in `off`, `suggest`, or `automatic` mode (updating `% Complete (Units)` and remaining duration without touching physical progress), evaluate external change-order fragnets inside sandboxed scenarios, track document links with days-of-cover checks (degrading to plain URLs standalone), export payment certification handoffs, and audit bound model quantities.
+- **Cross-sheet Resource Load chart scope.** Toggle between **This schedule** and **All project sheets** in the Resource Load chart header to spot combined resource over-allocations across sibling schedules and click straight into any contributing row.
+- **Reusable Column Sets.** Save custom non-system columns from any sheet under a workspace-wide name in the Views panel and apply them across sibling schedules without overwriting conflicting column types.
+- **Project-wide search & JSON audit export.** Search (`Ctrl`/`Cmd`+`Shift`+`F`) now scans all sheets in multi-sheet projects and switches tabs on jump, and the Activity Log panel can export a structured JSON audit bundle alongside provenance, automation runs, and workflow approval decisions.
+- **Streamable HTTP MCP server transport.** Expose Sequence's conductor tools over HTTP with Bearer token authentication alongside stdio MCP.
+
+### Changed
+
+- **Automation availability.** Cross-sheet row actions and in-app update/approval requests are now active; only server-backed outbound email and external form triggers remain listed as unavailable in local builds.
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.9.0 — 2026-12-15
+### Added
+
+- **Recurring tasks.** Insert repeating tasks (daily, weekly, or monthly by day or nth weekday) via **Insert ▸ Recurring task…** / **Change how it repeats…**, with individual trackable occurrences, calendar-aware non-working-day adjustment, recurring Gantt timeline markers, quality check awareness, and Schedule XML/task-template round-tripping.
+- **Per-person working calendars.** Configure each resource's own working days, daily hours, and leave date ranges in the Resources panel (saved in `.amsq`, synced live in rooms, shown in the Resource Load chart and Gantt progress line, and exchanged via Schedule XML and XER).
+- **Levelling you approve.** **Schedule ▸ Level resources…** and **Level selected tasks…** now present an interactive proposal review with Gantt ghost bars, per-move accept/reject toggles, unfixable conflict reasons, single-step undo, and over-capacity period descriptions on the Resource Load chart.
+- **Editable, comparable, and shared scenarios.** Compare up to four scenarios side by side (**Schedule ▸ Scenarios ▸ Compare scenarios…**), edit tasks directly inside any scenario, adopt new columns added inside scenarios, export comparisons to CSV/XLSX, and share scenarios with room collaborators (including per-scenario comment threads).
+- **Live column sync & offline outbox.** Collaborator column operations (add, retype, formula, formatting rules, move, delete) now sync live in rooms, and offline edits persist in an outbox that replays on reconnect with conflict resolution (`Keep theirs` / `Keep mine`).
+- **Task templates (`.amtask`).** Save and insert reusable linked task groups (including recurring patterns and resources) across schedules via **Insert ▸ Save as task template…** / **From task template…** and File ▸ Import.
+- **Board swimlanes & interactive Calendar editing.** Group Board view by person swimlanes with keyboard card moves, drag-move/resize Calendar spans with per-person days-off hatching and keyboard nudges, and save Board/Calendar axes inside Saved Views (`Ctrl+Shift+D` duplicates selected rows).
+
+### Changed
+
+- **`.amsq` file format schema 10.** Carries per-person calendars, recurring patterns, scenario recurrences, and saved-view board/calendar settings alongside multi-sheet and hammock data (older files upgrade automatically; files saved by this version require this build or newer).
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.8.2 — 2026-12-15
 ### Added
 

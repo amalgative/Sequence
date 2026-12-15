@@ -28,7 +28,14 @@ import { orderBetween } from "../../model/order";
 import type { Row, ScheduleSystemColumn, Sheet } from "../../model";
 import type { ConstraintType, RelationshipType } from "../../model";
 import { encodeLink } from "../../model/predecessorCell";
+import { formatSplits, type TaskSplit } from "../../model/splitCell";
+import { dayOfWeek, toDayIndex, type DayIndex } from "../../model/dates";
 import { ReportBuilder, type FidelityReport } from "../fidelity";
+import type { Resource } from "../../model/resource";
+import { readScheduleXmlPeople } from "./scheduleXmlResources";
+import { withPeople } from "./importedPeople";
+import { inferPattern } from "../../model/recurrence";
+import { MONDAY_TO_FRIDAY, worksOn } from "../../model/resourceCalendar";
 
 export type XmlParser = (source: string) => Document;
 
@@ -144,6 +151,90 @@ export function elapsedLagToDays(linkLag: string | undefined): number {
   return Math.round((tenths / 10 / 60 / 24) * 100) / 100;
 }
 
+/**
+ * The format's placeholder resource — an assignment to it assigns nobody. The writing scheduler
+ * gives every unresourced task one, and that assignment is where the task's timephased work lives.
+ */
+export const NO_RESOURCE_UID = "-65535";
+
+/**
+ * `TimephasedData` types that are WORK on the task as scheduled: `1` remaining work and `2` actual
+ * work, on an assignment. ⚠ The baseline types (`4` and up) are an older plan of the same task, so
+ * a gap in one of them is not a pause in this one.
+ */
+export const WORK_TIMEPHASED_TYPES: ReadonlySet<string> = new Set(["1", "2"]);
+
+/** `08:00:00` → 480; anything unreadable → `fallback`. */
+function minuteOfDayOr(v: string | undefined, fallback: number): number {
+  const m = /^(\d{1,2}):(\d{2})/.exec((v ?? "").trim());
+  if (!m) return fallback;
+  const minute = Number(m[1]) * 60 + Number(m[2]);
+  return minute < 1440 ? minute : fallback;
+}
+
+/** `2026-01-05T08:00:00` → minutes since the epoch (day and time together); `null` if unreadable. */
+function minutesAt(v: string | undefined): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/.exec((v ?? "").trim());
+  if (!m) return null;
+  return toDayIndex(m[1]!) * 1440 + (m[2] ? Number(m[2]) * 60 + Number(m[3]) : 0);
+}
+
+/** Saturday and Sunday — not working days on the calendar an imported task is scheduled on. */
+const weekend = (d: DayIndex) => {
+  const wd = dayOfWeek(d);
+  return wd === 0 || wd === 6;
+};
+
+/**
+ * The WORKING days one stretch of timephased work touches — a day counts when the stretch overlaps
+ * its working hours (`dayStart`–`dayEnd`, the file's own default working day).
+ *
+ * ⚠⚠ **Overlap, not the dates' calendar days.** The writing scheduler ends a stretch at the START
+ * of the next working day as often as at the end of its own last one (`…T08:00:00` rather than
+ * `…T17:00:00` the day before), so reading a finish's DATE would add a day of work that is not
+ * there — and close the pause that follows it by one.
+ * ⚠ Monday to Friday: the calendar every imported task is scheduled on (the report's calendar
+ * entry says so), so a pause is counted in the days the schedule will lay it in.
+ */
+export function daysWorked(start: string | undefined, finish: string | undefined, dayStart = 8 * 60, dayEnd = 17 * 60): DayIndex[] {
+  const a = minutesAt(start);
+  const b = minutesAt(finish);
+  if (a === null || b === null || b <= a) return [];
+  const out: DayIndex[] = [];
+  for (let d = Math.floor(a / 1440); d <= Math.floor(b / 1440); d++) {
+    if (weekend(d)) continue;
+    if (a < d * 1440 + dayEnd && b > d * 1440 + dayStart) out.push(d);
+  }
+  return out;
+}
+
+/**
+ * The pauses in a task's worked days: each run of WORKING days with no work, between two days that
+ * have some, is one pause — `after` the days worked before it, lasting the run. A task worked
+ * straight through has none.
+ *
+ * ⚠ The GAP is what is read, not a zero-valued record: the writing scheduler marks a pause with a
+ * stretch of zero work, but a file that simply leaves the stretch out says the same thing.
+ */
+export function pausesIn(days: ReadonlySet<DayIndex>): TaskSplit[] {
+  const sorted = [...days].sort((x, y) => x - y);
+  if (sorted.length < 2) return [];
+  const out: TaskSplit[] = [];
+  let done = 0;
+  let idle = 0;
+  for (let d = sorted[0]!; d <= sorted[sorted.length - 1]!; d++) {
+    if (weekend(d)) continue;
+    if (days.has(d)) {
+      if (idle > 0) out.push({ after: done, days: idle });
+      idle = 0;
+      done++;
+    } else {
+      idle++;
+    }
+  }
+  return out;
+}
+
 export interface ScheduleXmlImportOptions {
   parser?: XmlParser;
   /** Overrides the calendar's hours-per-day when the file does not state one. */
@@ -153,7 +244,7 @@ export interface ScheduleXmlImportOptions {
 export function importScheduleXml(
   xml: string,
   options: ScheduleXmlImportOptions = {},
-): { sheet: Sheet; report: FidelityReport } {
+): { sheet: Sheet; report: FidelityReport; resources: Resource[] } {
   const rb = new ReportBuilder("Schedule XML");
   const parse: XmlParser =
     options.parser ??
@@ -184,6 +275,7 @@ export function importScheduleXml(
   // Schedule XML task UID → our row, so links can be resolved after every row exists.
   const byUid = new Map<string, Row>();
   const rows: Row[] = [];
+  const milestones = new Set<Row>();
   const levels: number[] = [];
   /**
    * The running sibling key (`plan.md` D14) — see `csv.ts` for the reasoning. It
@@ -193,6 +285,9 @@ export function importScheduleXml(
    */
   let prevOrder: string | null = null;
 
+  /** Rows the file flags `<Recurring>1</Recurring>`, and each row's scheduled start as the file gives it. */
+  const recurringRows = new Set<Row>();
+  const fileStart = new Map<Row, string>();
   const notesCol = createColumn("Notes", "text", { width: 200 });
   let usedNotes = false;
 
@@ -255,6 +350,10 @@ export function importScheduleXml(
 
     prevOrder = orderBetween(prevOrder, null);
     const row = createRow(cells, null, prevOrder);
+    if (isMilestone) milestones.add(row);
+    if (text(el, "Recurring") === "1") recurringRows.add(row);
+    const scheduledStart = dateOnly(text(el, "Start"));
+    if (scheduledStart) fileStart.set(row, scheduledStart);
     rows.push(row);
     levels.push(Math.max(0, Number(text(el, "OutlineLevel") ?? "1") - 1));
     byUid.set(uid, row);
@@ -268,6 +367,45 @@ export function importScheduleXml(
     row.parentId = (d > 0 ? (stack[d - 1] ?? null) : null) as Row["parentId"];
     stack[d] = row.id;
   });
+
+  /**
+   * Recurring tasks (0.6.5). The format flags the summary and carries no pattern, so the pattern is
+   * worked out from its occurrences' dates (`inferPattern`) — each one's Start No Earlier Than date,
+   * else its scheduled start. A series that fits no pattern stays an ordinary summary with its tasks,
+   * and the report says so rather than inventing a rhythm.
+   */
+  const recurrences: Sheet["recurrences"] = {};
+  if (recurringRows.size > 0) {
+    const constraintId = sysId("constraint");
+    const constraintDateId = sysId("constraintDate");
+    const durationId = sysId("duration");
+    let unread = 0;
+    for (const summary of recurringRows) {
+      const kids = rows.filter((r) => r.parentId === summary.id);
+      const dated = kids
+        .map((k) => {
+          const snet = constraintId && k.cells[constraintId] === "startNoEarlierThan" && constraintDateId ? k.cells[constraintDateId] : null;
+          return { row: k, date: typeof snet === "string" ? snet : (fileStart.get(k) ?? null) };
+        })
+        .filter((k): k is { row: Row; date: string } => k.date !== null)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const duration = durationId && kids[0] ? String(kids[0].cells[durationId] ?? "1d") : "1d";
+      const pattern = dated.length === kids.length ? inferPattern(dated.map((k) => k.date), duration, (d) => worksOn(MONDAY_TO_FRIDAY, d)) : null;
+      if (!pattern) {
+        unread++;
+        continue;
+      }
+      recurrences[summary.id] = { ...pattern, occurrences: dated.map((k) => String(k.row.id)) };
+    }
+    if (Object.keys(recurrences).length) rb.carried("recurring task", Object.keys(recurrences).length);
+    if (unread) {
+      rb.approximated(
+        "recurring task",
+        "Its occurrences are imported as ordinary tasks under it, but their dates fit no daily, weekly or monthly pattern, so it does not repeat here.",
+        unread,
+      );
+    }
+  }
 
   // Logic, second pass — a link can point forwards in the file.
   const predId = sysId("predecessors");
@@ -304,16 +442,65 @@ export function importScheduleXml(
     rb.approximated("lead (negative lag)", "carried as written; DCMA check 2 counts these", leads);
   }
 
+  /**
+   * Split tasks (§4.2). The format has no "pause" field: a task's work is laid out in its
+   * assignments' `TimephasedData` — stretches of work, each with a start, a finish and an amount —
+   * and a split is a stretch of WORKING time with no work in it. So the pauses are read back from
+   * the days actually worked, into the row's Splits cell, counted in working days from the work
+   * (the cell's own terms, so the pause travels with the task when its dates move).
+   */
+  const splitsId = sysId("splits");
+  const assignmentEls = children(root, "Assignment");
+  if (splitsId) {
+    const dayStart = minuteOfDayOr(text(root, "DefaultStartTime"), 8 * 60);
+    const dayEnd = minuteOfDayOr(text(root, "DefaultFinishTime"), 17 * 60);
+    const worked = new Map<Row, Set<DayIndex>>();
+    for (const a of assignmentEls) {
+      const row = byUid.get(text(a, "TaskUID") ?? "");
+      if (!row) continue;
+      const days = worked.get(row) ?? new Set<DayIndex>();
+      for (const td of children(a, "TimephasedData")) {
+        if (!WORK_TIMEPHASED_TYPES.has(text(td, "Type") ?? "")) continue;
+        if (!((parseIsoDurationHours(text(td, "Value")) ?? 0) > 0)) continue;
+        for (const d of daysWorked(text(td, "Start"), text(td, "Finish"), dayStart, dayEnd)) days.add(d);
+      }
+      worked.set(row, days);
+    }
+    const parents = new Set(rows.map((r) => r.parentId).filter((p) => p !== null));
+    let split = 0;
+    for (const [row, days] of worked) {
+      // A summary's dates are its tasks', and a milestone has no work to pause.
+      if (parents.has(row.id) || milestones.has(row)) continue;
+      const pauses = pausesIn(days);
+      if (pauses.length === 0) continue;
+      row.cells[splitsId] = formatSplits(pauses);
+      split++;
+    }
+    if (split) rb.carried("split task", split);
+  }
+
+  /**
+   * §7's resources, their assignments and §4.1's resource calendars (0.6.5) —
+   * `scheduleXmlResources.ts`. The resources come back BESIDE the sheet: the pool is the
+   * workspace's, and whoever opens the import decides who is already in it (`adoptImportedPeople`).
+   */
+  const people = readScheduleXmlPeople(root, (uid) => byUid.get(uid)?.id, NO_RESOURCE_UID, rb);
+
   // What Schedule XML carries and we do not — named, not silently discarded (§17.3).
   const dropped: [string, string, string][] = [
-    ["Resource", "resource", "resources are not built yet"],
-    ["Assignment", "assignment", "needs resources, which are not built yet"],
     ["ExtendedAttribute", "custom field", "no equivalent yet; re-create as a column"],
   ];
   for (const [tag, what, why] of dropped) {
     const n = children(root, tag).length;
     if (n) rb.dropped(what, why, n);
   }
+  /**
+   * ⚠ An assignment to the format's "no resource" placeholder assigns NOBODY: it is where the
+   * writing scheduler keeps an unresourced task's timephased work, which is what the split reading
+   * above came for. Counting it as a dropped assignment would report the loss of something the
+   * file never held.
+   */
+  // ⚠ Real assignments are READ now (`readScheduleXmlPeople` above), and it reports any it could not place.
   const calendars = children(root, "Calendar").length;
   if (calendars) {
     rb.approximated(
@@ -329,11 +516,16 @@ export function importScheduleXml(
 
   rb.carried("task", rows.length);
   return {
-    sheet: {
-      ...sheet,
-      columns: usedNotes ? [...sheet.columns, notesCol] : sheet.columns,
-      rows,
-    },
+    sheet: withPeople(
+      {
+        ...sheet,
+        columns: usedNotes ? [...sheet.columns, notesCol] : sheet.columns,
+        rows,
+        ...(Object.keys(recurrences).length ? { recurrences } : {}),
+      },
+      people,
+    ),
     report: rb.build(rows.length),
+    resources: people.resources,
   };
 }

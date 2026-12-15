@@ -14,7 +14,20 @@
  */
 
 import { type TraceState, type LookAheadViewState, type SheetState } from "./sheetTypes";
-import { UNDO_LIMIT, frozenOnUndo, frozenOnRedo, gated, syncProjectSheets, recomputeFormulas, placeRemoteRow, notifyCommitted, carryRuns, keepSelectionOnRows } from "./sheetHelpers";
+import {
+  UNDO_LIMIT,
+  frozenOnUndo,
+  frozenOnRedo,
+  gated,
+  syncProjectSheets,
+  recomputeFormulas,
+  notifyCommitted,
+  carryRuns,
+  keepSelectionOnRows,
+  keepEditedScenario,
+  liveSheet,
+  holdRecomputed,
+} from "./sheetHelpers";
 import { createArtifactsSlice } from "./slices/artifactsSlice";
 import { createClipboardFillSlice } from "./slices/clipboardFillSlice";
 import { createColumnSlice } from "./slices/columnSlice";
@@ -22,15 +35,17 @@ import { createIoSlice } from "./slices/ioSlice";
 import { createProjectSlice } from "./slices/projectSlice";
 import { createResourceScenarioSlice } from "./slices/resourceScenarioSlice";
 import { createRowOpsSlice } from "./slices/rowOpsSlice";
+import { createScenarioCollabSlice } from "./slices/scenarioCollabSlice";
 import { createViewSlice } from "./slices/viewSlice";
 import { hoursPerDayOf } from "../model/scheduleSettings";
 import { applyDock } from "../model/viewSurfaces";
 import { readQuantityLinkDocument } from "../model/quantityLink";
 import { acceptQuantity, applyQuantityDocument } from "../model/quantityBinding";
-import { snapshotBrokenHammocks } from "../model/hammockCell";
+import { contentOf, liveSheetOf, sameContent, SCENARIO_CONTENT_KEYS } from "../model/scenario";
+import { useNoticeStore } from "../state/noticeStore";
 import { create } from "zustand";
 import { createScheduleSheet } from "../model/factory";
-import { newId, descendantsOf, findSystemColumn, orderAfter, orderBefore, orderAtEnd, reconcileOrders, type ColumnId, type Row, type RowId, type Sheet } from "../model";
+import { newId, findSystemColumn, orderAfter, orderBefore, orderAtEnd, reconcileOrders, descendantsOf, type ColumnId, type Row, type RowId, type Sheet } from "../model";
 import type { Assignment } from "../model/assignment";
 import { closeTriangle, drivingUnits, durationAfterUnitsChange, toDurationType } from "../engine/triangle";
 import { formatDuration, parseDuration } from "../model/duration";
@@ -52,11 +67,23 @@ export {
   type RowMoveTarget,
   type ImportOutcome,
   type CommitListener,
+  type ScenarioEdit,
+  type RoomScenario,
+  type ScenarioUnshared,
 } from "./sheetTypes";
 export {
   planFillSeries,
   onCommitted,
   keepSelectionOnRows,
+  keepEditedScenario,
+  liveSheet,
+  scenariosSheet,
+  sharedScenarioList,
+  roomScenarioOf,
+  sharedScenarioOnScreen,
+  sameIdSharedByColleague,
+  sameIdWords,
+  foldNewRecurring,
   hasUnsavedWork,
   visibleRows,
   hasChildren,
@@ -71,7 +98,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
   const set = ((partial: SheetState | Partial<SheetState> | ((s: SheetState) => SheetState | Partial<SheetState>), replace?: boolean) => {
     const before = get();
     const patch = typeof partial === "function" ? partial(before) : partial;
-    (rawSet as (p: Partial<SheetState>, r?: boolean) => void)(keepSelectionOnRows(before, patch), replace);
+    (rawSet as (p: Partial<SheetState>, r?: boolean) => void)(keepSelectionOnRows(before, keepEditedScenario(before, patch)), replace);
   }) as typeof rawSet;
   /** Every mutation goes through here, so undo can never be forgotten. */
   /**
@@ -260,9 +287,64 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
    * asked `column.insert` for "the right of" a column id that no longer existed and was refused
    * ("No column … on this sheet"). The doors that set their own selection afterwards still do.
    */
+  const leaveScenario = (): { name: string; changed: boolean } | null => {
+    const st = get();
+    const edit = st.scenarioEdit;
+    if (!edit) return null;
+    const live = liveSheetOf(st.sheet, edit.live);
+    const scenario = live.scenarios.find((x) => x.id === edit.scenarioId);
+    const changed = !!scenario && !sameContent(scenario, edit.entry);
+    const before: Sheet | null =
+      changed && scenario
+        ? { ...live, scenarios: live.scenarios.map((x) => (x.id === edit.scenarioId ? { ...x, ...edit.entry } : x)) }
+        : null;
+    const liveSheets = syncProjectSheets(st.sheets, live);
+    set({
+      scenarioEdit: null,
+      sheet: live,
+      sheets: liveSheets,
+      ...gated(live, null, liveSheets),
+      formulas: recomputeFormulas(live, liveSheets),
+      past: before ? [...edit.livePast, before].slice(-UNDO_LIMIT) : edit.livePast,
+      future: before ? [] : edit.liveFuture,
+    });
+    holdRecomputed(null);
+    return { name: scenario?.name ?? "", changed };
+  };
+
+  const applyRemote = (change: (live: Sheet) => Sheet, options?: { unlessCycle?: boolean }): boolean => {
+    const st = get();
+    const edit = st.scenarioEdit;
+    const live = liveSheet(st);
+    const next = change(live);
+    if (next === live) return true;
+    const liveSheets = syncProjectSheets(st.sheets, next);
+    if (!edit) {
+      const g = gated(next, st.derived, liveSheets);
+      if (options?.unlessCycle && g.blockedByCycles) return false;
+      set({ sheet: next, sheets: liveSheets, ...g, formulas: recomputeFormulas(next, liveSheets), dirty: true });
+      return true;
+    }
+    const shared = (Object.keys(next) as (keyof Sheet)[]).some(
+      (k) => !(SCENARIO_CONTENT_KEYS as readonly string[]).includes(k) && next[k] !== live[k],
+    );
+    const onScreen: Sheet = shared ? { ...next, ...contentOf(st.sheet) } : st.sheet;
+    const onScreenSheets = syncProjectSheets(liveSheets, onScreen);
+    set({
+      sheets: liveSheets,
+      scenarioEdit: { ...edit, live: contentOf(next) },
+      ...(shared ? { sheet: onScreen, ...gated(onScreen, st.derived, onScreenSheets), formulas: recomputeFormulas(onScreen, onScreenSheets) } : {}),
+      dirty: true,
+    });
+    return true;
+  };
+
   const replacingDocument = (incoming: Sheet) => {
+    leaveScenario();
     const was = get().view.lookAhead.showing;
     set((s) => ({
+      sharedScenarios: [],
+      scenarioShares: {},
       documentEpoch: s.documentEpoch + 1,
       selection: { rowId: incoming.rows[0]?.id ?? null, columnId: incoming.columns[0]?.id ?? null },
       editing: false,
@@ -350,35 +432,33 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     const { sheet, past, derived: derivedBefore } = get();
     const mutated = mutate(sheet);
     if (mutated === sheet) return;
-    // ⚠ **D14's invariant is restored HERE, at the one place every local mutation
-    // passes through**, rather than in each of `addRow` / `indent` / `outdent` /
-    // `moveRow`. Each of those does compute the key it means — the intent belongs
-    // where the edit is — but a structural edit can invalidate a key it never
-    // touched (outdent moves a row into a sibling set it was never in; a block move
-    // carries children past their cousins), and a mutation added later would not
-    // know it had to. A repair that runs once, where the array is finally settled,
-    // cannot be forgotten by code that does not exist yet.
-    //
-    // ⚠ It returns the SAME array when nothing needed re-keying, so this costs one
-    // pass and no allocation on an ordinary `setCell`.
-    // ⚠ And `sheet.rows` lets it skip even that pass when the edit moved nothing and the
-    // rows before it were already proved settled — see `SETTLED` in `model/rowOrder.ts`.
+    const ro = get().scenarioEdit;
+    if (ro?.readOnly) {
+      const r = get().sharedScenarios.find((x) => x.scenario.id === ro.scenarioId);
+      const name = `“${r?.scenario.name ?? "This scenario"}”`;
+      useNoticeStore
+        .getState()
+        .show(
+          r?.mine
+            ? `${name} is open to look at: you shared it from another copy of this schedule, and it can be changed only there.`
+            : `${name} is ${r?.sharedByName || r?.sharedBy || "a colleague"}'s, shared with the room to look at — it cannot be changed here. Comment on it in the Scenarios panel, or return to the live schedule.`,
+          { tone: "refusal" },
+        );
+      return;
+    }
     const rows = reconcileOrders(mutated.rows, sheet.rows);
     const next = rows === mutated.rows ? mutated : { ...mutated, rows };
     const nextSheets = syncProjectSheets(get().sheets, next);
     set({
       sheet: next,
-      sheets: nextSheets,
-      // §4.3's gate — see `gated`. In manual mode this HOLDS the last result and
-      // flags it, rather than recomputing.
+      ...(get().scenarioEdit ? {} : { sheets: nextSheets }),
       ...gated(next, get().derived, nextSheets),
       formulas: recomputeFormulas(next, nextSheets),
-      // ⚠ Inside `runAsOneStep` this push is provisional: the step's end REPLACES the stack with one entry.
       past: [...past, sheet].slice(-UNDO_LIMIT),
       future: [],
       dirty: true,
     });
-    notifyCommitted(sheet, next, derivedBefore, get().derived);
+    if (!get().scenarioEdit) notifyCommitted(sheet, next, derivedBefore, get().derived);
   };
 
   /**
@@ -461,6 +541,10 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     ioError: null,
     past: [],
     future: [],
+    scenarioEdit: null,
+    sharedScenarios: [],
+    scenarioShares: {},
+    scenarioUnshared: null,
 
     select: (rowId, columnId) =>
       set({
@@ -501,6 +585,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     ...createColumnSlice(set, get, commit),
 
     ...createResourceScenarioSlice(get, commit, applyTriangle),
+
+    ...createScenarioCollabSlice(set, get, commit, leaveScenario, applyRemote),
 
     setEditing: (editing) => set({ editing }),
 
@@ -580,66 +666,6 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
         // the undo stack entirely, matching `setCell`.
         return changed ? { ...sheet, rows } : sheet;
       }),
-
-    applyRemoteCells: (writes) => {
-      if (writes.length === 0) return;
-      const { sheet } = get();
-      const rows = [...sheet.rows];
-      let changed = false;
-      for (const w of writes) {
-        const i = rows.findIndex((r) => r.id === w.rowId);
-        // ⚠ A cell for a row this client does not hold is DROPPED, not created.
-        // A permission-filtered reader legitimately holds twelve of four hundred
-        // rows (invariant 6), so an op naming an unknown row is ordinary — and
-        // materialising a row from a cell op would invent a row with no parent,
-        // no position and no other cells.
-        if (i < 0) continue;
-        if (rows[i]!.cells[w.columnId] === w.value) continue;
-        rows[i] = { ...rows[i]!, cells: { ...rows[i]!.cells, [w.columnId]: w.value } };
-        changed = true;
-      }
-      if (!changed) return;
-      const next = { ...sheet, rows };
-      const nextSheets = syncProjectSheets(get().sheets, next);
-      // ⚠ No `past`, no `future` — see the declaration. Everything else a commit
-      // does still happens: the engine must recompute, or a remote duration change
-      // leaves this client showing dates derived from the old one.
-      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next, nextSheets), dirty: true });
-    },
-
-    applyRemoteRow: (op) => {
-      const { sheet } = get();
-      const rows = placeRemoteRow(sheet.rows, op);
-      if (rows === sheet.rows) return;
-      const next = { ...sheet, rows };
-      const nextSheets = syncProjectSheets(get().sheets, next);
-      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next, nextSheets), dirty: true });
-    },
-
-    applyRemoteRows: (ops) => {
-      if (ops.length === 0) return;
-      const { sheet } = get();
-      // ⚠ **One recompute for the whole batch, and that is not a micro-optimisation.**
-      // A join hydrates the reader's entire slice — four hundred rows is an ordinary
-      // programme — and `applyRemoteRow` recomputes the schedule on every call. Four
-      // hundred engine passes to open a project is a hang, not a slow start.
-      let rows = sheet.rows;
-      for (const op of ops) rows = placeRemoteRow(rows, op);
-      if (rows === sheet.rows) return;
-      const next = { ...sheet, rows };
-      const nextSheets = syncProjectSheets(get().sheets, next);
-      set({ sheet: next, sheets: nextSheets, ...gated(next, get().derived, nextSheets), formulas: recomputeFormulas(next, nextSheets), dirty: true });
-    },
-
-    applyRemoteRowDelete: (rowId) => {
-      const { sheet, derived } = get();
-      if (!sheet.rows.some((r) => r.id === rowId)) return;
-      const doomed = new Set<RowId>([rowId, ...descendantsOf(sheet.rows, rowId).map((r) => r.id)]);
-      const snapshotted = snapshotBrokenHammocks(sheet, derived, doomed);
-      const next = { ...sheet, rows: snapshotted.filter((r) => !doomed.has(r.id)) };
-      const nextSheets = syncProjectSheets(get().sheets, next);
-      set({ sheet: next, sheets: nextSheets, ...gated(next, derived, nextSheets), formulas: recomputeFormulas(next, nextSheets), dirty: true });
-    },
 
     addRow: (refRowId, position = "below") => {
       const sheet = get().sheet;
@@ -749,7 +775,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const nextSheets = syncProjectSheets(get().sheets, previous);
       set({
         sheet: previous,
-        sheets: nextSheets,
+        ...(get().scenarioEdit ? {} : { sheets: nextSheets }),
         ...gated(previous, get().derived, nextSheets),
         formulas: recomputeFormulas(previous, nextSheets),
         past: past.slice(0, -1),
@@ -766,9 +792,9 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
       const nextSheets = syncProjectSheets(get().sheets, next);
       set({
         sheet: next,
-        sheets: nextSheets,
+        ...(get().scenarioEdit ? {} : { sheets: nextSheets }),
         ...gated(next, get().derived, nextSheets),
-        formulas: recomputeFormulas(next),
+        formulas: recomputeFormulas(next, nextSheets),
         past: [...past, sheet].slice(-UNDO_LIMIT),
         future: future.slice(1),
       });
@@ -777,7 +803,7 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
 
-    ...createProjectSlice(set, get, replacingDocument, freshView),
+    ...createProjectSlice(set, get, replacingDocument, freshView, commit),
   };
 });
 

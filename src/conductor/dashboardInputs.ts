@@ -13,6 +13,8 @@ import { scheduledCostTotal } from "../engine/cost";
 import { evaluateChangeControl } from "../engine/changeControl";
 import { loadBlocker, programmeSpan, resourceLoad } from "../engine/resourceLoad";
 import { useSheetStore } from "../store/sheetStore";
+import { useCostCodeStore } from "../state/costCodeStore";
+import { peopleCalendarsOf } from "../engine/bridge";
 
 /**
  * Everything a §12.2 dashboard reads, assembled ONCE — for the `dashboard.*` actions, the screen
@@ -53,15 +55,17 @@ export function dashboardInputsFor(
     // §8.2 — the grid's own cost map, summed over the work rows; the cost tiles read it.
     scheduledCost: scheduledCostTotal(sheet, derived, useResourcePoolStore.getState().pool),
     changeControl: changeControl.sheetCount > 0 ? changeControl : null,
+    sheets: projectSheets,
+    costCodes: useCostCodeStore.getState().codes,
     // §7.5 for this schedule — the reading the load chart under the Gantt and levelling share.
     resourceLoad: (unit, resourceId) => {
       const pool = useResourcePoolStore.getState().pool;
-      const blocked = loadBlocker(sheet, pool, derived);
+      const blocked = loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
       if (blocked || !derived) return { blocked: blocked ?? "This sheet does not schedule." };
       const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
       // ⚠ Across the whole programme, so a quiet month reads as quiet rather than being left out.
       const span = programmeSpan(derived);
-      return { result: resourceLoad(derived, sheet.assignments, pool, { unit, weekStart, ...(span ?? {}), ...(resourceId ? { resourceIds: [resourceId] } : {}) }) };
+      return { result: resourceLoad(derived, sheet.assignments, pool, { unit, weekStart, ...(span ?? {}), ...(resourceId ? { resourceIds: [resourceId] } : {}), people: peopleCalendarsOf(sheet) }) };
     },
   };
 }

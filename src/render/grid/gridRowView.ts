@@ -81,6 +81,8 @@ export interface GridRowView {
   readonly manualConflict: string | null;
   readonly cycle: boolean;
   readonly locked: boolean;
+  /** A recurring task's pattern in words (`describePattern`), or null for a row that does not repeat. */
+  readonly repeats: string | null;
   /** The column whose editor is open on this row, or null. */
   readonly editingColumnId: ColumnId | null;
   readonly cells: readonly GridCellView[];

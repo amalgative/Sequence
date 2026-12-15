@@ -20,10 +20,15 @@
 // Registration order is preserved across modules so `surface.json` and
 // `COMMAND_REGISTER.html` stay unchanged.
 import "./actions/appFileActions";
+import "./actions/taskTemplateActions";
 import "./actions/fileIoActions";
 import "./actions/editScheduleActions";
 import "./actions/costScenarioActions";
+import "./actions/sovActions";
 import "./actions/resourceAutomationActions";
+import "./actions/myWorkActions";
+import "./actions/interopActions";
+import "./actions/columnSetActions";
 import "./actions/taskEditActions";
 import "./actions/viewFilterGroupActions";
 import "./actions/viewFormatActions";
@@ -52,5 +57,6 @@ conductor.setObserver((e) => {
 });
 
 export { conductor };
+export { plotContext } from "./actions/plotContext";
 export { ganttImageRequest } from "./actions/outputLookaheadActions";
 export { summarizeLink, type PublishedLinkSummary } from "./actions/workspaceCollabActions";

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LoadUnit } from "../engine/resourceLoad";
+import type { LoadScope, LoadUnit } from "../engine/resourceLoad";
 
 /**
  * The resource-load chart under the Gantt: whether it is showing, and what the reader
@@ -22,10 +22,12 @@ interface ResourceLoadState {
   resourceId: string | null;
   unit: LoadUnitChoice;
   mode: LoadMode;
+  scope: LoadScope;
   setShown: (shown: boolean) => void;
   setResource: (resourceId: string | null) => void;
   setUnit: (unit: LoadUnitChoice) => void;
   setMode: (mode: LoadMode) => void;
+  setScope: (scope: LoadScope) => void;
 }
 
 export const useResourceLoadStore = create<ResourceLoadState>((set) => ({
@@ -33,10 +35,12 @@ export const useResourceLoadStore = create<ResourceLoadState>((set) => ({
   resourceId: null,
   unit: "auto",
   mode: "stacked",
+  scope: "activeSheet",
   setShown: (shown) => set({ shown }),
   setResource: (resourceId) => set({ resourceId }),
   setUnit: (unit) => set({ unit }),
   setMode: (mode) => set({ mode }),
+  setScope: (scope) => set({ scope }),
 }));
 
 /**

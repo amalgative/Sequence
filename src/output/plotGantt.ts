@@ -14,7 +14,9 @@ import { hasNeck, neckSegments, type NeckSegment } from "../model/necking";
 import { descendantsOf } from "../model/row";
 import { workingDayReaderFor } from "../engine/allocation";
 import { barSpan, type OutputScale } from "./scale";
-import { circleFillOps, fillOps, fitText, hatchLines, polygonFillOps, type DrawOp, type Rect, type TextOp } from "./draw";
+import { circleFillOps, clipOpsToRect, fillOps, fitText, hatchLines, polygonFillOps, type DrawOp, type Rect, type TextOp } from "./draw";
+import { occurrenceMarksOf, RECURRING_LINE } from "../model/recurringMarks";
+import { splitGaps, splitJoinY, splitPieces } from "../model/splitPieces";
 
 /**
  * §12.6's necking — the stretches of a COLLAPSED summary where no child runs.
@@ -190,6 +192,7 @@ export function barOps(
     }
   }
 
+  const bodyStart = ops.length;
   if (r.role === "milestone") {
     const cx = x + scale.pxPerDay / 2;
     const cy = y + m.rowHeight / 2;
@@ -232,6 +235,48 @@ export function barOps(
   }
 
   if (r.role === "summary") {
+    const marks = (sheet.recurrences ?? {})[row.row.id]
+      ? occurrenceMarksOf(sheet, row.row.id, input.result.tasks, (t) => {
+          const ms = barSpan(scale, t.startDay, t.finishDay, t.startAt, t.finishAt);
+          return { x: X(scale.from) + ms.x, width: ms.width };
+        })
+      : [];
+    if (marks.length > 0) {
+      const spineH = Math.max(1, h * 0.35);
+      const mid = top + h / 2;
+      const hairline = Math.max(0.5, spineH * RECURRING_LINE.hairline);
+      ops.push({ op: "rect", x, y: mid - hairline / 2, w, h: hairline, fill: palette.summary, opacity });
+      const markH = spineH * RECURRING_LINE.mark;
+      const s = spineH * RECURRING_LINE.diamond;
+      for (const mk of marks) {
+        if (mk.milestone) {
+          const cx = mk.x + scale.pxPerDay / 2;
+          ops.push({
+            op: "polygon",
+            points: [
+              [cx, mid - s],
+              [cx + s, mid],
+              [cx, mid + s],
+              [cx - s, mid],
+            ],
+            fill: palette.summary,
+            opacity,
+          });
+        } else {
+          ops.push({
+            op: "rect",
+            x: mk.x,
+            y: mid - markH / 2,
+            w: Math.max(spineH * RECURRING_LINE.minMark, mk.width),
+            h: markH,
+            fill: palette.summary,
+            opacity,
+          });
+        }
+      }
+      ops.push(...barLabels(ctx, row, r, { x, y: top, w, h }, clip, ruleFormat.barLabel, solidFill));
+      return ops;
+    }
     // A spine with end caps — a phase must never read as a very long activity.
     const spineH = Math.max(1, h * 0.35);
     const sy = y + (m.rowHeight - spineH) / 2 - spineH * 0.5;
@@ -427,6 +472,32 @@ export function barOps(
           opacity: Math.min(1, opacity + 0.2),
         });
       }
+    }
+  }
+
+  const pieces =
+    r.role === "task"
+      ? splitPieces(r.segments, (s) => {
+          const ps = barSpan(scale, s.startDay, s.finishDay, s.startAt, s.finishAt);
+          return { x: X(scale.from) + ps.x, width: ps.width };
+        })
+      : null;
+  if (pieces) {
+    const body = ops.splice(bodyStart);
+    for (const pc of pieces) ops.push(...clipOpsToRect(body, { x: pc.x, y: box.y, w: pc.width, h: box.h }));
+    const mid = splitJoinY(top, h);
+    for (const g of splitGaps(pieces)) {
+      if (g.width <= 0) continue;
+      ops.push({
+        op: "line",
+        x1: g.x,
+        y1: mid,
+        x2: g.x + g.width,
+        y2: mid,
+        stroke: stroke ?? solidFill,
+        strokeWidth: Math.max(1, h * 0.1),
+        opacity,
+      });
     }
   }
 
@@ -693,7 +764,7 @@ export function progressLineOps(
   const points = progressLine({
     rows: pageRows.map((r) => ({ id: String(r.row.id), result: input.result.tasks.get(r.row.id) })),
     dataDate: input.dataDate,
-    calendarFor: () => input.calendar ?? undefined,
+    calendarFor: input.calendarFor ?? (() => input.calendar ?? undefined),
   });
   if (points.length === 0) return [];
 

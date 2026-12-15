@@ -1,8 +1,9 @@
 import { NO_ARGS, register, store } from "./context";
 import { plotTemplate, readyPlotContext } from "./plotContext";
-import { activeBaseline } from "../../model/baseline";
-import { REPORT_SUMMARY_FNS, ReportSchema } from "../../model/report";
-import { runReport, type ReportResult } from "../../model/reportRun";
+import { REPORT_MODES, REPORT_SUMMARY_FNS, ReportSchema, ReportSourceSchema } from "../../model/report";
+import { type ReportResult } from "../../model/reportRun";
+import { runProjectReport } from "../../engine/projectReport";
+import { useCostCodeStore } from "../../state/costCodeStore";
 import { useReportViewStore } from "../../state/reportViewStore";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
 import { DashboardSchema } from "../../model/dashboard";
@@ -17,7 +18,6 @@ import type { PlottedPage } from "../../output/draw";
 import { z } from "zod";
 import { newId } from "../../model/ids";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
-import { makeValueReader } from "../../model/formatting";
 import { openPanel } from "../../model/viewSurfaces";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
@@ -35,6 +35,8 @@ const reportParams = z.object({
   id: z.string().optional().describe("Omit to create. Pass an existing report's id to replace it whole."),
   name: z.string().min(1),
   description: z.string().optional(),
+  sources: z.array(ReportSourceSchema).min(1).optional().describe("Source sheets: thisSchedule, allProjectSheets, specific sheetIds, or sheet name pattern."),
+  mode: z.enum(REPORT_MODES).optional().describe("'rows' queries task/row records across sources; 'sheetSummary' summarizes one row per source sheet."),
   columns: z.array(z.string()).optional().describe("Column NAMES, in order. Omit for every visible column."),
   filter: z
     .object({
@@ -54,9 +56,9 @@ const reportParams = z.object({
 register({
   name: "report.save",
   title: "Save a report…",
-  summary: "Create or replace a saved report on this schedule",
+  summary: "Create or replace a saved report across one or more project sheets",
   description:
-    "Create or replace a report — a saved query presented as rows: chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. ⚠ It covers this schedule only; reporting across schedules waits on what a Project is. A filter naming a column this schedule lacks makes the report refuse to run rather than widen.",
+    "Create or replace a report — a saved query as rows across one or more project sheets, or a sheet summary (one row per sheet): chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. A filter naming a column missing from every source sheet refuses to run rather than widen.",
   kind: "mutate",
   params: reportParams,
   handler: (p) => {
@@ -66,6 +68,8 @@ register({
       id: existing?.id ?? newId("report"),
       name: p.name,
       ...(p.description !== undefined ? { description: p.description } : {}),
+      ...(p.sources !== undefined ? { sources: p.sources } : {}),
+      ...(p.mode !== undefined ? { mode: p.mode } : {}),
       columns: p.columns ?? [],
       filter: { combinator: p.filter?.combinator ?? "and", conditions: p.filter?.conditions ?? [] },
       groupBy: p.groupBy ?? [],
@@ -94,6 +98,8 @@ register({
       id: r.id,
       name: r.name,
       description: r.description ?? null,
+      mode: r.mode ?? "rows",
+      sources: r.sources,
       columns: r.columns,
       filters: r.filter.conditions.length,
       groupBy: r.groupBy,
@@ -105,17 +111,22 @@ register({
 register({
   name: "report.run",
   title: "Run a report",
-  summary: "Run a saved report against the schedule as it is now",
+  summary: "Run a saved report against the project sheets as they stand",
   description:
-    "Run a saved report against the schedule as it stands — calculated dates and floats included — and return its rows, group subtotals, summary rows, and every column name that did not resolve. ⚠ Always carries `scope`: this schedule only.",
+    "Run a saved report across its configured project sheet sources (rows or sheet summary) — calculated dates and floats included — and return its lines, group subtotals, summary rows, scope, and every column name that did not resolve.",
   kind: "read",
   params: z.object({ reportId: z.string() }),
   handler: ({ reportId }) => {
-    const { sheet, derived } = store();
+    const { sheet, sheets, derived } = store();
     const report = (sheet.reports ?? []).find((r) => r.id === reportId);
     if (!report) return { error: `No report ${reportId} on this schedule.` };
-    const read = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet));
-    const result = runReport(sheet, report, read);
+    const result = runProjectReport({
+      activeSheet: sheet,
+      sheets,
+      report,
+      activeDerived: derived,
+      costCodes: useCostCodeStore.getState().codes,
+    });
     return result.ok ? result : { error: result.error };
   },
 });
@@ -344,7 +355,7 @@ const packPlot: PackDeps["plotPages"] = async (templateId, { sheet, snapshotName
  * snapshot numbered with the pack's others. One click, and the snapshot is what reprints.
  */
 async function takePackSnapshot(packId: string, name?: string): Promise<Record<string, unknown>> {
-  const { sheet, derived } = store();
+  const { sheet, sheets, derived } = store();
   const pack = (sheet.packs ?? []).find((p) => p.id === packId);
   if (!pack) return { error: `No pack ${packId} on this schedule.` };
   if (pack.parts.length === 0 && !pack.cover) return { error: `"${pack.name}" has nothing in it yet — add a part first.` };
@@ -353,7 +364,7 @@ async function takePackSnapshot(packId: string, name?: string): Promise<Record<s
   const snapshotName = name?.trim() || defaultName(pack.name, number, dataDate);
   await ensureFamilyLoaded(SHIPPED_FAMILY);
   const { producePack } = await import("../pack");
-  const produced = await producePack(pack, snapshotName, { sheet, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
+  const produced = await producePack(pack, snapshotName, { sheet, sheets, costCodes: useCostCodeStore.getState().codes, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
   const content: PackContent = { pages: produced.assembled.pages, sections: produced.assembled.sections, rows: produced.rows, problems: produced.problems };
   const snapshot: Snapshot = SnapshotSchema.parse({
     id: newId("snapshot"),
@@ -534,7 +545,13 @@ register({
     if (source === "report") {
       const report = (sheet.reports ?? []).find((r) => r.id === id);
       if (!report) return { error: `No report ${id} on this schedule.` };
-      const result = runReport(sheet, report, makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)));
+      const result = runProjectReport({
+        activeSheet: sheet,
+        sheets: store().sheets,
+        report,
+        activeDerived: derived,
+        costCodes: useCostCodeStore.getState().codes,
+      });
       if (!result.ok) return { error: `"${report.name}" cannot run, so there is nothing to freeze: ${result.error}` };
       sourceName = report.name;
       content = { result };

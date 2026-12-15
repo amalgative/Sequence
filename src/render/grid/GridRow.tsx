@@ -300,6 +300,18 @@ export const GridRow = memo(function GridRow({
             ⟲
           </span>
         )}
+        {/* A recurring task — the pattern in words on hover; Insert ▸ Change how it repeats… edits it. */}
+        {view.repeats && (
+          <span
+            data-row-repeats
+            role="img"
+            aria-label={`Repeats: ${view.repeats}`}
+            title={`Repeats: ${view.repeats}. Insert ▸ Change how it repeats… to edit it.`}
+            style={{ marginLeft: 4, color: "var(--text-dim)", fontSize: 11, lineHeight: "13px", flex: "0 0 auto" }}
+          >
+            ↻
+          </span>
+        )}
         {/* §2.2 — a locked row is "a visible state, not a silent failure". */}
         {view.locked && (
           <span

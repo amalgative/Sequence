@@ -14,6 +14,7 @@
 import { parseTsv } from "../../store/tsv";
 import { isDerivedColumn } from "../../model/column";
 import { encodeLink, parsePredecessorCell } from "../../model/predecessorCell";
+import { readSplits } from "../../model/splitCell";
 import { coerce } from "../../model/coerce";
 import { createColumn, createRow, createScheduleSheet } from "../../model/factory";
 import { orderBetween } from "../../model/order";
@@ -45,6 +46,8 @@ const HEADERS: { test: RegExp; target: () => Target }[] = [
   { test: /^(total\s*float|total\s*slack|float|slack)$/i, target: () => ({ kind: "system", system: "totalFloat" }) },
   { test: /^(constraint\s*type|constraint)$/i, target: () => ({ kind: "system", system: "constraint" }) },
   { test: /^(constraint\s*date)$/i, target: () => ({ kind: "system", system: "constraintDate" }) },
+  // §4.2's pauses — the column the CSV and XLSX exports write whenever a task is paused.
+  { test: /^(splits|pauses)$/i, target: () => ({ kind: "system", system: "splits" }) },
 ];
 
 /** Guess a column type from what the values actually look like. */
@@ -146,8 +149,10 @@ export function importDelimited(
  * A CSV's delimiters as tabs, for `parseTsv` — **only the commas OUTSIDE quotes**.
  *
  * ⛔ It was `text.replace(/,/g, "\t")`, which turned the comma inside a quoted field into a tab
- * too: "Excavate, north" imported as `Excavate<TAB> north`, and a predecessor cell such as
- * `"1FS, 2FS"` came back mangled. Found 2026-10-18; ported to 0.6.4 from the 0.6.5 branch.
+ * too: "Excavate, north" imported as `Excavate<TAB> north`, a predecessor cell such as `"1FS, 2FS"`
+ * came back mangled, and a Splits cell holding two pauses (`1d after 1d, 1d after 3d` — the export
+ * quotes it) came back unreadable. Found 2026-10-18 on the round trip of a split task through CSV;
+ * the fix also went to 0.6.4.
  * ⚠ A quote toggles the state and a doubled quote toggles it twice, which is exactly RFC 4180's
  * escaped quote — so no lookahead is needed; `parseTsv` undoubles it afterwards.
  */
@@ -203,6 +208,8 @@ export function importGrid(
   const pending: { index: number; text: string; line: number }[] = [];
   /** Computed columns the file carried, reported once rather than per row. */
   const derivedSeen = new Set<string>();
+  /** Rows whose Splits column held pauses that read. */
+  let splitRows = 0;
 
   body.forEach((line, n) => {
     if (line.every((c) => !c.trim())) return;
@@ -268,6 +275,20 @@ export function importGrid(
            */
           if (isDerivedColumn(col)) {
             derivedSeen.add(col.name);
+            return;
+          }
+          /**
+           * §4.2's pauses, READ rather than taken as any text: an unreadable cell is an error on
+           * the sheet (the task's pauses do nothing until it is fixed), so it is refused here by
+           * line, where the person can still see which one it was.
+           */
+          if (target.system === "splits") {
+            const read = readSplits(value.trim());
+            if ("error" in read) rb.failed(n + (hasHeader ? 2 : 1), `${col.name}: ${read.error}`);
+            else if (read.splits.length) {
+              cells[id] = value.trim();
+              splitRows++;
+            }
             return;
           }
           const r = coerce(value, col);
@@ -364,6 +385,7 @@ export function importGrid(
     );
   }
 
+  if (splitRows) rb.carried("split task", splitRows);
   rb.carried("rows", rows.length);
   return {
     sheet: { ...sheet, columns: [...sheet.columns, ...extra.values()], rows },

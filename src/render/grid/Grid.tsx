@@ -17,10 +17,12 @@ import { newId } from "../../model/ids";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useNoticeStore } from "../../state/noticeStore";
 import { commentCount } from "../../model/comment";
+import { scenarioThreadId } from "../../model/scenarioShare";
+import { describePattern } from "../../model/recurrence";
 import { peerAt } from "../../sync/presence";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useSheetStore } from "../../store/sheetStore";
+import { sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
 import { menuKeepsSelection, selectedRowIds, toggleRow } from "../../store/rowSelection";
 import { linkSelectionWhy, unlinkSelectionWhy } from "../../model/linkChain";
 import { painterArmed, paintRows } from "../formatPainterClick";
@@ -39,6 +41,7 @@ import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/lin
 import { descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId } from "../../model";
 import { ContextMenu } from "../../common/ContextMenu";
 import { useColumnDialogStore } from "../../state/columnDialogStore";
+import { useTemplateDialogStore } from "../../state/templateDialogStore";
 import { columnStructureItems, type ColumnMenuKey } from "./columnMenu";
 import { HiddenColumnsDialog } from "./HiddenColumnsDialog";
 import { conductor } from "../../conductor/actions";
@@ -169,6 +172,9 @@ export function Grid({
   const comments = useCommentsStore((c) => c.comments);
   const collabSheetId = useCollabStore((c) => c.sheetId);
   const collapsed = useSheetStore((s) => s.view.collapsed);
+  // 0.6.6: comments on a colleague's shared scenario live under its room-wide thread key, not row.id.
+  const threadScenario = useSheetStore(sharedScenarioOnScreen);
+  const threadOf = (rowId: string): string => (threadScenario ? scenarioThreadId(threadScenario, rowId) : rowId);
   // §3.4 — which GROUPS are folded. Beside `collapsed`, which is row ids.
   const collapsedGroups = useSheetStore((s) => s.view.collapsedGroups);
   // ⚠ The LIVE row height, the same field the Gantt reads (§6.2).
@@ -2167,7 +2173,7 @@ export function Grid({
                 : isDerivedColumn(col)
                 ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id)) ?? (manualDate ? cellText(row, col) : ""))
                 : col.type === "commentCount"
-                  ? (commentCount(comments, row.id) || "")
+                  ? (commentCount(comments, threadOf(row.id)) || "")
                   : cellText(row, col);
               /**
                * §16.2's *"the row is FLAGGED out of date and shows old versus new"*.
@@ -2285,7 +2291,7 @@ export function Grid({
               reorderable,
               gripActive: rowDrag?.rowId === row.id,
               code: codes.get(row.id) ?? null,
-              commentCount: commentCount(comments, row.id),
+              commentCount: commentCount(comments, threadOf(row.id)),
               manualConflict:
                 result?.explanation.manualConflict ||
                 (result?.explanation.hammock?.broken
@@ -2293,6 +2299,7 @@ export function Grid({
                   : null),
               cycle: cycleRowIds.has(row.id),
               locked: sheet.lockedRows?.includes(row.id) ?? false,
+              repeats: sheet.recurrences?.[row.id] ? describePattern(sheet.recurrences[row.id]!) : null,
               editingColumnId: editCell?.id ?? null,
               cells,
             };
@@ -2388,6 +2395,10 @@ export function Grid({
                   const error = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
                   if (error) useNoticeStore.getState().show(error, { tone: "refusal", undoAfter: null });
                 }),
+            },
+            {
+              label: "Save as task template…",
+              onClick: () => useTemplateDialogStore.getState().show("saveTask"),
             },
             {
               label: "Delete row",

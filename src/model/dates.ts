@@ -28,7 +28,20 @@ const DATE_TEXT = new Map<DayIndex, DateStr>();
 const DATE_TEXT_LIMIT = 1 << 16;
 const padded = (n: number, w: number) => String(Math.abs(n)).padStart(w, "0");
 
+/**
+ * `toDayIndex`'s memo (0.6.6 performance pass) — `fromDayIndex`'s, the other way. The load chart,
+ * levelling and the non-working-day reading parse the same few thousand dates over and over: each
+ * summary's explanation lists every non-working day in its span as text, and levelling reads them
+ * all again after every move it tries — a sixth of a proposal on a 6,700-row programme. The answer is
+ * a pure function of the text, so a remembered index is the same index.
+ * ⚠ Only a date that PASSED every check is remembered: anything else is checked, and refused, every
+ * time. ⚠ BOUNDED like `DATE_TEXT`: once full, new dates are simply parsed again.
+ */
+const DAY_OF_TEXT = new Map<DateStr, DayIndex>();
+
 export function toDayIndex(date: DateStr): DayIndex {
+  const known = DAY_OF_TEXT.get(date);
+  if (known !== undefined) return known;
   const m = DATE_RE.exec(date);
   if (!m) throw new Error(`Not a YYYY-MM-DD date: ${JSON.stringify(date)}`);
   const [, y, mo, d] = m;
@@ -37,6 +50,7 @@ export function toDayIndex(date: DateStr): DayIndex {
   const idx = ms / MS_PER_DAY;
   // Round-trip guard: Date.UTC happily accepts 2026-02-31 and rolls it forward.
   if (fromDayIndex(idx) !== date) throw new Error(`Invalid calendar date: ${date}`);
+  if (DAY_OF_TEXT.size < DATE_TEXT_LIMIT) DAY_OF_TEXT.set(date, idx);
   return idx;
 }
 

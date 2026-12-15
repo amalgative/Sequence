@@ -116,13 +116,17 @@ export function Dialog({
         </div>
         <div className="modal-body">{children}</div>
         <div className="modal-foot">
-          {error ? (
-            <span style={{ flex: "1 1 auto", color: "var(--danger)", fontSize: 11 }}>
-              {error}
-            </span>
-          ) : (
-            <span style={{ flex: "1 1 auto" }} />
-          )}
+          {/*
+            ⚠ ONE element, there whether or not there is an error, and a polite live region
+            (0.6.5 accessibility re-walk). It was an error span swapped in for an empty one, so
+            the reason OK would not work was shown and never said: a live region speaks when its
+            text CHANGES, and a region that arrives already holding its text says nothing.
+            Polite, not an alert — some of these errors come and go as the person types (the
+            recurring task's preview), and an alert would talk over every keystroke.
+          */}
+          <span data-dialog-error aria-live="polite" aria-atomic="true" style={{ flex: "1 1 auto", color: "var(--danger)", fontSize: 11 }}>
+            {error ?? ""}
+          </span>
           {/*
             ⚠⚠ **`tool` for the dismissing action, `btn` for the affirming one —
             and they were BOTH `btn` until 2026-08-30.** Sequence's `.btn` is the

@@ -11,6 +11,7 @@
  */
 
 import { useSheetStore } from "../store/sheetStore";
+import { useCollabStore } from "../state/collabStore";
 import { timelineWindow, todayLocal, todayOffTimeline, type DerivedLike } from "../render/gantt/viewport";
 import type { Availability } from "./actionAvailability";
 import type { Selection } from "../store/sheetStore";
@@ -80,8 +81,24 @@ export function useAvailability(): Availability {
     }
     return null;
   });
+  const scenarioOpen = useSheetStore((s) => s.scenarioEdit !== null);
+  // 0.6.6 — Share needs a shared session; Look at needs a colleague's shared scenario.
+  const inRoom = useCollabStore((s) => s.room !== null);
+  const roomScenarios = useSheetStore((s) => s.sharedScenarios.some((r) => !r.mine));
   return {
-    state: { canUndo, canRedo, todayOff, nothingSelected, linkWhy, unlinkWhy, setHammockWhy, clearHammockWhy },
+    state: {
+      canUndo,
+      canRedo,
+      todayOff,
+      nothingSelected,
+      linkWhy,
+      unlinkWhy,
+      setHammockWhy,
+      clearHammockWhy,
+      scenarioOpen,
+      inRoom,
+      roomScenarios,
+    },
     idle: { view: { search, filter, sort, groupBy, collapsed, criticalOnly, trace }, rows, baselines },
   };
 }

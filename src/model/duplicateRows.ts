@@ -28,6 +28,10 @@
  *   counted twice). The notice names the quantity links when there are any.
  * - **Locked rows can be duplicated** — copying reads them and writes nothing to them. **The copy is
  *   unlocked**: it is a new task, and a lock is a statement about the one that was locked.
+ * - **A recurring task copied with all of its occurrences is a recurring task** (0.6.5): the copy
+ *   repeats on the same pattern, its occurrence list naming the copies. Selecting the task brings
+ *   every occurrence, since they are its subtree. **Occurrences copied without their task are
+ *   ordinary tasks** — the pattern stays with the original — and the notice says so.
  */
 
 import { readLinks, encodeLink, decodeLink } from "./predecessorCell";
@@ -45,6 +49,7 @@ import type { CostAllocation } from "./costCode";
 import type { RowFormat } from "./formatting";
 import type { Row, CellValue } from "./row";
 import type { Sheet } from "./sheet";
+import { occurrencesOf, recurringTaskReader, type Recurrence } from "./recurrence";
 
 
 export interface DuplicatePlan {
@@ -75,6 +80,13 @@ export interface DuplicatePlan {
   assignments: Record<string, Assignment[]>;
   costAllocations: Record<string, CostAllocation[]>;
   barOverrides: Record<string, RowFormat>;
+  /**
+   * Recurring tasks copied whole — the copy's summary id → the pattern, its occurrence list naming
+   * the copies. Empty when nothing copied repeats.
+   */
+  recurrences: Record<string, Recurrence>;
+  /** Occurrences copied without their recurring task — ordinary tasks on the copy. */
+  occurrencesAsTasks: number;
 }
 
 const empty = (v: CellValue | undefined): boolean =>
@@ -216,6 +228,33 @@ export function planDuplicate(
     if (o) barOverrides[to] = { ...o };
   }
 
+  /**
+   * Recurring tasks (0.6.5): a series whose task AND every occurrence it still has are in the copy
+   * stays a series. ⚠ The occurrences are read with `occurrencesOf`' rule — a listed row since deleted
+   * or moved out from under the task is not one — and kept in the pattern's own (date) order.
+   */
+  const recurrences: Record<string, Recurrence> = {};
+  for (const [summaryId, rec] of Object.entries(sheet.recurrences ?? {})) {
+    const to = copyOf.get(summaryId);
+    if (to === undefined) continue;
+    const present = new Set(occurrencesOf(sheet, summaryId).map((o) => o.rowId));
+    const listed = rec.occurrences.filter((id) => present.has(id));
+    // ⚠ Every one IS in the copy: an occurrence sits under its task, and a copied row brings its
+    // subtree. One with every occurrence deleted repeats nothing, so the copy is an ordinary row.
+    if (listed.length === 0) continue;
+    recurrences[to] = { ...rec, occurrences: listed.map((id) => copyOf.get(id)!) };
+  }
+  let occurrencesAsTasks = 0;
+  // ⚠ Indexed once, not a scan of the rows per copied row (0.6.5 performance pass).
+  const recurringTaskOf = recurringTaskReader(sheet);
+  for (const r of source) {
+    const series = recurringTaskOf(r.id as string);
+    // ⚠ An occurrence whose task is in the copy is in a copied series (the task's list holds it, so
+    // it is not empty); only one copied WITHOUT its task becomes an ordinary task. (A recurring task
+    // is its own series, and is always in its own copy.)
+    if (series !== null && !copyOf.has(series)) occurrencesAsTasks++;
+  }
+
   const lockedSet = new Set(sheet.lockedRows ?? []);
   return {
     rows: out,
@@ -233,11 +272,21 @@ export function planDuplicate(
     assignments,
     costAllocations,
     barOverrides,
+    recurrences,
+    occurrencesAsTasks,
   };
 }
 
-/** The plan applied to the sheet — the rows spliced in, the per-row records added. */
-export function applyDuplicate(sheet: Sheet, plan: DuplicatePlan): Sheet {
+/**
+ * The plan applied to the sheet — the rows spliced in, the per-row records added.
+ * ⚠ Takes only what it writes, so a task template's insert (`model/taskTemplate.ts`) is applied by
+ * this same function rather than by a second copy of it.
+ */
+export function applyDuplicate(
+  sheet: Sheet,
+  plan: Pick<DuplicatePlan, "rows" | "insertAt" | "assignments" | "costAllocations" | "barOverrides"> &
+    Partial<Pick<DuplicatePlan, "recurrences">>,
+): Sheet {
   const rows = [...sheet.rows];
   rows.splice(plan.insertAt, 0, ...plan.rows);
   const hasAny = (o: Record<string, unknown>) => Object.keys(o).length > 0;
@@ -247,7 +296,30 @@ export function applyDuplicate(sheet: Sheet, plan: DuplicatePlan): Sheet {
     ...(hasAny(plan.assignments) ? { assignments: { ...sheet.assignments, ...plan.assignments } } : {}),
     ...(hasAny(plan.costAllocations) ? { costAllocations: { ...sheet.costAllocations, ...plan.costAllocations } } : {}),
     ...(hasAny(plan.barOverrides) ? { barOverrides: { ...sheet.barOverrides, ...plan.barOverrides } } : {}),
+    ...(plan.recurrences && hasAny(plan.recurrences) ? { recurrences: { ...(sheet.recurrences ?? {}), ...plan.recurrences } } : {}),
   };
+}
+
+/**
+ * What a copy did with recurring tasks, as sentences — shared by Duplicate's notice and a saved task
+ * template's (`model/taskTemplate.ts`). Empty when nothing copied repeats.
+ */
+export function recurringCopySentence(p: Pick<DuplicatePlan, "recurrences" | "occurrencesAsTasks">, copy: "copy" | "template"): string {
+  let s = "";
+  const whole = Object.keys(p.recurrences).length;
+  if (whole > 0) {
+    if (copy === "copy") s += whole === 1 ? " The copy of the recurring task repeats as the original does." : ` The copies of the ${whole} recurring tasks repeat as the originals do.`;
+    else s += whole === 1 ? " It keeps how its recurring task repeats." : ` It keeps how its ${whole} recurring tasks repeat.`;
+  }
+  const n = p.occurrencesAsTasks;
+  if (n > 0) {
+    const verb = copy === "copy" ? "copied" : "saved";
+    s +=
+      n === 1
+        ? ` The ${verb} occurrence is an ordinary task: its recurring task was not ${verb} with it, so it does not repeat.`
+        : ` The ${n} ${verb} occurrences are ordinary tasks: their recurring task was not ${verb} with them, so they do not repeat.`;
+  }
+  return s;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -269,5 +341,6 @@ export function duplicateSentence(p: DuplicatePlan): string {
   if (p.progressReset > 0) s += ` Progress on the ${p.progressReset === 1 ? "copy" : "copies"} starts again at not started.`;
   if (p.locked > 0) s += p.locked === 1 ? " The copy of the locked row is not locked." : ` The copies of the ${p.locked} locked rows are not locked.`;
   if (p.quantityLinksLeft > 0) s += ` ${plural(p.quantityLinksLeft, "Build quantity link")} stayed with the original.`;
+  s += recurringCopySentence(p, "copy");
   return s;
 }

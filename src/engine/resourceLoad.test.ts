@@ -25,6 +25,7 @@ import {
   bucketLabel,
   bucketStart,
   capacityRuns,
+  leaveRuns,
   loadBlocker,
   programmeSpan,
   resourceLoad,
@@ -350,4 +351,24 @@ test("⚠ the programme's span skips SUMMARIES, and one work row on one day is a
   assert.deepEqual(programmeSpan(fake([["s", t("summary", day - 10, day + 10)], ["a", t("task", day, day + 2)]])), { from: "2026-01-05", to: "2026-01-07" });
   assert.deepEqual(programmeSpan(fake([["m", t("milestone", day, day)]])), { from: "2026-01-05", to: "2026-01-05" });
   assert.equal(programmeSpan(fake([["s", t("summary", day, day + 3)]])), null, "only a summary: no work, no span");
+});
+
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep. A person's leave as RUNS: consecutive days are one run, a
+ * day back at work splits them, and a leave day ON the range's last day is still drawn. The people
+ * calendar is a stub so the runs are the only thing under test.
+ */
+test("leaveRuns: consecutive days are ONE run, a gap splits them, and the range's last day counts", () => {
+  const off = new Set(["2026-03-03", "2026-03-04", "2026-03-05", "2026-03-09", "2026-03-13"].map(toDayIndex));
+  const people = { works: () => undefined, hours: () => undefined, onLeave: (_id: string, d: number) => off.has(d) };
+  const runs = leaveRuns("res_x", { from: "2026-03-02", to: "2026-03-13" }, people);
+  assert.deepEqual(
+    runs.map((r) => [r.start, r.end]),
+    [
+      ["2026-03-03", "2026-03-05"],
+      ["2026-03-09", "2026-03-09"],
+      ["2026-03-13", "2026-03-13"],
+    ],
+  );
+  assert.deepEqual(leaveRuns("res_x", { from: "2026-03-02", to: "2026-03-13" }, null), [], "no calendars, no leave");
 });

@@ -59,3 +59,10 @@ export const useAutomationStore = create<AutomationState>((set) => ({
   setCatchUp: (items) => set({ catchUp: items && items.length ? items : null }),
   clear: () => set({ paused: [], catchUp: null }),
 }));
+
+// ⚠ A probe handle, dev builds only, like `__sqNotice`: importing this module from a page gives a
+//   SECOND instance after any hot update, whose writes go nowhere.
+const viteEnv = (import.meta as { env?: { DEV?: boolean } }).env;
+if (viteEnv?.DEV) {
+  (globalThis as unknown as { __sqAutomation?: typeof useAutomationStore }).__sqAutomation = useAutomationStore;
+}

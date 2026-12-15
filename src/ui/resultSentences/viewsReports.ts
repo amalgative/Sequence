@@ -332,4 +332,25 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       : null,
   "template.rename": (r) => (str(r.renamed) ? { kind: "message", text: `Renamed the template "${str(r.renamed)}" to "${str(r.to)}".` } : null),
   "template.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the template "${str(r.deleted)}".` } : null),
+  /* ---- task templates: save and insert show their own notice, so every door says one sentence ---- */
+  "taskTemplate.save": (r) => (typeof r.said === "string" ? { kind: "quiet" } : null),
+  "taskTemplate.insert": (r) => (typeof r.said === "string" ? { kind: "quiet" } : null),
+  "taskTemplate.list": (r) => {
+    const t = Array.isArray(r.templates) ? r.templates.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
+    return { kind: "message", text: plural(t.length, "task template"), lines: t.map((x) => `${str(x.name) ?? "?"} (${plural(num(x.rows) ?? 0, "row")})`) };
+  },
+  // A file with a Save button, from the command palette — the dialog's Export… saves it directly.
+  "taskTemplate.export": (r) =>
+    str(r.text) && str(r.filename)
+      ? { kind: "files", files: [{ filename: str(r.filename)!, mime: "application/json", artifact: "amtask", text: str(r.text) }] }
+      : null,
+  "taskTemplate.import": (r) =>
+    str(r.imported)
+      ? {
+          kind: "message",
+          text: `Imported the task template "${str(r.imported)}"${str(r.renamedFrom) ? `; "${str(r.renamedFrom)}" was taken, so it has a number` : ""}. Use it from Insert ▸ From task template….`,
+        }
+      : null,
+  "taskTemplate.rename": (r) => (str(r.renamed) ? { kind: "message", text: `Renamed the task template "${str(r.renamed)}" to "${str(r.to)}".` } : null),
+  "taskTemplate.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the task template "${str(r.deleted)}".` } : null),
 };

@@ -275,8 +275,9 @@ export function createClipboardFillSlice(
         future: [],
         lastPaste: report,
       });
-      // §11 — a paste is an edit like any other, so the triggers hear it (`onCommitted`).
-      notifyCommitted(sheet, next, derivedBefore, get().derived);
+      // §11 — a paste is an edit like any other, so the triggers hear it (`onCommitted`) — and, like
+      // any other, not while a scenario is open (`commit`'s note).
+      if (!get().scenarioEdit) notifyCommitted(sheet, next, derivedBefore, get().derived);
       return report;
     },
   };

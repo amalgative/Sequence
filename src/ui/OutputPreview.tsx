@@ -23,6 +23,7 @@ import { costOfFor } from "../engine/cost";
 import { plot } from "../output/plot";
 import { projectCalendarForPlot } from "../output/plotTypes";
 import { revisedBudgetTitleNote } from "../engine/changeControl";
+import { plotCalendarsFor } from "../output/plotCalendars";
 import { pageToSvg } from "../output/svg";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
@@ -95,12 +96,16 @@ export function OutputPreview() {
   const result = useMemo(() => {
     if (!open || !derived) return null;
     const baseline = activeBaseline(sheet) ?? null;
+    const plotCal = plotCalendarsFor(sheet, derived);
     return plot({
       template,
       sheet,
       result: derived,
       baseline,
-      calendar: projectCalendarForPlot(sheet, derived),
+      // The project calendar for the shading and each row's for the progress line — the SAME call
+      // the export makes (`actions.plotContext`), with `projectCalendarForPlot` as fallback.
+      calendar: plotCal.calendar ?? projectCalendarForPlot(sheet, derived),
+      calendarFor: plotCal.calendarFor,
       revisedBudgetNote: revisedBudgetTitleNote(sheet, sheets),
       dataDate: sheet.schedule.dataDate ?? undefined,
       // §8.2. ⚠ The SAME reader the grid and §3.7's panel use — a printed cost

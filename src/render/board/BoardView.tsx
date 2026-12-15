@@ -12,7 +12,7 @@
  * that test is what should stop it.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Column, Row } from "../../model";
 import { activeBaseline } from "../../model/baseline";
 import { formatCell } from "../../model/coerce";
@@ -21,13 +21,20 @@ import { derivedCellText, summaryDurationText } from "../../model/derived";
 import { formatHammockRaw } from "../../model/hammockCell";
 import { formatPredecessorCell, readLinks, type SheetRef } from "../../model/predecessorCell";
 import { sheetBackedReader } from "../../model/sheetBacked";
+import { resolveResource } from "../../model/resource";
 import { costOfFor } from "../../engine/cost";
 import { formulaError, formulaValue } from "../../engine/formula/evaluate";
 import { formulaSource } from "../../engine/formula/parse";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useSheetStore } from "../../store/sheetStore";
-import { buildBoard, canGroupBy, resolveBoardColumnSelection, valueForLane, UNCATEGORIZED } from "./layout";
+import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
+import { boardAxes } from "../../state/savedViewSettings";
+import { boardKeyAction } from "../calendar/calendarKeys";
+import { conductor } from "../../conductor/actions";
+import { useNoticeStore } from "../../state/noticeStore";
+import { shortcutLabel } from "../../keys";
+import { buildBoard, canGroupBy, NOBODY, resolveBoardColumnSelection, valueForLane, UNCATEGORIZED } from "./layout";
 import { Select } from "../../common/Select";
 import { specRef } from "../../specRef";
 
@@ -45,20 +52,27 @@ export function BoardView() {
   const setBoardWipLimit = useSheetStore((s) => s.setBoardWipLimit);
   const boardFieldColumnIds = useSheetStore((s) => s.view.boardFieldColumnIds);
   const setBoardFieldColumnIds = useSheetStore((s) => s.setBoardFieldColumnIds);
+  const lanesBy = useBoardViewStore((s) => s.lanesBy);
+  const swimlanesBy = useBoardViewStore((s) => s.swimlanesBy);
+  const setLanesBy = useBoardViewStore((s) => s.setLanesBy);
+  const setSwimlanesBy = useBoardViewStore((s) => s.setSwimlanesBy);
 
   const groupable = sheet.columns.filter(canGroupBy);
-  const [groupById, setGroupById] = useState<string>(() => groupable[0]?.id ?? "");
-  const [swimlaneId, setSwimlaneId] = useState<string>("");
+  const axes = boardAxes(sheet, { lanesBy, swimlanesBy });
+  const byPeople = axes.swimlanes === PEOPLE_SWIMLANES;
   const { groupById: effectiveGroupById, swimlaneId: effectiveSwimlaneId } = resolveBoardColumnSelection(
     groupable.map((c) => c.id),
-    groupById,
-    swimlaneId,
+    axes.laneColumnId,
+    byPeople ? "" : axes.swimlanes,
   );
   const [dragging, setDragging] = useState<string | null>(null);
   const [editingWipLane, setEditingWipLane] = useState<string | null>(null);
   const [wipDraft, setWipDraft] = useState<string>("");
   const [addingLane, setAddingLane] = useState<{ swimKey: string; laneKey: string } | null>(null);
   const [addTitle, setAddTitle] = useState<string>("");
+  const refocus = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keysHintId = useId();
 
   const candidateFieldColumns = useMemo(
     () => sheet.columns.filter((c) => c.id !== effectiveGroupById && c.id !== sheet.columns[0]?.id),
@@ -117,12 +131,22 @@ export function BoardView() {
       sheet,
       groupByColumnId: effectiveGroupById,
       swimlaneColumnId: effectiveSwimlaneId || null,
+      swimlanePeople: byPeople
+        ? { assignments: sheet.assignments ?? {}, nameOf: (id) => resolveResource(pool, id)?.name ?? "Unknown resource" }
+        : null,
       fieldColumnIds: effectiveFieldColumnIds,
       rowIds: boardRowIds,
       wipLimits: boardWipLimits[effectiveGroupById],
       cellText,
     });
-  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, effectiveFieldColumnIds, boardWipLimits, cellText]);
+  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, pool, effectiveFieldColumnIds, boardWipLimits, cellText]);
+
+  useEffect(() => {
+    const want = refocus.current;
+    if (!want) return;
+    refocus.current = null;
+    rootRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(want)}"]`)?.focus();
+  }, [board]);
 
   if (groupable.length === 0) {
     return (
@@ -174,8 +198,31 @@ export function BoardView() {
     });
   };
 
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const k = boardKeyAction(e.nativeEvent);
+    if (!k) return;
+    const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
+    e.preventDefault();
+    if (!card) {
+      useNoticeStore.getState().show("Tab to a card first — then this key moves it a lane.", { tone: "refusal", undoAfter: null });
+      return;
+    }
+    const [swim, rowId] = (card.dataset.card ?? "").split("|");
+    refocus.current = `${swim}|${rowId}`;
+    void conductor.dispatch(k.action, { ...k.params, rowId }).then((r) => {
+      const err = r.ok ? (r.result as { error?: unknown } | null)?.error : r.error;
+      if (typeof err === "string") useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
+    });
+  };
+
+  const moveKeys = [shortcutLabel("board.moveCard", { step: -1 }), shortcutLabel("board.moveCard", { step: 1 })]
+    .filter(Boolean)
+    .map((l) => l!.replace(/ \(Board\)$/, ""))
+    .join(" / ");
+  const keysHint = moveKeys ? `${moveKeys} moves the card a lane left or right — never its dates.` : "";
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <div ref={rootRef} data-surface="board" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <div
         style={{
           display: "flex",
@@ -186,22 +233,24 @@ export function BoardView() {
           flex: "0 0 auto",
           fontSize: 11,
           color: "var(--text-dim)",
+          flexWrap: "wrap",
         }}
       >
         <span>Lanes</span>
         <Select
           ariaLabel="Group by"
           value={effectiveGroupById}
-          onChange={setGroupById}
+          onChange={(v) => setLanesBy(v)}
           options={groupable.map((c) => ({ value: c.id, label: c.name }))}
         />
         <span>Swimlanes</span>
         <Select
           ariaLabel="Swimlane column"
-          value={effectiveSwimlaneId}
-          onChange={setSwimlaneId}
+          value={byPeople ? PEOPLE_SWIMLANES : effectiveSwimlaneId}
+          onChange={(v) => setSwimlanesBy(v)}
           options={[
             { value: "", label: "— none —" },
+            { value: PEOPLE_SWIMLANES, label: "People (who is assigned)" },
             ...groupable.filter((c) => c.id !== effectiveGroupById).map((c) => ({ value: c.id, label: c.name })),
           ]}
         />
@@ -291,17 +340,20 @@ export function BoardView() {
           </div>
         </details>
         <span style={{ flex: 1 }} />
-        <span>Dragging a card changes its {board.groupBy.name.toLowerCase()} — never its dates.</span>
+        <span>
+          Dragging a card changes its {board.groupBy.name.toLowerCase()} — never its dates
+          {byPeople ? ", and never who is on it" : ""}.{moveKeys ? ` ${moveKeys} moves the focused card.` : ""}
+        </span>
       </div>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: 10 }}>
         {board.swimlanes.map((swim) => (
-          <div key={swim.key || "all"} style={{ marginBottom: swim.label ? 16 : 0 }}>
+          <div key={swim.key || "all"} style={{ marginBottom: swim.label ? 16 : 0 }} role={swim.label ? "group" : undefined} aria-label={swim.label || undefined}>
             {swim.label && (
               <div
                 style={{
                   fontSize: 12,
-                  color: "var(--text)",
+                  color: swim.key === NOBODY ? "var(--text-dim)" : "var(--text)",
                   margin: "0 0 6px",
                   paddingBottom: 3,
                   borderBottom: "1px solid var(--border)",
@@ -316,6 +368,8 @@ export function BoardView() {
                   key={lane.key}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => drop(lane.key)}
+                  role="group"
+                  aria-label={`${lane.label}, ${lane.cards.length} card${lane.cards.length === 1 ? "" : "s"}`}
                   style={{
                     flex: "1 1 0",
                     minWidth: 150,
@@ -408,10 +462,17 @@ export function BoardView() {
                   {lane.cards.map((card) => (
                     <div
                       key={card.rowId}
+                      data-card={`${swim.key}|${card.rowId}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-describedby={keysHintId}
                       draggable
                       onDragStart={() => setDragging(card.rowId)}
                       onDragEnd={() => setDragging(null)}
                       onClick={() => select(card.rowId as never, selection.columnId)}
+                      onFocus={() => {
+                        if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
+                      }}
                       style={{
                         background: "var(--bg-app)",
                         border:
@@ -425,12 +486,18 @@ export function BoardView() {
                         opacity: dragging === card.rowId ? 0.5 : 1,
                       }}
                     >
-                      <div style={{ fontSize: 12, color: "var(--text)" }}>{card.title}</div>
+                      <div style={{ fontSize: 12, color: "var(--text)" }}>{card.title || <span style={HIDDEN}>Untitled task</span>}</div>
+                      <span data-card-where style={HIDDEN}>
+                        {`, in ${lane.label}${swim.label ? `, ${swim.label}` : ""}.`}
+                      </span>
                       {card.fields.map((f) => (
                         <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
                           {f.label}: {f.value}
                         </div>
                       ))}
+                      {card.alsoWith && (
+                        <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>Also with: {card.alsoWith.join(", ")}</div>
+                      )}
                     </div>
                   ))}
                   {addingLane && addingLane.swimKey === swim.key && addingLane.laneKey === lane.key ? (
@@ -490,6 +557,12 @@ export function BoardView() {
           </div>
         ))}
       </div>
+      <span id={keysHintId} style={HIDDEN}>
+        {keysHint}
+      </span>
     </div>
   );
 }
+
+/** Read by a screen reader, not drawn — the Calendar's hidden keys line is the same. */
+const HIDDEN: React.CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };

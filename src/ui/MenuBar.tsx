@@ -35,6 +35,9 @@ import { useColumnDialogStore } from "../state/columnDialogStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { BaselinePickerDialog } from "./BaselinePickerDialog";
 import { useGanttImageDialogStore } from "./ganttImageForm";
+import { useRecurrenceDialogStore } from "./recurrenceForm";
+import { recurringTaskOf } from "../model/recurrence";
+import { useNoticeStore } from "../state/noticeStore";
 import type { BaselinePickAction } from "./baselinePicker";
 import { sequenceHost } from "../licensing/sequenceHost";
 import { reportItems } from "../licensing/core/host.ts";
@@ -96,7 +99,8 @@ import { focusWorthRemembering, giveFocusBack } from "./focusReturn";
  */
 export const MENU_SURFACE: Record<
   string,
-  { dialog: "calendar" | "column" | "baseline" | "newSchedule" | "saveTemplate" | "ganttImage" } | { panel: PanelId }
+  | { dialog: "calendar" | "column" | "baseline" | "newSchedule" | "saveTemplate" | "saveTaskTemplate" | "insertTaskTemplate" | "ganttImage" | "recurrence" | "recurrenceEdit" }
+  | { panel: PanelId }
 > = {
   // A width, a date range, which rows and which colours — then Save or Copy.
   "output.exportImage": { dialog: "ganttImage" },
@@ -105,15 +109,28 @@ export const MENU_SURFACE: Record<
   "file.newFromTemplate": { dialog: "newSchedule" },
   // A name, a description, and the list of what is kept and what is left out, said before saving.
   "template.save": { dialog: "saveTemplate" },
+  // Task templates: a name and what is kept, said before saving; and WHICH template, from a list,
+  // with an optional start date — where the saved ones are also renamed, deleted and exported.
+  "taskTemplate.save": { dialog: "saveTaskTemplate" },
+  "taskTemplate.insert": { dialog: "insertTaskTemplate" },
   // An array of weekdays and a list of dated exceptions — no single text box can collect them.
   "schedule.setCalendar": { dialog: "calendar" },
   // A column is a name AND a type.
   "column.insert": { dialog: "column" },
+  // A recurring task is a name, a rhythm, a start and an end — with its dates previewed before inserting.
+  "recurrence.create": { dialog: "recurrence" },
+  // The same choices, filled in from the selected recurring task.
+  "recurrence.edit": { dialog: "recurrenceEdit" },
   // A scenario is named, picked and merged row by row in its panel — `.new` also needs the moment it
   // was forked, `.diff` and `.merge` WHICH scenario, and `.merge` which rows.
   "schedule.scenario.new": { panel: "scenarios" },
   "schedule.scenario.diff": { panel: "scenarios" },
   "schedule.scenario.merge": { panel: "scenarios" },
+  // WHICH scenario to edit — picked from the panel's list, where each one has its Edit button.
+  "schedule.scenario.edit": { panel: "scenarios" },
+  // 0.6.6 — WHICH scenario to share, or which shared one to look at: the panel's Share and Look at.
+  "schedule.scenario.share": { panel: "scenarios" },
+  "schedule.scenario.view": { panel: "scenarios" },
   // WHICH baseline — picked from the sheet's own list (`BaselinePickerDialog`), never typed from memory.
   "view.compareBaseline": { dialog: "baseline" },
   "schedule.setPrimaryBaseline": { dialog: "baseline" },
@@ -149,8 +166,19 @@ export async function openMenuSurface(item: Item, open: SurfaceOpeners): Promise
   // start screen opens it too.
   else if (surface.dialog === "newSchedule") useTemplateDialogStore.getState().show("new");
   else if (surface.dialog === "saveTemplate") useTemplateDialogStore.getState().show("save");
+  else if (surface.dialog === "saveTaskTemplate") useTemplateDialogStore.getState().show("saveTask");
+  else if (surface.dialog === "insertTaskTemplate") useTemplateDialogStore.getState().show("insertTask");
   // ⚠ Through its store, mounted once in `App`, like the template chooser.
   else if (surface.dialog === "ganttImage") useGanttImageDialogStore.getState().show();
+  // ⚠ Through its store, mounted once in `App`. Change… opens on the recurring task the selection is
+  // in — the task itself or one of its occurrences — and says so plainly when it is in none.
+  else if (surface.dialog === "recurrence") useRecurrenceDialogStore.getState().show({ kind: "create" });
+  else if (surface.dialog === "recurrenceEdit") {
+    const { sheet, selection } = useSheetStore.getState();
+    const summaryId = recurringTaskOf(sheet, selection.rowId as string | null);
+    if (summaryId) useRecurrenceDialogStore.getState().show({ kind: "edit", summaryId });
+    else useNoticeStore.getState().show("Select a recurring task, or one of its occurrences, to change how it repeats.", { tone: "refusal" });
+  }
   else useColumnDialogStore.getState().open({ at: "selected" });
   return true;
 }
@@ -236,6 +264,12 @@ export const MENUS: Menu[] = [
             action: "quantity.import",
             label: "Quantities from Build…",
             file: { accept: ".amqty", param: "text" },
+          },
+          // A task template someone exported — added to your task templates, beside the schedule's own imports.
+          {
+            action: "taskTemplate.import",
+            label: "Task template…",
+            file: { accept: ".amtask,.json", param: "text" },
           },
         ],
       },
@@ -382,11 +416,18 @@ export const MENUS: Menu[] = [
     label: "Insert",
     items: [
       { action: "row.insert", label: "Row" },
+      { action: "recurrence.create", label: "Recurring task…" },
+      { action: "recurrence.edit", label: "Change how it repeats…" },
       { action: null },
       { action: "row.indent", label: "Indent" },
       { action: "row.outdent", label: "Outdent" },
       { action: null },
       { action: "column.insert", label: "Column…" },
+      { action: null },
+      // A saved group of linked rows, dropped in below the selection — and saving one from the
+      // selected rows. The From… dialog also renames, deletes, exports and imports them.
+      { action: "taskTemplate.insert", label: "From task template…" },
+      { action: "taskTemplate.save", label: "Save as task template…" },
     ],
   },
   {
@@ -510,6 +551,15 @@ export const MENUS: Menu[] = [
        */
       { action: "row.nudge", params: { days: -1 }, label: "Move a day earlier" },
       { action: "row.nudge", params: { days: 1 }, label: "Move a day later" },
+      /**
+       * The selected task a working day longer or shorter — exactly as dragging the end of its bar
+       * or its Calendar span would (`row.resize`, 0.6.6; the Calendar's Alt+Shift+= / -).
+       */
+      // A week at a time — the Calendar's Alt+Shift+↑/↓, where up and down are the week before and after.
+      { action: "row.nudge", params: { days: -7 }, label: "Move a week earlier" },
+      { action: "row.nudge", params: { days: 7 }, label: "Move a week later" },
+      { action: "row.resize", params: { days: 1 }, label: "Lengthen by a day" },
+      { action: "row.resize", params: { days: -1 }, label: "Shorten by a day" },
       /**
        * The selection's logic in one step (2026-10-07): chain the selected tasks
        * finish-to-start in the order shown, or remove every link between them. Greyed, with the
@@ -774,14 +824,30 @@ export const MENUS: Menu[] = [
       // the window it is showing.
       { action: "schedule.exportLookAheadXlsx", label: "Look-ahead as a spreadsheet…" },
       { action: null },
-      { action: "schedule.level", label: "Level resources…" },
+      /**
+       * §7.6 — the review (0.6.6): moves proposed, each accepted or rejected, ghost bars on the
+       * Gantt, applied as one step. ⚠ `schedule.level` stays registered for callers that name it;
+       * the menu opens the review, because a proposal is something a person reads before it lands.
+       */
+      { action: "schedule.levelReview", label: "Level resources…" },
+      { action: "schedule.levelReview", params: { selected: true }, label: "Level selected tasks…" },
       {
         action: null,
         label: "Scenarios",
         items: [
           { action: "schedule.scenario.new", label: "New scenario…" },
           { action: "schedule.scenario.diff", label: "Compare with live" },
+          { action: "view.compareScenarios", label: "Compare scenarios…" },
           { action: "schedule.scenario.merge", label: "Merge back…" },
+          { action: null },
+          { action: "schedule.scenario.edit", label: "Edit a scenario…" },
+          // Greyed, saying why, while the live schedule is the one on screen (`actionAvailability.ts`).
+          { action: "schedule.scenario.stopEditing", label: "Return to the live schedule" },
+          { action: null },
+          // 0.6.6 — WHICH scenario is picked in the panel, where each carries Share / Look at.
+          { action: "schedule.scenario.share", label: "Share a scenario with the room…" },
+          { action: "schedule.scenario.view", label: "Look at a shared scenario…" },
+          { action: "schedule.scenario.shared", label: "Shared scenarios" },
         ],
       },
     ],
@@ -880,6 +946,19 @@ export const MENUS: Menu[] = [
       { action: "view.splitRatio", params: { ratio: 0 }, label: "Gantt" },
       { action: "view.board", label: "Board" },
       { action: "view.calendar", label: "Calendar" },
+      /**
+       * The board's second axis by person, and a card's lane by keyboard — 0.6.6. The board's own
+       * pickers and Alt+Shift+←/→ do the same; these are the doors from anywhere (invariant 9).
+       */
+      { action: "board.setSwimlanes", params: { by: "people" }, label: "Board swimlanes by person" },
+      { action: "board.setSwimlanes", params: { by: "none" }, label: "Board without swimlanes" },
+      { action: "board.moveCard", params: { step: -1 }, label: "Move card a lane left" },
+      { action: "board.moveCard", params: { step: 1 }, label: "Move card a lane right" },
+      {
+        action: "calendar.showPerson",
+        label: "Calendar: one person's tasks…",
+        prompt: { message: 'Whose tasks should the Calendar show? A name, "nobody" or "everyone":', param: "person", initial: "everyone" },
+      },
       // §6.5 — a dock panel like the two above, and it toggles the same way.
       { action: "view.milestoneMap", label: "Milestone map" },
       // §6.5's presentation mode — the map without its controls. Toggles; Esc in the map also leaves it.
@@ -1070,6 +1149,24 @@ export const MENUS: Menu[] = [
        */
       { action: "collab.connect", label: "Connect to the room" },
       { action: "collab.disconnect", label: "Leave the room" },
+      /*
+       * §15.4 — working offline. ⚠ The status bar shows the state and the banner over the grid offers
+       * each answer one at a time; these are the same answers reachable by name, so none of it is
+       * reachable only by clicking a notice that may have scrolled away.
+       */
+      {
+        action: null,
+        label: "Offline changes",
+        items: [
+          { action: "collab.pendingChanges", label: "Changes not yet sent…" },
+          { action: "collab.retrySend", label: "Send now" },
+          { action: null },
+          { action: "collab.keepTheirs", label: "Put back colleagues' values my offline changes replaced" },
+          { action: "collab.keepMine", label: "Keep my offline changes over colleagues' values" },
+          { action: null },
+          { action: "collab.dismissRefused", label: "Clear refused changes" },
+        ],
+      },
       { action: null },
       /*
        * §18.2 — "there is no Settings MENU, and there must not be one". Settings

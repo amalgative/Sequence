@@ -6,6 +6,7 @@ import { sentenceNames } from "../../conductor/automation";
 import { Select } from "../../common/Select";
 import {
   ACTION_KINDS,
+  AUTOMATION_LINK_TYPES,
   AutomationRuleSchema,
   TRIGGER_KINDS,
   UNAVAILABLE_ACTIONS,
@@ -16,6 +17,7 @@ import { ruleSentence } from "../../model/automationSentence";
 import { isDerived, isDerivedColumn } from "../../model/column";
 import { WEEKDAY_NAMES } from "../../model/dates";
 import { QUALITY_CHECKS } from "../../model/qualityChecks";
+import { evaluateApprovalOutcome, type WorkflowRequest } from "../../model/workflowRequest";
 import { specRef } from "../../specRef";
 
 /**
@@ -51,6 +53,11 @@ const ACTION_LABEL: Record<string, string> = {
   baseline: "Record a baseline",
   snapshot: "Take a snapshot of a report or dashboard",
   producePack: "Produce a report pack",
+  moveRow: "Move the row to another sheet",
+  copyRow: "Copy the row to another sheet",
+  createLinkedRow: "Create a linked row on another sheet",
+  requestUpdate: "Request an update (in-app form)",
+  requestApproval: "Request an approval (approve/reject)",
 };
 const OPS = [
   ["equals", "is"],
@@ -82,6 +89,10 @@ const starterAction = (kind: string): Record<string, unknown> =>
   : kind === "comment" ? { kind, body: "" }
   : kind === "baseline" ? { kind, name: "Automatic — {today}" }
   : kind === "snapshot" ? { kind, source: "report", sourceId: "" }
+  : kind === "moveRow" || kind === "copyRow" ? { kind, targetSheetId: "" }
+  : kind === "createLinkedRow" ? { kind, targetSheetId: "", linkType: "FS", lagDays: 0 }
+  : kind === "requestUpdate" ? { kind, to: { owner: true, me: false, people: [] }, columnIds: [], message: "Please update {row}" }
+  : kind === "requestApproval" ? { kind, approvers: ["Project Manager"], mode: "parallel", approvedValue: "Approved", rejectedValue: "Rejected", lockOnApprove: true, message: "Approval requested for {row}" }
   : { kind, packId: "" };
 
 const blank = (): Draft => ({ name: "", enabled: true, trigger: starterTrigger("valueChanged"), conditions: { combinator: "and", groups: [] }, actions: [starterAction("alert")] });
@@ -90,15 +101,21 @@ const OUTCOME: Record<string, string> = { ran: "Ran", paused: "Paused — asked 
 
 export function AutomationPanel() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const pool = useResourcePoolStore((s) => s.pool);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [historyOf, setHistoryOf] = useState<string | "all" | null>(null);
+  const [showRequests, setShowRequests] = useState(false);
   const rules = sheet.automations ?? [];
-  const names = useMemo(() => sentenceNames(sheet), [sheet, pool]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requests = sheet.workflowRequests ?? [];
+  const pendingCount = requests.filter((r) => r.status === "pending").length;
+  const names = useMemo(() => sentenceNames(sheet), [sheet, sheets, pool]); // eslint-disable-line react-hooks/exhaustive-deps
   const columnOptions = sheet.columns.map((c) => ({ value: c.id as string, label: c.name }));
   const writable = sheet.columns.filter((c) => !isDerivedColumn(c) && !isDerived(c.type)).map((c) => ({ value: c.id as string, label: c.name }));
   const dateColumns = sheet.columns.filter((c) => c.type === "date" || c.system === "start" || c.system === "finish").map((c) => ({ value: c.id as string, label: c.name }));
+  const siblingSheets = sheets.filter((s) => s.id !== sheet.id).map((s) => ({ value: s.id as string, label: s.name }));
+  const allSheets = sheets.map((s) => ({ value: s.id as string, label: s.id === sheet.id ? `${s.name} (this sheet)` : s.name }));
 
   const dispatch = async (name: string, params: Record<string, unknown>) => {
     const r = await conductor.dispatch(name, params);
@@ -139,18 +156,21 @@ export function AutomationPanel() {
         </p>
       )}
 
-      {!draft && historyOf === null && (
-        <div style={{ padding: "4px 12px", display: "flex", gap: 6 }}>
+      {!draft && historyOf === null && !showRequests && (
+        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
             New rule
           </button>
           <button className="tool" onClick={() => setHistoryOf("all")}>
             History
           </button>
+          <button className="tool" data-automation-requests-tab onClick={() => setShowRequests(true)}>
+            Requests{pendingCount > 0 ? ` (${pendingCount})` : ""}
+          </button>
         </div>
       )}
 
-      {!draft && historyOf === null &&
+      {!draft && historyOf === null && !showRequests &&
         rules.map((rule, i) => (
           <div key={rule.id} data-automation-rule={rule.name} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "grid", gap: 4 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -194,9 +214,27 @@ export function AutomationPanel() {
             </div>
           </div>
         ))}
-      {!draft && historyOf === null && rules.length === 0 && <p style={note}>No rules on this sheet yet.</p>}
+      {!draft && historyOf === null && !showRequests && rules.length === 0 && <p style={note}>No rules on this sheet yet.</p>}
 
-      {!draft && historyOf !== null && <RunHistory runs={(sheet.automationRuns ?? []).filter((r) => historyOf === "all" || r.ruleId === historyOf)} title={historyOf === "all" ? "Every rule" : (rules.find((r) => r.id === historyOf)?.name ?? "Deleted rule")} onBack={() => setHistoryOf(null)} />}
+      {!draft && showRequests && (
+        <WorkflowRequestsView
+          requests={requests}
+          writable={writable}
+          onBack={() => setShowRequests(false)}
+          onSubmitUpdate={async (requestId, values, comment) => {
+            const res = await dispatch("automation.respondUpdate", { requestId, values, comment });
+            if (!res.error) setMessage({ text: "Submitted update response." });
+            return !res.error;
+          }}
+          onSubmitApproval={async (requestId, approver, decision, comment) => {
+            const res = await dispatch("automation.respondApproval", { requestId, approver, decision, comment });
+            if (!res.error) setMessage({ text: `Recorded approval decision (${String(res.status ?? decision)}).` });
+            return !res.error;
+          }}
+        />
+      )}
+
+      {!draft && historyOf !== null && !showRequests && <RunHistory runs={(sheet.automationRuns ?? []).filter((r) => historyOf === "all" || r.ruleId === historyOf)} title={historyOf === "all" ? "Every rule" : (rules.find((r) => r.id === historyOf)?.name ?? "Deleted rule")} onBack={() => setHistoryOf(null)} />}
 
       {draft && (
         <div style={{ padding: "6px 12px", display: "grid", gap: 8 }}>
@@ -278,7 +316,18 @@ export function AutomationPanel() {
                       Remove
                     </button>
                   </div>
-                  <ActionFields action={a} index={i} set={(patch) => setAction(i, patch)} writable={writable} pool={pool.map((r) => ({ value: r.id, label: r.name }))} reports={(sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }))} dashboards={(sheet.dashboards ?? []).map((d) => ({ value: d.id, label: d.name }))} packs={(sheet.packs ?? []).map((p) => ({ value: p.id, label: p.name }))} />
+                  <ActionFields
+                    action={a}
+                    index={i}
+                    set={(patch) => setAction(i, patch)}
+                    writable={writable}
+                    pool={pool.map((r) => ({ value: r.id, label: r.name }))}
+                    reports={(sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }))}
+                    dashboards={(sheet.dashboards ?? []).map((d) => ({ value: d.id, label: d.name }))}
+                    packs={(sheet.packs ?? []).map((p) => ({ value: p.id, label: p.name }))}
+                    siblingSheets={siblingSheets}
+                    allSheets={allSheets}
+                  />
                 </div>
               ))}
               <Select
@@ -397,7 +446,29 @@ function TriggerFields({ trigger: t, set, columns, dateColumns }: { trigger: Rec
   }
 }
 
-function ActionFields({ action: a, index, set, writable, pool, reports, dashboards, packs }: { action: Record<string, unknown>; index: number; set: (p: Record<string, unknown>) => void; writable: Opt[]; pool: Opt[]; reports: Opt[]; dashboards: Opt[]; packs: Opt[] }) {
+function ActionFields({
+  action: a,
+  index,
+  set,
+  writable,
+  pool,
+  reports,
+  dashboards,
+  packs,
+  siblingSheets,
+  allSheets,
+}: {
+  action: Record<string, unknown>;
+  index: number;
+  set: (p: Record<string, unknown>) => void;
+  writable: Opt[];
+  pool: Opt[];
+  reports: Opt[];
+  dashboards: Opt[];
+  packs: Opt[];
+  siblingSheets: Opt[];
+  allSheets: Opt[];
+}) {
   const n = index + 1;
   switch (a.kind) {
     case "alert": {
@@ -446,9 +517,250 @@ function ActionFields({ action: a, index, set, writable, pool, reports, dashboar
       );
     case "producePack":
       return <Select ariaLabel={`Action ${n} pack`} value={String(a.packId ?? "")} placeholder={packs.length ? "Pack…" : "No packs yet"} options={packs} onChange={(v) => set({ packId: v })} />;
+    case "moveRow":
+    case "copyRow":
+      return (
+        <div style={{ display: "grid", gap: 4 }}>
+          <Select
+            ariaLabel={`Action ${n} target sheet`}
+            value={String(a.targetSheetId ?? "")}
+            placeholder={siblingSheets.length ? "Target sheet…" : "Add another sheet first"}
+            options={siblingSheets}
+            onChange={(v) => set({ targetSheetId: v })}
+          />
+          {siblingSheets.length === 0 && <span style={{ color: "var(--text-dim)" }}>Add a second sheet tab to copy or move rows across sheets.</span>}
+        </div>
+      );
+    case "createLinkedRow":
+      return (
+        <div style={{ display: "grid", gap: 4 }}>
+          <Select
+            ariaLabel={`Action ${n} target sheet`}
+            value={String(a.targetSheetId ?? "")}
+            placeholder="Target sheet…"
+            options={allSheets}
+            onChange={(v) => set({ targetSheetId: v })}
+          />
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <Select
+              ariaLabel={`Action ${n} link type`}
+              value={String(a.linkType ?? "FS")}
+              options={AUTOMATION_LINK_TYPES.map((lt) => ({ value: lt, label: lt }))}
+              onChange={(v) => set({ linkType: v })}
+            />
+            <label style={check}>
+              Lag
+              <input
+                aria-label={`Action ${n} lag days`}
+                type="number"
+                value={Number(a.lagDays ?? 0)}
+                onChange={(e) => set({ lagDays: Math.round(Number(e.target.value) || 0) })}
+                style={{ ...field, width: 52 }}
+              />d
+            </label>
+          </div>
+        </div>
+      );
+    case "requestUpdate": {
+      const to = (a.to as { owner: boolean; me: boolean; people: string[] }) ?? { owner: true, me: false, people: [] };
+      const chosen = (a.columnIds as string[]) ?? [];
+      return (
+        <div style={{ display: "grid", gap: 4 }}>
+          <label style={check}>
+            <input type="checkbox" aria-label={`Action ${n} update owner`} checked={to.owner} onChange={(e) => set({ to: { ...to, owner: e.target.checked } })} /> The row's owner
+          </label>
+          <label style={check}>
+            <input type="checkbox" aria-label={`Action ${n} update me`} checked={to.me} onChange={(e) => set({ to: { ...to, me: e.target.checked } })} /> You
+          </label>
+          <input aria-label={`Action ${n} update people`} placeholder="Recipients (names, comma-separated)" value={to.people.join(", ")} onChange={(e) => set({ to: { ...to, people: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })} style={field} />
+          <div style={{ display: "grid", gap: 2 }}>
+            <span style={{ color: "var(--text-dim)" }}>Editable columns requested:</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 8px" }}>
+              {writable.map((c) => (
+                <label key={c.value} style={check}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Request ${c.label}`}
+                    checked={chosen.includes(c.value)}
+                    onChange={(e) => set({ columnIds: e.target.checked ? [...chosen, c.value] : chosen.filter((x) => x !== c.value) })}
+                  />{" "}
+                  {c.label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <input aria-label={`Action ${n} message`} placeholder="Request message — {Column name}, {row}" value={String(a.message ?? "")} onChange={(e) => set({ message: e.target.value })} style={field} />
+        </div>
+      );
+    }
+    case "requestApproval": {
+      const approvers = Array.isArray(a.approvers) ? (a.approvers as string[]) : [];
+      return (
+        <div style={{ display: "grid", gap: 4 }}>
+          <input
+            aria-label={`Action ${n} approvers`}
+            placeholder="Approvers (names, comma-separated)"
+            value={approvers.join(", ")}
+            onChange={(e) => set({ approvers: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })}
+            style={field}
+          />
+          <Select
+            ariaLabel={`Action ${n} approval mode`}
+            value={String(a.mode ?? "parallel")}
+            options={[
+              { value: "parallel", label: "Parallel (any order)" },
+              { value: "sequential", label: "Sequential (in order)" },
+            ]}
+            onChange={(v) => set({ mode: v })}
+          />
+          <Select
+            ariaLabel={`Action ${n} outcome column`}
+            value={String(a.outcomeColumnId ?? "")}
+            placeholder="Write outcome to column (optional)…"
+            options={[{ value: "", label: "Do not write to a column" }, ...writable]}
+            onChange={(v) => set({ outcomeColumnId: v || undefined })}
+          />
+          <div style={{ display: "flex", gap: 4 }}>
+            <input aria-label={`Action ${n} approved value`} placeholder="Approved value" value={String(a.approvedValue ?? "Approved")} onChange={(e) => set({ approvedValue: e.target.value })} style={{ ...field, flex: 1 }} />
+            <input aria-label={`Action ${n} rejected value`} placeholder="Rejected value" value={String(a.rejectedValue ?? "Rejected")} onChange={(e) => set({ rejectedValue: e.target.value })} style={{ ...field, flex: 1 }} />
+          </div>
+          <label style={check}>
+            <input type="checkbox" aria-label={`Action ${n} lock on approve`} checked={a.lockOnApprove !== false} onChange={(e) => set({ lockOnApprove: e.target.checked })} /> Lock row when approved
+          </label>
+          <input aria-label={`Action ${n} message`} placeholder="Approval message — {Column name}, {row}" value={String(a.message ?? "")} onChange={(e) => set({ message: e.target.value })} style={field} />
+        </div>
+      );
+    }
     default:
       return null;
   }
+}
+
+function WorkflowRequestsView({
+  requests,
+  writable,
+  onBack,
+  onSubmitUpdate,
+  onSubmitApproval,
+}: {
+  requests: WorkflowRequest[];
+  writable: Opt[];
+  onBack: () => void;
+  onSubmitUpdate: (requestId: string, values: Record<string, string>, comment?: string) => Promise<boolean>;
+  onSubmitApproval: (requestId: string, approver: string, decision: "approved" | "rejected", comment?: string) => Promise<boolean>;
+}) {
+  const [draftValues, setDraftValues] = useState<Record<string, Record<string, string>>>({});
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const [approvers, setApprovers] = useState<Record<string, string>>({});
+  const ordered = [...requests].reverse();
+  const colName = (id: string) => writable.find((c) => c.value === id)?.label ?? id;
+
+  return (
+    <div style={{ padding: "4px 12px", display: "grid", gap: 8 }}>
+      <div style={check}>
+        <button className="tool" onClick={onBack}>
+          ← Rules
+        </button>
+        <strong>Update & approval requests</strong>
+      </div>
+      {ordered.length === 0 && <p style={{ ...note, padding: 0 }}>No update or approval requests yet.</p>}
+      {ordered.map((req) => {
+        const isPending = req.status === "pending";
+        const outcome = req.kind === "approval" ? evaluateApprovalOutcome(req) : null;
+        const fields = req.columnIds.length > 0 ? req.columnIds : writable.map((c) => c.value);
+        const defaultApprover = outcome?.nextApprover ?? req.recipients[0] ?? "";
+        const chosenApprover = approvers[req.id] ?? defaultApprover;
+        return (
+          <div key={req.id} data-workflow-request={req.kind} data-request-status={req.status} style={{ ...box, display: "grid", gap: 4 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+              <strong>{req.kind === "update" ? "Update request" : `${req.mode === "sequential" ? "Sequential" : "Parallel"} approval`}</strong>
+              <span style={{ color: isPending ? "var(--accent, #2e7d32)" : "var(--text-dim)" }}>{req.status}</span>
+            </div>
+            <div>
+              <strong>{req.rowLabel || req.rowId}</strong> · {req.ruleName}
+            </div>
+            <div style={{ color: "var(--text-dim)" }}>{req.message}</div>
+            {req.recipients.length > 0 && (
+              <div style={{ color: "var(--text-dim)" }}>
+                {req.kind === "update" ? "Requested from: " : "Approvers: "}
+                {req.recipients.join(", ")}
+              </div>
+            )}
+            {isPending && req.kind === "update" && (
+              <div style={{ display: "grid", gap: 4 }}>
+                {fields.map((colId) => (
+                  <label key={colId} style={lab}>
+                    {colName(colId)}
+                    <input
+                      aria-label={`Response ${req.id} ${colName(colId)}`}
+                      value={draftValues[req.id]?.[colId] ?? ""}
+                      onChange={(e) =>
+                        setDraftValues((prev) => ({
+                          ...prev,
+                          [req.id]: { ...(prev[req.id] ?? {}), [colId]: e.target.value },
+                        }))
+                      }
+                      style={field}
+                    />
+                  </label>
+                ))}
+                <input
+                  aria-label={`Response comment ${req.id}`}
+                  placeholder="Optional comment"
+                  value={comments[req.id] ?? ""}
+                  onChange={(e) => setComments((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                  style={field}
+                />
+                <button
+                  className="btn"
+                  onClick={() => void onSubmitUpdate(req.id, draftValues[req.id] ?? {}, comments[req.id])}
+                >
+                  Submit update
+                </button>
+              </div>
+            )}
+            {isPending && req.kind === "approval" && (
+              <div style={{ display: "grid", gap: 4 }}>
+                <input
+                  aria-label={`Approver ${req.id}`}
+                  placeholder="Approver name"
+                  value={chosenApprover}
+                  onChange={(e) => setApprovers((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                  style={field}
+                />
+                <input
+                  aria-label={`Approval comment ${req.id}`}
+                  placeholder="Optional comment"
+                  value={comments[req.id] ?? ""}
+                  onChange={(e) => setComments((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                  style={field}
+                />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className="btn"
+                    onClick={() => void onSubmitApproval(req.id, chosenApprover, "approved", comments[req.id])}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    className="tool"
+                    onClick={() => void onSubmitApproval(req.id, chosenApprover, "rejected", comments[req.id])}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            )}
+            {req.decisions.length > 0 && (
+              <div style={{ color: "var(--text-dim)" }}>
+                Decisions: {req.decisions.map((d) => `${d.approver}: ${d.decision}`).join("; ")}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function RunHistory({ runs, title, onBack }: { runs: AutomationRun[]; title: string; onBack: () => void }) {

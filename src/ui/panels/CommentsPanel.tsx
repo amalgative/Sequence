@@ -20,7 +20,8 @@
  * ⚠ Laid out for the rail's 220px floor.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { rescueFocusSoon } from "../focusRescue";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { isResolved, repliesTo, threadRoots } from "../../model/comment";
@@ -28,6 +29,47 @@ import type { Comment } from "../../model/comment";
 import { specRef } from "../../specRef";
 
 export function CommentsPanel() {
+  return (
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>
+          THE PROGRAMME{specRef("§13.1", "dot")}
+        </div>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+          {/* ⚠ Says what this thread is NOT, because "comments" beside a grid
+              reads as "the selected row's". */}
+          The conversation about the schedule as a whole. A row&rsquo;s own comments are
+          in its Detail panel.
+        </div>
+      </div>
+      {/* ⚠⚠ `null` — the whole point of this panel. */}
+      <Conversation threadKey={null} />
+    </div>
+  );
+}
+
+/**
+ * One conversation — its threads, resolved ones collapsed, and the box to post in. §13.1's
+ * sheet-level thread (`threadKey: null`) and, since 0.6.6, a shared scenario's (`scenarioThreadId`):
+ * the SAME component and the same store, so a scenario is discussed with the comments there already
+ * are, not with a second system beside them.
+ *
+ * ⚠ `sheetId: null` on every post, deliberately: §13.1's mention grant is "that row only, never the
+ * sheet", and neither thread is a row to grant sight of — a mention here notifies, and grants nothing.
+ */
+export function Conversation({
+  threadKey,
+  placeholder = "Comment on the schedule…",
+  empty = "Nothing yet. This is the place for a question about the schedule rather than about one row.",
+  label = "New comment",
+  mentionNote = true,
+}: {
+  threadKey: string | null;
+  placeholder?: string;
+  empty?: string;
+  label?: string;
+  mentionNote?: boolean;
+}) {
   const comments = useCommentsStore((s) => s.comments);
   const store = useCommentsStore();
   const identity = useSettingsStore((s) => s.settings.collab.identity);
@@ -43,35 +85,30 @@ export function CommentsPanel() {
    */
   const actor = identity || null;
 
-  // ⚠⚠ `null` — the whole point of this panel.
-  const roots = threadRoots(comments, null);
+  const roots = threadRoots(comments, threadKey);
   const shown = showResolved ? roots : roots.filter((c) => c.resolvedAt === null);
   const resolvedCount = roots.length - roots.filter((c) => c.resolvedAt === null).length;
 
+  /**
+   * ⚠ Focus and this conversation's controls (0.6.6 accessibility walk, a shared scenario's
+   * conversation): Post disables ITSELF once the box is empty, "cancel" and Resolve take themselves
+   * away — each left a keyboard user on `<body>`. All three hand focus to the box, the one place the
+   * next thing is typed; Reply moves there too, since replying IS typing in it.
+   */
+  const boxRef = useRef<HTMLTextAreaElement | null>(null);
+  const toBox = () => rescueFocusSoon(() => [boxRef.current]);
+
   const post = () => {
     if (!draft.trim() || !actor) return;
-    // ⚠ `sheetId: null` is the honest value, not a shortcut: this panel posts
-    // the SHEET-level thread, and §13.1's mention grant is "that row only,
-    // never the sheet" — there is no row here to grant sight of.
-    store.add({ rowId: null, sheetId: null, parentId: replyTo, author: actor, body: draft.trim(), at: Date.now() });
+    // ⚠ `sheetId: null` is the honest value, not a shortcut — see the header.
+    store.add({ rowId: threadKey, sheetId: null, parentId: replyTo, author: actor, body: draft.trim(), at: Date.now() });
     setDraft("");
     setReplyTo(null);
+    toBox();
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>
-          THE PROGRAMME{specRef("§13.1", "dot")}
-        </div>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
-          {/* ⚠ Says what this thread is NOT, because "comments" beside a grid
-              reads as "the selected row's". */}
-          The conversation about the schedule as a whole. A row&rsquo;s own comments are
-          in its Detail panel.
-        </div>
-      </div>
-
+    <>
       {!actor && (
         <div style={{ padding: "8px 12px", color: "var(--danger)", fontSize: 10, lineHeight: 1.5 }}>
           ⚠ No identity is set, so you can read but not post — a comment must be
@@ -97,9 +134,7 @@ export function CommentsPanel() {
 
       {shown.length === 0 ? (
         <div style={{ padding: "10px 12px", fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
-          {roots.length === 0
-            ? "Nothing yet. This is the place for a question about the schedule rather than about one row."
-            : "Every thread here is resolved."}
+          {roots.length === 0 ? empty : "Every thread here is resolved."}
         </div>
       ) : (
         shown.map((root) => (
@@ -108,10 +143,15 @@ export function CommentsPanel() {
             root={root}
             replies={repliesTo(comments, root.id)}
             actor={actor}
-            onReply={() => setReplyTo(root.id)}
-            onResolve={() =>
-              actor && store.resolve(root.id, actor, root.resolvedAt === null, Date.now())
-            }
+            onReply={() => {
+              setReplyTo(root.id);
+              boxRef.current?.focus();
+            }}
+            onResolve={() => {
+              if (!actor) return;
+              store.resolve(root.id, actor, root.resolvedAt === null, Date.now());
+              toBox();
+            }}
           />
         ))
       )}
@@ -120,16 +160,23 @@ export function CommentsPanel() {
         {replyTo && (
           <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 3 }}>
             Replying ·{" "}
-            <button onClick={() => setReplyTo(null)} style={ghost}>
+            <button
+              onClick={() => {
+                setReplyTo(null);
+                toBox();
+              }}
+              style={ghost}
+            >
               cancel
             </button>
           </div>
         )}
         <textarea
+          ref={boxRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={actor ? "Comment on the schedule…" : "Set an identity to post"}
-          aria-label="New comment"
+          placeholder={actor ? placeholder : "Set an identity to post"}
+          aria-label={label}
           disabled={!actor}
           rows={3}
           style={{ ...field, resize: "vertical" }}
@@ -143,12 +190,22 @@ export function CommentsPanel() {
         </button>
         <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
           {/* ⚠⚠ Stated BEFORE somebody types an @, not after the grant lands. */}
-          ⚠ An @mention grants that person sight of the row it is on, recorded and
-          revocable{specRef("§13.1")}. The name shown against a comment is declared by its
-          author, not verified.
+          {mentionNote ? (
+            <>
+              ⚠ An @mention grants that person sight of the row it is on, recorded and
+              revocable{specRef("§13.1")}. The name shown against a comment is declared by its
+              author, not verified.
+            </>
+          ) : (
+            <>
+              An @mention tells that person, and grants them nothing: only people who see the whole
+              schedule see a shared scenario or its conversation. The name shown against a comment
+              is declared by its author, not verified.
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -182,11 +239,13 @@ function Thread({
           <Body comment={r} />
         </div>
       ))}
+      {/* ⚠ Named by whose comment they act on: a list of threads is otherwise a column of identical
+          "Reply" and "Resolve" buttons to a screen reader (0.6.6 accessibility walk). */}
       <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-        <button onClick={onReply} disabled={!actor} style={ghost}>
+        <button onClick={onReply} disabled={!actor} style={ghost} aria-label={`Reply to ${root.author}`}>
           Reply
         </button>
-        <button onClick={onResolve} disabled={!actor} style={ghost}>
+        <button onClick={onResolve} disabled={!actor} style={ghost} aria-label={`${resolved ? "Reopen" : "Resolve"} ${root.author}'s thread`}>
           {resolved ? "Reopen" : "Resolve"}
         </button>
         {resolved && (

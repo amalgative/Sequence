@@ -3,10 +3,12 @@ import { formatCell } from "../model/coerce";
 import type { ChartFn, ChartType, Dashboard, Widget } from "../model/dashboard";
 import type { ValueReader } from "../model/formatting";
 import { columnByName, runReport, summarise, type ReportResult } from "../model/reportRun";
+import type { CostCode } from "../model/costCode";
 import type { ReportSummaryFn } from "../model/report";
 import { activeBaseline } from "../model/baseline";
 import { projectEarnedValue } from "./earnedValue";
 import { evaluateBudgetRevision, type ChangeControlSummary } from "./changeControl";
+import { runProjectReport } from "./projectReport";
 import { bucketLabel, type LoadUnit, type ResourceLoadResult } from "./resourceLoad";
 
 /**
@@ -74,6 +76,10 @@ export interface DashboardInputs {
   resourceLoad?: (unit: LoadUnit, resourceId: string | null) => { blocked: string } | { result: ResourceLoadResult };
   /** Rolled-up Change Control ledger summary across sibling project sheets, when present. */
   changeControl?: ChangeControlSummary | null;
+  /** Sibling project sheets for multi-sheet & sheet-summary report widgets (§12.1). */
+  sheets?: readonly Sheet[];
+  /** Workspace cost codes for sheet-summary SOV evaluations. */
+  costCodes?: readonly CostCode[];
 }
 
 /** The most periods a resource-load widget lays across — past this it says so and stops. */
@@ -262,7 +268,15 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
     case "report": {
       const report = (sheet.reports ?? []).find((r) => r.id === w.reportId);
       if (!report) notes.push("The report this widget shows is no longer on this schedule.");
-      return { kind: "report", result: report ? runReport(sheet, report, read) : null, notes };
+      const result = report
+        ? runProjectReport({
+            activeSheet: sheet,
+            sheets: inputs.sheets ?? [sheet],
+            report,
+            costCodes: inputs.costCodes ?? [],
+          })
+        : null;
+      return { kind: "report", result, notes };
     }
     case "gantt":
       return { kind: "gantt", templateId: w.templateId, notes };

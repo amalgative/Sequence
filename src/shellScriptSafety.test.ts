@@ -33,7 +33,9 @@ for (const name of SCRIPTS) {
   const path = join(TOOLS, name);
   const src = readFileSync(path, "utf8");
 
-  test(`⚠ ${name} parses, and that is the only execution allowed`, () => {
+  // ⚠ `bash -n` and the executable bit are POSIX; the maintainer runs these on Linux or macOS.
+  const posix = process.platform === "win32" ? "bash and the executable bit are POSIX — these scripts are not run on Windows" : false;
+  test(`⚠ ${name} parses, and that is the only execution allowed`, { skip: posix }, () => {
     // `bash -n` reads and parses without running a command. Running the body would generate keys
     // and prompt for passwords, which is the whole reason these are the maintainer's to run.
     execFileSync("bash", ["-n", path], { stdio: ["ignore", "pipe", "pipe"] });

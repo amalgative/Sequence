@@ -239,11 +239,12 @@ test("⚠ WHAT THE FORMAT CARRIES AND WE DO NOT IS COUNTED, not silently discard
       rec("%E"),
     ),
   );
-  const dropped = Object.fromEntries(
-    report.entries.filter((e) => e.level === "dropped").map((e) => [e.what, e.count]),
+  // ⚠ Since 0.6.5 resources and assignments are READ (with people's own calendars) — carried, counted.
+  const carried = Object.fromEntries(
+    report.entries.filter((e) => e.level === "carried").map((e) => [e.what, e.count]),
   );
-  assert.equal(dropped.resource, 1, "§7 is not built and the report says how much was lost");
-  assert.equal(dropped.assignment, 1);
+  assert.equal(carried.resource, 1, "the resource is carried and counted");
+  assert.equal(carried.assignment, 1);
 });
 
 test("⚠ a lag converts on the SUCCESSOR's calendar, not the first other task's", () => {

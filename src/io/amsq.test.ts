@@ -387,11 +387,13 @@ test("⚠ a file written before §8.5's cost settings still opens, and defaults"
   assert.equal(back.cost.eacFormula, "cpi");
 });
 
-test("⚠⚠ the schema version is 9, and a FUTURE file is refused rather than silently truncated", () => {
-  // 9 (§4.11): the `hammock` system column. `ColumnSchema.system` is a strict enum,
-  // so 0.6.4 (schema 8) refuses a file carrying it with "written by a newer version" instead.
-  // Pins the bump itself.
-  assert.equal(AMSQ_SCHEMA_VERSION, 9);
+test("⚠⚠ the schema version is 10, and a FUTURE file is refused rather than silently truncated", () => {
+  // 10: adds `resourceCalendars`, `recurrences`, `scenario.recurrences`, and saved-view `board` /
+  // `calendar` settings atop shipped schema 9 (multi-sheet & hammock). Ensures 0.7.x/0.8.x builds
+  // (released at schema 9 with strict schemas) say "written by a newer version" instead of failing
+  // on an unrecognised key.
+  // 9 (§4.11): the `hammock` system column (vs 0.6.4 at schema 8).
+  assert.equal(AMSQ_SCHEMA_VERSION, 10);
   const doc = JSON.parse(serialize(demoSheet()));
   doc.schemaVersion = AMSQ_SCHEMA_VERSION + 1;
   assert.throws(() => deserialize(JSON.stringify(doc)), AmsqError);

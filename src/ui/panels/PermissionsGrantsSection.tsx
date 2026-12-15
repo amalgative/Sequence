@@ -10,7 +10,6 @@ import {
   type Role,
   type ScopePath,
 } from "../../model/permissions";
-import { displayAuthor } from "../../model/history";
 import { SpecRef } from "../specRef";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
@@ -229,7 +228,9 @@ export function MentionGrants() {
           <div key={g.id} style={{ ...row, justifyContent: "space-between", gap: 6 }}>
             <span style={{ fontSize: 11 }}>
               <strong>{g.principal.id}</strong> can see {rowLabel(g.rowId)} — granted by{" "}
-              {displayAuthor(g.grantedBy)} on {new Date(g.at).toLocaleDateString()}
+              {/* ⚠ Whole: `grantedBy` is the mentioning comment's author — an identity, with no
+                  session to drop (`RowComments` says why a session cut is wrong here). */}
+              {g.grantedBy} on {new Date(g.at).toLocaleDateString()}
             </span>
             <button type="button" onClick={() => remove(g.id)} title="Withdraw the access; the comment stays">
               Revoke

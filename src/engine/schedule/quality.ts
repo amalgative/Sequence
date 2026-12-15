@@ -137,6 +137,11 @@ export interface QualityOptions {
   isResourced?: (rowId: string) => boolean;
   /** Optional display label resolver for check notes (e.g., `Row 2 (Task Name)`). */
   labelOf?: (rowId: string) => string | undefined;
+  /**
+   * Whether a row is an OCCURRENCE of a recurring task (`model/recurrence.ts`).
+   * Left out of DCMA check 1 (open ends) and unlinked check 6 (high float).
+   */
+  isOccurrence?: (rowId: string) => boolean;
 }
 
 const DEFAULTS = { highDays: 44, tolerance: 0.05 };
@@ -199,9 +204,13 @@ export function checkQuality(
   // defects would fail every valid programme ever written, so DCMA excuses them.
   // One each, not all: five unrelated rows starting on day one are four dangling
   // rows and a start milestone.
-  // ⚠ Hammocks (§4.11) are excluded: they take their dates from endpoints, not links.
-  const noPredAll = nonHammockRows.filter((t) => (t.predecessors ?? []).length === 0);
-  const noSuccAll = nonHammockRows.filter((t) => result.openEnds.noSuccessor.includes(t.id));
+  // ⚠ Hammocks (§4.11) and recurring occurrences (`isOccurrence`) are excluded: neither uses predecessor logic.
+  const isOccurrence = options.isOccurrence ?? (() => false);
+  const logicRows = nonHammockRows.filter((t) => !isOccurrence(t.id));
+  const skippedOccurrences = nonHammockRows.length - logicRows.length;
+  const noSuccessor = new Set(result.openEnds.noSuccessor);
+  const noPredAll = logicRows.filter((t) => (t.predecessors ?? []).length === 0);
+  const noSuccAll = logicRows.filter((t) => noSuccessor.has(t.id));
   const earliest = idOf(argMin(noPredAll, (t) => result.tasks.get(t.id)?.start ?? "9999"));
   const latest = idOf(argMax(noSuccAll, (t) => result.tasks.get(t.id)?.finish ?? "0000"));
   const openEnds = [
@@ -210,14 +219,19 @@ export function checkQuality(
       ...noSuccAll.filter((t) => t.id !== latest).map((t) => t.id),
     ]),
   ];
+  const openShare = openEnds.length / (logicRows.length || 1);
   out.push({
     ref: "1",
     name: "Logic (open ends)",
-    status: withinNh(openEnds.length),
-    value: round(pctNh(openEnds.length) * 100),
+    status: openShare <= tolerance ? "pass" : "fail",
+    value: round(openShare * 100),
     threshold: `≤ ${tolerance * 100}%`,
     rows: openEnds,
-    note: "An open end is not an error, but a critical path built over them is fiction.",
+    note:
+      "An open end is not an error, but a critical path built over them is fiction." +
+      (skippedOccurrences > 0
+        ? ` ${skippedOccurrences} ${skippedOccurrences === 1 ? "occurrence" : "occurrences"} of recurring tasks ${skippedOccurrences === 1 ? "is" : "are"} not counted: each is held on its date by its pattern, not by logic.`
+        : ""),
   });
 
   // 2. Leads — negative lag. Usually a missing activity wearing a disguise.
@@ -274,17 +288,26 @@ export function checkQuality(
   // not negative float: it is not applicable. `rows` already leaves finished work
   // out; the explicit null test keeps that true if `eligible` ever changes,
   // rather than leaning on `null ?? 0` reading blank as zero.
+  //
+  // ⚠ An occurrence of a recurring task with nothing after it is left out (`isOccurrence`): its float
+  // is only the distance from a meeting to the project's finish, which is high by design. One that
+  // something follows has a real path, and is graded like any task.
   const floatOf = (id: string): number | null => result.tasks.get(id)?.totalFloat ?? null;
-  const highFloat = rows
+  const floatRows = rows.filter((t) => !(isOccurrence(t.id) && noSuccessor.has(t.id)));
+  const highFloat = floatRows
     .filter((t) => { const f = floatOf(t.id); return f !== null && f > highDays; })
     .map((t) => t.id);
+  const floatShare = highFloat.length / (floatRows.length || 1);
   out.push({
     ref: "6",
     name: `High float (> ${highDays}d)`,
-    status: within(highFloat.length),
-    value: round(pct(highFloat.length) * 100),
+    status: floatShare <= tolerance ? "pass" : "fail",
+    value: round(floatShare * 100),
     threshold: `≤ ${tolerance * 100}%`,
     rows: highFloat,
+    ...(floatRows.length < rows.length
+      ? { note: `${rows.length - floatRows.length} unlinked ${rows.length - floatRows.length === 1 ? "occurrence" : "occurrences"} of recurring tasks ${rows.length - floatRows.length === 1 ? "is" : "are"} not counted: with nothing after ${rows.length - floatRows.length === 1 ? "it" : "them"}, float only measures the distance to the project's finish.` }
+      : {}),
   });
 
   // 7. Negative float — preserved by the engine precisely so it can be counted.

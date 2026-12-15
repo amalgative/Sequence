@@ -146,8 +146,10 @@ test("progress carries as a fraction", () => {
 
 test("what Schedule XML has and we do not is reported, not silently dropped", () => {
   const { report } = imported();
-  const dropped = report.entries.filter((e) => e.level === "dropped").map((e) => e.what);
-  assert.ok(dropped.includes("resource"), "resources are named");
+  // ⚠ Resources are READ since 0.6.5 (resource calendars) — carried, and counted.
+  const resource = report.entries.find((e) => e.what === "resource");
+  assert.equal(resource?.level, "carried", "resources are named");
+  assert.equal(resource?.count, 1);
   const cal = report.entries.find((e) => e.what === "calendar")!;
   assert.equal(cal.level, "approximated");
   assert.match(String(cal.detail), /default 5-day calendar/);

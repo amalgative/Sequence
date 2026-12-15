@@ -11,6 +11,7 @@ type ViewSlice = Pick<
   | "setFlatten"
   | "toggleFilter"
   | "setCompareBaseline"
+  | "setCompareScenario"
   | "setFilter"
   | "setGroupBy"
   | "setCollapsed"
@@ -57,6 +58,9 @@ export function createViewSlice(set: SheetSet, get: SheetGet): ViewSlice {
 
     setCompareBaseline: (baselineId) =>
       set((s) => ({ view: { ...s.view, compareBaselineId: baselineId } })),
+
+    setCompareScenario: (scenarioId) =>
+      set((s) => ({ view: { ...s.view, compareScenarioId: scenarioId } })),
 
     setFilter: (filter) =>
       set((s) => ({

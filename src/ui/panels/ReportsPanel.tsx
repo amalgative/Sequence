@@ -4,17 +4,25 @@ import { useReportViewStore } from "../../state/reportViewStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
 import { isGroupable } from "../../model/column";
-import { REPORT_SUMMARY_FNS, type Report, type ReportSummaryFn } from "../../model/report";
+import { SHEET_SUMMARY_COLUMN_NAMES } from "../../engine/projectReport";
+import {
+  REPORT_MODES,
+  REPORT_SUMMARY_FNS,
+  type Report,
+  type ReportMode,
+  type ReportSource,
+  type ReportSourceKind,
+  type ReportSummaryFn,
+} from "../../model/report";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
 /**
  * §12.1 — reports: list, write, open.
  *
- * ⚠ Saves and deletes go through the CONDUCTOR (`report.save`, `report.delete`), not the store —
- * the same door an agent uses (invariant 9), so the validation a person meets is the validation an
- * agent meets, and there is one place a report is checked before it lands on the schedule.
- * ⚠ Columns are offered by NAME, because a report stores names (§12.1: "chosen by name").
+ * Saves and deletes go through the conductor (`report.save`, `report.delete`)
+ * so agents and the panel share one validation seam. Columns are chosen by name
+ * so sibling sheets sharing columns report cleanly across one project.
  */
 
 const OPS = ["equals", "notEquals", "contains", "notContains", "isEmpty", "isNotEmpty", "greaterThan", "lessThan"] as const;
@@ -42,6 +50,10 @@ const FN_LABEL: Record<ReportSummaryFn, string> = {
 interface Draft {
   id?: string;
   name: string;
+  mode: ReportMode;
+  sourceKind: ReportSourceKind;
+  selectedSheetIds: string[];
+  namePattern: string;
   columns: string[];
   conditions: { column: string; op: (typeof OPS)[number]; value: string }[];
   combinator: "and" | "or";
@@ -54,6 +66,10 @@ interface Draft {
 
 const blank = (): Draft => ({
   name: "",
+  mode: "rows",
+  sourceKind: "thisSchedule",
+  selectedSheetIds: [],
+  namePattern: "",
   columns: [],
   conditions: [],
   combinator: "and",
@@ -65,9 +81,14 @@ const blank = (): Draft => ({
 });
 
 function draftOf(r: Report): Draft {
+  const firstSrc = r.sources[0] ?? { kind: "thisSchedule" as const };
   return {
     id: r.id,
     name: r.name,
+    mode: r.mode ?? "rows",
+    sourceKind: firstSrc.kind,
+    selectedSheetIds: firstSrc.kind === "sheets" ? [...firstSrc.sheetIds] : [],
+    namePattern: firstSrc.kind === "namePattern" ? firstSrc.pattern : "",
     columns: r.columns,
     conditions: r.filter.conditions.map((c) => ({ column: c.column, op: c.op as Draft["conditions"][number]["op"], value: c.value === undefined ? "" : String(c.value) })),
     combinator: r.filter.combinator,
@@ -81,19 +102,62 @@ function draftOf(r: Report): Draft {
 
 export function ReportsPanel() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const openReport = useReportViewStore((s) => s.open);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const reports = sheet.reports ?? [];
-  const names = sheet.columns.map((c) => c.name);
-  const groupable = sheet.columns.filter(isGroupable).map((c) => c.name);
+
+  const names: string[] = [];
+  const groupable: string[] = [];
+  if (draft?.mode === "sheetSummary") {
+    names.push(...SHEET_SUMMARY_COLUMN_NAMES);
+    groupable.push("Sheet", "Kind");
+  } else {
+    const seen = new Set<string>();
+    const seenGroup = new Set<string>();
+    const poolSheets = draft && draft.sourceKind !== "thisSchedule" ? sheets : [sheet];
+    if (draft && draft.sourceKind !== "thisSchedule") {
+      seen.add("sheet");
+      names.push("Sheet");
+      seenGroup.add("sheet");
+      groupable.push("Sheet");
+    }
+    for (const sh of poolSheets) {
+      for (const c of sh.columns) {
+        const key = c.name.trim().toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          names.push(c.name);
+        }
+        if (isGroupable(c) && key && !seenGroup.has(key)) {
+          seenGroup.add(key);
+          groupable.push(c.name);
+        }
+      }
+    }
+  }
   const nameOptions = names.map((n) => ({ value: n, label: n }));
+
+  const buildSources = (d: Draft): ReportSource[] => {
+    if (d.sourceKind === "allProjectSheets") return [{ kind: "allProjectSheets" }];
+    if (d.sourceKind === "sheets") {
+      const ids = d.selectedSheetIds.length > 0 ? d.selectedSheetIds : [String(sheet.id)];
+      return [{ kind: "sheets", sheetIds: ids }];
+    }
+    if (d.sourceKind === "namePattern") {
+      return [{ kind: "namePattern", pattern: d.namePattern.trim() || "*" }];
+    }
+    return [{ kind: "thisSchedule" }];
+  };
 
   const save = async () => {
     if (!draft) return;
     const r = await conductor.dispatch("report.save", {
       ...(draft.id ? { id: draft.id } : {}),
       name: draft.name.trim(),
+      sources: buildSources(draft),
+      ...(draft.mode !== "rows" ? { mode: draft.mode } : {}),
       columns: draft.columns,
       filter: {
         combinator: draft.combinator,
@@ -117,12 +181,9 @@ export function ReportsPanel() {
   };
 
   return (
-    // ⚠ The panel scrolls ITSELF, as every rail panel does (`CostPanel`, `ViewsPanel`): the rail's
-    //   host leaves overflow to its panel, and a long form here scrolled the whole WINDOW instead —
-    //   menu bar off the top, status bar over the grid. Found by driving the dashboards editor.
     <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
       <div style={head}>REPORTS{specRef("§12.1")}</div>
-      <p style={note}>A report covers this schedule only. Reporting across schedules comes with projects.</p>
+      <p style={note}>Query this schedule or across project sheets, as rows or one summary row per sheet.</p>
       {message && (
         <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
           {message.text}
@@ -140,19 +201,24 @@ export function ReportsPanel() {
       {!draft &&
         reports.map((r) => (
           <div key={r.id}>
-          <div data-report-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</span>
-            <button className="tool" onClick={() => openReport(r.id)}>
-              Open
-            </button>
-            <button className="tool" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
-              Edit
-            </button>
-            <button className="tool" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
-              ✕
-            </button>
-          </div>
-          <SnapshotList sourceId={r.id} />
+            <div data-report-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {r.name}
+                {r.mode === "sheetSummary" && (
+                  <span style={{ marginLeft: 5, fontSize: 10, color: "var(--text-dim)" }}>(summary)</span>
+                )}
+              </span>
+              <button className="tool" onClick={() => openReport(r.id)}>
+                Open
+              </button>
+              <button className="tool" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
+                Edit
+              </button>
+              <button className="tool" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
+                ✕
+              </button>
+            </div>
+            <SnapshotList sourceId={r.id} />
           </div>
         ))}
       {!draft && reports.length === 0 && <p style={note}>No reports yet.</p>}
@@ -164,6 +230,82 @@ export function ReportsPanel() {
             Name
             <input aria-label="Report name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} style={field} />
           </label>
+
+          <label style={lab}>
+            Report type
+            <Select
+              ariaLabel="Report type"
+              value={draft.mode}
+              options={REPORT_MODES.map((m) => ({
+                value: m,
+                label: m === "sheetSummary" ? "Sheet summary (one row per sheet)" : "Rows",
+              }))}
+              onChange={(v) => setDraft({ ...draft, mode: v as ReportMode, columns: [], groupBy: "", sortColumn: "" })}
+            />
+          </label>
+
+          <label style={lab}>
+            Sources
+            <Select
+              ariaLabel="Report sources"
+              value={draft.sourceKind}
+              options={[
+                { value: "thisSchedule", label: "This schedule" },
+                { value: "allProjectSheets", label: "All project sheets" },
+                { value: "sheets", label: "Selected sheets…" },
+                { value: "namePattern", label: "Sheet name pattern…" },
+              ]}
+              onChange={(v) =>
+                setDraft({
+                  ...draft,
+                  sourceKind: v as ReportSourceKind,
+                  ...(v === "sheets" && draft.selectedSheetIds.length === 0 ? { selectedSheetIds: [String(sheet.id)] } : {}),
+                })
+              }
+            />
+          </label>
+
+          {draft.sourceKind === "sheets" && (
+            <fieldset style={box}>
+              <legend>Sheets included</legend>
+              <div style={{ maxHeight: 110, overflow: "auto" }}>
+                {sheets.map((sh) => {
+                  const sid = String(sh.id);
+                  const checked = draft.selectedSheetIds.includes(sid);
+                  return (
+                    <label key={sid} style={{ display: "block" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            selectedSheetIds: e.target.checked
+                              ? [...draft.selectedSheetIds, sid]
+                              : draft.selectedSheetIds.filter((x) => x !== sid),
+                          })
+                        }
+                      />{" "}
+                      {sh.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+
+          {draft.sourceKind === "namePattern" && (
+            <label style={lab}>
+              Sheet name pattern
+              <input
+                aria-label="Sheet name pattern"
+                value={draft.namePattern}
+                placeholder="e.g. *Phase* or Subcontract"
+                onChange={(e) => setDraft({ ...draft, namePattern: e.target.value })}
+                style={field}
+              />
+            </label>
+          )}
 
           <fieldset style={box}>
             <legend>Columns (none ticked = every visible column)</legend>
@@ -235,10 +377,12 @@ export function ReportsPanel() {
             </button>
           </fieldset>
 
-          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input type="checkbox" checked={draft.includeSummaryRows} onChange={(e) => setDraft({ ...draft, includeSummaryRows: e.target.checked })} />
-            Also list rows that roll up others (they count the same work twice)
-          </label>
+          {draft.mode !== "sheetSummary" && (
+            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={draft.includeSummaryRows} onChange={(e) => setDraft({ ...draft, includeSummaryRows: e.target.checked })} />
+              Also list rows that roll up others (they count the same work twice)
+            </label>
+          )}
 
           <div style={{ display: "flex", gap: 6 }}>
             <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>

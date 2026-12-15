@@ -222,6 +222,74 @@ export const TIMESCALE_PAIRS: readonly { upper: TierUnit; lower: TierUnit; label
 ];
 
 /**
+ * A saved view's BOARD and CALENDAR settings — §6.3's lanes and swimlanes, §6.4's person filter.
+ *
+ * ## Read by 0.6.5, written from 0.6.6, under schema 9 — no file-format number of their own
+ *
+ * 0.6.6 remembers these with a view. A saved view is a `.strict()` object in the file, so a key a
+ * build does not know refuses the WHOLE FILE — and 9 is the number 0.6.5 ships at. The ruling
+ * (2026-10-21) was to teach 0.6.5 to ACCEPT them before it is released rather than bump: 0.6.5 never
+ * uses them, but it opens a 0.6.6 file and **keeps them through a save untouched**, so a 0.6.5 user
+ * saving a 0.6.6 programme does not quietly strip its views. Both fields are optional and have NO
+ * default, so a view that does not carry them is written back without them, byte for byte.
+ *
+ * ## ⚠⚠ A bad value is DROPPED, never a refusal
+ *
+ * Each setting is `.catch(undefined)`: a value that does not parse — a wrong type, a swimlane kind a
+ * later build invented, an id of the wrong kind — reads as "this view says nothing about it", and the
+ * next save writes it without. Refusing a programme because one view's board axis is malformed trades
+ * the schedule for a way of looking at it (`commentsOf`' discipline in `io/amsq.ts`). The catch is
+ * PER SETTING, so a bad swimlane does not take a good lane column with it; an unknown key inside
+ * `board` or `calendar` is ignored rather than refused (zod's default strip, not `.strict()`).
+ * ⚠ But each CHOICE (a swimlane, a person filter) is `.strict()`: an extra key there could change
+ * what the choice means, so a choice this build does not fully understand is dropped, not guessed at.
+ *
+ * ⚠ **Shape only — nothing here checks the sheet.** A lane column that has since been deleted, a
+ * swimlane column that is now the lane column, a person no longer in the pool: all of them parse and
+ * all of them are kept. Whoever APPLIES a view must fall back (the first column that can be lanes; no
+ * swimlanes; everyone), because a view is data (invariant 5) and the sheet moves under it.
+ *
+ * ⚠ **Discriminated, not the screen's sentinel strings.** 0.6.6's stores hold `"@people"` and
+ * `"@nobody"` in the same string as an id; in the file each choice is its own shape, so no id can be
+ * mistaken for a mode and no mode for an id.
+ */
+const SwimlanesSchema = z.discriminatedUnion("by", [
+  /** No second axis. */
+  z.object({ by: z.literal("none") }).strict(),
+  /** One swimlane per person assigned to the tasks (§7.3), plus "Nobody assigned". */
+  z.object({ by: z.literal("people") }).strict(),
+  /** Another column's values. */
+  z.object({ by: z.literal("column"), columnId: idSchema("column") }).strict(),
+]);
+
+export const BoardViewSettingsSchema = z.object({
+  /** §6.3's lane column. `null` (or absent) means the first column that can be lanes. */
+  lanes: idSchema("column").nullable().optional().catch(undefined),
+  /** §6.3's second axis. Absent means the view does not say. */
+  swimlanes: SwimlanesSchema.optional().catch(undefined),
+});
+export type BoardViewSettings = z.infer<typeof BoardViewSettingsSchema>;
+
+const CalendarPersonSchema = z.discriminatedUnion("show", [
+  /** Every task. */
+  z.object({ show: z.literal("everyone") }).strict(),
+  /** Only the tasks nobody is assigned to. */
+  z.object({ show: z.literal("nobody") }).strict(),
+  /**
+   * Only the tasks this person is on. ⚠ `resourceId` is `z.string().min(1)`, not `idSchema`, because
+   * that is what `AssignmentSchema.resourceId` is — the filter must be able to name anybody an
+   * assignment can.
+   */
+  z.object({ show: z.literal("person"), resourceId: z.string().min(1) }).strict(),
+]);
+
+export const CalendarViewSettingsSchema = z.object({
+  /** §6.4's person filter. Absent means the view does not say. */
+  person: CalendarPersonSchema.optional().catch(undefined),
+});
+export type CalendarViewSettings = z.infer<typeof CalendarViewSettingsSchema>;
+
+/**
  * Lift a pre-multi-level view's single `groupByColumnId` into `groupBy`.
  *
  * ⚠ An explicit `groupBy` WINS and the legacy key is dropped: a file carrying
@@ -357,6 +425,12 @@ export const ViewSchema = z
      * default first two non-grouping visible columns.
      */
     boardFieldColumnIds: z.array(z.string()).default([]),
+    /**
+     * §6.3's board axes and §6.4's calendar person — WRITTEN and ACCEPTED (`BoardViewSettingsSchema`).
+     * ⚠ No default: a view without them must be written back without them.
+     */
+    board: BoardViewSettingsSchema.optional().catch(undefined),
+    calendar: CalendarViewSettingsSchema.optional().catch(undefined),
   })
   .strict(),
   );

@@ -21,10 +21,12 @@
  */
 
 import { activeBaseline } from "../../model/baseline";
+import { comparisonBars } from "../../engine/scenarioCompare";
+import { reviewGhostFor, useLevellingReviewStore } from "../../state/levellingReviewStore";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useSheetStore } from "../../store/sheetStore";
+import { sharedScenarioList, useSheetStore } from "../../store/sheetStore";
 import { menuKeepsSelection, sameRows, selectedRowIds, selectRowSet, toggleRow } from "../../store/rowSelection";
-import { autoScrollStep, bandBetween, barPressIntent, barsInBand, clampToContent, isBand, type Band } from "./multiSelect";
+import { autoScrollStep, bandArea, bandBetween, barPressIntent, barsInBand, clampToContent, isBand, onBareSurface, type Band } from "./multiSelect";
 import { planGroupMove } from "./groupMove";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
@@ -32,6 +34,7 @@ import { AssignmentSchema, RESOURCE_DRAG_TYPE } from "../../model/assignment";
 import { newId } from "../../model/ids";
 import { barRect, buildTimescale, dayAt, isInWindow, tickLabelPlace, xOf, xOfDate } from "./timescale";
 import { commitDragPlan, planBarDrag, previewDrag, writesKey, type BarDragZone, type DragPreview } from "./dragPreview";
+import { liveSnapSay } from "../dragSnap";
 import { planProgressDrag } from "./progressDrag";
 import { panPixels, panTo, wheelIntent, wheelZoomFactor, zoomAt } from "./wheelZoom";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -62,12 +65,18 @@ import { isGroupable } from "../../model/column";
 import { openPanel } from "../../model/viewSurfaces";
 import { logicEarliest, logicEarliestOfGroup, rowNameOf, SUMMARY_REFUSAL, type MoveLimit, type MoveWrite } from "../scheduleMove";
 import { painterArmed, paintRows } from "../formatPainterClick";
-import { compileProgressCalendar } from "./progressCalendar";
+import { progressCalendarFor } from "./progressCalendar";
+import { nonWorkingDayOf } from "./nonWorkingShading";
 import { drawDataDateMarker, drawDateOverlays } from "./dateOverlays";
 import { fromDayIndex, toDayIndex } from "../../model/dates";
 import type { TaskResult } from "../../engine/schedule/types";
 import { cursorFor, zoneAt, type BarBox, type Zone } from "./hitTest";
 import { gapRects, pieceRects, planSplitDrag, splitHitAt, type PieceRect } from "./splitBar";
+import { splitJoinY } from "../../model/splitPieces";
+import { recurringMarks, type OccurrenceMark } from "./recurringBar";
+
+/** No recurring task's marks — what `draw` reads before the schedule exists. */
+const NO_RECURRING: ReadonlyMap<string, OccurrenceMark[]> = new Map();
 import { badgeAt, mediaBadges, type BarPlace, type MediaBadge } from "../../output/mediaBadges";
 import { ganttUnderlayRect } from "../../output/underlay";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
@@ -298,6 +307,7 @@ export function Gantt({
   // §5.1's on-demand comparison. ⚠ The ID only, not the whole view: subscribing
   // to `view` would re-render the Gantt on every keystroke in the filter box.
   const compareBaselineId = useSheetStore((s) => s.view.compareBaselineId);
+  const compareScenarioId = useSheetStore((s) => s.view.compareScenarioId);
   const select = useSheetStore((s) => s.select);
   const headerRef = useRef<HTMLCanvasElement>(null);
   const bodyRef = useRef<HTMLCanvasElement>(null);
@@ -341,6 +351,8 @@ export function Gantt({
    * `pred>succ` — for the probe, alongside `boxes`: a canvas has no DOM to ask whether a bar was muted.
    */
   const drawnAlpha = useRef({ rows: new Map<string, number>(), links: new Map<string, number>() });
+  /** The thin baseline (or Compare scenarios) bars as drawn on the last frame, by row — for the probe. */
+  const baselineBoxes = useRef(new Map<string, { x: number; width: number }>());
   const [link, setLink] = useState<LinkDrag | null>(null);
   const [cursor, setCursor] = useState("default");
   /** §6.2's bar context menu — anchored at the cursor, null when closed. */
@@ -383,7 +395,7 @@ export function Gantt({
     // handle's `getBoundingClientRect()` and `style.width` has always meant by "the canvas".
     // `ghosts`: during a move or resize, each row that would move — its drawn original (`from`) and
     // the ghost (`to`), content coordinates like `boxes`. `pxPerDay` is the zoom drawn.
-    (globalThis as unknown as { __sqGantt?: unknown }).__sqGantt = { boxes, canvas: contentRef, ghosts: ghostBoxes, pxPerDay, drawnAlpha, pieces: pieceBoxes };
+    (globalThis as unknown as { __sqGantt?: unknown }).__sqGantt = { boxes, canvas: contentRef, ghosts: ghostBoxes, pxPerDay, drawnAlpha, pieces: pieceBoxes, baselineBars: baselineBoxes };
   }
 
   const { rows, lines, lineOfRow, metrics } = model;
@@ -419,10 +431,20 @@ export function Gantt({
   const weekStart = useSettingsStore((s) => s.settings.grid.firstDayOfWeek);
   // ⚠ The LIVE row height, the same field the grid reads. See ViewState.rowHeight.
   const rowHeight = useSheetStore((s) => s.view.rowHeight);
-  const primaryBaseline = useMemo(
-    () => activeBaseline(sheet, compareBaselineId),
-    [sheet.baselines, sheet.schedule.primaryBaselineId],
+  // ⚠ `comparisonBars` — the same choice the timeline's sentence reads (`ScheduleView`), so it
+  // cannot announce the baseline while this draws a scenario.
+  // 0.6.6 — while a levelling proposal is being reviewed, ITS positions are the ghost bars (only for
+  // the sheet it was made against: `reviewGhostFor`).
+  const levellingGhost = useLevellingReviewStore((s) => reviewGhostFor(s, sheet));
+  // 0.6.6 — a scenario a colleague shared with the room draws too; it is not in `sheet.scenarios`.
+  const sharedScenarios = useSheetStore(sharedScenarioList);
+  const comparison = useMemo(
+    () => comparisonBars(sheet, compareBaselineId, compareScenarioId, levellingGhost, sharedScenarios),
+    [sheet.baselines, sheet.schedule.primaryBaselineId, compareBaselineId, compareScenarioId, compareScenarioId ? sheet : null, levellingGhost, sharedScenarios],
   );
+  const primaryBaseline = comparison.baseline;
+  /** Drawing a levelling proposal rather than a baseline or a scenario — drawn in the accent, stronger. */
+  const ghostIsProposal = comparison.proposal === true;
 
   /**
    * The window: the programme's own span, padded so bars are not flush to the edge.
@@ -530,9 +552,37 @@ export function Gantt({
   // SAYS this deviation as well as drawing it, and the two must not be able to
   // disagree. `window_` is what `ts` was built from, so the compiled range is
   // identical — see that module for why the ±400 padding is load-bearing.
+  /**
+   * Recurring tasks' occurrence marks (`./recurringBar.ts`), built once per change of the schedule,
+   * the rows or the zoom. ⚠ It was built inside `draw`, so every scroll frame walked the sheet's rows
+   * once per recurring task (0.6.5 performance pass).
+   */
+  const recurringByTask = useMemo(
+    () => (ts && derived ? recurringMarks(ts, sheet, derived.tasks) : null),
+    [ts, derived, sheet.rows, sheet.columns, sheet.recurrences],
+  );
+
+  /**
+   * The calendars the progress line walks (§4.7) — each row on the calendar the engine planned it
+   * on (its own, its people's, else the project's). ⚠ The DEFAULT calendar for every row until 0.6.5.
+   */
+  // ⚠⚠ Lifted to `progressCalendar.ts` on 2026-08-28 because the timeline now
+  // SAYS this deviation as well as drawing it, and the two must not be able to
+  // disagree. `window_` is what `ts` was built from, so the compiled range is
+  // identical — see that module for why the ±400 padding is load-bearing.
+  // ⚠ Keyed on what `scheduleCalendarsFor` reads, so a scroll or a format edit does not recompile.
   const progressCalendar = useMemo(
-    () => compileProgressCalendar(window_, sheet.schedule.projectCalendar),
-    [window_, sheet.schedule.projectCalendar],
+    () => progressCalendarFor(sheet, derived, window_),
+    [derived, window_, sheet.schedule, sheet.columns, sheet.rows, sheet.assignments, sheet.resourceCalendars, sheet.resourcingEnabled],
+  );
+
+  /**
+   * Which days the timeline shades as non-working — the PROJECT calendar's, over the drawn window
+   * (`./nonWorkingShading.ts`). ⚠ Saturday and Sunday, written out in `draw`, until 0.6.5.
+   */
+  const nonWorkingDay = useMemo(
+    () => (ts ? nonWorkingDayOf(sheet, ts.from, ts.to) : () => false),
+    [ts, sheet.schedule],
   );
 
   /**
@@ -563,7 +613,7 @@ export function Gantt({
     const points = progressLine({
       rows: rows.map((a2) => ({ id: a2.row.id, result: derived.tasks.get(a2.row.id) })),
       dataDate,
-      calendarFor: () => progressCalendar,
+      calendarFor: progressCalendar,
     });
     return { points, rowIndexOf: new Map<string, number>(rows.map((a2, i) => [a2.row.id, i])) };
   }, [derived, dataDate, rows, progressCalendar]);
@@ -796,19 +846,7 @@ export function Gantt({
     const firstDay = Math.max(ts.from, ts.from + Math.floor((vx - MARGIN) / ts.pxPerDay));
     const lastDay = Math.min(ts.to, ts.from + Math.ceil((vx + vw + MARGIN) / ts.pxPerDay));
     for (let d = firstDay; d <= lastDay; d++) {
-      let nonWorking = false;
-      if (progressCalendar) {
-        try {
-          nonWorking = !progressCalendar.isWorking(d);
-        } catch {
-          const dow = (((d + 4) % 7) + 7) % 7;
-          nonWorking = dow === 0 || dow === 6;
-        }
-      } else {
-        const dow = (((d + 4) % 7) + 7) % 7;
-        nonWorking = dow === 0 || dow === 6;
-      }
-      if (nonWorking) {
+      if (nonWorkingDay(d)) {
         c.fillStyle = p.nonWorking;
         c.fillRect((d - ts.from) * ts.pxPerDay, 0, ts.pxPerDay, h);
       }
@@ -929,6 +967,7 @@ export function Gantt({
     boxes.current.clear();
     ghostBoxes.current.clear();
     pieceBoxes.current.clear();
+    baselineBoxes.current.clear();
     drawnAlpha.current.rows.clear();
     drawnAlpha.current.links.clear();
 
@@ -943,6 +982,9 @@ export function Gantt({
     // ⚠ Both are memos now (`readValue`, `barFormats`) — the same reader and the
     // same resolution, kept across scroll frames.
     if (!readValue || !barFormats) return;
+    // Recurring tasks' occurrences, drawn on the task's own line (`./recurringBar.ts`). Empty when nothing repeats.
+    // ⚠ A memo (`recurringByTask`) — the marks depend on the schedule and the zoom, not the scroll.
+    const recurring = recurringByTask ?? NO_RECURRING;
 
     rows.forEach((a, i) => {
       const r = derived.tasks.get(a.row.id);
@@ -1026,9 +1068,10 @@ export function Gantt({
           finish: r.finish,
           durationDays: 0,
         });
-        c.fillStyle = v.status === "late" ? p.danger : p.dim;
-        c.globalAlpha = rowAlpha * 0.35;
+        c.fillStyle = ghostIsProposal ? p.accent : v.status === "late" ? p.danger : p.dim;
+        c.globalAlpha = rowAlpha * (ghostIsProposal ? 0.8 : 0.35);
         c.fillRect(b.x, y + hOf(i) - 6, b.width, 3);
+        baselineBoxes.current.set(a.row.id, { x: b.x, width: b.width });
         c.globalAlpha = rowAlpha;
       }
 
@@ -1067,6 +1110,26 @@ export function Gantt({
         c.lineTo(cx - s, cy);
         c.closePath();
         c.fill();
+      } else if (r.role === "summary" && recurring.has(a.row.id)) {
+        // A recurring task: a hairline across its span and a mark on each occurrence, so a weekly
+        // meeting reads as the days it happens rather than as one long activity (`./recurringBar.ts`).
+        const mid = y + hOf(i) / 2;
+        c.fillStyle = p.dim;
+        c.fillRect(x, Math.round(mid), width, 1);
+        for (const m of recurring.get(a.row.id)!) {
+          if (m.milestone) {
+            const cx = m.x + ts.pxPerDay / 2;
+            c.beginPath();
+            c.moveTo(cx, mid - 5);
+            c.lineTo(cx + 5, mid);
+            c.lineTo(cx, mid + 5);
+            c.lineTo(cx - 5, mid);
+            c.closePath();
+            c.fill();
+          } else {
+            c.fillRect(m.x, mid - 4, Math.max(2, m.width), 8);
+          }
+        }
       } else if (r.role === "summary") {
         // Distinct from a task: a thin spine with end caps, so a phase never
         // looks like a very long activity.
@@ -1271,7 +1334,7 @@ export function Gantt({
           for (const pc of pieces) {
             c.strokeRect(Math.round(pc.x) + 0.5, Math.round(top) + 0.5, Math.max(1, Math.round(pc.width) - 1), barH - 1);
           }
-          const mid = Math.round(top + barH / 2) + 0.5;
+          const mid = Math.round(splitJoinY(top, barH)) + 0.5;
           c.lineWidth = 1.5;
           c.beginPath();
           for (const g of gapRects(pieces)) {
@@ -1648,7 +1711,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay]);
 
   useEffect(() => {
     draw();
@@ -2266,7 +2329,14 @@ export function Gantt({
       };
       /** The band from the press to the pointer, and the bars it touches — after a move or a scroll. */
       const update = () => {
-        const to = clampToContent(at(pointer), box.offsetWidth, box.offsetHeight);
+        // ⚠ The content box, or the visible pane where that is larger — a band started BELOW the last
+        // row (no canvas there) must be able to reach its own press point (`bandArea`).
+        const el = wrapRef.current;
+        const area = bandArea(
+          { w: box.offsetWidth, h: box.offsetHeight },
+          { right: el ? el.scrollLeft + el.clientWidth : 0, bottom: el ? el.scrollTop + el.clientHeight : 0 },
+        );
+        const to = clampToContent(at(pointer), area.w, area.h);
         const b = bandBetween(from, to);
         setBand(b);
         const ids = barsInBand(boxes.current, b, order, tsRef.current?.pxPerDay ?? pxPerDay);
@@ -2318,6 +2388,21 @@ export function Gantt({
     },
     [order, select, sheet.columns, pxPerDay],
   );
+
+  /** A press on the timeline surface's bare space, below the last row — `onBareSurface` says what counts. */
+  const pressOnBareSurface = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    return onBareSurface({
+      onSurface: e.target === el || e.target === contentRef.current,
+      x: e.clientX,
+      y: e.clientY,
+      left: r.left,
+      top: r.top,
+      clientWidth: el.clientWidth,
+      clientHeight: el.clientHeight,
+    });
+  };
 
   const onMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -2454,7 +2539,8 @@ export function Gantt({
         const key = plan ? `${writesKey(plan.writes)}|${plan.text}` : "";
         if (key === lastKey) return;
         lastKey = key;
-        current = plan ? previewDrag(st.sheet, st.derived, plan) : null;
+        // ⚠ With the snap sentence (`../dragSnap.ts`): a start that lands past a day off says why.
+        current = plan ? previewDrag(st.sheet, st.derived, plan, liveSnapSay(st.sheet)) : null;
         setPreview(current);
       };
       const stop = () => {
@@ -2614,13 +2700,20 @@ export function Gantt({
          * bubbles through the portal) is the menu's.
          */
         onContextMenu={(e) => {
-          const el = e.currentTarget;
-          if (e.target !== el && e.target !== contentRef.current) return;
-          const r = el.getBoundingClientRect();
-          if (e.clientX >= r.left + el.clientWidth || e.clientY >= r.top + el.clientHeight) return;
+          if (!pressOnBareSurface(e)) return;
           e.preventDefault();
           setMenu(null);
           setTimelineMenu({ x: e.clientX, y: e.clientY });
+        }}
+        /**
+         * And a LEFT press there starts the rubber band (2026-10-18) — before, the band's only press
+         * was the canvas's, so a band could not start in the empty space under the last row, the
+         * natural place to begin one that sweeps up over the last few bars. The same question as the
+         * menu above (`onBareSurface`): not the canvas, not a menu, not a scroll bar. Released
+         * without travelling, it is a click on nothing, and selects nothing — as before.
+         */
+        onMouseDown={(e) => {
+          if (e.button === 0 && pressOnBareSurface(e)) startBand(e, null);
         }}
         className="timeline-surface"
         style={{ flex: "1 1 auto", overflow: "auto", background: "var(--bg-app)" }}

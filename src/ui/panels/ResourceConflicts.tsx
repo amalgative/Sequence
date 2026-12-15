@@ -18,17 +18,14 @@
  * the button's target implicit.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
-import { overAllocations, scheduleLoad, type DayLoad } from "../../engine/allocation";
+import { peopleCalendarsOf } from "../../engine/bridge";
+import { overAllocations, scheduleLoad } from "../../engine/allocation";
 import { loadBlocker } from "../../engine/resourceLoad";
 import { useResourceLoadStore } from "../../state/resourceLoadStore";
-import type { LevellingMove } from "../../engine/levelling";
 import { conductor } from "../../conductor/conductor";
-import { hasTauri } from "../../ipc/commands";
-import { confirmApply } from "../webApply";
-import { ProposalReview, type ProposalItem } from "./ProposalReview";
 
 import { field } from "./resourcePanelStyles";
 
@@ -45,7 +42,7 @@ export function LoadChartEntry() {
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
   const shown = useResourceLoadStore((s) => s.shown);
-  const blocker = loadBlocker(sheet, pool, derived);
+  const blocker = loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
   return (
     <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
       <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>LOAD OVER TIME</div>
@@ -83,12 +80,6 @@ export function Conflicts() {
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
 
-  const [moves, setMoves] = useState<LevellingMove[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [finish, setFinish] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState<Set<string>>(new Set());
-  const [withinFloatOnly, setWithinFloatOnly] = useState(true);
-
   const load = useMemo(() => {
     if (!derived || !sheet.resourcingEnabled) return null;
     // ⛔ `scheduleLoad` — the ONE reading, shared with levelling and the load chart.
@@ -96,7 +87,7 @@ export function Conflicts() {
     // cannot grow a second opinion about the calendar (it used to pass
     // `workingDayReaderFor` itself while levelling passed nothing, and the two
     // disagreed about weekends).
-    const loads = scheduleLoad(derived, sheet.assignments, pool);
+    const loads = scheduleLoad(derived, sheet.assignments, pool, peopleCalendarsOf(sheet));
     return {
       over: overAllocations(loads),
       // ⚠ Counted and shown, never dropped — invariant 8. `overAllocations`
@@ -114,75 +105,6 @@ export function Conflicts() {
     const row = sheet.rows.find((r) => String(r.id) === id);
     return row ? String(row.cells[sheet.columns[0]?.id ?? ""] ?? "") || "Untitled" : id;
   };
-
-  const propose = async (accept?: string[]) => {
-    const r = await conductor.dispatch(
-      "schedule.level",
-      { withinFloatOnly, ...(accept?.length ? { accept } : {}) },
-      { consent: "proposal" },
-    );
-    if (!r.ok) {
-      setMoves(null);
-      setNotice(r.error ?? "Levelling could not run.");
-      return;
-    }
-    const p = r.result as {
-      moves?: LevellingMove[];
-      projectFinish?: { before: string; after: string; deltaDays: number };
-      unresolved?: DayLoad[];
-      blocked?: string;
-      error?: string;
-    } | null;
-    // ⚠ The handler's §15.2 refusal comes back as an OK dispatch carrying an
-    // `error` — the action ran and declined. Showing it as a failed dispatch
-    // would read as a bug rather than as the capability rule it is.
-    if (!p || p.error || p.blocked) {
-      setMoves(null);
-      setNotice(p?.error ?? p?.blocked ?? "Levelling returned nothing.");
-      return;
-    }
-    setNotice(
-      p.unresolved?.length
-        ? `${p.unresolved.length} over-allocated day${p.unresolved.length === 1 ? "" : "s"} this proposal cannot resolve.`
-        : null,
-    );
-    setFinish(
-      p.projectFinish && p.projectFinish.deltaDays !== 0
-        ? `Project finish ${p.projectFinish.before} → ${p.projectFinish.after} (+${p.projectFinish.deltaDays}d)`
-        : p.projectFinish
-          ? `Project finish unchanged at ${p.projectFinish.before}.`
-          : null,
-    );
-    if (accept?.length) {
-      // Applied. Drop the stale proposal rather than leave moves on screen that
-      // have already happened — re-propose to see what is left.
-      setMoves(null);
-      setAccepted(new Set());
-      return;
-    }
-    setMoves(p.moves ?? []);
-    setAccepted(new Set(p.moves?.map((m) => m.rowId) ?? []));
-  };
-
-  const items: ProposalItem[] = (moves ?? []).map((m) => ({
-    id: m.rowId,
-    label: m.name,
-    // ⚠ A move that leaves the row's float is the one with a cost, so it is the
-    // one marked — §7.6 offers levelling beyond float as a choice, and a reader
-    // ticking boxes needs to see which ticks move the finish.
-    emphasis: !m.withinFloat,
-    trailing: `+${m.delayDays}d${m.withinFloat ? "" : " · past float"}`,
-    detail: [
-      <>
-        {m.before.start} → {m.after.start}
-      </>,
-      // §7.6's "the over-allocation being resolved", named rather than implied.
-      <>
-        {m.resolves.resourceName ?? nameOfResource(m.resolves.resourceId)} on {m.resolves.date}:{" "}
-        {Math.round(m.resolves.allocated)}% of {Math.round(m.resolves.available)}%
-      </>,
-    ],
-  }));
 
   return (
     <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
@@ -234,61 +156,23 @@ export function Conflicts() {
       )}
 
       <div style={{ marginTop: 8, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-        <label
-          style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginBottom: 4 }}
+        {/*
+          0.6.6 — the review is its own surface now (`ui/LevellingReview.tsx`): the moves, each
+          accepted or rejected, ghost bars on the Gantt and the finish as the ticks change. It used to
+          be a checkbox list squeezed in here; one review, opened from here, the Schedule menu and
+          the load chart, is the one renderer rather than three.
+        */}
+        <button
+          data-review-levelling
+          onClick={() => void conductor.dispatch("schedule.levelReview", {})}
+          style={{ ...field, cursor: "pointer" }}
         >
-          <input
-            type="checkbox"
-            checked={withinFloatOnly}
-            onChange={(e) => setWithinFloatOnly(e.target.checked)}
-          />
-          <span style={{ color: "var(--text)", fontSize: 11 }}>Level within float only</span>
-        </label>
-        <button onClick={() => void propose()} style={{ ...field, cursor: "pointer" }}>
-          Propose levelling
+          Review levelling…
         </button>
-
-        {notice && (
-          <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 6, lineHeight: 1.5 }}>
-            {notice}
-          </div>
-        )}
-
-        {moves !== null && (
-          <div style={{ marginTop: 6 }}>
-            {/*
-              ⛔ Applying is allowed on the web BEHIND CONFIRMATION since 2026-09-23 (owner's
-              ruling; it was preview-only by §15.2). The web asks before it dispatches —
-              `ui/webApply.ts` — and the desktop's confirmation is this checkbox list, as before.
-            */}
-            <ProposalReview
-              items={items}
-              accepted={accepted}
-              onToggle={(id: string) =>
-                setAccepted((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(id)) next.add(id);
-                  return next;
-                })
-              }
-              action={
-                <button
-                  onClick={() => {
-                    if (!confirmApply("levelling", accepted.size, { web: !hasTauri(), confirm: (m) => window.confirm(m) })) return;
-                    void propose([...accepted]);
-                  }}
-                  disabled={accepted.size === 0}
-                  style={{ ...field, cursor: accepted.size ? "pointer" : "default" }}
-                >
-                  Apply {accepted.size} move{accepted.size === 1 ? "" : "s"}
-                </button>
-              }
-              summary={finish}
-              emptyLabel="Nothing to level — no move would resolve a conflict."
-              caveat="Levelling only ever delays. It never splits a row, stretches a duration or re-rates a resource, and an accepted set lands as one undo step."
-            />
-          </div>
-        )}
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+          Suggests which tasks to delay so nobody is booked beyond their capacity. You accept or reject each move; nothing
+          changes until you apply.
+        </div>
       </div>
     </div>
   );

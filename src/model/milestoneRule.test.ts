@@ -121,8 +121,9 @@ test("⚠⚠ the rule has ONE encoding — no site writes it out again", () => {
   const ZERO_DAYS_ASKING_A_DIFFERENT_QUESTION = [
     // `if (days === 0) return null` — the drag changed no duration.
     join("render", "gantt", "resize.ts"),
-    // `if (days === 0 || !result) return` — the drag moved the bar nowhere.
-    join("render", "calendar", "CalendarView.tsx"),
+    // `if (days === 0) return null` — the calendar drag moved the pointer nowhere. (It was in
+    // `CalendarView.tsx` until 0.6.6 moved the calendar's drag planning to `calendarDrag.ts`.)
+    join("render", "calendar", "calendarDrag.ts"),
     // ⚠ These two were found BY THIS TEST on its first run, which is the guard
     // working rather than the list being incomplete. `if (days === 0) return
     // { kind: "noop", reason: "It did not move." }` says outright which question

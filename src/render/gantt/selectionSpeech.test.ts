@@ -158,6 +158,38 @@ test("the full description states all four subjects on an unremarkable row", () 
   );
 });
 
+/* -- 0.6.5: a recurring task, and a scenario on the Gantt ------------------ */
+
+test("⛔ a recurring task's row SAYS it repeats — the Gantt draws marks there, not a bar", () => {
+  const rec = { ...base, name: "Site meeting", repeats: "Weekly on Monday, from 2026-01-05, 10 times, 1 day each" };
+  assert.equal(
+    speakSelection(rec),
+    "Site meeting, 2026-01-05 to 2026-01-09, repeats weekly on Monday, from 2026-01-05, 10 times, 1 day each",
+  );
+  assert.ok(describeSelection(rec).includes("repeats weekly on Monday"), "the full description says it too");
+});
+
+test("⚠ a row that does not repeat says nothing about repeating — the sentence a healthy row spoke is unchanged", () => {
+  assert.equal(speakSelection({ ...base, repeats: null }), speakSelection(base));
+  assert.equal(describeSelection({ ...base, repeats: null }), describeSelection(base));
+});
+
+test("⛔ against a scenario on the Gantt, the variance names the SCENARIO, not the baseline", () => {
+  const vsScenario = { ...base, baselineFinishDays: 3, comparedTo: "scenario “As planned”" };
+  assert.ok(speakSelection(vsScenario).endsWith("3 days late against scenario “As planned”"), speakSelection(vsScenario));
+  assert.ok(!speakSelection(vsScenario).includes("baseline"), "says nothing of a baseline that is not drawn");
+  const onPlan = describeSelection({ ...vsScenario, baselineFinishDays: 0 });
+  assert.ok(onPlan.endsWith("on plan against scenario “As planned”"), onPlan);
+  const late = describeSelection(vsScenario);
+  assert.ok(late.endsWith("3 days late against scenario “As planned”"), late);
+});
+
+test("⚠ a task the scenario does not have is \"not in\" it — not \"not baselined\"", () => {
+  const s = describeSelection({ ...base, baselineFinishDays: null, comparedTo: "scenario “As planned”" });
+  assert.ok(s.endsWith("not in scenario “As planned”"), s);
+  assert.ok(describeSelection(base).endsWith("not baselined"), "control: with no scenario, the baseline wording stands");
+});
+
 test("⚠ an unscheduled row is described too — not scheduled is a description, not a refusal", () => {
   assert.equal(
     describeSelection({ ...base, dates: null, predecessors: 1 }),

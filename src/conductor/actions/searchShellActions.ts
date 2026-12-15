@@ -6,7 +6,7 @@ import { costOfFor } from "../../engine/cost";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { hasTauri } from "../../ipc/commands";
-import { useSheetStore, hasUnsavedWork } from "../../store/sheetStore";
+import { useSheetStore, hasUnsavedWork, liveSheet } from "../../store/sheetStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { PANELS, VISIBLE_PANELS } from "../../panels/panels";
 import { DETAIL_SECTIONS, rowDetailFields } from "../../model/rowDetail";
@@ -93,6 +93,7 @@ register({
         snippet: h.snippet,
         ...(h.columnId ? { columnId: h.columnId } : {}),
         ...(h.kind === "comment" ? { rowId: h.rowId ?? null } : {}),
+        ...(h.sheetId ? { sheetId: h.sheetId, sheetName: h.sheetName } : {}),
       })),
       more: result.more,
       notSearched: SEARCH_NOT_YET,
@@ -107,7 +108,7 @@ register({
   description:
     "Take the screen to one search.run result: a row is selected (its collapsed parents unfolded, the matched cell selected when that column is shown) and `hiddenByFilter` says when the grid's filter or search box is hiding it — the filter is not cleared for you; a comment opens its row's detail panel (or the Comments panel for the schedule's own conversation); a report, dashboard or snapshot opens; a pack, view or rule opens its panel; a setting opens Settings searched for it. Pass `kind` and `id` from the result, and `columnId`/`rowId` when it had them.",
   kind: "read",
-  params: z.object({ kind: SearchKindParam, id: z.string(), columnId: z.string().optional(), rowId: z.string().nullable().optional() }),
+  params: z.object({ kind: SearchKindParam, id: z.string(), columnId: z.string().optional(), rowId: z.string().nullable().optional(), sheetId: z.string().optional() }),
   handler: (t) => jumpTo(t),
 });
 
@@ -363,7 +364,7 @@ register({
     const s = store();
     if (!s.documentOpen) return { error: "Open a schedule to back it up." };
     try {
-      const { entry, pruned } = await backupNow(s.sheet, hasTauri() ? s.path : null, useHistoryStore.getState().entries, useCommentsStore.getState().comments);
+      const { entry, pruned } = await backupNow(liveSheet(s), hasTauri() ? s.path : null, useHistoryStore.getState().entries, useCommentsStore.getState().comments);
       const bytes = await backupBytes(entry);
       const stem = (entry.name ?? s.sheet.name).trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-") || "schedule";
       return {

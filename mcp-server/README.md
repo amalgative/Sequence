@@ -25,8 +25,22 @@ This process is both a WebSocket server (for the app) and an MCP stdio server
 ```sh
 cd mcp-server
 npm install
-node server.mjs        # listens on ws://127.0.0.1:8787 (AMSQ_MCP_PORT to change)
+node server.mjs        # stdio MCP + ws://127.0.0.1:8787 (AMSQ_MCP_PORT to change)
 ```
+
+For Streamable HTTP clients (`POST /mcp`, `GET /health`):
+
+```sh
+AMSQ_MCP_HTTP_PORT=8788 AMSQ_MCP_TOKEN="replace-with-random-secret" AMSQ_MCP_NO_STDIO=1 node server.mjs
+```
+
+Environment variables:
+
+- `AMSQ_MCP_PORT`: WebSocket bridge port (default `8787`) — must match **Settings ▸ AI ▸ MCP bridge**.
+- `AMSQ_MCP_HTTP_PORT`: optional HTTP port enabling Streamable HTTP (`POST /mcp`, `GET /health`).
+- `AMSQ_MCP_HTTP_HOST`: bind address for HTTP (default `127.0.0.1`). Binding a non-loopback host **without `AMSQ_MCP_TOKEN` is refused**.
+- `AMSQ_MCP_TOKEN`: shared secret required as `Authorization: Bearer <token>` on `POST /mcp` when set.
+- `AMSQ_MCP_NO_STDIO`: set to `"1"` to disable the stdio transport (for HTTP-only runs).
 
 Then in Sequence: **Settings ▸ AI ▸ MCP bridge** → enable, URL
 `ws://127.0.0.1:8787`. The server logs `Sequence connected — N tools` once it is up.

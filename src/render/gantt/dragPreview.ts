@@ -37,6 +37,7 @@ import {
   type MoveWrite,
 } from "../scheduleMove";
 import { resizedDuration } from "./resize";
+import { startSnapSentence, type SnapSay } from "../dragSnap";
 
 export type BarDragZone = "move" | "resize-start" | "resize-finish";
 
@@ -191,11 +192,37 @@ export interface DragPreview {
   ghosts: Map<string, TaskResult>;
 }
 
-/** The plan plus its ghosts — one engine run, on the sheet as release would leave it. */
-export function previewDrag(sheet: Sheet, result: ScheduleResult, plan: DragPlan): DragPreview {
+/**
+ * The plan plus its ghosts — one engine run, on the sheet as release would leave it.
+ *
+ * With `say`, a ONE-row move whose new start landed later than the date written — because that
+ * date is a day off on the row's own calendar (its Calendar cell, the person driving it, or the
+ * project's) — has the reason appended to its sentence (`../dragSnap.ts`, 0.6.6). The Gantt and the
+ * Calendar both pass it, so a snap is said in the same words on either.
+ */
+export function previewDrag(sheet: Sheet, result: ScheduleResult, plan: DragPlan, say?: SnapSay): DragPreview {
   if (plan.writes.length === 0) return { plan, ghosts: new Map() };
-  const after = scheduleSheet(withWrites(sheet, plan.writes));
-  return { plan, ghosts: after ? changedTasks(result, after) : new Map() };
+  const written = withWrites(sheet, plan.writes);
+  const after = scheduleSheet(written);
+  if (!after) return { plan, ghosts: new Map() };
+  const snapped = say ? snapOf(written, after, plan, say) : null;
+  return { plan: snapped ? { ...plan, text: `${plan.text} ${snapped}` } : plan, ghosts: changedTasks(result, after) };
+}
+
+/**
+ * The start a one-row plan asks for — its constraint date, or a manual row's start — and the snap
+ * sentence when the row landed later because that day is not worked. `null` for anything else
+ * (several rows, an actual-date move, a duration).
+ */
+function snapOf(sheet: Sheet, after: ScheduleResult, plan: DragPlan, say: SnapSay): string | null {
+  const rows = new Set(plan.writes.map((w) => w.rowId));
+  if (rows.size !== 1) return null;
+  const dateCols = new Set(
+    [findSystemColumn(sheet.columns, "constraintDate")?.id, findSystemColumn(sheet.columns, "start")?.id].filter(Boolean) as string[],
+  );
+  const asked = plan.writes.find((w) => dateCols.has(w.columnId));
+  if (!asked || !/^\d{4}-\d{2}-\d{2}$/.test(asked.value)) return null;
+  return startSnapSentence(sheet, after, asked.rowId, asked.value, say);
 }
 
 export interface CommitDeps {

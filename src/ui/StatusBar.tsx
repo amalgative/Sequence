@@ -1,5 +1,8 @@
+import { useEffect, useRef } from "react";
 import { hasTauri } from "../ipc/commands";
-import { useSheetStore } from "../store/sheetStore";
+import { liveSheet, scenariosSheet, useSheetStore } from "../store/sheetStore";
+import { conductor } from "../conductor/actions";
+import { changeLine, describeChange, syncStatusWords } from "../state/offlineChanges";
 import { describeCycle } from "../engine/schedule/graph";
 import { evaluateDataDateCadence } from "../engine/dataDateCadence";
 import { fileCapabilities } from "../platform/file";
@@ -11,6 +14,9 @@ import { UI_SCALE_CLASS } from "./uiScale";
 import { useUpdaterStore } from "../state/updaterStore";
 import { showUpdatePanel } from "./updatePanelSurface";
 import { ShellControls } from "./ShellControls";
+import { useScenarioCompareStore } from "../state/scenarioCompareStore";
+import { returnToLive } from "./ScenarioEditBanner";
+import { rescueFocusSoon } from "./focusRescue";
 
 /**
  * Phase 2 status bar. Shows what document is open and whether it is saved —
@@ -30,14 +36,13 @@ import { ShellControls } from "./ShellControls";
  * never see each other), so "nobody else here" is a legitimate live state and the
  * connection indicator is what tells them apart.
  *
- * ⚠ **The pending count is A16's queue**, not a spinner: it is how many of this
- * person's edits the room has not been told about, which §15.4 requires to be
- * visible alongside the offline state rather than discovered on reconnect.
+ * ⚠ **The pending count is NOT here any more (0.6.6).** It moved to `SyncStatus`, which is not
+ * switchable: this strip hides with `statusBar.collaborators`, and how many of this person's edits
+ * the room has not been told about is a warning that must not hide with it (§15.4).
  */
 function PresenceStrip() {
   const status = useCollabStore((s) => s.status);
   const peers = useCollabStore((s) => s.peers);
-  const pending = useCollabStore((s) => s.pendingCount);
   if (status === "idle") return null;
 
   const live = status === "live";
@@ -54,7 +59,6 @@ function PresenceStrip() {
               {p.sheet?.rowId ? "" : " — in the project, on no sheet"}
             </div>
           ))}
-          {pending > 0 && <div>{pending} of your edits are waiting to be sent.</div>}
         </div>
       }
     >
@@ -87,9 +91,111 @@ function PresenceStrip() {
           </span>
         ))}
         {peers.length > 4 && <span>+{peers.length - 4}</span>}
-        {pending > 0 && <span>{pending} queued</span>}
       </span>
     </Tooltip>
+  );
+}
+
+/**
+ * §15.4 — the sync state: "Offline — N changes not yet sent", "Sending…", "All changes sent".
+ *
+ * ⛔ **NOT switchable, unlike the presence strip.** `statusBar.collaborators` hides who is here; it
+ * must not hide that this person's work has not reached the room. That is a warning, and §18.2.1's
+ * rule for this bar is that a warning has no switch (`statusBarElements.test.ts`).
+ *
+ * ⚠ The words are `syncStatusWords`, the same sentence `collab.status` and `collab.pendingChanges`
+ * answer with — three phrasings of "not yet sent" is how a person ends up unsure whether two counts
+ * are the same count.
+ *
+ * ⚠ "Send now" is `collab.retrySend`, the same action Tools ▸ Offline changes runs.
+ *
+ * ## ⚠⚠ Said, not only shown (0.6.6 accessibility walk)
+ *
+ * This returned `null` while there was nothing to say and a `role="status"` span holding the words
+ * once there was — a live region that arrives with its words, so going offline was shown and never
+ * heard. The region is now ALWAYS mounted (`data-sync-said`), taken out of the bar's flex flow while
+ * empty so it adds no gap, and holds only the words: "Send now" sits beside it, not in it, so it is
+ * not read out as part of every change of state. ⚠ `data-sync-status` is still only on the page while
+ * there is something to show — probes read its absence as "a healthy session says nothing".
+ *
+ * ⚠ Send now goes when the changes are sent — its own action takes it away, a moment later. Focus
+ * that was on it is handed on (`focusRescue.ts`), not left on `<body>`. ⚠ The words take focus
+ * (Tab), so the waiting changes in their tooltip are reachable without a pointer.
+ */
+function SyncStatus() {
+  const status = useCollabStore((s) => s.status);
+  const pendingCount = useCollabStore((s) => s.pendingCount);
+  const sending = useCollabStore((s) => s.sending);
+  const allSent = useCollabStore((s) => s.allSent);
+  const connectionError = useCollabStore((s) => s.connectionError);
+  const outbox = useCollabStore((s) => s.outbox);
+  const words = syncStatusWords({ status, pendingCount, sending, allSent, connectionError });
+  const canRetry = !!words && (status === "offline" || status === "refused" || (status === "connecting" && pendingCount > 0));
+  /** Whether Send now had focus when it last lost it to nothing — see the effect below. */
+  const retryHadFocus = useRef(false);
+  useEffect(() => {
+    if (canRetry || !retryHadFocus.current) return;
+    retryHadFocus.current = false;
+    rescueFocusSoon();
+  }, [canRetry]);
+  const color = !words
+    ? undefined
+    : words.tone === "warn"
+      ? "var(--warning, #d08b00)"
+      : words.tone === "ok"
+        ? "var(--ok, #3aa76d)"
+        : "var(--text)";
+  const sheet = liveSheet(useSheetStore.getState());
+  const shown = outbox.slice(0, 8);
+  return (
+    <span
+      data-sync-status={words ? "" : undefined}
+      style={words ? { display: "flex", alignItems: "center", gap: 6, color } : { position: "absolute", width: 0, height: 0, overflow: "hidden" }}
+    >
+      <span data-sync-said role="status" aria-live="polite" aria-atomic="true">
+        {words && (
+      <Tooltip
+        placement="top"
+        content={
+          // ⚠ `whiteSpace: normal`: `.tooltip` is nowrap, and these sentences ran off the window.
+          <div style={{ whiteSpace: "normal", lineHeight: 1.5 }}>
+            <div>{words.text}.</div>
+            {pendingCount > 0 && (
+              <div>
+                They are kept on this computer — closing Sequence or losing power does not lose them — and are
+                sent when the connection is back. Tools ▸ Offline changes lists them all.
+              </div>
+            )}
+            {shown.map((e) => (
+              <div key={e.seq} style={{ color: "var(--text-dim)" }}>
+                {changeLine(e.label ?? describeChange(sheet, e.op), e.op)}
+              </div>
+            ))}
+            {outbox.length > shown.length && <div style={{ color: "var(--text-dim)" }}>…and {outbox.length - shown.length} more.</div>}
+          </div>
+        }
+      >
+        <span tabIndex={0} style={{ cursor: "help" }}>{words.text}</span>
+      </Tooltip>
+        )}
+      </span>
+      {canRetry && (
+        <button
+          type="button"
+          className="tool"
+          data-sync-retry
+          style={{ fontSize: 10, padding: "0 5px" }}
+          onFocus={() => (retryHadFocus.current = true)}
+          // ⚠ Only a blur that went SOMEWHERE clears it: the button taken off the page leaves focus nowhere.
+          onBlur={(e) => {
+            if (e.relatedTarget) retryHadFocus.current = false;
+          }}
+          onClick={() => void conductor.dispatch("collab.retrySend", {})}
+        >
+          Send now
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -145,6 +251,16 @@ export function StatusBar() {
     sheet.scheduleEnabled && dataDateCadence !== "none"
       ? evaluateDataDateCadence(sheet.schedule.dataDate, dataDateCadence, todayIso)
       : null;
+  /** Compare scenarios' Gantt overlay — which scenario the ghost bars are, while one is shown. */
+  // ⚠ A colleague's shared scenario too (0.6.6) — `scenariosSheet`, read only.
+  const overlaid = useSheetStore((s) =>
+    s.view.compareScenarioId ? scenariosSheet(s).scenarios.find((x) => x.id === s.view.compareScenarioId) ?? null : null,
+  );
+  /** The scenario open for editing (or, 0.6.6, to look at), by name, or null when the live schedule is on screen. */
+  const editingScenario = useSheetStore((s) =>
+    s.scenarioEdit ? (scenariosSheet(s).scenarios.find((x) => x.id === s.scenarioEdit!.scenarioId)?.name ?? "") : null,
+  );
+  const readOnlyScenario = useSheetStore((s) => s.scenarioEdit?.readOnly === true);
   const caps = fileCapabilities();
   const name = path ? path.split(/[/\\]/).pop() : "Unsaved schedule";
 
@@ -285,8 +401,54 @@ export function StatusBar() {
           </span>
         </Tooltip>
       )}
+      {/*
+        ⚠ Not switchable, like the badges above: while it is on, the Gantt's ghost bars are a
+        scenario's dates and not the baseline's, and nothing else on screen says so.
+      */}
+      {/*
+        ⚠ Not switchable either: while a scenario is open for editing, every edit goes to it and
+        not to the live schedule, and that must be on screen the whole time — here and in the
+        banner above the grid (`ScenarioEditBanner`).
+      */}
+      {editingScenario !== null && (
+        <span data-scenario-editing style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--accent)", fontWeight: 600 }}>
+          {readOnlyScenario ? "Looking at scenario" : "Editing scenario"} “{editingScenario}”
+          <button
+            className="tool"
+            style={{ fontSize: 10, padding: "0 5px", fontWeight: 400 }}
+            onClick={() => void returnToLive()}
+          >
+            Return to live
+          </button>
+        </span>
+      )}
+      {overlaid && (
+        <span data-scenario-overlay style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text)" }}>
+          Ghost bars: “{overlaid.name}”
+          <button
+            className="tool"
+            style={{ fontSize: 10, padding: "0 5px" }}
+            onClick={() => useScenarioCompareStore.getState().show(["current", overlaid.id])}
+          >
+            Compare…
+          </button>
+          <button
+            className="tool"
+            style={{ fontSize: 10, padding: "0 5px" }}
+            aria-label="Stop showing the scenario on the Gantt"
+            onClick={() => {
+              useSheetStore.getState().setCompareScenario(null);
+              // The strip goes with the ghost bars, and this button with it: focus on to the grid.
+              rescueFocusSoon();
+            }}
+          >
+            Stop
+          </button>
+        </span>
+      )}
       <span style={{ flex: 1 }} />
       <UpdateIndicator />
+      <SyncStatus />
       {show.collaborators && <PresenceStrip />}
       {/*
         ⚠⚠ THE THEME AND PROFILE PICKERS LIVE HERE ON macOS, and nowhere else on any platform.

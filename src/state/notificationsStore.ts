@@ -67,6 +67,7 @@ import {
 import type { Comment } from "../model/comment";
 import { newId } from "../model/ids";
 import { useSettingsStore } from "./settingsStore";
+import { roomIdentities } from "./knownIdentities";
 import { configLoad, configSave } from "../ipc/commands";
 
 /** The workspace-level blob name. Lowercase slug — the Rust side validates it. */
@@ -274,6 +275,9 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       threadParticipants: threadParticipants(allComments, event.comment),
       rowMatchesFilter: matchRow,
       mintId: () => newId("notification"),
+      // ⚠ The same people `commentsStore.add` read the mention against, plus `me` — so a colleague's
+      // "@ann#site2" reaches the `ann#site2` at this keyboard, not a different "ann".
+      knownIdentities: new Set([...roomIdentities(allComments), identity]),
     });
 
     // ⚠⚠ Everything addressed to somebody else is dropped here — see the header.
@@ -501,6 +505,8 @@ export interface ScheduleStoreLike {
 export interface ScheduleSnapshot {
   sheet: Sheet;
   derived: ScheduleResult | null;
+  /** Set while a scenario is open for editing (0.6.5) — the dates on screen are then a what-if's. */
+  scenarioEdit?: unknown;
 }
 
 export interface AlertRecorderOptions {
@@ -588,6 +594,12 @@ export function startAlertRecorder(
   return store.subscribe((state, prev) => {
     // ⚠ Cheap identity check first: this store notifies on every selection move.
     if (state.derived === prev.derived && state.sheet === prev.sheet) return;
+    /**
+     * ⚠ Not while a scenario is open: §4.10's scenario "does not notify anyone", and these dates
+     * are its. `previous` is left as the live schedule's, so returning reports only what really
+     * changed on the live schedule meanwhile — a colleague's edit — and nothing the what-if did.
+     */
+    if (state.scenarioEdit) return;
     const current = evaluate(state);
     const fired = firedSince(previous, current);
     previous = current;

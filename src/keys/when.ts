@@ -153,7 +153,7 @@ export function clauseTerms(src: string): number {
 }
 
 /** Where each context key holds — said for a person. */
-const PLACE: Record<string, string> = { app: "anywhere", grid: "in the grid", timeline: "in the Gantt chart" };
+const PLACE: Record<string, string> = { app: "anywhere", grid: "in the grid", timeline: "in the Gantt chart", calendar: "in the Calendar view", board: "on the Board" };
 /** A condition on top of the place, and its negation. */
 const CONDITION: Record<string, [string, string]> = {
   editing: ["while typing in a cell", "except while typing in a cell"],

@@ -8,7 +8,8 @@
 
 import { create } from "zustand";
 
-export type TemplateDialog = "new" | "save";
+/** `saveTask` / `insertTask` are the task-template pair (Insert ▸ Save as task template… / From task template…). */
+export type TemplateDialog = "new" | "save" | "saveTask" | "insertTask";
 
 interface TemplateDialogState {
   open: TemplateDialog | null;

@@ -33,6 +33,18 @@ Everything else new in `0.6.4 B` — multi-select and group moves, duplicate row
 look-ahead modes and exports, the critical-path tools, the load chart, the accessibility rules
 (modal focus, `Tab` leaving the grid, the roving toolbar and rail) — is the same code on both.
 
+## New since `0.6.4` — where the new features differ on the web (2026-10-18)
+
+The same caveat as above: a Playwright key press goes to the page, so "driven" says the app acts on
+the key; whether a real browser hands it over first is INFERRED. Numbers continue.
+
+| # | Feature | Desktop | Web | Status |
+|---|---|---|---|---|
+| 47 | **`Ctrl`/`Cmd`+`Shift`+`D` — Duplicate** (the selected rows, from the grid or the timeline) | Bound | Bound, and taken from the browser while the schedule has focus: in Chrome, Edge and Firefox the chord is *Bookmark all tabs*, in Safari *Add to Reading List*. The app calls `preventDefault`; in a text field the browser keeps it. Edit ▸ Duplicate and the right-click menus are the fallback | Driven in Chromium (`gantt-grid-polish` probe, page-level: a listener after the app's found the key's default already prevented). Real-browser handover INFERRED — not pressed in a real browser. Unlike `Ctrl`/`Cmd`+`W`/`T`/`N` (#16), the app does not leave it to the browser |
+
+The rubber band starting below the last row, and the selection's column surviving an Undo of a
+column insert, are the same code on both.
+
 ## Owner rulings — 2026-09-23
 
 - **File format: the web learns SQLite (WASM)** — option B. One file everywhere, and no history

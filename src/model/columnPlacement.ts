@@ -55,6 +55,22 @@ export function resolveInsertAfter(
 }
 
 /**
+ * The column list with `column` inserted after column `after`, or at the end when `after` is null or
+ * not on the sheet — the one placement every door that ADDS a column uses (`addColumn`, and Adopt
+ * bringing a scenario's new columns across, `adoptedColumns` in `model/scenario.ts`).
+ *
+ * ⚠ Never at index 0 — §2.1's first column is the row's own name, so there is no "before the first".
+ * ⚠ Returns a new array; the list passed in is not touched.
+ */
+export function insertColumnAfter<C extends { id: string }>(columns: readonly C[], column: C, after: string | null | undefined): C[] {
+  const at = after ? columns.findIndex((c) => c.id === after) : -1;
+  const out = [...columns];
+  if (at >= 0) out.splice(at + 1, 0, column);
+  else out.push(column);
+  return out;
+}
+
+/**
  * The freeze count once a column has been inserted.
  *
  * ⚠⚠ **A column inserted INSIDE the frozen block is frozen with it, and the block

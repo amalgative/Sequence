@@ -17,7 +17,9 @@ const AT = 1_800_000_000_000;
 const entry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
   id: "h1",
   at: AT,
-  author: "ann@example.test#s1",
+  // ⚠ A person: the room's `identity#session` is made one where its record is adopted
+  // (`historyStore.setRemote`), so no session reaches the export.
+  author: "ann@example.test",
   kind: "cell",
   rowId: "row_1",
   columnId: "col_1",
@@ -141,16 +143,23 @@ test("⚠ the file ends with a newline, so concatenated exports do not run toget
 
 test("§13.4 — the log is filterable on every axis a claim is argued along", () => {
   const entries = [
-    entry({ id: "a", at: 100, rowId: "r1", columnId: "c1", author: "ann#s1" }),
-    entry({ id: "b", at: 200, rowId: "r2", columnId: "c1", author: "bob#s2" }),
-    entry({ id: "c", at: 300, rowId: "r1", columnId: "c2", author: "ann#s9" }),
+    entry({ id: "a", at: 100, rowId: "r1", columnId: "c1", author: "ann" }),
+    entry({ id: "b", at: 200, rowId: "r2", columnId: "c1", author: "bob" }),
+    entry({ id: "c", at: 300, rowId: "r1", columnId: "c2", author: "ann" }),
+    entry({ id: "d", at: 400, rowId: "r3", columnId: "c3", author: "ann#site2" }),
   ];
   assert.deepEqual(filterHistory(entries, { rowId: "r1" }).map((e) => e.id), ["a", "c"]);
   assert.deepEqual(filterHistory(entries, { columnId: "c1" }).map((e) => e.id), ["a", "b"]);
   assert.deepEqual(filterHistory(entries, { from: 150, to: 250 }).map((e) => e.id), ["b"]);
-  // ⚠ Author matches the PERSON across sessions — the log stores `identity#session`,
-  // so filtering on the raw string would find one session and miss the rest.
+  // ⚠ Author matches the person WHOLE — the room's sessions were dropped on the way in, and an
+  // identity holding a `#` is somebody else, not "ann" (0.6.6).
   assert.deepEqual(filterHistory(entries, { author: "ann" }).map((e) => e.id), ["a", "c"]);
+  assert.deepEqual(filterHistory(entries, { author: "ann#site2" }).map((e) => e.id), ["d"]);
+});
+
+test("⚠ the Who column writes an identity holding a `#` whole — ann#site2, not ann (0.6.6)", () => {
+  const csv = toCsv([entry({ author: "ann#site2" })], ctx({ source: "local" }));
+  assert.match(csv, /,"ann#site2"\n$/, `the Who column cut the identity: ${csv.slice(-40)}`);
 });
 
 test("filters combine, and an empty filter keeps everything", () => {
@@ -182,8 +191,8 @@ test("⚠⚠ filterHistory narrows by KIND — the panel's picker must scope the
 
 test("⚠ kind composes with the other axes rather than replacing them", () => {
   const es: HistoryEntry[] = [
-    { id: "1", at: 1, author: "ann@x#s1", kind: "structure", summary: "a" },
-    { id: "2", at: 2, author: "bob@x#s2", kind: "structure", summary: "b" },
+    { id: "1", at: 1, author: "ann@x", kind: "structure", summary: "a" },
+    { id: "2", at: 2, author: "bob@x", kind: "structure", summary: "b" },
   ];
   assert.deepEqual(
     filterHistory(es, { kind: "structure", author: "ann@x" }).map((e) => e.id),

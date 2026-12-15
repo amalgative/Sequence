@@ -33,6 +33,12 @@ export interface TaskInput {
   predecessors?: Link[];
   /** Row calendar. Falls back to the project calendar (§4.1). */
   calendarId?: string;
+  /**
+   * `"resource"` when `calendarId` was chosen by §4.1's MIDDLE term — the people driving the row —
+   * rather than typed in its Calendar cell. Only what §4.9's explanation says changes; the passes
+   * schedule on `calendarId` either way. Absent on every row whose people have no calendar.
+   */
+  calendarFrom?: "resource";
   constraint?: ConstraintType;
   constraintDate?: DateStr;
   /** A date that never moves the schedule but flags when passed (§4.5). */
@@ -120,6 +126,12 @@ export interface ScheduleInput {
   calendars: CalendarDef[];
   /** Which calendar a task uses when it names none. */
   projectCalendarId: string;
+  /**
+   * Things the INPUT had to work around before the passes ran — a person's calendar based on one
+   * that no longer exists, people with no working weekday in common. Reported first among the
+   * result's `warnings`, so nothing the bridge decided is silent.
+   */
+  notes?: string[];
   /** The project's earliest permitted start. */
   projectStart: DateStr;
   /** §4.7. All progress and variance is stated as of this. Never `Date.now()`. */
@@ -174,7 +186,8 @@ export interface Explanation {
   otherPredecessors: { id: string; type: RelationshipType; slackDays: number }[];
   /** The constraint that moved the row, and what it did. */
   bindingConstraint?: { type: ConstraintType; date: DateStr; effect: string };
-  calendar: { id: string; source: "row" | "project" };
+  /** `"resource"` — §4.1's middle term: the calendar of the person (or people) driving the row. */
+  calendar: { id: string; source: "row" | "resource" | "project" };
   /** Non-working days consumed inside the row's own span. */
   nonWorkingDaysInSpan: DateStr[];
   /**

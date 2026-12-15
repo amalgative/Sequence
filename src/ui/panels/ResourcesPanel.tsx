@@ -32,6 +32,8 @@ import {
 import { newId } from "../../model/ids";
 import type { RowId } from "../../model/ids";
 import { specRef } from "../../specRef";
+import { conductor } from "../../conductor/actions";
+import { evaluateMyWork } from "../../engine/myWork";
 
 import { KIND_LABEL, field } from "./resourcePanelStyles";
 import { AssignmentRow } from "./ResourceAssignmentRow";
@@ -41,8 +43,17 @@ import { LoadChartEntry, Conflicts } from "./ResourceConflicts";
 export function ResourcesPanel() {
   const pool = useResourcePoolStore((s) => s.pool);
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const selection = useSheetStore((s) => s.selection);
   const derived = useSheetStore((s) => s.derived);
+
+  const myWork = evaluateMyWork({
+    activeSheet: sheet,
+    sheets,
+    pool,
+    activeDerived: derived,
+    asOf: sheet.schedule.dataDate ?? "1970-01-01",
+  });
 
   const [kind, setKind] = useState<ResourceKind>("person");
   const [name, setName] = useState("");
@@ -215,16 +226,30 @@ export function ResourcesPanel() {
 
       <Conflicts />
 
-      {/* ⚠ Stated rather than left to be discovered. A panel that shows a pool
-          and no rates looks finished; naming what is missing is the rule the
-          notifications panel follows about its email channel. */}
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>
+          MY WORK · ALL PROJECT SHEETS{specRef("§7.7")}
+        </div>
+        <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 6, lineHeight: 1.45 }}>
+          {myWork.summary.total} open across {myWork.sheetCount} sheet{myWork.sheetCount === 1 ? "" : "s"} ({myWork.summary.overdue} overdue, {myWork.summary.dueThisWeek} due this week).
+        </div>
+        <button
+          type="button"
+          onClick={() => void conductor.dispatch("work.openMyWork", {})}
+          style={{ ...field, cursor: "pointer" }}
+        >
+          Open My Work…
+        </button>
+      </div>
+
+      {/* ⚠ Stated rather than left to be discovered. */}
       <Note>
         Rates and capacity profiles{specRef("§7.1")}, date sub-ranges{specRef("§7.3")} and
         the duration triangle{specRef("§7.4")} all have editors now — set a row’s Duration
         type to Fixed Work and assigning re-plans it. Load over time{specRef("§7.5")} is charted
-        for this schedule under the Gantt and as a dashboard widget; load across every project
-        sharing a person, and My Work{specRef("§7.7")}, need projects to be connected, which is
-        not built yet.
+        for this schedule under the Gantt and as a dashboard widget; My Work{specRef("§7.7")} aggregates
+        owned and assigned items across all sheets in this project, while cross-workspace federation
+        waits on the collaboration server.
       </Note>
     </div>
   );

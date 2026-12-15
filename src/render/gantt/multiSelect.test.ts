@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BAND_START, bandBetween, barPressIntent, barsInBand, isBand } from "./multiSelect";
+import { BAND_START, bandArea, bandBetween, barPressIntent, barsInBand, clampToContent, isBand, onBareSurface } from "./multiSelect";
 import type { BarBox } from "./hitTest";
 
 const PX = 20;
@@ -85,4 +85,58 @@ test("Gantt.tsx: empty space starts the band; the band and the drag both answer 
   // A right-click on empty space opens the timeline's menu, by the same `onEmptySpace` the band reads.
   const menu = src.slice(src.indexOf("onContextMenu={(e) => {"), src.indexOf("setMenu({ x: e.clientX"));
   assert.match(menu, /if \(!hit \|\| onEmptySpace\(hit, onSummary\(e\)\)\) \{[^}]*setTimelineMenu\(\{ x: e\.clientX, y: e\.clientY \}\);\s*return;/);
+});
+
+/* -- below the last row (2026-10-18): no canvas there, so the SURFACE's own press starts the band -- */
+
+/** A pane at (100, 50), 600 × 400 of client area — its scroll bars lie past 700 and 450. */
+const PANE = { left: 100, top: 50, clientWidth: 600, clientHeight: 400 };
+
+test("onBareSurface: a press on the surface itself, inside its client area, is bare space", () => {
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 300, y: 420 }), true, "below the last row, inside the pane");
+  // Control: the same point, but the target was the canvas or a menu.
+  assert.equal(onBareSurface({ ...PANE, onSurface: false, x: 300, y: 420 }), false, "the canvas's own press, or a menu's");
+});
+
+test("onBareSurface: a press on a SCROLL BAR is not — the band must not swallow the thumb's drag", () => {
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 705, y: 200 }), false, "the vertical bar, right of the client area");
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 300, y: 455 }), false, "the horizontal bar, below it");
+  // Exactly on the client edge is the bar's first pixel.
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 700, y: 200 }), false);
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 300, y: 450 }), false);
+  // Control: one pixel inside each edge is bare space.
+  assert.equal(onBareSurface({ ...PANE, onSurface: true, x: 699, y: 449 }), true);
+});
+
+test("bandArea: a programme SHORTER than the pane lets the band reach the empty space below it", () => {
+  // Content 1200 wide but only 96 tall (four rows); the pane shows 600 × 400 from the top.
+  const area = bandArea({ w: 1200, h: 96 }, { right: 600, bottom: 400 });
+  assert.deepEqual(area, { w: 1200, h: 400 });
+  // A band pressed at y 300 (below the last row) and dragged further down stays where the pointer is.
+  assert.deepEqual(clampToContent({ x: 50, y: 350 }, area.w, area.h), { x: 50, y: 350 });
+  // …and a band dragged past the pane's foot stops AT it, not beyond — nothing new to scroll to.
+  assert.deepEqual(clampToContent({ x: 50, y: 900 }, area.w, area.h), { x: 50, y: 400 });
+});
+
+test("bandArea: a programme TALLER than the pane is the content box, as before", () => {
+  // Scrolled 500 down a 2,000-tall programme: the pane's foot is at 900, well inside the content.
+  assert.deepEqual(bandArea({ w: 1200, h: 2000 }, { right: 600, bottom: 900 }), { w: 1200, h: 2000 });
+  // And across: a timescale narrower than the pane is the pane's width.
+  assert.deepEqual(bandArea({ w: 400, h: 2000 }, { right: 600, bottom: 900 }), { w: 600, h: 2000 });
+});
+
+test("Gantt.tsx: a LEFT press on the bare surface starts the band; the menu asks the same question", () => {
+  const src = readFileSync(fileURLToPath(new URL("./Gantt.tsx", import.meta.url)), "utf8");
+  // The surface's handler, not the canvas's: the canvas is `onMouseDown={onMouseDown}`.
+  assert.match(src, /onMouseDown=\{\(e\) => \{\s*if \(e\.button === 0 && pressOnBareSurface\(e\)\) startBand\(e, null\);\s*\}\}/, "left press on bare surface → band, no row at the press");
+  // One question for both: the surface's right-click menu reads the same helper.
+  assert.match(src, /onContextMenu=\{\(e\) => \{\s*if \(!pressOnBareSurface\(e\)\) return;\s*e\.preventDefault\(\);/, "the empty-space menu still opens below the last row");
+  // The helper is `onBareSurface` with the surface or the content box as the target.
+  const helper = src.slice(src.indexOf("const pressOnBareSurface = "), src.indexOf("const onMouseDown = useCallback("));
+  assert.match(helper, /onSurface: e\.target === el \|\| e\.target === contentRef\.current,/);
+  assert.match(helper, /clientWidth: el\.clientWidth,\s*clientHeight: el\.clientHeight,/, "the CLIENT size, which excludes the scroll bars");
+  // And the band's moving corner may reach the visible pane, not only the content box.
+  const bandFn = src.slice(src.indexOf("const startBand = useCallback("), src.indexOf("const pressOnBareSurface = "));
+  assert.match(bandFn, /const to = clampToContent\(at\(pointer\), area\.w, area\.h\);/);
+  assert.match(bandFn, /bandArea\(\s*\{ w: box\.offsetWidth, h: box\.offsetHeight \},\s*\{ right: el \? el\.scrollLeft \+ el\.clientWidth : 0, bottom: el \? el\.scrollTop \+ el\.clientHeight : 0 \},\s*\)/);
 });

@@ -70,8 +70,12 @@ test("§4.7's % Units is read by ONE thing, and the tooltip says so", () => {
    * not that anything does something with the value.
    */
   const DECLARERS = ["column.ts", "factory.ts"];
-  /** §18.2.1's headline choice — the only thing that reads the value. */
-  const CONSUMERS = [join("model", "headlinePercent.ts")];
+  /** §18.2.1's headline choice plus §9.4 approved-hours import feed/diff. */
+  const CONSUMERS = [
+    join("conductor", "actions", "interopActions.ts"),
+    join("engine", "interopBridge.ts"),
+    join("model", "headlinePercent.ts"),
+  ];
   /**
    * Files that name the column only to EMPTY it, and never read its value — so the tooltip's account
    * of what reads it is unchanged by them. ⚠ Each is a claim to check, like `DECLARERS`.

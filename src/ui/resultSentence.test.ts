@@ -35,11 +35,14 @@ const HANDLED_ELSEWHERE: Record<string, string> = {
   "file.exportScheduleXml": "Saveable",
   "file.exportXer": "Saveable",
   "schedule.exportLookAheadXlsx": "Saveable",
+  "schedule.scenario.exportComparison": "Saveable — the Compare scenarios table as XLSX or CSV",
   "file.importDelimited": "ImportResult — the §17.3 fidelity report",
   "file.importScheduleXml": "ImportResult",
   "file.importXlsx": "ImportResult",
   "file.importXer": "ImportResult",
   "schedule.setDataDate": "DataDateProposal — a guarded action whose consent copy promises an acceptable proposal",
+  "sov.proposeFromProgress": "SovProgressProposal — Invariant 4 accept/reject diff of progress-derived claims",
+  "sov.export": "Saveable / files — Schedule of Values export",
   "help.shortcuts": "ShortcutsTable",
   // ⚠ Old names (`conductor.alias`) — they run the actions above, so they return the same shapes.
   "file.exportMsProject": "Saveable — the old name of file.exportScheduleXml",
@@ -85,6 +88,7 @@ test("⛔⛔ A PROPOSAL IS NEVER QUIET — that would suppress its consent step"
     ["column.convertType", { applied: false, column: "Owner", from: "text", to: "dropdown", preview: [] }],
     ["schedule.level", { applied: false, moves: [{ row: "r1" }], projectFinish: { before: "a", after: "b" } }],
     ["schedule.scenario.merge", { applied: false, changes: [] }],
+    ["sov.proposeFromProgress", { kind: "sovProgressProposal", sheetId: "sht_1", sheetName: "SOV", applied: false, currency: "USD", changes: [], unchangedCount: 0, unlinkedCount: 0, totalBefore: 0, totalAfter: 0, totalDelta: 0 }],
   ];
   for (const [action, result] of proposals) {
     const d = describe(action, result);
@@ -305,4 +309,46 @@ test("⚠ resource.load: only resources over on SOME day are counted over; the s
   assert.equal(one?.kind === "message" && one.text, "1 of 1 resource is over capacity on this schedule.");
   const none = describe("resource.load", { resources: [{ name: "B", peak: 80, overAllocatedDays: 0 }] });
   assert.equal(none?.kind === "message" && none.text, "No resource is over capacity on this schedule (1 checked).");
+});
+
+/**
+ * ⚠ Pinned by the 0.6.5 mutation sweep: the sentences of 0.6.5's actions, each at ONE and at several,
+ * so the singular and the plural are both held, and every count a number the answer really gives.
+ */
+test("0.6.5's sentences: one and many, said in words", () => {
+  const text = (action: string, r: Record<string, unknown>) => {
+    const d = describe(action, r);
+    return d && "text" in d ? d.text : JSON.stringify(d);
+  };
+  const moved = { before: "2026-03-06", after: "2026-03-10" };
+  assert.equal(text("resource.addLeave", { name: "A. Mason", added: 1, projectFinish: moved }), "Added 1 day to A. Mason's calendar. The project now finishes 2026-03-10 (was 2026-03-06).");
+  assert.equal(text("resource.addLeave", { added: 3, projectFinish: { before: "2026-03-06", after: "2026-03-06" } }), "Added 3 days to Their calendar. The project finish did not move.");
+  assert.equal(text("resource.removeLeave", { name: "A. Mason", removed: 0 }), "Nothing was recorded on those dates.");
+  assert.equal(text("resource.removeLeave", { name: "A. Mason", removed: 1 }), "Removed 1 day from A. Mason's calendar.");
+  assert.equal(text("resource.removeLeave", { name: "A. Mason", removed: 2 }), "Removed 2 days from A. Mason's calendar.");
+  assert.equal(text("recurrence.preview", { description: "Weekly on Monday", dates: ["2026-11-02"] }), "Weekly on Monday — 1 occurrence.");
+  assert.equal(text("recurrence.preview", { description: "Weekly on Monday", dates: ["2026-11-02", "2026-11-09"] }), "Weekly on Monday — 2 occurrences.");
+  assert.equal(text("recurrence.create", { name: "Meeting", created: 1, description: "Weekly on Monday" }), 'Inserted "Meeting" with 1 occurrence: Weekly on Monday.');
+  assert.equal(text("recurrence.create", { name: "Meeting", created: 4, description: "Weekly on Monday" }), 'Inserted "Meeting" with 4 occurrences: Weekly on Monday.');
+  assert.equal(
+    text("recurrence.edit", { name: "Meeting", description: "Weekly on Tuesday", moved: 2, kept: 1 }),
+    '"Meeting" now repeats: Weekly on Tuesday. 2 moved. 1 already started or finished was kept as it was.',
+  );
+  assert.equal(
+    text("recurrence.edit", { name: "Meeting", description: "Weekly on Tuesday", kept: 2 }),
+    '"Meeting" now repeats: Weekly on Tuesday. No occurrence moved. 2 already started or finished were kept as they were.',
+  );
+  assert.equal(text("recurrence.stop", { name: "Meeting", kept: 1 }), '"Meeting" no longer repeats; its 1 occurrence stay as ordinary tasks.');
+  assert.equal(text("recurrence.stop", { name: "Meeting", kept: 3 }), '"Meeting" no longer repeats; its 3 occurrences stay as ordinary tasks.');
+  const adopted = { applied: true, scenario: "Recovery", changed: 2, added: 1, removed: 0 };
+  assert.equal(text("schedule.scenario.adopt", { ...adopted, addsColumns: [] }), 'Adopted "Recovery" — 2 tasks changed, 1 added, 0 removed. Undo puts the schedule back.');
+  assert.equal(text("schedule.scenario.adopt", { ...adopted, addsColumns: ["Pump"] }), 'Adopted "Recovery" — 2 tasks changed, 1 added, 0 removed, 1 column added. Undo puts the schedule back.');
+  for (const action of ["row.split", "row.unsplit", "row.setSplit"]) {
+    assert.equal(text(action, { said: "Pour: split — a 1-day pause after 2 days of work." }), "Pour: split — a 1-day pause after 2 days of work. Undo takes it back.", action);
+    assert.equal(describe(action, {}), null, `${action} with nothing said says nothing`);
+  }
+  assert.deepEqual(describe("taskTemplate.save", { said: "Saved." }), { kind: "quiet" });
+  assert.equal(describe("taskTemplate.save", {}), null);
+  assert.equal(describe("taskTemplate.export", { text: "{}" }), null, "a file with no name is no file");
+  assert.equal(describe("taskTemplate.export", { text: "{}", filename: "Pour.amtask" })?.kind, "files");
 });

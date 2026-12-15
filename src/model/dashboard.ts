@@ -28,6 +28,9 @@ export type ChartFn = (typeof CHART_FNS)[number];
 export const PERIOD_UNITS = ["week", "month", "quarter"] as const;
 /** The resource-load widget's periods — §7.5's "day, week or month granularity". */
 export const RESOURCE_LOAD_UNITS = ["day", "week", "month"] as const;
+/** Resource load scope: active sheet or aggregated across every scheduled sheet in the project. */
+export const RESOURCE_LOAD_SCOPES = ["activeSheet", "allProjectSheets"] as const;
+export type ResourceLoadScope = (typeof RESOURCE_LOAD_SCOPES)[number];
 
 const base = {
   id: idSchema("widget"),

@@ -20,35 +20,21 @@ import type { ScheduleResult, TaskResult } from "../../engine/schedule/types";
 import { pauseDelta, planSplitDays } from "../../engine/splitEdit";
 import { barRect, type Timescale } from "./timescale";
 import type { DragPlan } from "./dragPreview";
+import { splitGaps, splitPieces, type PieceRect } from "../../model/splitPieces";
 
-/** One piece of a split bar, in content pixels, with the pause before it (none on the first). */
-export interface PieceRect {
-  x: number;
-  width: number;
-  splitIndex?: number;
-}
+/**
+ * ⚠ The pieces and gaps are `model/splitPieces.ts`'s — the SAME rule the plotter draws a split task
+ * with on the page. Only the day-to-pixel mapping (`barRect`) is the screen's own.
+ */
+export type { PieceRect } from "../../model/splitPieces";
 
 /** The pieces of `task`'s bar, or null when its work is not interrupted (draw it whole). */
 export function pieceRects(ts: Timescale, task: Pick<TaskResult, "segments">): PieceRect[] | null {
-  const segs = task.segments;
-  if (!segs || segs.length < 2) return null;
-  return segs.map((s) => ({
-    ...barRect(ts, s.startDay, s.finishDay, s.startAt, s.finishAt),
-    ...(s.splitIndex !== undefined ? { splitIndex: s.splitIndex } : {}),
-  }));
+  return splitPieces(task.segments, (s) => barRect(ts, s.startDay, s.finishDay, s.startAt, s.finishAt));
 }
 
 /** The gaps between pieces — where the joining line is drawn, and where *Remove split* is offered. */
-export function gapRects(pieces: readonly PieceRect[]): { x: number; width: number; splitIndex: number }[] {
-  const out: { x: number; width: number; splitIndex: number }[] = [];
-  for (let i = 1; i < pieces.length; i++) {
-    const prev = pieces[i - 1]!;
-    const here = pieces[i]!;
-    const x = prev.x + prev.width;
-    out.push({ x, width: Math.max(0, here.x - x), splitIndex: here.splitIndex! });
-  }
-  return out;
-}
+export const gapRects = splitGaps;
 
 /** What is under the pointer on a split bar: a later piece (its pause), a gap, or neither. */
 export type SplitHit = { kind: "piece"; index: number; splitIndex?: number } | { kind: "gap"; splitIndex: number } | null;

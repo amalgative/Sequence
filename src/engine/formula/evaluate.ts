@@ -21,7 +21,8 @@ import { childrenOf, descendantsOf, ancestorsOf, type Row, type Sheet } from "..
 import { formatCell } from "../../model/coerce";
 import type { DisplayFormat } from "../../model/displayFormat";
 import type { FormulaCellReader } from "../../model/rowDetail";
-import { WorkingCalendar, DEFAULT_CALENDAR } from "../calendar/calendar";
+import { WorkingCalendar } from "../calendar/calendar";
+import { rowCalendarResolver, type RowCalendarResolver } from "../bridge";
 import { fromDayIndex, toDayIndex } from "../../model/dates";
 import { dependencies, FormulaError, formulaSource, isFormula, parse, type Node } from "./parse";
 
@@ -150,7 +151,24 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
   const allErrors = new Map<string, string>();
   const cycles: FormulaCycle[] = [];
 
-  const calendar = new WorkingCalendar(DEFAULT_CALENDAR, toDayIndex("2000-01-01"), toDayIndex("2060-01-01"));
+  const resolvers = new Map<string, RowCalendarResolver>();
+  const compiled = new Map<string, WorkingCalendar>();
+  const calendarOf = (currentSheet: Sheet, row: Row): WorkingCalendar => {
+    let resolver = resolvers.get(currentSheet.id);
+    if (!resolver) {
+      resolver = rowCalendarResolver(currentSheet);
+      resolvers.set(currentSheet.id, resolver);
+    }
+    const id = resolver.idOf(row);
+    const cacheKey = `${currentSheet.id}\u0000${id}`;
+    let cal = compiled.get(cacheKey);
+    if (!cal) {
+      const def = resolver.defs.find((d) => d.id === id)!;
+      cal = new WorkingCalendar(def, toDayIndex("2000-01-01"), toDayIndex("2060-01-01"));
+      compiled.set(cacheKey, cal);
+    }
+    return cal;
+  };
 
   // ---- 1. find the formula cells across all sheets and parse them once ----
   interface Cell {
@@ -274,7 +292,7 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
     return raw as Value;
   };
 
-  const call = (name: string, args: (Value | Value[])[]): Value | Value[] => {
+  const call = (name: string, args: (Value | Value[])[], currentSheet: Sheet, row: Row): Value | Value[] => {
     switch (name) {
       case "SUM":
         return nums(args).reduce((a, b) => a + b, 0);
@@ -332,12 +350,12 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
       // scheduling engine can never disagree about what a working day is (§3.6).
       case "WORKDAY": {
         const start = toDayIndex(String(flat([args[0]])[0]));
-        return fromDayIndex(calendar.addWorkingDays(start, num(flat([args[1]])[0])));
+        return fromDayIndex(calendarOf(currentSheet, row).addWorkingDays(start, num(flat([args[1]])[0])));
       }
       case "NETWORKDAYS": {
         const a = toDayIndex(String(flat([args[0]])[0]));
         const b = toDayIndex(String(flat([args[1]])[0]));
-        return calendar.countWorkingDays(Math.min(a, b), Math.max(a, b));
+        return calendarOf(currentSheet, row).countWorkingDays(Math.min(a, b), Math.max(a, b));
       }
       // Hierarchy — the functions that make a summary computable (§3.6).
       case "CHILDREN":
@@ -414,7 +432,7 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
         };
         const inner = scopes[node.name] ?? scope;
         const args = node.args.map((a) => evaluate(a, currentSheet, row, inner));
-        return call(node.name, args);
+        return call(node.name, args, currentSheet, row);
       }
     }
   };

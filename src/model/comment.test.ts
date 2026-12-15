@@ -14,6 +14,7 @@ import {
   deleteComment,
   editComment,
   isResolved,
+  knownIdentities,
   mentionsIn,
   repliesTo,
   setResolved,
@@ -121,6 +122,47 @@ test("⚠ an email address in prose is not swallowed whole", () => {
   // and the caller resolves it against real people.
   const out = mentionsIn("write to ann@x.test about it");
   assert.deepEqual(out, ["x.test"]);
+});
+
+// ── Mentions of an identity with a `#` in it (0.6.6, ruled 2026-10-21) ──────────
+
+test("⚠⚠ '@ann#site2' is ann#site2 when ann#site2 is known — not ann, who is somebody else", () => {
+  const known = new Set(["ann#site2", "bob"]);
+  assert.deepEqual(mentionsIn("@ann#site2 can you check", known), ["ann#site2"]);
+  // A stop after it is still not part of the name.
+  assert.deepEqual(mentionsIn("Ask @ann#site2.", known), ["ann#site2"]);
+});
+
+test("⚠ '@ann#urgent' is still ann when ann#urgent is nobody known", () => {
+  assert.deepEqual(mentionsIn("@ann#urgent the pour moved", new Set(["ann", "bob"])), ["ann"]);
+  assert.deepEqual(mentionsIn("@ann#urgent the pour moved", new Set(["bob"])), ["ann"]);
+});
+
+test("⚠⚠ an identity that is a PREFIX of another: the longest known reading wins, and only that", () => {
+  const known = new Set(["ann", "ann#site2"]);
+  assert.deepEqual(mentionsIn("@ann#site2 and @ann#urgent and @ann", known), ["ann#site2", "ann"]);
+  // Cut at each `#` from the right: "ann#site2#x" reads as the longest of its readings that is known.
+  assert.deepEqual(mentionsIn("@ann#site2#x", known), ["ann#site2"]);
+  assert.deepEqual(mentionsIn("@ann#site2#x", new Set(["ann#site2#x", "ann#site2"])), ["ann#site2#x"]);
+});
+
+test("⚠⚠ with NOBODY known — offline, no roster — it is the old rule: the name stops at the first #", () => {
+  assert.deepEqual(mentionsIn("@ann#site2 hello"), ["ann"]);
+  assert.deepEqual(mentionsIn("@ann#site2 hello", new Set()), ["ann"]);
+  assert.deepEqual(mentionsIn("@ann.#site2"), ["ann"]);
+  // An email with a `#` tag after it, and nothing known: the address, as before.
+  assert.deepEqual(mentionsIn("@bob@site.test#urgent"), ["bob@site.test"]);
+});
+
+test("the people a room is known to hold — you, the people named, and everyone in the conversation", () => {
+  const c = toggleReaction(
+    setResolved(comment({ author: "ann#site2" }), "carol", true, AT + 1),
+    "dave#2",
+    "👍",
+  );
+  const known = knownIdentities({ self: "me#x", people: ["eve", ""], comments: [c] });
+  assert.deepEqual([...known].sort(), ["ann#site2", "carol", "dave#2", "eve", "me#x"]);
+  assert.equal(knownIdentities({ self: "" }).size, 0, "an empty name is nobody");
 });
 
 // ── Threads ────────────────────────────────────────────────────────────────

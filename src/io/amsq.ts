@@ -27,6 +27,35 @@ import type { ScopedValue } from "../model/settingScope";
  * Bumped only when the *shape* changes in a way an older build cannot read.
  * Adding an optional field is not a bump; removing or re-meaning one is.
  *
+ * ⚠ **9 — 0.6.5's resource calendars** (2026-10-18). The sheet carries `resourceCalendars` —
+ * each person's own working week, hours and dated leave, by resource id (`model/resourceCalendar.ts`).
+ * **A bump, not a fit into 8, and the reason is that 8 is RELEASED**: 0.6.4 ships at 8 with a
+ * `.strict()` `SheetSchema`, so a 0.6.5 file carrying the key under 8 would be refused by 0.6.4 with
+ * an unrecognised-key error naming nothing a person can act on — the exact failure the version
+ * exists to turn into "written by a newer version". No existing optional field could hold it either:
+ * the only place a calendar lives today is `schedule.calendars`, and a person's calendar put there
+ * would be offered to 0.6.4's Calendar cells as an ordinary named calendar and its owner lost.
+ * **The migration from 8 is the default**: an 8 opens with `resourceCalendars: {}`, which means
+ * "nobody has a calendar of their own", so every older file schedules exactly as it did
+ * (`resourceCalendarBaseline.test.ts`). Rust's `AMSQ_SCHEMA` moves to 9 beside this.
+ * ⚠ **Also under 9, still unreleased: recurring tasks' `recurrences`** (2026-10-19) — each recurring
+ * task's pattern and the occurrence rows it generated, keyed by the summary's row id
+ * (`model/recurrence.ts`). **No bump of its own**: no released build ever wrote 9. `.default({})`, so a
+ * 9 written before it still opens, and `{}` means nothing repeats. The occurrences themselves are
+ * ordinary rows; Rust stores the pattern as sheet metadata, verbatim, like the calendars beside it.
+ * ⚠ **And a SCENARIO's `recurrences`** (2026-10-19, editing a scenario's tasks): a fork carries its
+ * recurring tasks' patterns, so they can be changed inside the scenario and come back when it is
+ * adopted. Same rule — no released build wrote 9, and `.default({})` opens a 9 scenario written
+ * before it with nothing repeating, which is what it held. `ScenarioSchema` is `.strict()`, so 0.6.4
+ * would refuse the key — which 9 already turns into "written by a newer version".
+ * ⚠ **And a saved VIEW's optional `board` and `calendar` settings** (2026-10-21, ruled: teach 0.6.5
+ * now) — §6.3's lanes and swimlanes, §6.4's person filter (`model/view.ts`'s
+ * `BoardViewSettingsSchema`). **0.6.6 writes them; 0.6.5 only READS them**, and keeps them through a
+ * save untouched, so a 0.6.6 file opens in 0.6.5 and comes back with its views whole. **No bump**:
+ * no released build ever wrote 9, and 0.6.5 learned the keys before it shipped. No default, so a view
+ * without them is written without them; a value that does not parse is DROPPED, never a refusal
+ * (`viewSettingsFile.test.ts`). Rust stores views inside the sheet metadata, verbatim — no change.
+ *
  * ⚠ **8 — 0.6.4's dashboard widgets `costSummary` and `earnedValue`** (decided 2026-10-02: bump
  * to 8). The widget list is a strict discriminated union, so 0.6.3 refused a file holding one
  * with "Invalid discriminator value" while both builds wrote 7 and the gate let it through. Every
@@ -105,8 +134,15 @@ import type { ScopedValue } from "../model/settingScope";
  * ⚠ **9 — §4.11's `hammock` system column.** Because `0.6.4` shipped with schema 8 and
  * `ColumnSchema.system` is a strict enum, an older 0.6.4 build cannot parse a column carrying
  * `system: "hammock"`. Bumping to 9 ensures 0.6.4 answers "written by a newer version" cleanly.
+ *
+ * ⚠ **10 — merged schema combining multi-sheet/hammock (schema 9 in `0.7.0`–`0.8.2`)
+ * with `0.6.5`/`0.6.6` sheet metadata** (`resourceCalendars`, `recurrences`,
+ * `scenario.recurrences`, and saved-view `board`/`calendar` settings). Bumped from `9` to
+ * `10` because `0.7.0`–`0.8.2` already shipped at schema 9 with `.strict()` schemas that would
+ * refuse those keys unnamed; schema 10 ensures older `0.7.x`–`0.8.x` builds answer "written by a
+ * newer version of Sequence", while schema 1–9 files migrate via defaults.
  */
-export const AMSQ_SCHEMA_VERSION = 9;
+export const AMSQ_SCHEMA_VERSION = 10;
 
 export interface AmsqDocument {
   schemaVersion: number;

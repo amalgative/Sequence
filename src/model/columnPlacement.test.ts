@@ -17,6 +17,7 @@ import {
   frozenCountAfterInsert,
   hiddenColumnGroups,
   hideRefusal,
+  insertColumnAfter,
   resolveInsertAfter,
 } from "./columnPlacement";
 
@@ -161,4 +162,15 @@ test("a hidden column before every visible one comes back AT THE START, and none
   assert.deepEqual(hiddenColumnGroups(cols), { yours: [], schedule: [] });
   cols[0] = { ...cols[0], hidden: true };
   assert.equal(hiddenColumnGroups(cols).yours[0].after, null);
+});
+
+/** ⚠ Pinned by the 0.6.5 mutation sweep: the insert itself, right after the FIRST column (index 0) and after a later one. */
+test("insertColumnAfter: directly after the named column — the first one included — else at the end", () => {
+  const cols = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const ids = (after: string | null) => insertColumnAfter(cols, { id: "x" }, after).map((c) => c.id);
+  assert.deepEqual(ids("a"), ["a", "x", "b", "c"]);
+  assert.deepEqual(ids("b"), ["a", "b", "x", "c"]);
+  assert.deepEqual(ids(null), ["a", "b", "c", "x"]);
+  assert.deepEqual(ids("gone"), ["a", "b", "c", "x"]);
+  assert.deepEqual(cols.map((c) => c.id), ["a", "b", "c"], "the list passed in is not touched");
 });

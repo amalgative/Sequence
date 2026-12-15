@@ -3,6 +3,7 @@ import { activeBaseline } from "../../model/baseline";
 import { hasTauri } from "../../ipc/commands";
 import { useOutputStore } from "../../state/outputStore";
 import { projectCalendarForPlot, type PlotInput } from "../../output/plotTypes";
+import { plotCalendarsFor } from "../../output/plotCalendars";
 import { revisedBudgetTitleNote } from "../../engine/changeControl";
 import { ensureFamilyLoaded, faceMeasurer, fallbackNote } from "../../output/faceStore";
 
@@ -47,13 +48,15 @@ export function plotContext(templateId?: string) {
   const template = plotTemplate(templateId);
   if (!template) return { error: `No output template "${templateId}"` as const };
   const baseline = activeBaseline(sheet) ?? null;
+  const plotCalendars = plotCalendarsFor(sheet, derived);
   return {
     input: {
       template,
       sheet,
       result: derived,
       baseline,
-      calendar: projectCalendarForPlot(sheet, derived),
+      calendar: plotCalendars.calendar ?? projectCalendarForPlot(sheet, derived),
+      calendarFor: plotCalendars.calendarFor,
       revisedBudgetNote: revisedBudgetTitleNote(sheet, sheets),
       dataDate: sheet.schedule.dataDate ?? undefined,
       // §12.11 wants "who produced it" in the title block. Sequence has no user

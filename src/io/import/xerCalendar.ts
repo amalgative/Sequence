@@ -57,7 +57,7 @@ export interface XerCalendar {
  * first inner close while `[\s\S]*\)` runs to the last one in the file — the two
  * obvious attempts fail in opposite directions, which is why this counts.
  */
-function balancedAfter(text: string, label: string): string | null {
+export function balancedAfter(text: string, label: string): string | null {
   const at = text.indexOf(label);
   if (at < 0) return null;
   // The label is followed by `()(` — the empty attribute list, then the body.
@@ -75,7 +75,7 @@ function balancedAfter(text: string, label: string): string | null {
 }
 
 /** Every `(0||N…)` block at the top level of `body`, as [n, inner] pairs. */
-function topLevelBlocks(body: string): [number, string][] {
+export function topLevelBlocks(body: string): [number, string][] {
   const out: [number, string][] = [];
   let depth = 0;
   let start = -1;

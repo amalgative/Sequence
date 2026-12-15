@@ -278,6 +278,10 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [30],
     why: "the Find and replace dialog — NOT modal, fixed over the grid's corner in the ROOT context (the shell makes none): above the dock panes (auto) and the Gantt underlay popover (20), BELOW .menubar (50) so a menu opened beside it drops over it, and below .modal-backdrop (100) so a dialog opened while it is up covers it",
   },
+  "ui/LevellingReview.tsx": {
+    values: [30],
+    why: "the levelling review (0.6.6) — NOT modal, so the Gantt's ghost bars and the load chart stay visible; Find and replace's layer for Find and replace's reason: above the dock panes (auto) and the underlay popover (20), BELOW .menubar (50) and .modal-backdrop (100), so a menu, a dialog and its own Select popups (10000) all cover it",
+  },
   "ui/MenuBar.tsx": {
     values: [50],
     why: "the bar's dropdown matches .menubar (50) inside the bar's own stacking context",
@@ -298,9 +302,17 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [60],
     why: "§12.2's open dashboard — the report view's and OutputPreview's layer, for their reason: above .menubar (50), BELOW .modal-backdrop (100)",
   },
+  "ui/MyWorkView.tsx": {
+    values: [60],
+    why: "§7.7's My Work & cross-sheet workload view — the report/dashboard layer: above .menubar (50), BELOW .modal-backdrop (100)",
+  },
   "ui/ReportView.tsx": {
     values: [60],
     why: "§12.1's open report — the OutputPreview's layer for the same reason: above .menubar (50), BELOW .modal-backdrop (100) so a dialog opened over it is not hidden",
+  },
+  "ui/ScenarioCompareView.tsx": {
+    values: [60],
+    why: "Compare scenarios — the report, dashboard and snapshot views' layer: above .menubar (50), BELOW .modal-backdrop (100) so a dialog opened over it is not hidden",
   },
   "ui/SnapshotView.tsx": {
     values: [60],

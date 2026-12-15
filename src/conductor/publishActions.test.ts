@@ -223,7 +223,7 @@ test("§13.4 — a deleted row is recovered with the values it held", async () =
 
   // Record the deletion the way the recorder does, then delete it.
   useHistoryStore.getState().record([
-    { id: "d1", at: 1_000, author: "ann@x#s", kind: "rowDelete", rowId: String(doomed.id), before: doomed.cells as never },
+    { id: "d1", at: 1_000, author: "ann@x", kind: "rowDelete", rowId: String(doomed.id), before: doomed.cells as never },
   ]);
   useSheetStore.getState().setSheet({ ...before, rows: before.rows.filter((r) => r.id !== doomed.id) });
 
@@ -272,12 +272,13 @@ test("history.recoverable lists what can be put back, and excludes what is back"
   useHistoryStore.getState().clear();
   const onSheet = useSheetStore.getState().sheet.rows[0]!;
   useHistoryStore.getState().record([
-    { id: "d1", at: 1_000, author: "ann@x#s", kind: "rowDelete", rowId: "gone_row", before: { c: 1 } as never },
+    { id: "d1", at: 1_000, author: "ann@x#site2", kind: "rowDelete", rowId: "gone_row", before: { c: 1 } as never },
     { id: "d2", at: 2_000, author: null, kind: "rowDelete", rowId: String(onSheet.id), before: {} as never },
   ]);
   const out = await run("history.recoverable");
   const rows = (resultOf(out) as { rows: { rowId: string; deletedBy: string | null }[] }).rows;
   assert.deepEqual(rows.map((r) => r.rowId), ["gone_row"]);
-  // ⚠ The person, not the session.
-  assert.equal(rows[0]!.deletedBy, "ann@x");
+  // ⚠ This machine's log holds the identity as set — there is no session in it to drop, and an
+  // identity holding a `#` is shown whole (0.6.6).
+  assert.equal(rows[0]!.deletedBy, "ann@x#site2");
 });

@@ -25,7 +25,6 @@
  * `history.export` must not come to disagree about what a filter means.
  */
 
-import { displayAuthor } from "../../model/history";
 import type { HistoryEntry, HistoryKind } from "../../model/history";
 
 /** §13.4's four kinds, in the order the panel offers them. */
@@ -57,23 +56,21 @@ export function byKind(entries: HistoryEntry[], kind: KindFilter): HistoryEntry[
  * on this machine by whoever was at it", and putting it in a list of people
  * would invent one.
  *
- * ⚠⚠ **Through `displayAuthor`, which is what `filterHistory` matches on.** The
- * log stores `identity#session`, so a picker offering the raw value would list
- * one person once per session they worked in — and passing that raw value to
- * `history.export` would match nothing, because the action compares the display
- * form. One reading of "a person", shared with the export.
+ * ⚠⚠ **The author as held, which is what `filterHistory` matches on.** The room
+ * records `identity#session`, and a picker offering that would list one person once
+ * per session — so the session is dropped where the room's record is ADOPTED
+ * (`historyStore.setRemote`, `personOfRoomAuthor`) and both logs hold a person. It
+ * is not cut again here: the local log's authors are identities, and an identity
+ * "ann#site2" cut at its `#` is somebody else. One reading of "a person", shared
+ * with the export.
  */
 export function authorsIn(entries: HistoryEntry[]): string[] {
-  return [
-    ...new Set(
-      entries.map((e) => (e.author ? displayAuthor(e.author) : null)).filter((a): a is string => !!a),
-    ),
-  ].sort();
+  return [...new Set(entries.map((e) => e.author).filter((a): a is string => !!a))].sort();
 }
 
 /** Matches `filterHistory`'s rule, so the list and the export agree. */
 export function matchesAuthor(entry: HistoryEntry, author: string): boolean {
-  return displayAuthor(entry.author) === author;
+  return entry.author === author;
 }
 
 /** How many of each kind are present, so a filter can say what it would show. */

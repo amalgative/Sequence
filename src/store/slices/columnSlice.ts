@@ -1,6 +1,7 @@
-import { frozenOnRedo, frozenOnUndo } from "../sheetHelpers";
+import { growFreezeFor } from "../sheetHelpers";
 import { isCreatable } from "../../model/column";
-import { frozenCountAfterInsert } from "../../model/columnPlacement";
+import { planApplyColumnSet } from "../../model/columnSet";
+import { insertColumnAfter } from "../../model/columnPlacement";
 import { convertCells } from "../../model/convert";
 import { createColumn } from "../../model/factory";
 import { DEFAULT_SYMBOL_SET, isSymbolSetId } from "../../model/symbols";
@@ -18,6 +19,7 @@ type ColumnSlice = Pick<
   | "setColumnFormula"
   | "setColumnHeaderStyle"
   | "setColumnWidth"
+  | "applyColumnSet"
 >;
 
 /** Column schema, type conversion, ordering, formula, validation, and header style mutations. */
@@ -71,23 +73,9 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
           : {},
       );
       const before = get().sheet;
-      commit((sheet) => {
-        const at = after ? sheet.columns.findIndex((c) => c.id === after) : -1;
-        const columns = [...sheet.columns];
-        // ⚠ Never at index 0 — §2.1's first column is the row's own name.
-        if (at >= 0) columns.splice(at + 1, 0, column);
-        else columns.push(column);
-        return { ...sheet, columns };
-      });
-      // ⚠ Inside the frozen block, the block grows to keep it — see `frozenCountAfterInsert`.
-      const made = get().sheet;
-      const from = get().view.frozenColumnCount;
-      const to = frozenCountAfterInsert(made.columns, from, column.id);
-      if (to !== from) {
-        set((s) => ({ view: { ...s.view, frozenColumnCount: to } }));
-        frozenOnUndo.set(before, { from: to, to: from });
-        frozenOnRedo.set(made, { from, to });
-      }
+      // ⚠ Never at index 0 — §2.1's first column is the row's own name (`insertColumnAfter`).
+      commit((sheet) => ({ ...sheet, columns: insertColumnAfter(sheet.columns, column, after) }));
+      growFreezeFor(set, get, before, [column.id]);
       return column.id;
     },
 
@@ -206,5 +194,30 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
           ),
         },
       })),
+
+    applyColumnSet: (entries) => {
+      const sheet = get().sheet;
+      const plan = planApplyColumnSet(sheet, entries);
+      if (plan.toAdd.length === 0) {
+        return { added: [], skipped: plan.skipped, conflicts: plan.conflicts };
+      }
+      const created = plan.toAdd.map((entry) =>
+        createColumn(entry.name, entry.type, {
+          ...(entry.width !== undefined ? { width: entry.width } : {}),
+          ...(entry.description !== undefined ? { description: entry.description } : {}),
+          ...(Object.keys(entry.options ?? {}).length > 0 ? { options: { ...entry.options } } : {}),
+          ...(entry.validation ? { validation: { ...entry.validation } } : {}),
+        }),
+      );
+      commit((s2) => ({
+        ...s2,
+        columns: [...s2.columns, ...created],
+      }));
+      return {
+        added: created.map((c) => c.name),
+        skipped: plan.skipped,
+        conflicts: plan.conflicts,
+      };
+    },
   };
 }

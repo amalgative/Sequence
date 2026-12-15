@@ -122,6 +122,10 @@ test("whole rows: rows picked one at a time, or a range across every shown colum
   assert.equal(wholeRowsSelected({ columnId: "b", anchorColumnId: "a" }, cols), false, "a to b stops short of c");
   assert.equal(wholeRowsSelected({ columnId: "c", anchorColumnId: "b" }, cols), false, "b to c starts after a");
   assert.equal(wholeRowsSelected({ columnId: "a" }, ["a"]), false, "one column: a cell is still a cell");
+  // Pinned by the 0.6.5 mutation sweep: TWO shown columns is enough for a range to span the row, and
+  // an EMPTY list of picked rows is no rows picked.
+  assert.equal(wholeRowsSelected({ columnId: "b", anchorColumnId: "a" }, ["a", "b"]), true, "a to b spans a two-column row");
+  assert.equal(wholeRowsSelected({ columnId: "b", rows: [] }, cols), false, "no rows picked: the cell");
   assert.equal(wholeRowsSelected({ columnId: null }, cols), false);
   assert.equal(wholeRowsSelected({ columnId: "zz", anchorColumnId: "a" }, cols), false, "an unknown column is not a span");
 });

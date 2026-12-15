@@ -20,6 +20,7 @@ import { KEPT, LEFT_OUT, localToday, nextMonday } from "../model/scheduleTemplat
 import { useTemplatesStore } from "../state/templatesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { hasUnsavedWork, useSheetStore } from "../store/sheetStore";
+import { InsertTaskTemplateDialog, SaveTaskTemplateDialog } from "./TaskTemplateDialogs";
 
 const dim = { color: "var(--text-dim)", fontSize: 10, lineHeight: 1.4 } as const;
 const heading = { fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: 0.4, margin: "8px 0 2px" } as const;
@@ -196,5 +197,7 @@ export function TemplateDialogHost() {
   const close = useTemplateDialogStore((s) => s.close);
   if (open === "new") return <NewScheduleDialog onClose={close} />;
   if (open === "save") return <SaveTemplateDialog onClose={close} />;
+  if (open === "saveTask") return <SaveTaskTemplateDialog onClose={close} />;
+  if (open === "insertTask") return <InsertTaskTemplateDialog onClose={close} />;
   return null;
 }

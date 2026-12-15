@@ -1,7 +1,7 @@
 import type { Sheet } from "../model";
-import { activeBaseline } from "../model/baseline";
-import { makeValueReader } from "../model/formatting";
-import { runReport, type ReportResult } from "../model/reportRun";
+import { type ReportResult } from "../model/reportRun";
+import { runProjectReport } from "../engine/projectReport";
+import type { CostCode } from "../model/costCode";
 import { DashboardSchema, type Dashboard } from "../model/dashboard";
 import { numberParts, partTitle, type Pack, type PackPart } from "../model/pack";
 import type { ScheduleResult } from "../engine/schedule/types";
@@ -36,6 +36,8 @@ import type { Resource } from "../model/resource";
 
 export interface PackDeps {
   sheet: Sheet;
+  sheets?: readonly Sheet[];
+  costCodes?: readonly CostCode[];
   derived: ScheduleResult | null;
   /** The plotter, as `output.exportPdf` drives it. `sheet` overrides the rows plotted (the milestone map). */
   plotPages: (templateId: string | null, opts: { sheet?: Sheet; snapshotName: string }) => Promise<PlottedPage[] | { error: string }>;
@@ -145,7 +147,18 @@ async function partPages(part: PackPart, title: string, ctx: PartContext): Promi
         ctx.problems.push(`${title}: the report is no longer on this schedule.`);
         return said("The report this part printed is no longer on this schedule.");
       }
-      return table(reportTable(title, runReport(sheet, report, makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)))));
+      return table(
+        reportTable(
+          title,
+          runProjectReport({
+            activeSheet: sheet,
+            sheets: ctx.sheets ?? [sheet],
+            report,
+            activeDerived: derived,
+            costCodes: ctx.costCodes ?? [],
+          }),
+        ),
+      );
     }
 
     case "dashboard": {
@@ -194,7 +207,7 @@ async function dashboardPagesFor(dashboard: Dashboard, title: string, ctx: PartC
   // does (`widgetImages.ts`) — and since a pack freezes its PAGES, the frozen pack then holds those
   // bytes too, deliberately. When one cannot be fetched the page says why, and so does the pack's
   // problem list, so nobody has to read every page to find out.
-  const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(ctx.sheet, ctx.derived, dashboard.id)), ctx.images);
+  const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(ctx.sheet, ctx.derived, dashboard.id, ctx.sheets)), ctx.images);
   for (const w of data.widgets) for (const n of w.data.notes) if (n.startsWith(IMAGE_NOTE)) ctx.problems.push(`${title}: ${n}`);
   const gantt = new Map<string, PlottedPage>();
   for (const w of dashboard.widgets) {

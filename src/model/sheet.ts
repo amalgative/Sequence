@@ -11,6 +11,8 @@
 import { z } from "zod";
 import { QuantityBindingSchema } from "./quantityBinding";
 import { AssignmentSchema } from "./assignment";
+import { ResourceCalendarSchema } from "./resourceCalendar";
+import { RecurrenceSchema } from "./recurrence";
 import { CostAllocationSchema } from "./costCode";
 import { ScenarioSchema } from "./scenario";
 import { FragnetSchema, ImpactRecordSchema } from "./fragnet";
@@ -23,6 +25,8 @@ import { DashboardSchema } from "./dashboard";
 import { SnapshotSchema } from "./snapshot";
 import { PackSchema } from "./pack";
 import { AutomationRuleSchema, AutomationRunSchema } from "./automation";
+import { WorkflowRequestSchema } from "./workflowRequest";
+import { DocumentLinkSchema, RECORD_TIME_FEED_MODES } from "./interop";
 import { SavedSearchSchema } from "./savedSearch";
 import { FormatRuleSchema, RowFormatSchema } from "./formatting";
 import { PeriodBandSchema } from "./periodBand";
@@ -84,6 +88,7 @@ export {
 } from "./scheduleSettings";
 import { ScheduleSettingsSchema, type ScheduleSettings } from "./scheduleSettings";
 import { CostSettingsSchema } from "./costSettings";
+import { SovSheetConfigSchema } from "./sov";
 
 export const SheetSchema = z
   .object({
@@ -241,6 +246,28 @@ export const SheetSchema = z
      */
     assignments: z.record(z.array(AssignmentSchema)).default({}),
     /**
+     * §4.1's resource calendars — each person's own working week, hours and dated leave, by the
+     * same resource id the assignments carry. See `model/resourceCalendar.ts` for why this is on
+     * the sheet and not in the workspace pool: it moves dates, so it travels with the file.
+     *
+     * ⚠ `.default({})`, and `{}` MUST keep meaning "nobody has a calendar of their own" — every
+     * row then schedules exactly as it did before this field existed (`resourceCalendarBaseline.test.ts`).
+     * ⚠ Schema 9: `SheetSchema` is `.strict()`, so a build that predates the key would refuse the
+     * file over it; the version turns that into "written by a newer version".
+     */
+    resourceCalendars: z.record(ResourceCalendarSchema).default({}),
+    /**
+     * Recurring tasks (0.6.5) — how each one repeats, keyed by its SUMMARY row's id, with the ids of
+     * the occurrence rows it generated. See `model/recurrence.ts`: the occurrences are ordinary rows,
+     * so the engine never reads this — it is the pattern a person can edit later, and the list of
+     * which children it may re-date.
+     *
+     * ⚠ `.default({})`, and `{}` means "nothing repeats" — every older file opens and schedules exactly
+     * as it did. ⚠ Joins schema 9's list (unreleased): `SheetSchema` is `.strict()`, so 0.6.4 refuses
+     * a 0.6.5 file over it, and 9 already makes it say "written by a newer version".
+     */
+    recurrences: z.record(RecurrenceSchema).default({}),
+    /**
      * §8.3's cost-code split, by row id.
      *
      * ⚠ On the SHEET while the CODES are workspace-level, and that split is the
@@ -276,6 +303,20 @@ export const SheetSchema = z
     fragnets: z.array(FragnetSchema).default([]),
     /** §5.6's impact records — the before/after and the inserted rows, together. */
     impacts: z.array(ImpactRecordSchema).default([]),
+    /**
+     * §8.8's Schedule of Values & Payment Application configuration, present only
+     * on SOV sibling sheets so non-SOV `.amsq` documents omit the key cleanly.
+     */
+    sov: SovSheetConfigSchema.optional(),
+    /**
+     * §11.4's in-app update and approval requests created by automation rules.
+     * Optional so existing `.amsq` fixtures omit the key cleanly.
+     */
+    workflowRequests: z.array(WorkflowRequestSchema).optional(),
+    /** Optional per-project preference for how approved Record hours feed schedule progress. */
+    recordTimeFeedMode: z.enum(RECORD_TIME_FEED_MODES).optional(),
+    /** Optional document links per row for days-of-cover checks (degrades to plain URLs standalone). */
+    documentLinks: z.record(z.array(DocumentLinkSchema)).optional(),
   })
   .strict();
 

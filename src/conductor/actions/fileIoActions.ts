@@ -5,6 +5,19 @@ import { demoSheet } from "../../model/factory";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { ReportBuilder, summarize } from "../../io/fidelity";
 import { useRecentFilesStore } from "../../state/recentFilesStore";
+import { adoptImportedPeople } from "../../io/import/importedPeople";
+
+/** What an import did with the file's people, for the answer — nothing when it had none. */
+function peopleNote(adopted: { matched: number; added: number }) {
+  if (adopted.matched + adopted.added === 0) return {};
+  return {
+    people: {
+      addedToPool: adopted.added,
+      matchedInPool: adopted.matched,
+      note: "People in the file joined the resource pool; anyone already there with the same name and kind was taken to be the same person.",
+    },
+  };
+}
 
 /**
  * Run a store file operation and hand back its error, if it had one — CLEARED, because the
@@ -155,7 +168,7 @@ register({
   kind: "read",
   params: z
     .object({
-      columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden"),
+      columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden, plus Splits whenever a task is paused"),
       wbs: z.boolean().optional().describe("The WBS code column. Default true."),
     })
     .strict(),
@@ -199,7 +212,7 @@ register({
     "The grid as an .xlsx workbook — hierarchy as real OUTLINE LEVELS so the rows group and collapse as they do on screen, plus a WBS column for wherever grouping is lost. The header row is frozen and bold. ⚠ NO FORMULAS: durations, dates and rollups are computed by the scheduling engine from logic and calendars, and there is no spreadsheet expression for them — a formula here would recalculate into disagreeing with the schedule. Values only. Returns the workbook base64-encoded, because it is bytes and JSON is not.",
   kind: "read",
   params: z
-    .object({ columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden") })
+    .object({ columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden, plus Splits whenever a task is paused") })
     .strict(),
   handler: async ({ columnIds }) => {
     const { toScheduleXlsx } = await import("../../io/export/xlsx");
@@ -265,6 +278,8 @@ register({
       // the report names the baseline the reader is actually looking at.
       compareBaselineId: store().view.compareBaselineId,
       report,
+      // Names the people the schedule assigns; their calendars come from the schedule itself.
+      pool: useResourcePoolStore.getState().pool,
     });
     const fidelity = report.build(sheet.rows.length);
     return {
@@ -284,7 +299,7 @@ register({
   title: "Export XER…",
   summary: "The programme as an XER file: WBS, activities, logic with lag and progress",
   description:
-    "The programme as an XER export, the last unbuilt direction of the interchange promise. WBS from the row hierarchy, leaf rows as activities, all four relationship types with lag, and progress. \u26a0\u26a0 Durations and lag are written in HOURS, which is what the format means. \u26a0 A summary row becomes a WBS NODE, not an activity, because that is how the format models containment. \u26a0\u26a0 NOT YET OPENED IN A SCHEDULER THAT READS XER: this is written from the format's published description and validated against no real file, and the report says so. No calendar working-time, no constraints, no resources \u2014 each is named in the report. Returns the text; it is the caller's to write.",
+    "The programme as an XER export, the last unbuilt direction of the interchange promise. WBS from the row hierarchy, leaf rows as activities, all four relationship types with lag, and progress. \u26a0\u26a0 Durations and lag are written in HOURS, which is what the format means. \u26a0 A summary row becomes a WBS NODE, not an activity, because that is how the format models containment. \u26a0\u26a0 NOT YET OPENED IN A SCHEDULER THAT READS XER: this is written from the format's published description and validated against no real file, and the report says so. No project working-time calendar and no constraints \u2014 each is named in the report. The people the schedule assigns are written as resources with their assignments, and anyone with a calendar of their own gets it as a resource calendar, leave included. Returns the text; it is the caller's to write.",
   kind: "read",
   params: z
     .object({
@@ -306,6 +321,8 @@ register({
       now: Date.now(),
       compareBaselineId: store().view.compareBaselineId,
       report,
+      // Names the people the schedule assigns; their calendars come from the schedule itself.
+      pool: useResourcePoolStore.getState().pool,
     });
     const fidelity = report.build(sheet.rows.length);
     return {
@@ -400,11 +417,14 @@ register({
     const text = new TextDecoder("windows-1252").decode(bytes);
 
     const { importXer } = await import("../../io/import/xer");
-    const { sheet, report } = importXer(text);
+    const { sheet, report, resources } = importXer(text);
+    const adopted = adoptImportedPeople(sheet, resources, useResourcePoolStore.getState().pool, (kind, name) =>
+      useResourcePoolStore.getState().add(kind, name),
+    );
     // ⚠ An import is a new DOCUMENT — `setSheet` would carry the outgoing
     // project's dates into it. See `file.importDelimited`.
-    store().replaceSheet(sheet);
-    return { summary: summarize(report), report };
+    store().replaceSheet(adopted.sheet);
+    return { summary: summarize(report), report, ...peopleNote(adopted) };
   },
 });
 
@@ -440,15 +460,18 @@ register({
   title: "Import schedule XML…",
   summary: "Import a schedule-interchange XML export: hierarchy, logic with lag, constraints and progress",
   description:
-    "Import a schedule-interchange XML export: hierarchy, logic with lag, constraints and progress. Returns the fidelity report; resources, assignments and calendars are reported as not carried.",
+    "Import a schedule-interchange XML export: hierarchy, logic with lag, constraints and progress, and its resources with their assignments and their own calendars and leave. People join the resource pool — someone already in it with the same name and kind is taken to be the same person. Returns the fidelity report; the project's own calendar is reported as not carried.",
   kind: "mutate",
   params: z.object({ xml: z.string().min(1) }),
   handler: async ({ xml }) => {
     const { importScheduleXml } = await import("../../io/import/scheduleXml");
-    const { sheet, report } = importScheduleXml(xml);
+    const { sheet, report, resources } = importScheduleXml(xml);
+    const adopted = adoptImportedPeople(sheet, resources, useResourcePoolStore.getState().pool, (kind, name) =>
+      useResourcePoolStore.getState().add(kind, name),
+    );
     // ⚠ See `file.importDelimited` — a new document inherits no dates.
-    store().replaceSheet(sheet);
-    return { summary: summarize(report), report };
+    store().replaceSheet(adopted.sheet);
+    return { summary: summarize(report), report, ...peopleNote(adopted) };
   },
 });
 

@@ -33,8 +33,12 @@ import { beats, Lamport } from "./lww";
 import {
   entityKey,
   type CellOp,
+  type ColumnOp,
+  type RecurrenceOp,
+  type ResourceCalendarOp,
   type RowDeleteOp,
   type RowOp,
+  type ScenarioOp,
   type SheetOp,
   type Stamp,
   type WireValue,
@@ -57,6 +61,53 @@ export interface Conflict {
   theirs: WireValue;
   /** Who overwrote it — the author of the winning op. */
   by: string;
+}
+
+/**
+ * A change this person made OFFLINE that replaced a value somebody else wrote meanwhile — §15.4.
+ *
+ * LWW decided it and LWW stands: the queued edit carried the higher stamp, so the room kept it. What
+ * this records is that the person never SAW the value their edit replaced — it was written while they
+ * were away — so winning silently would be the silent loss §13.3 designs out, aimed at the colleague.
+ * The notice offers "keep theirs", which is an ordinary fresh write of `theirs`, exactly as §13.3's
+ * restore is an ordinary fresh write of `mine`.
+ *
+ * ⚠⚠ **Decided by CAUSALITY, not by comparing clocks alone.** The record exists only when the remote
+ * write is newer than the value this person's edit was based on (`base`) — a write they could not have
+ * seen. A remote op older than the base is old news they had already overwritten knowingly, and one
+ * equal to the base is the very value they chose to replace.
+ */
+export interface OfflineOverwrite {
+  sheetId: string;
+  rowId: string;
+  columnId: string;
+  /** What this person wrote offline — what the cell holds now, everywhere. */
+  mine: WireValue;
+  /** The value written meanwhile, which `mine` replaced. What "keep theirs" writes back. */
+  theirs: WireValue;
+  /** Who wrote `theirs`. */
+  by: string;
+}
+
+/**
+ * The identity part of an author id. A connection's author is `identity#session` (`collab.connect`),
+ * so two sessions of one person share the part before `#` — the same person on yesterday's session is
+ * not "somebody else" when today's reconnect replays their queue.
+ */
+export function identityOf(author: string): string {
+  const at = author.lastIndexOf("#");
+  return at > 0 ? author.slice(0, at) : author;
+}
+
+/** A snapshot entry that carries a stamp the LWW rules can compare. */
+function stampedEntity(item: unknown): (SheetOp & { kind: "row" | "cell" | "rowDelete" }) | null {
+  const v = item as { kind?: unknown; sheetId?: unknown; rowId?: unknown; columnId?: unknown; ts?: unknown; author?: unknown } | null;
+  if (!v || typeof v !== "object") return null;
+  if (v.kind !== "row" && v.kind !== "cell" && v.kind !== "rowDelete") return null;
+  if (typeof v.sheetId !== "string" || typeof v.rowId !== "string") return null;
+  if (v.kind === "cell" && typeof v.columnId !== "string") return null;
+  if (typeof v.ts !== "number" || typeof v.author !== "string") return null;
+  return item as SheetOp & { kind: "row" | "cell" | "rowDelete" };
 }
 
 export interface SheetSyncOptions {
@@ -133,6 +184,26 @@ export class SheetSyncClient {
   /** Outstanding conflicts, newest last. Cleared by `restore` or `dismiss`. */
   private readonly open: Conflict[] = [];
 
+  /**
+   * Per cell, this client's latest write: its stamp, the value, the stamp the cell held BEFORE it
+   * (`base`) and whether it was written while not connected. §15.4's overwrite notice reads it.
+   *
+   * ⚠ `base` is what this person had SEEN when they typed. Two offline writes to one cell keep the
+   * first one's base — the second was based on the person's own unsent value, not on anything new.
+   * ⚠ `previous` is the value the cell showed before the write, for the one case `base` cannot
+   * answer: a session that went offline before it ever saw the room has no stamps at all.
+   */
+  private readonly authored = new Map<
+    string,
+    Map<string, { stamp: Stamp; base: Stamp | null; value: WireValue; previous?: WireValue; offline: boolean }>
+  >();
+
+  /** Offline changes that replaced a value written meanwhile — §15.4. Cleared by `resolveOverwrite`. */
+  private readonly overwrites: OfflineOverwrite[] = [];
+
+  /** Authors of queued ops restored from an earlier session of this person (`adoptQueued`). */
+  private readonly ownAuthors = new Set<string>();
+
   constructor(opts: SheetSyncOptions) {
     this.author = opts.author;
     this.send = opts.send;
@@ -143,6 +214,11 @@ export class SheetSyncClient {
   /** Every unresolved overwrite of this person's work. */
   get conflicts(): readonly Conflict[] {
     return this.open;
+  }
+
+  /** Offline changes of this person's that replaced a value written meanwhile — §15.4. */
+  get offlineOverwrites(): readonly OfflineOverwrite[] {
+    return this.overwrites;
   }
 
   /** The last Lamport time this client has seen — A16's cache clock. */
@@ -160,8 +236,11 @@ export class SheetSyncClient {
    * on purpose: giving it the sheet's columns would make it the second place that
    * decides what is derived, and `wire.ts` is explicit that there is one answer so
    * the screen and the wire cannot disagree.
+   *
+   * `previous` is what the cell showed before this write, when the caller knows it (`bridge.ts` does,
+   * from the diff). It travels nowhere; §15.4's overwrite notice reads it.
    */
-  localCell(sheetId: string, rowId: string, columnId: string, value: WireValue): CellOp {
+  localCell(sheetId: string, rowId: string, columnId: string, value: WireValue, previous?: WireValue): CellOp {
     const op: CellOp = {
       kind: "cell",
       sheetId,
@@ -172,12 +251,27 @@ export class SheetSyncClient {
       author: this.author,
     };
     const { scope, id } = entityKey(op);
+    const before = this.stamps.get(scope)?.get(id) ?? null;
+    const prior = this.authored.get(scope)?.get(id);
+    // ⚠ A second offline write to one cell keeps the FIRST one's base — see `authored`.
+    const base = prior && prior.offline && before && sameStamp(prior.stamp, before) ? prior.base : before;
     this.put(this.stamps, scope, id, { ts: op.ts, author: op.author });
     this.put(this.mine, scope, id, value);
+    // ⚠ Likewise the value it replaced: the FIRST offline write's, not this person's own unsent one.
+    const replaced = prior && prior.offline && before && sameStamp(prior.stamp, before) ? prior.previous : previous;
+    this.put(this.authored, scope, id, {
+      stamp: { ts: op.ts, author: op.author },
+      base,
+      value,
+      ...(replaced !== undefined ? { previous: replaced } : {}),
+      offline: false,
+    });
     // ⚠ Typing into a cell that already had a conflict resolves it: this person
     // has just decided what the cell should say, and offering to restore a value
     // they have themselves replaced would be offering to undo their own edit.
     this.resolveAt(sheetId, rowId, columnId);
+    // ⚠ …and the same for §15.4's overwrite notice: a fresh write here is their answer to it.
+    this.resolveOverwriteAt(sheetId, rowId, columnId);
     this.send([op]);
     return op;
   }
@@ -206,6 +300,76 @@ export class SheetSyncClient {
     return op;
   }
 
+  /**
+   * Set or clear one person's calendar — §4.1's resource calendar, written WHOLE (`wire.ts`).
+   *
+   * ⚠ Stamped like any other op and raced by LWW, but never raised as a CONFLICT: the banner's
+   * restore offers a cell back, and a calendar is not a cell. The later write wins, as for a row.
+   */
+  localResourceCalendar(sheetId: string, resourceId: string, value: Record<string, unknown> | null): ResourceCalendarOp {
+    const op: ResourceCalendarOp = {
+      kind: "resourceCalendar",
+      sheetId,
+      resourceId,
+      value,
+      ts: this.clock.tick(),
+      author: this.author,
+    };
+    const { scope, id } = entityKey(op);
+    this.put(this.stamps, scope, id, { ts: op.ts, author: op.author });
+    this.send([op]);
+    return op;
+  }
+
+  /**
+   * Set or clear a recurring task's pattern (wire 1.2.0) — written whole, raced by LWW, never a
+   * conflict banner: `localResourceCalendar`'s rules.
+   */
+  localRecurrence(sheetId: string, rowId: string, value: Record<string, unknown> | null): RecurrenceOp {
+    const op: RecurrenceOp = { kind: "recurrence", sheetId, rowId, value, ts: this.clock.tick(), author: this.author };
+    const { scope, id } = entityKey(op);
+    this.put(this.stamps, scope, id, { ts: op.ts, author: op.author });
+    this.send([op]);
+    return op;
+  }
+
+  /**
+   * Add, change, move or delete a column (wire 1.3.0) — its shared definition and its place, written
+   * whole; `null` deletes. Raced by LWW and never a conflict banner: `localResourceCalendar`'s rules.
+   *
+   * ⚠⚠ **The stamp is what keeps a delete deleted.** It stays in `stamps` after the column is gone, so
+   * an older add arriving late — a reconnect's replay, a slow peer — comes back `stale` from `receive`
+   * and is never applied. Forgetting a deleted column's stamp would resurrect it.
+   */
+  localColumn(sheetId: string, columnId: string, value: Record<string, unknown> | null, after?: string | null): ColumnOp {
+    const op: ColumnOp = {
+      kind: "column",
+      sheetId,
+      columnId,
+      value,
+      ...(value !== null && after !== undefined ? { after } : {}),
+      ts: this.clock.tick(),
+      author: this.author,
+    };
+    const { scope, id } = entityKey(op);
+    this.put(this.stamps, scope, id, { ts: op.ts, author: op.author });
+    this.send([op]);
+    return op;
+  }
+
+  /**
+   * Share, update or stop sharing one part of a scenario (wire 1.4.0) — written whole, raced by LWW,
+   * never a conflict banner: `localResourceCalendar`'s rules. ⚠ The stamp stays after a `null`, so an
+   * older share arriving late comes back `stale` — `localColumn`'s reason.
+   */
+  localScenario(sheetId: string, scenarioId: string, part: number, value: Record<string, unknown> | null): ScenarioOp {
+    const op: ScenarioOp = { kind: "scenario", sheetId, scenarioId, part, value, ts: this.clock.tick(), author: this.author };
+    const { scope, id } = entityKey(op);
+    this.put(this.stamps, scope, id, { ts: op.ts, author: op.author });
+    this.send([op]);
+    return op;
+  }
+
   // ── Consuming ops ─────────────────────────────────────────────────────────
 
   /**
@@ -225,12 +389,14 @@ export class SheetSyncClient {
       const stamp: Stamp = { ts: op.ts, author: op.author };
       const current = this.stamps.get(scope)?.get(id);
       if (current && !beats(stamp, current)) {
+        if (op.kind === "cell") this.noteOfflineWin(op, scope, id, current);
         result.stale.push(op);
         continue;
       }
       if (op.kind === "cell" && op.author !== this.author) {
         const conflict = this.recordOverwrite(op, scope, id);
         if (conflict) result.conflicts.push(conflict);
+        this.loseOffline(op, scope, id);
       }
       this.put(this.stamps, scope, id, stamp);
       this.apply(op);
@@ -271,6 +437,141 @@ export class SheetSyncClient {
     };
     this.open.push(conflict);
     return conflict;
+  }
+
+  // ── §15.4: offline ────────────────────────────────────────────────────────
+
+  /**
+   * Mark a cell op as written while NOT connected — the transport calls this as it queues one.
+   * Returns the stamp the cell held when it was written and the value it showed, which the queue
+   * persists so a restart can still tell an unseen write from old news (`adoptQueued`).
+   */
+  markOffline(op: SheetOp): { base: Stamp | null; previous?: WireValue } | null {
+    if (op.kind !== "cell") return null;
+    const { scope, id } = entityKey(op);
+    const a = this.authored.get(scope)?.get(id);
+    if (!a || !sameStamp(a.stamp, op)) return null;
+    a.offline = true;
+    return { base: a.base, ...(a.previous !== undefined ? { previous: a.previous } : {}) };
+  }
+
+  /**
+   * Take back queued ops from an earlier session of this person — a restart, or a crash, with
+   * changes still waiting (§15.4). Called BEFORE the connection opens.
+   *
+   * ⚠⚠ **The stamps are the ops' own, and the clock observes them**, so this session's next write
+   * lands above them and the reconnect's snapshot is raced against them exactly as if the app had
+   * never closed: a value of the room's that the queue beats stays out (`admitSnapshot`), one that
+   * beats the queue raises §13.3's conflict, and a value written meanwhile raises §15.4's notice.
+   */
+  adoptQueued(entries: readonly { op: SheetOp; base?: Stamp | null; offline?: boolean; previous?: WireValue }[]): void {
+    for (const { op, base, offline, previous } of entries) {
+      this.clock.observe(op.ts);
+      this.ownAuthors.add(op.author);
+      const { scope, id } = entityKey(op);
+      const stamp: Stamp = { ts: op.ts, author: op.author };
+      const current = this.stamps.get(scope)?.get(id);
+      if (current && !beats(stamp, current)) continue;
+      this.put(this.stamps, scope, id, stamp);
+      if (op.kind === "cell") {
+        this.put(this.mine, scope, id, op.value);
+        this.put(this.authored, scope, id, {
+          stamp,
+          base: base ?? null,
+          value: op.value,
+          ...(previous !== undefined ? { previous } : {}),
+          offline: offline === true,
+        });
+      }
+    }
+  }
+
+  /**
+   * Race a joiner's snapshot rows and cells against what this client already holds, and keep only
+   * what wins — the welcome's half of `receive`.
+   *
+   * ⚠⚠ **Without this a reconnect's snapshot OVERWROTE the person's offline work on their own
+   * screen.** The bridge's hydrate writes values as given; the queue then flushed, won in the room,
+   * and the person was left looking at the value their edit had replaced — the room and the screen
+   * disagreeing with nothing to say so. Now an entry this client's stamp beats is left out, and it is
+   * the same `beats` the room uses, so the screen ends where the room does.
+   *
+   * ⚠ An entry without a stamp passes through untouched (nothing to race it with); every stamped one
+   * is observed by the clock, and a winning one is recorded, so a later, older op stays stale.
+   */
+  admitSnapshot(rows: readonly unknown[], cells: readonly unknown[]): { rows: unknown[]; cells: unknown[]; conflicts: Conflict[] } {
+    const conflicts: Conflict[] = [];
+    const admit = (items: readonly unknown[]) =>
+      items.filter((item) => {
+        const op = stampedEntity(item);
+        if (!op) return true;
+        this.clock.observe(op.ts);
+        const { scope, id } = entityKey(op);
+        const stamp: Stamp = { ts: op.ts, author: op.author };
+        const current = this.stamps.get(scope)?.get(id);
+        if (current && !beats(stamp, current)) {
+          if (op.kind === "cell") this.noteOfflineWin(op, scope, id, current);
+          return false;
+        }
+        if (op.kind === "cell" && op.author !== this.author) {
+          const conflict = this.recordOverwrite(op, scope, id);
+          if (conflict) conflicts.push(conflict);
+          this.loseOffline(op, scope, id);
+        }
+        this.put(this.stamps, scope, id, stamp);
+        return true;
+      });
+    return { rows: admit(rows), cells: admit(cells), conflicts };
+  }
+
+  /** "Keep theirs" was answered elsewhere (by a fresh write) or "keep mine" was chosen: stop showing it. */
+  resolveOverwrite(o: { sheetId: string; rowId: string; columnId: string }): void {
+    this.resolveOverwriteAt(o.sheetId, o.rowId, o.columnId);
+  }
+
+  /** Is this author this person — this session, or one whose queue was adopted? */
+  private isOwn(author: string): boolean {
+    return author === this.author || this.ownAuthors.has(author) || identityOf(author) === identityOf(this.author);
+  }
+
+  /**
+   * A remote cell op came back STALE against what this client holds. If what it holds is an OFFLINE
+   * write of this person's, and the remote value is one they never saw, record §15.4's notice.
+   */
+  private noteOfflineWin(op: CellOp, scope: string, id: string, current: Stamp): void {
+    if (this.isOwn(op.author)) return;
+    const a = this.authored.get(scope)?.get(id);
+    if (!a || !a.offline || !sameStamp(a.stamp, current)) return;
+    // Theirs and mine agree: nothing was lost either way.
+    if (sameValue(op.value, a.value)) return;
+    if (a.base) {
+      // ⚠ Causality, not clocks alone: only a write NEWER than what this person had seen. Equal to the
+      // base is the value they chose to replace; older is history they had already overwritten.
+      if (!beats({ ts: op.ts, author: op.author }, a.base)) return;
+    } else if (a.previous !== undefined && sameValue(op.value, a.previous)) {
+      // ⚠ No stamp to compare (this session never saw the room before going offline): the value the
+      // cell showed when they typed is the one they chose to replace, so it is not news.
+      return;
+    }
+    const existing = this.overwrites.find((o) => o.sheetId === op.sheetId && o.rowId === op.rowId && o.columnId === op.columnId);
+    if (existing) {
+      existing.theirs = op.value;
+      existing.by = op.author;
+      return;
+    }
+    this.overwrites.push({ sheetId: op.sheetId, rowId: op.rowId, columnId: op.columnId, mine: a.value, theirs: op.value, by: op.author });
+  }
+
+  /** A remote write BEAT this person's — it is §13.3's conflict now, and no longer an offline win. */
+  private loseOffline(op: CellOp, scope: string, id: string): void {
+    const a = this.authored.get(scope)?.get(id);
+    if (a) a.offline = false;
+    this.resolveOverwriteAt(op.sheetId, op.rowId, op.columnId);
+  }
+
+  private resolveOverwriteAt(sheetId: string, rowId: string, columnId: string): void {
+    const i = this.overwrites.findIndex((o) => o.sheetId === sheetId && o.rowId === rowId && o.columnId === columnId);
+    if (i >= 0) this.overwrites.splice(i, 1);
   }
 
   // ── Resolving a conflict ──────────────────────────────────────────────────
@@ -328,4 +629,13 @@ export class SheetSyncClient {
     }
     inner.set(id, value);
   }
+}
+
+function sameStamp(a: Stamp, b: { ts: number; author: string }): boolean {
+  return a.ts === b.ts && a.author === b.author;
+}
+
+/** Wire values are JSON; an empty cell is `null` or absent, and the two are one value. */
+function sameValue(a: WireValue | undefined, b: WireValue | undefined): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }

@@ -1,12 +1,14 @@
-import { type SheetState, type CommitListener } from "./sheetTypes";
-import { survivingSelection } from "./rowSelection";
+import { type RoomScenario, type ScenarioEdit, type SheetState, type ViewState, type CommitListener } from "./sheetTypes";
+import { survivingColumn, survivingSelection } from "./rowSelection";
 import { displayOrder } from "./displayOrder";
+import { frozenCountAfterInsert } from "../model/columnPlacement";
 import { childrenOf, descendantsOf, insertionIndexFor, type CellValue, type ColumnId, type Row, type RowId, type Sheet } from "../model";
-import { scheduleProject, scheduleSheet } from "../engine/bridge";
+import { liveSheetOf, withScenarioContent, type Scenario } from "../model/scenario";
+import { projectWorkingCalendar, reusingScheduler, scheduleProject } from "../engine/bridge";
 import { fillValues } from "../model/fill";
 import { isDerivedColumn } from "../model/column";
 import { toDayIndex } from "../model/dates";
-import { DEFAULT_CALENDAR, compileCalendars } from "../engine/calendar/calendar";
+import type { WorkingCalendar } from "../engine/calendar/calendar";
 import { evaluateSheet, type EvaluationResult } from "../engine/formula/evaluate";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { hasTauri } from "../ipc/commands";
@@ -69,14 +71,29 @@ export function workingDayPredicate(
       return undefined;
     }
   }
-  const cal = compileCalendars([DEFAULT_CALENDAR], anchorDay - span, anchorDay + span).get(
-    DEFAULT_CALENDAR.id,
-  );
-  return cal ? (d: number) => cal.isWorking(d) : undefined;
+  /**
+   * ⚠⚠ The PROJECT calendar — `DEFAULT_CALENDAR` until 0.6.5, so on a four-day week a working-day
+   * date series landed on Fridays and straight through a shutdown the schedule itself steps over.
+   * ⚠ The project's, not a row's: one series runs down rows that may name different calendars, and
+   * a step has to mean the same thing all the way down it.
+   */
+  let cal: WorkingCalendar;
+  try {
+    cal = projectWorkingCalendar(sheet, anchorDay - span, anchorDay + span);
+  } catch {
+    return undefined;
+  }
+  return (d: number) => cal.isWorking(d);
+}
+
+const reuseSingle = reusingScheduler(4);
+
+export function holdRecomputed(sheet: Sheet | null): void {
+  reuseSingle.hold(sheet);
 }
 
 export function recompute(sheet: Sheet, sheets?: readonly Sheet[]): ScheduleResult | null {
-  return sheets && sheets.length > 1 ? scheduleProject(sheets, sheet.id) : scheduleSheet(sheet);
+  return sheets && sheets.length > 1 ? scheduleProject(sheets, sheet.id) : reuseSingle(sheet);
 }
 
 /**
@@ -324,25 +341,177 @@ export function unlockedOnly<T extends string>(sheet: Sheet, rowIds: readonly T[
   return { allowed, skipped };
 }
 
+/** The LIVE schedule, whichever version is on screen — see `ScenarioEdit`. */
+export function liveSheet(s: { sheet: Sheet; scenarioEdit: ScenarioEdit | null }): Sheet {
+  return liveSheetOf(s.sheet, s.scenarioEdit?.live);
+}
+
+const withSharedCache = new WeakMap<Sheet, { shared: readonly RoomScenario[]; out: Sheet }>();
+export function scenariosSheet(s: {
+  sheet: Sheet;
+  scenarioEdit: ScenarioEdit | null;
+  sharedScenarios: readonly RoomScenario[];
+}): Sheet {
+  const live = liveSheet(s);
+  if (s.sharedScenarios.length === 0) return live;
+  const hit = withSharedCache.get(live);
+  if (hit && hit.shared === s.sharedScenarios) return hit.out;
+  const seen = new Set(live.scenarios.map((x) => x.id));
+  const extra: Scenario[] = [];
+  for (const r of s.sharedScenarios) {
+    if (seen.has(r.scenario.id)) continue;
+    seen.add(r.scenario.id);
+    extra.push(r.scenario);
+  }
+  const out: Sheet = extra.length === 0 ? live : { ...live, scenarios: [...live.scenarios, ...extra] };
+  withSharedCache.set(live, { shared: s.sharedScenarios, out });
+  return out;
+}
+
+const sharedListCache = new WeakMap<readonly RoomScenario[], Scenario[]>();
+export function sharedScenarioList(s: { sharedScenarios: readonly RoomScenario[] }): Scenario[] {
+  const hit = sharedListCache.get(s.sharedScenarios);
+  if (hit) return hit;
+  const out = s.sharedScenarios.map((r) => r.scenario);
+  sharedListCache.set(s.sharedScenarios, out);
+  return out;
+}
+
+export function roomScenarioOf(
+  s: { sheet: Sheet; scenarioEdit: ScenarioEdit | null; sharedScenarios: readonly RoomScenario[] },
+  scenarioId: string,
+): RoomScenario | null {
+  const r = s.sharedScenarios.find((x) => x.scenario.id === scenarioId);
+  if (!r) return null;
+  if (r.mine && liveSheet(s).scenarios.some((x) => x.id === scenarioId)) return null;
+  return r;
+}
+
+export function sharedScenarioOnScreen(s: {
+  sheet: Sheet;
+  scenarioEdit: ScenarioEdit | null;
+  sharedScenarios: readonly RoomScenario[];
+  scenarioShares: Readonly<Record<string, number>>;
+}): string | null {
+  const id = s.scenarioEdit?.scenarioId;
+  if (!id) return null;
+  return id in s.scenarioShares || roomScenarioOf(s, id) !== null ? id : null;
+}
+
+export function sameIdSharedByColleague(
+  s: { sheet: Sheet; scenarioEdit: ScenarioEdit | null; sharedScenarios: readonly RoomScenario[] },
+  scenarioId: string,
+): RoomScenario | null {
+  if (!liveSheet(s).scenarios.some((x) => x.id === scenarioId)) return null;
+  return s.sharedScenarios.find((r) => r.scenario.id === scenarioId && !r.mine) ?? null;
+}
+
+export function sameIdWords(own: string, room: RoomScenario): string {
+  const theirs = room.scenario.name === own ? "" : ` (theirs is called “${room.scenario.name}”)`;
+  return `${room.sharedByName || room.sharedBy} already shares a scenario with the same id as “${own}”${theirs} — two copies of one schedule carry the same scenario ids, and the room keeps the first one shared. Share as a copy to share yours under a new id.`;
+}
+
+/** Remote cell writes, indexed once when there is a run of writes. */
+export function remoteCells(
+  writes: readonly { rowId: RowId; columnId: ColumnId; value: CellValue }[],
+): (sheet: Sheet) => Sheet {
+  return (sheet) => {
+    const rows = [...sheet.rows];
+    let changed = false;
+    let index: Map<string, number> | null = null;
+    const indexOf = (rowId: RowId): number => {
+      if (!index) {
+        index = new Map();
+        rows.forEach((r, i) => {
+          if (!index!.has(r.id)) index!.set(r.id, i);
+        });
+      }
+      return index.get(rowId) ?? -1;
+    };
+    for (const w of writes) {
+      const i = indexOf(w.rowId);
+      if (i < 0) continue;
+      if (rows[i]!.cells[w.columnId] === w.value) continue;
+      rows[i] = { ...rows[i]!, cells: { ...rows[i]!.cells, [w.columnId]: w.value } };
+      changed = true;
+    }
+    return changed ? { ...sheet, rows } : sheet;
+  };
+}
+
+/** A recurring task arriving as a copy is folded shut like a newly created one. */
+export function foldNewRecurring(view: ViewState, recurrences: Readonly<Record<string, unknown>>): ViewState {
+  const ids = Object.keys(recurrences);
+  if (ids.length === 0) return view;
+  const collapsed = new Set(view.collapsed);
+  for (const id of ids) collapsed.add(id as RowId);
+  return { ...view, collapsed };
+}
+
+const LIST_IDS = new WeakMap<readonly { id: string }[], ReadonlySet<string>>();
+function idsOf(list: readonly { id: string }[]): ReadonlySet<string> {
+  let ids = LIST_IDS.get(list);
+  if (!ids) {
+    ids = new Set(list.map((x) => x.id as string));
+    LIST_IDS.set(list, ids);
+  }
+  return ids;
+}
+
 /**
- * A store write whose ROWS changed, with the selection moved off any row it named that is gone —
- * `survivingSelection`'s rule (fixed 2026-10-07: after Undo of an inserted row the detail pane went
- * on describing the deleted row). Applied in `set` below, so undo, redo, delete, a collaborator's
- * delete and any write still to come all reach it without remembering to.
- *
- * ⚠ The order the view SHOWED before the change (`displayOrder`, read before React re-renders), so
- * "the row above" is the one the person was looking at, sorted or filtered.
+ * A store write with the selection moved off any row or column it named that is gone.
  */
 export function keepSelectionOnRows(before: SheetState, patch: Partial<SheetState>): Partial<SheetState> {
-  const rows = patch.sheet?.rows;
-  if (!rows || rows === before.sheet.rows) return patch;
+  if (!patch.sheet && !patch.selection) return patch;
+  const sheet = patch.sheet ?? before.sheet;
   const sel = patch.selection ?? before.selection;
-  const named = [sel.rowId, sel.anchorRowId, ...(sel.rows ?? [])].filter((id): id is RowId => !!id);
-  if (named.length === 0) return patch;
-  const alive = new Set<string>(rows.map((r) => r.id as string));
-  if (named.every((id) => alive.has(id as string))) return patch;
-  const fixed = survivingSelection(sel, alive, displayOrder(before.sheet), before.sheet.rows.map((r) => r.id as string));
+  let fixed = sel;
+  const rows = sheet.rows;
+  if (rows && (sel.rowId || sel.anchorRowId || sel.rows?.length)) {
+    const alive = idsOf(rows);
+    const gone = (id: string | null | undefined) => !!id && !alive.has(id);
+    if (gone(sel.rowId) || gone(sel.anchorRowId) || (sel.rows ?? []).some(gone)) {
+      fixed = survivingSelection(sel, alive, displayOrder(before.sheet), before.sheet.rows.map((r) => r.id as string));
+    }
+  }
+  const columns = sheet.columns;
+  if (columns && (fixed.columnId || fixed.anchorColumnId)) {
+    const alive = idsOf(columns);
+    const gone = (id: string | null | undefined) => !!id && !alive.has(id);
+    if (gone(fixed.columnId) || gone(fixed.anchorColumnId)) {
+      fixed = survivingColumn(fixed, columns, before.sheet.columns.map((c) => c.id as string));
+    }
+  }
   return fixed === sel ? patch : { ...patch, selection: fixed };
+}
+
+/** Keep the open scenario's stored copy synchronized with the screen copy. */
+export function keepEditedScenario(before: Pick<SheetState, "scenarioEdit">, patch: Partial<SheetState>): Partial<SheetState> {
+  const edit = "scenarioEdit" in patch ? patch.scenarioEdit : before.scenarioEdit;
+  if (!edit || !patch.sheet) return patch;
+  const sheet = withScenarioContent(patch.sheet, edit.scenarioId);
+  return sheet === patch.sheet ? patch : { ...patch, sheet };
+}
+
+/** Grow frozenColumnCount when new columns land inside the frozen block (used by addColumn & Adopt). */
+export function growFreezeFor(
+  set: (partial: Partial<SheetState> | ((s: SheetState) => Partial<SheetState>)) => void,
+  get: () => SheetState,
+  before: Sheet,
+  addedIds: readonly string[],
+): void {
+  const made = get().sheet;
+  const from = get().view.frozenColumnCount;
+  const pending = new Set(addedIds);
+  let to = from;
+  for (const id of addedIds) {
+    pending.delete(id);
+    to = frozenCountAfterInsert(made.columns.filter((c) => !pending.has(c.id)), to, id);
+  }
+  if (to === from) return;
+  set((s) => ({ view: { ...s.view, frozenColumnCount: to } }));
+  frozenOnUndo.set(before, { from: to, to: from });
+  frozenOnRedo.set(made, { from, to });
 }
 
 /** Visible rows, respecting collapse. Ancestors of a match are never hidden (§3.4). */

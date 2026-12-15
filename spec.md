@@ -327,6 +327,23 @@ and a keyboard user who entered the grid could not leave it.
   opened last holds focus. The licence screen, the Help dialogs and the
   desktop's own Open/Save window, shared with the rest of the suite, follow the
   same rules and are announced by their titles.
+- A control that **takes itself away** when pressed — Return to the live
+  schedule, a ✕ that removes its line, an inline Delete or Cancel — hands focus
+  to the nearest thing still there (the button the inline question came from,
+  the next line), else the grid; never to nothing. A confirmation that opens in
+  place takes focus when it appears. ⚠ Ruled by the 0.6.5 accessibility re-walk.
+  A control that **disables itself** when pressed (Accept all once every move is
+  ticked, Post once the box is empty) has taken itself away too — the 0.6.6 walk.
+- A message that appears in place (a dialog's reason OK will not work, a note
+  after an export or an adoption, a report opening under the schedule) is a live
+  region present before it speaks, so a screen reader hears it; and the
+  timeline's sentence describes what the canvas draws — a recurring task's
+  pattern, and the scenario a slip is measured against while one is shown.
+  Each event is **said once**: where a visible notice already speaks, no second
+  region repeats it (0.6.6).
+- A control's **accessible name begins with the words shown on it** (WCAG
+  2.5.3), so a person driving by voice can say what they see; extra words —
+  which scenario, whose comment — follow them (0.6.6).
 - A **toolbar** or the **panel rail** is one `Tab` stop, moved along with the
   arrows (`Home` / `End` to its ends); `Tab` from a rail icon goes into the panel
   it opened.
@@ -432,7 +449,9 @@ suite-consistent bindings and the deliberate divergences from Redline and Draft.
   baselines, comments, attachments and Build quantity links stay with the
   originals; a locked row's copy is unlocked. One undo step, and one notice that
   counts what was copied and what was left off. The keymap's chord for it is not
-  bound yet.
+  bound yet. A recurring task copied with all of its occurrences repeats as the
+  original does and arrives folded; occurrences copied without their task are
+  ordinary tasks (§4.12).
 - **Row expand/collapse**, plus expand-all/collapse-all and collapse-to-level-N.
 
 ## 3.4 Filter, sort, group
@@ -604,7 +623,29 @@ date, and the same settings produce the same dates every time.
   workspace level so they are reusable, overridable per project.
 - Assignment precedence: **row calendar → resource calendar → project calendar.**
   The row wins because in construction the activity's working pattern is the
-  fact, and the crew is substitutable.
+  fact, and the crew is substitutable. ⚠ **Decided 2026-10-18 (0.6.5).** A
+  person's calendar is a base calendar (the project's or another of the
+  programme's) with their own weekdays, hours and dated leave/extra days laid
+  over it, and it is stored **on the programme**, keyed by resource, because it
+  moves dates and the file must schedule the same everywhere. The resource term
+  is decided by the **driving** assignments only (§7.3): one driving person →
+  their calendar; several → the days they **all** work (a driving person with no
+  calendar of their own counts as working the project calendar); none with a
+  calendar → the project calendar. Established schedulers lay each person's share
+  on that person's calendar and finish when the last share does; Sequence keeps
+  one calendar per task, so it uses the shared time — the same answer for one
+  person, the later finish where they differ. People with no weekday in common
+  leave the task on the project calendar, and the schedule says so. Off when
+  resourcing is off (§7.2). For load and levelling (§7.5, §7.6) a day off by a
+  person's own calendar has **no capacity**: work booked on it (a row whose own
+  calendar overrides theirs) is over-allocation, levelling moves it, and the load
+  chart hatches the days they are off.
+  - Stored as `Sheet.resourceCalendars` (`model/resourceCalendar.ts`; file
+    schema 9, which a build reading 8 reports as written by a newer version). In
+    a shared room each person's calendar is one `resourceCalendar` op, written
+    whole and resolved last-writer-wins (wire 1.1.0, `model/wire.ts`), so a week,
+    hours and leave set by different people at different moments cannot combine
+    into a calendar nobody wrote.
 - Calendars carry **exception dates** in both directions — a non-working day
   inserted (site shutdown), or a working day inserted into a weekend (a
   Saturday pour).
@@ -881,7 +922,106 @@ that reschedules independently and does not notify anyone.
 - A scenario may be **merged** back whole or row by row, or discarded.
 - A scenario may be kept indefinitely and re-diffed as the live sheet moves —
   which is what a recovery programme actually is.
-- Scenarios can be shared and commented on without any risk to the live schedule.
+- **Compare scenarios** (0.6.5) puts two to four versions side by side — the
+  live sheet usually among them, the first column being what the others are
+  measured against: finish, least total float on the critical path, critical
+  task count and tasks joining or leaving the path, cost total and by cost code,
+  and a per-task list (start/finish/duration/float changes, rows added and
+  removed, links changed), filterable to the changed rows and exportable as
+  XLSX or CSV. One scenario at a time can be drawn on the Gantt as ghost bars in
+  the baseline bars' place — view state like the choice of comparison baseline,
+  never stored as a baseline and never an edit; a discarded scenario's ghost
+  falls back to the baseline bars. **Adopt** is the merge taken whole — every
+  scenario row plus every live row it dropped: changed tasks take the scenario's
+  values, tasks it added are added, tasks it does not have are deleted. So it is
+  one undo step, brings the schedule settings (data date included) and the
+  scenario's recurring-task patterns across, and keeps the scenario. It also
+  **adds the columns the scenario has and the live sheet does not** (matched by
+  column id; a fork keeps ids), with the scenario rows' values for them — so a
+  column made while editing a scenario is not lost. Each goes after the column
+  that precedes it in the scenario, else at the end, by the same placement and
+  frozen-block rule as a column added by hand, in the same undo step; a system
+  column the live sheet already holds is not added twice. The live columns are
+  left exactly as they are — never renamed, retyped, moved or removed, even
+  where the scenario changed or deleted one. Adopt is a live edit, so the new
+  columns' values reach the collaboration room as cell edits, as any added
+  column's do. It is confirmed first, against what would change — tasks
+  changed, added and removed, the finish and cost movement, and the columns it
+  adds (`Adds 1 column: "Pour crew".`, said only when there are some) — and is
+  refused for a scenario with no tasks or one that does not schedule: nothing is
+  adopted that could not be compared.
+  A merge of some rows — or of every row through Merge — keeps the live columns
+  unchanged and adds none: only Adopt brings columns across. It changes only the
+  patterns of the recurring tasks whose summary rows it accepts.
+- **Editing inside a scenario** (0.6.5). A scenario can be opened for editing:
+  its tasks take the grid and the Gantt, and every edit — durations, dates,
+  constraints, links, added and deleted tasks, recurring tasks — goes to the
+  scenario until **Return to the live schedule**. A banner and the status bar say
+  so for as long as it is true. A scenario owns its rows, columns, schedule
+  settings and recurring-task patterns (`SCENARIO_CONTENT_KEYS`,
+  `model/scenario.ts`); views, rules, baselines, people's calendars and the
+  scenario list stay the programme's, shared by both. Meanwhile:
+  - **The live schedule is untouched.** Save writes the live schedule, with the
+    scenario's edits kept in its list. Compare, the ghost bars and Adopt see each
+    edit as it is made. Merge, Adopt, discarding the open scenario, and opening or
+    replacing the document all return to the live schedule first.
+  - **Scenario edits are local** — unless the scenario is shared (below). A
+    private scenario travels in the file and is never sent to the collaboration
+    room; nobody else sees an edit made in one until it is merged or adopted into
+    the live schedule. A colleague's edit arriving meanwhile lands on the live
+    schedule, not on the scenario on screen.
+  - **Undo.** Inside the scenario, Undo and Redo work on the scenario's own
+    history, starting empty. On return, a visit that changed anything becomes
+    **one step** in the live schedule's history — Undo there takes the scenario's
+    edits back, Redo restores them — and a visit that changed nothing leaves that
+    history exactly as it was. Moving from one scenario to another goes through
+    the live schedule, so each visit is its own step.
+  - **Nothing notifies or fires.** History (§13.4) records live changes only;
+    alerts (§5.3) are not raised on a what-if's dates; automation rules (§11) do
+    not run on scenario edits, and a timed rule that comes due waits, unmarked,
+    and runs on the live schedule after return.
+  - **No baselines.** Taking a baseline is refused while a scenario is open: a
+    baseline records the live schedule's dates (§5.1).
+  - A scenario keeps its recurring tasks' patterns (file schema 9), so a series
+    can be changed inside it and comes back with it on Adopt.
+- **Sharing and discussing a scenario** (0.6.6). In a shared schedule (§13.3),
+  the person who made a scenario can **Share** it with the room (the Scenarios
+  panel; `schedule.scenario.share`). It then appears in the Scenarios panel of
+  everyone in the room who sees the whole schedule, marked with who shared it:
+  they can compare it (Compare scenarios), draw it as ghost bars, open it **to
+  look at** — on the grid and the Gantt, every edit refused and said, until
+  Return to the live schedule — and discuss it. **Unshare** takes it out of every
+  colleague's panel (and closes it for anyone looking at it); the sharer's own
+  copy is untouched. Discarding a shared scenario unshares it.
+  - **Who edits it: the person who shared it, and nobody else.** Every edit they
+    make to it — inside it, as above — reaches their colleagues' copies. Everyone
+    else's copy is read-only; their way to change it is a fork of their own, or a
+    comment. The room enforces it: a change to a shared scenario from anyone
+    but its sharer is refused. A shared scenario is never written into a
+    colleague's file — it is the room's, held for the session.
+  - **Discussing it** is §13.1's comments, not a second system: the scenario has
+    a conversation of its own in the Scenarios panel, and while a shared scenario
+    is open each of its tasks has its own thread in the Detail panel, apart from
+    the live task's. @mentions there notify (§13.5) and grant nothing — the
+    thread is not a row.
+  - **Adopting it together.** Adopting (or merging) a shared scenario is an
+    ordinary live edit by whoever does it, with Adopt's usual confirmation, and
+    needs the rights any live edit needs — the room refuses it from a reader who
+    may not change the schedule. The scenario's conversation records it: a
+    comment from the person who adopted it, at the time they did.
+  - **Who is sent one.** A scenario is a copy of every row and column, so it — and
+    its conversation — goes only to people who see the whole schedule. A reader
+    whose access is narrowed to some rows or columns (§14.2) is never sent one
+    and is not told one exists, in the same way as people's calendars and
+    recurring-task patterns.
+  - **Offline**, sharing, unsharing, edits to a shared scenario and comments on
+    it wait in the outbox (§15.4) like any other change, and go when the
+    connection is back; a scenario edited many times while away waits as its
+    latest version, not as every version.
+  - **Size.** A shared scenario travels in parts, each well under what the room
+    accepts in one message, so a large programme's scenario can be shared and
+    an edit re-sends only the part it touched. Refused, with the task named, only
+    when a single task is too large on its own to send.
 
 ## 4.11 Hammock and level-of-effort rows
 
@@ -911,6 +1051,87 @@ themselves when it slips.
 - If an endpoint row is deleted, the hammock reports itself as **broken** and
   keeps its last span, rather than collapsing to zero and quietly removing a
   cost from the programme.
+
+## 4.12 Recurring tasks
+
+A **recurring task** is one row that repeats — a weekly site meeting, a monthly
+inspection — expanded into **occurrences that are each a real row**: linkable,
+progressable, commentable, each with its own notes.
+
+- **Shape: a summary whose children are its occurrences** (§1.3, §4.8). Each
+  occurrence is held on its date by a Start No Earlier Than constraint (§4.5), so a
+  predecessor can still push one occurrence later without moving the series. The
+  engine knows nothing of the pattern; the pattern is stored on the sheet against
+  the summary's row id, with the list of rows it generated.
+- **Patterns:** daily (every Nth day); weekly on chosen weekdays, every N weeks;
+  monthly on a day of the month (a shorter month uses its last day) or on the
+  first–fourth or last given weekday, every N months. Ends after a count (in all,
+  started occurrences included) or by a date. Each occurrence has one duration
+  (`0d` makes each a milestone). At most 500 occurrences; a pattern that would
+  make more, falls on no working day before it ends, or ends before it starts is
+  refused with a sentence saying which, before anything is inserted.
+- **Created as one block, folded.** The summary and every occurrence arrive in one
+  undo step, inserted folded so the programme shows one line for the series. A
+  recurring task that arrives as a copy (below) is folded the same way; no other
+  row's fold changes.
+- **Drawn as a rhythm, not a span.** On the Gantt — screen and printed page alike
+  — the summary's line is a hairline across the series with a mark on each
+  occurrence (a diamond for a milestone occurrence), so a weekly meeting does not
+  read as a six-month activity. The grid marks the row as repeating, with the
+  pattern in words on hover.
+- **Non-working days — the rule recurring automations already use (§11.2):** a
+  daily pattern SKIPS a non-working day; a weekly or monthly one MOVES to the next
+  working day. A moved occurrence that would land on or before the previous one is
+  dropped, so a series never has two on a day. The summary's own calendar if it
+  names one, else the project calendar.
+- **Editing the pattern** keeps every occurrence that has started or finished
+  (an actual date or any % complete) exactly as it is. The not-started ones are
+  re-dated, in order, to the new pattern's dates after the last started one —
+  keeping their rows (and row ids), links, comments and notes; leftovers are
+  removed and extra dates get new rows. An occurrence that has rows indented
+  under it is kept as a started one is. A row someone indents under the summary
+  is a child, not an occurrence, and an edit leaves it alone. A generated name
+  ("Site meeting 3") is renumbered to its new place in the series; one a person
+  changed is kept. Create and edit are each one undo step.
+- **Stop repeating** forgets the pattern and keeps every occurrence as an ordinary
+  task on its date, under the summary. Deleting the summary deletes the series
+  and its pattern; deleting one occurrence removes only that row.
+- **Copies keep the pattern** (§3.3, §18.4). Duplicating a recurring task with all
+  of its occurrences gives a recurring task: new rows, the same pattern, the copies
+  as its occurrences. Occurrences copied without their task become ordinary tasks,
+  and the notice says so. A task template saved from the whole series keeps the
+  pattern; on insert the pattern moves with the block — its start from the first
+  occurrence's moved date, an end date by the same days — and the occurrences are
+  re-dated from the pattern on the receiving schedule's working days, so a Tuesday
+  meeting still lands on Tuesdays. A pattern that cannot repeat from its new start
+  leaves its occurrences as ordinary tasks, and the notice says why.
+- **Quality check** (§5.4): occurrences have no logic by design, so check 1
+  (open ends) leaves them out of both the count and the total, and check 6 (high
+  float) leaves out an occurrence with nothing after it — its float only measures
+  the distance to the project finish. An occurrence something follows is graded
+  like any task, and every other check counts occurrences as the real tasks they
+  are. Each check that left rows out says how many.
+- **Interchange:** Schedule XML carries the format's recurring flag on the summary
+  and the occurrences as ordinary tasks with their Start No Earlier Than dates; on
+  import the pattern is worked out again from the occurrences' dates (each one's
+  Start No Earlier Than date, else its scheduled start), and a series that fits
+  none stays an ordinary summary. XER has no recurring activity, so the series is
+  flattened to a WBS node with each occurrence an activity, without the
+  constraint holding it. XLSX and CSV write the summary and its occurrences as
+  rows; ICS writes each occurrence as its own event, not one repeating event. In
+  every case the pattern itself is not carried and the fidelity report (§17.3)
+  says so.
+- **Stored and synced.** The pattern lives on the sheet against the summary's row
+  id (`Sheet.recurrences`, `model/recurrence.ts`; file schema 9, `io/amsq.ts`).
+  In a shared room it travels as one `recurrence` op per summary (wire 1.2.0,
+  `model/wire.ts`): the pattern and its occurrence list are one value, written
+  whole and resolved last-writer-wins, so two people editing it at once cannot
+  combine into a rhythm neither chose. The occurrences are ordinary rows and cells
+  sent before it, so a peer that cannot read the op still gets every occurrence on
+  its date. The collaboration server sends and accepts patterns for full-sheet
+  members only: a reader narrowed to some rows gets the occurrences they may see
+  without the repeat mark, since an occurrence list would name rows hidden from
+  them.
 
 ---
 
@@ -989,6 +1210,10 @@ Each rule reports pass/fail, the threshold, the count, and a clickable row list.
 
 Plus Sequence's own additions: manual-scheduled row count, rows with no owner,
 rows with no calendar assigned deliberately, and rows whose logic crosses sheets.
+
+Occurrences of a recurring task (§4.12) are held by their pattern, not by logic:
+check 1 leaves them out entirely, and check 6 leaves out the ones nothing
+follows. Each check that leaves rows out says how many.
 
 Thresholds are per project. The check is runnable on demand, on a schedule, and
 as an automation trigger, and its result is a dashboard widget (§12.2).
@@ -1203,7 +1428,26 @@ that column's values plus an "uncategorized" lane.
   is a plausible-sounding feature that would let anyone move a critical path
   from a phone.
 - Swimlanes: a second grouping axis, giving a grid of lanes (e.g. status ×
-  contractor).
+  contractor). **The second axis may be the PEOPLE on each task** (§7.3's
+  assignments, 0.6.6): one swimlane per person, ordered by name, plus *Nobody
+  assigned* when anything is; a task with several people is in each of their
+  swimlanes and its card names the others. ⚠ That axis is for reading — moving a
+  card into another person's swimlane does **not** reassign it, because
+  reassigning can move dates (§4.1's resource calendars, §7.4's driving units)
+  and a board drag never does.
+- **By keyboard** (invariant 9): with a card focused, `Alt`+`Shift`+`←`/`→` moves
+  it one lane — the same single write a drop makes. The lanes and swimlanes are
+  also actions (`board.setLanes`, `board.setSwimlanes`, `board.moveCard`) and
+  View-menu items.
+- **A saved view remembers the board's axes** (§6.8, 0.6.6): the lane column and
+  the swimlanes — none, a column, or people. Applying the view restores them;
+  where the sheet has moved since, each falls back on its own to what the board
+  would show anyway — a deleted lane column to the first column that can be
+  lanes, a swimlane column that is gone or is now the lanes to none. A view saved
+  before 0.6.6 leaves the board as it is. ⚠ In the file this is the view's
+  optional `board` key, under schema 9 with no number of its own: 0.6.5 was
+  taught to read and keep it before it shipped (decided 2026-10-21), so a 0.6.6
+  file opens in 0.6.5 and saves back with its views whole.
 - Per-lane WIP limits with a soft warning **[OPEN]** — useful for design and
   submittal workflows, meaningless for site work.
 
@@ -1213,6 +1457,46 @@ Month, week and agenda. Tasks render as spans, milestones as points. Drag to
 reschedule with the same auto/manual flow as §6.2. Overlays: holidays from the
 project calendar, and any date column selectable as an additional layer
 (deliveries, inspections).
+
+- **A move is §6.2's move, day for day** (0.6.6): the same constraint (Start No
+  Earlier Than, or the drag constraint Settings choose), the same stop at the
+  earliest date logic allows with what it waits on named, a started or finished
+  task moving its actual dates and stopping at the data date, a summary or a
+  locked row refused in the same words, one undo step and a notice with Undo.
+  While a drag is held every task whose dates would change is drawn as an
+  outline at its new place and the header says what release will write; `Esc`
+  cancels with nothing written.
+- **The finish edge** of a span changes its length. ⚠ It lands **on the day it is
+  dropped on**: the working days between the old finish and that day, on the
+  task's own calendar, are added or taken away. (On the Gantt a day column is a
+  unit of length; on a calendar a cell is a date, so Friday → Monday is one
+  working day, not three.) An elapsed duration counts calendar days; a finished
+  task's finish edge moves its actual finish; a milestone has no finish edge.
+- **A drop on a day off snaps the way the engine does and says so**: a start on
+  a day the task does not work begins on the next day it does, a finish on the
+  last day before, and the notice names the calendar — "Saturday 7 March is not
+  a working day on the project calendar", "… on A. Mason's own calendar". The
+  Gantt's drag and its `Alt`+`Shift`+arrow say the same sentence.
+- **Each task's own days off** — a person's leave, a crew's shorter week (§4.1's
+  row → resource → project) — are hatched on its span, distinct from the
+  project's days off, which are washed across the whole day. Named in the span's
+  tooltip and accessible name; information never by colour alone.
+- **By keyboard** (invariant 9): with a task focused, `Alt`+`Shift`+`←`/`→` moves
+  it a day, `Alt`+`Shift`+`↑`/`↓` a week, `Alt`+`Shift`+`=`/`-` makes it a working
+  day longer or shorter (`row.nudge`, `row.resize`; the Schedule menu too). Focus
+  follows the task to its new place, the page turns when it leaves the one
+  showing, and the notice is announced.
+- **Recurring tasks** (§4.2): the recurring task's own row is not drawn — on a
+  calendar each occurrence already sits on its day, so the series' span would
+  only add a misleading bar from the first to the last (the reason the Gantt
+  draws a hairline and marks). Occurrences show ↻ and drag one at a time.
+- **A person filter** shows one person's tasks, or the tasks nobody is on
+  (`calendar.showPerson`); the header says whose tasks are showing, in words.
+  A saved view remembers it (§6.8, 0.6.6, the view's `calendar` key — §6.3 says
+  how 0.6.5 keeps it). A person the sheet no longer names — not in the resource
+  pool and on no task — falls back to everyone when the view is applied; a view
+  saved before 0.6.6 leaves the filter as it is.
+- While a scenario is open (§4.10) every edit here goes to the scenario.
 
 ## 6.5 Timeline / Milestone Map
 
@@ -1281,6 +1565,8 @@ attribute.
   right — sharing a view does not share the sheet behind it beyond the columns
   and rows the view exposes (§14.4).
 - Duplicable, and settable as a sheet's default for everyone or for a role.
+- A view carries its type-specific settings: the Gantt's (§6.2), and since 0.6.6
+  the Board's lanes and swimlanes (§6.3) and the Calendar's person filter (§6.4).
 - Views appear in search, in dashboards, and as automation targets.
 
 ---
@@ -1375,6 +1661,50 @@ Levelling never rewrites the schedule. It **produces a proposal**:
 - Options: level within float only (default), allow the finish to move, priority
   column to respect, resources to consider, date window to level.
 - The whole accepted set is a **single undo step**.
+
+**The review** (0.6.6, *Levelling you approve*). Schedule ▸ Level resources… opens a
+non-modal review beside the Gantt — non-modal because the proposed positions are drawn
+on the Gantt as ghost bars (the Compare scenarios drawing) and the load chart shows the
+proposed load, and a backdrop would hide what the person is deciding about.
+
+- Each move states the row, its dates now and proposed, the delay in **working days on
+  the row's own calendar**, the over-allocation it resolves (person, day, load against
+  capacity), the float it uses, and — past its float — how far it moves the project
+  finish on its own. A move past float says so in words, never by colour alone.
+- Accept all, reject all, or move by move; the project finish and the over-allocated
+  days left are recomputed on every tick (one schedule run) and spoken by a polite live
+  region. Moves keep the dates the whole proposal gave them; leaving one out can leave a
+  later one further out than it now needs, which levelling again after applying finds.
+- What could not be resolved is listed by person and run of days, each with its
+  reason: one task needing more than the person has on its own; every task on the day
+  started, an occurrence, constrained, or outside the tasks chosen; or a move that
+  would cost the finish while it is being kept. A day nothing can fix is set aside
+  with its reason and levelling carries on to the next.
+- Options in plain words: keep the finish date or let it move; who moves first (most
+  float, or a number column — lowest stays put, blank moves first); whose bookings to
+  fix; an optional date window. **Level selected tasks** lets only the selected rows
+  move (other rows on the day still count as load); **Level this person** levels one
+  resource. Both are on the load chart under the Gantt and in the Schedule menu.
+- **Never moved:** a started row; an **occurrence of a recurring task** (§4.12's
+  recurrences are held on their pattern's date by start-no-earlier-than, and levelling
+  writes its delay into that same constraint — moving one would re-date it off its
+  pattern, and the next pattern edit would silently undo the levelling — so an
+  occurrence keeps its date, still counts as load, and the other tasks move round it);
+  and a row with any constraint other than start-no-earlier-than, which levelling
+  would otherwise overwrite.
+- Each person's own calendar and leave (§7.1) are their capacity: a day off has none,
+  and a move never lands a booking on it.
+- Inside a scenario edit (§4.10) the proposal is about the scenario and applying writes
+  into it; the live schedule and the room are untouched. On the live schedule applying
+  is an ordinary edit, shared through the same operations as any other.
+- Applying sends back the proposal's fingerprint; if the schedule changed so that a
+  fresh proposal's moves differ, nothing is applied and the person is asked to review
+  again. Conductor: `schedule.levelPropose` (read; previews a subset with `accept`),
+  `schedule.levelApply` (guarded), `schedule.levelReview` (opens the review);
+  `schedule.level` is kept for existing callers.
+- The resource load chart (§7.5) lists over-capacity periods in words beside the chart
+  and marks each over-capacity bar with a shape as well as colour; while a review is
+  open it shows the load with the accepted moves, the load now as a dashed outline.
 
 The same accept/reject diff model is used by scenario merge (§4.10) and by
 progress-from-actuals (§4.7). Any operation that would move many dates at once
@@ -1483,20 +1813,13 @@ EAC is a number three people will compute three ways.
 
 ## 8.8 Schedule of values and payment applications
 
-> **[NOTE — added 2026-07-28. Requirement recorded, not yet specified in full.]**
-> This section states the requirement and what has to be decided; it is
-> deliberately shorter than the sections around it, because writing the rest
-> without agreeing the questions below would be inventing the product. Nothing
-> here is built.
->
-> **[SCOPE SETTLED — 2026-07-29.]** The last of the questions below, which came
-> first, is answered: **this is Sequence's scope, and it ends at a certified
-> claim.** Sequence owns the schedule of values, the periodic application, its
-> certification and its retention, in both directions. It does not own the
-> ledger, the invoice, the tax treatment or the payment run, and it never becomes
-> the system of record for money that has moved. The six remaining questions are
-> now answerable rather than blocked; they are still open, and each is still
-> marked as such.
+> **[SPECIFICATION SETTLED — 2026-12-15.]** All six open design questions
+> below were answered and implemented alongside the scope boundary settled on
+> 2026-07-29: **Sequence owns the schedule of values, periodic payment
+> applications, certification/notice tracking, and retention held/released in
+> both directions (`outgoing` Owner Claim Out and `incoming` Subcontract Claim
+> In), and stops at a certified claim.** Sequence never owns the chart of
+> accounts, invoice numbers, tax treatment, payment runs, or ledgers.
 
 A **schedule of values** breaks the contract sum into billable line items, and a
 **payment application** claims a percentage of each of them for a period. It is
@@ -1536,17 +1859,17 @@ errors live.
   the worst disclosure this product could make. Dynamic views (§14.2) are the
   mechanism; whether a subcontractor gets a seat at all is §16.4.
 
-**Open, and blocking a full specification:**
+**Settled design decisions (2026-12-15):**
 
-| Question |
-|---|
-| Which standard forms are targets — AIA G702/G703, a UK interim valuation and payment/pay-less notice cycle, or a neutral model that exports to both? The retention, certification and notice rules differ by jurisdiction, not just the paper |
-| Whether an SOV line maps to schedule rows, and if so whether a claim can be *derived* from progress rather than typed |
-| Retention: single rate, per-line rates, stepped release at practical completion, and whether the product tracks the release itself |
-| Whether materials on site / stored materials are claimable lines, since they carry no progress |
-| Whether a subcontract SOV is the same object as the contractor's with a different counterparty, or a distinct record type |
-| Whether certification and the notice cycle live here or in §10's records and approvals |
-| ~~Whether this is Sequence's scope at all, or the point where a finance system owns it~~ — **answered 2026-07-29, see below** |
+| Question | Decision |
+|---|---|
+| Standard forms & exports | **Neutral internal model exporting both US continuation-sheet (G702/G703-style) and UK interim valuation & payment / pay-less notice layouts** (CSV, XLSX, JSON). |
+| Progress derivation | **Cost code + optional schedule row links**, proposing claimed `This period` values from `% Complete (Physical)` through invariant 4's accept/reject diff (never overwriting silently) and reporting claimed-vs-physical variance. |
+| Retention | **Contract default rate + optional per-line override**, with tracked held-vs-released retention and **stepped release milestones** (default 50% at Practical Completion, 100% at Final Completion). |
+| Stored materials / materials on site | **Dedicated `Materials stored` column** on each SOV line — counted in total completed & stored and retention, excluded from physical % variance. |
+| Contractor vs subcontract SOV structure | **Same unscheduled SOV sheet type** carrying `direction` (`outgoing` vs `incoming`), counterparty, and contract metadata; certified claims-in roll up into Actuals and beside the contractor's Claim Out. |
+| Certification & notice cycle | **Built directly into §8.8** as periodic application snapshots (`draft` → `submitted` → `certified` / `disputed`) with certified amounts, disallowance reasons, and payment / pay-less notice dates, so §10 approvals can wrap it later. |
+| Scope boundary | **Answered 2026-07-29:** ends at a certified claim; hands invoices, tax, payment runs, and ledgers to the finance system. |
 
 ⚠ **The last question came first, and is now answered.** `plan.md`'s risk
 register names "document control drifts into building a DMS" as the thing to say
@@ -2044,7 +2367,9 @@ directions and most users will only ever adjust a shipped one.
 
 ## 13.1 Comments
 
-- Threaded, per row, and a sheet-level conversation.
+- Threaded, per row, and a sheet-level conversation — and, since 0.6.6, a
+  conversation per shared scenario and per task inside one (§4.10), on the same
+  comments: an @mention there notifies and grants nothing.
 - **@mentions** notify regardless of subscription settings and **grant the
   mentioned person visibility of that row.** *(Decided 2026-07-31 by the user.
   The `[OPEN]` above it read: "auto-granting access is convenient and is also how
@@ -2161,6 +2486,86 @@ somewhere I am not allowed to see" is the fact §14.2 is trying not to state.
   the sheet, not about a person, and is not presence** — it must arrive for
   someone who is shown no roster at all.
 - Exact conflict semantics beyond this are **[OPEN]** and belong in `plan.md`.
+
+### Columns in a shared sheet
+
+- **Stored and synced.** A column's *shared definition* — name, type, description,
+  locked, header angle and alignment (§12.7), column formula (§3.6), validation
+  (§2.2), the type's options (a dropdown's values, a currency, a symbol set) and its
+  system role — travels live as one `column` op per column (wire 1.3.0,
+  `model/wire.ts`, `model/columnSync.ts`), written whole and resolved
+  last-writer-wins, so a rename and a retype made at once by two people cannot
+  combine into a column neither described. Its place travels with it, as the column
+  before it. Adding a column (Insert ▸ Column…, or Adopt bringing a scenario's
+  columns, §4.10), retyping, a formula, rules, values and moving are all sent;
+  removing one — today only by undoing its addition — is sent as a delete.
+- **Each person's way of looking does not travel:** column **width**, **hidden**
+  and the frozen block stay with the person. A colleague's change keeps this
+  person's width and hidden for the column, and a new column arrives visible at the
+  default width.
+- **A column arrives before the values written to it**: its op goes in a frame of
+  its own ahead of the commit's rows and cells. A value that does arrive first is
+  kept and shows the moment its column lands.
+- **A delete is final against anything older.** It takes the column's values with
+  it, as a row delete takes the row's cells; the room keeps the delete as the
+  winner, so a late, older add cannot bring the column back, and a value for the
+  deleted column that arrives afterwards is dropped. A newer add does bring it back.
+- **The schedule's own columns are the engine's** (A5): the room may move or rename
+  one, never create, delete, retype or re-role one — each client mints them for
+  itself (`reconcileSystemColumns`), so a remote create would double them.
+- **Not an undo step, and never undone here.** A colleague's column is carried
+  into this person's undo and redo history, so their next Undo cannot delete it
+  (and send that delete to everyone); Undo of their own add still removes it.
+- **Scenarios stay local** (§4.10): columns added, moved or retyped while editing
+  a scenario are not sent as column ops, and a colleague's column lands on the live
+  schedule, not on the scenario on screen. (A *shared* scenario's columns travel
+  inside the scenario itself — below.)
+- **Known limit.** One column always converges; two people reordering *different*
+  columns of the same neighbourhood in the same instant can leave that
+  neighbourhood's order differing between screens until somebody next moves one.
+  Columns have no stored order key (rows do, D14), and adding one is a file-schema
+  change. A move placed beside a column another person is deleting does converge.
+- An older collaboration server, or a colleague on a version before 1.3.0, refuses
+  the column frame and nothing else: they get the values, as before, without the
+  column.
+
+### Scenarios in a shared sheet
+
+What §4.10's **Share** sends, and to whom (0.6.6, wire 1.4.0).
+
+- **A shared scenario travels as `scenario` ops** (`model/wire.ts`,
+  `model/scenarioShare.ts`): a header — name, note, columns, schedule settings,
+  recurring patterns, who shared it and when — and the tasks in parts, each part
+  its own last-writer-wins value, and every message well under what the room
+  accepts in one. A colleague's screen shows a version only once every part of it
+  has arrived, and keeps the last whole one meanwhile. An edit re-sends the part
+  it touched and the header; unsharing sends the header's removal first and then
+  clears the parts. The room keeps the removal, so an older share arriving late
+  cannot bring a scenario back.
+- **They go after everything else** in a batch, each in a message of its own, so
+  an older server or colleague that does not know the kind loses the scenario and
+  nothing else.
+- **Only to full members.** A scenario is a copy of every row and column: the room
+  sends one only to a reader who sees the whole schedule, refuses one from anyone
+  else, and refuses a change to a shared scenario from anyone but the person who
+  shared it. Its conversation is withheld from the same readers.
+- **Not the file, and not the undo history.** A colleague's shared scenario is held
+  for the session, never written into this person's file and never an undo step;
+  leaving the room takes it away.
+- **Joining.** A joiner is sent the room's shared scenarios with the rest of the
+  schedule. The room's copy of a scenario this person shared themselves marks it
+  shared again, and anything they changed in it since — even with no session open —
+  is sent.
+- **The same scenario id in two places.** Scenario ids travel in the file, so two
+  people working from copies of one schedule hold the same scenario under one id.
+  The room keeps whichever was shared first and refuses the other's share as not
+  theirs to write. The second person is told so — at Share when the colleague's is
+  already in the room, in the refused changes when the two crossed — and offered
+  **Share as a copy**: the same scenario under a new id, the original left as it is.
+- **A colleague's unshare is said.** When a scenario on this person's screen is
+  withdrawn — open to look at, or in their Scenarios panel — a screen reader hears
+  who withdrew it, and focus that was on its banner, its row or its conversation
+  moves somewhere that remains rather than being lost.
 
 ## 13.4 History and audit
 
@@ -2396,6 +2801,70 @@ never claims otherwise. Three things a user can see follow from that:
 > The mechanism behind this — what the file holds, how the queue replays, and
 > how the two copies are reconciled — is implementation and lives in `plan.md`
 > **A16**, which resolves it as a cache rather than a second authority.
+
+### Working offline in a shared schedule — what is built (0.6.6)
+
+Someone in a shared schedule whose connection drops keeps working, and nothing
+they do is lost or silently decided for them:
+
+- **Every change waits until the room confirms it.** A change is not "sent" when
+  it leaves the computer but when the room has handled it; a connection that dies
+  quietly (out of Wi-Fi range, a closed lid) puts everything unconfirmed back in
+  the queue. A sent change that goes unconfirmed for half a minute is treated as
+  a dropped connection, so "Offline" shows promptly rather than after the network
+  gives up.
+- **The queue survives a restart or a crash.** It is written to the app's own
+  storage as it changes — not into the schedule file, so it does not depend on
+  saving — one queue per person, room and schedule. The next time that person
+  connects to that room, the queue is restored *before* the room's copy arrives,
+  its changes are put back on screen (even if the schedule was never saved), and
+  they are sent with the stamps they were written with: an hour-old offline edit
+  never beats what happened while its author was away.
+- **The person always knows the state.** The status bar says *Offline — N changes
+  not yet sent*, *Sending…*, and *All changes sent*; it is not switchable, because
+  it is a warning. Its tooltip lists the waiting changes, and **Send now** retries
+  without waiting for the next backoff step. Closing the window with changes
+  waiting says how many, that they are kept, and that they will be sent next time.
+- **Reconnecting is paced.** The waiting changes go only after the room has
+  accepted the connection (a refused connection keeps them), in batches the room's
+  limits allow, a column before the values written to it and comments last. A
+  batch the server refuses whole is retried, and after three attempts reported.
+- **Others' edits made meanwhile arrive and merge** by the ordinary
+  last-writer-wins rule — through the reconnect delta, or the room's whole copy
+  for a fresh session, which is raced against the queue rather than written over
+  it.
+- **A refused change is said, and kept.** "That column was deleted by a colleague",
+  "your role on this schedule does not allow that change" and the rest, in words,
+  with the change described as it was when it was made (its row and column may no
+  longer exist) and its value in full. The list survives a restart until the person
+  clears it, and each change — or all of them — can be copied to put back wherever
+  it belongs now. Re-applying a refused change automatically would be a second
+  edit guessing what the person meant, against a room that just said no. An edit
+  made offline to a row a colleague deleted meanwhile joins the same list — the row
+  has gone from the screen with the delete, and the room would otherwise take the
+  edit without a word.
+- **A queued change that replaced a colleague's value is surfaced.** The rule
+  stays last-writer-wins. But when an offline change wins over a value somebody
+  wrote while this person was away — a value they never saw — a notice names the
+  colleague, shows both values, and offers **Keep theirs** (an ordinary new edit
+  that puts their value back) or **Keep mine**. It is decided by what the person
+  had seen when they typed, not by comparing clocks alone: the value they chose to
+  replace, or one older than it, is not news. A queued change that *loses* is
+  §13.3's conflict, with its restore.
+
+Everything here is reachable by name as well as on screen — Tools ▸ Offline
+changes: `collab.pendingChanges`, `collab.retrySend`, `collab.keepTheirs`,
+`collab.keepMine`, `collab.dismissRefused`.
+
+**Not yet built.** The cached-project model above — taking a project offline on
+purpose, a list of cached projects, a partial cache labelled as partial. A row a
+colleague deleted is learned only from the reconnect's catch-up of recent changes:
+after a restart, or an absence longer than the room keeps those, the room's whole
+copy is merged instead — a reader with limited access is sent only some rows, so a
+missing row cannot be read as a deleted one — and the row stays here, with any
+offline edit to it sent. "Replaced a colleague's value" notices are not kept
+across a restart. Edits made after *leaving* the room on purpose are not queued —
+only a dropped connection queues.
 
 ## 15.5 The agent surface
 
@@ -2687,6 +3156,10 @@ Stated up front rather than discovered:
 - Scenarios, dynamic views, automation rules, dashboards, forms and comment
   threads do not export to Schedule XML or XER at all. They are listed in the fidelity
   report so nobody assumes they did.
+- A recurring task's pattern (§4.12) exports to none of them. Its occurrences go
+  out as ordinary tasks or rows (and as separate events in ICS); Schedule XML also
+  carries the format's recurring flag, which is what lets Sequence work the
+  pattern out again on import.
 
 ---
 
@@ -2941,6 +3414,33 @@ row, and the panels named in the first row are what remains today.
   progress, the data date, baselines and snapshots, comments and history,
   scenarios, assignments, pictures and maps, and locked rows; the dialog lists
   both before saving.
+- **Task templates** (0.6.5) — a saved group of linked rows ("Pour a slab":
+  formwork → rebar → pour → cure → strip) dropped into any schedule.
+  **Insert ▸ Save as task template…** keeps the selected rows — a summary with its
+  whole subtree — by Duplicate's rules (§3.3): links among the saved rows with
+  their types and lags, values, constraints, deadlines and manual dates,
+  formatting and resources are kept; links to rows not saved, progress,
+  baselines, comments, attachments, cost-code splits, Build quantity links and
+  locks are not. The dialog lists both. Task templates are kept per user, not in
+  the schedule, so saving one is not an edit; a name already taken is refused
+  unless replacing is asked for. They can be renamed, deleted, and exported and
+  imported as a file.
+  - **Insert ▸ From task template…** places the block below the selected row's
+    subtree at its level, or at the end of the schedule, as one undo step, and
+    selects the new rows. Rows are new every time, so the same template inserted
+    twice is two independent blocks.
+  - Values are matched to the receiving schedule's columns by description — the
+    name column, a system column by its role, any other column by name and type —
+    never by id. A value with no matching column is left out and named.
+    Resources are found again by name in this workspace's pool; one the pool does
+    not have is not assigned, and is named.
+  - **Dates move with the block**: every dated value shifts by the days between
+    the template's earliest start and the chosen start (or, with none chosen, the
+    data date, else the project start). An optional "start no earlier than" date
+    pins each first task — one with no link into it from inside the template —
+    unless the template gave it a constraint of its own.
+  - A recurring task saved with all of its occurrences keeps its pattern, and is
+    re-dated on insert as §4.12 describes.
 - Shipped library: Design & Procurement Programme, Site Works Programme, Fitout
   Programme, 3-Week Look-Ahead, Punch List, RFI Log, Submittal Register, Daily
   Report, Risk Register, Change Register, Resource Capacity.

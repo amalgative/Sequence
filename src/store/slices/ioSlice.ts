@@ -8,7 +8,7 @@ import { useNotificationsStore } from "../../state/notificationsStore";
 import { useRecentFilesStore } from "../../state/recentFilesStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { backupAfterSave } from "../backups";
-import { gated, recomputeFormulas, rememberFile } from "../sheetHelpers";
+import { gated, liveSheet, recomputeFormulas, rememberFile, syncProjectSheets } from "../sheetHelpers";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet, type SheetSet } from "./artifactsSlice";
 
@@ -99,7 +99,9 @@ export function createIoSlice(
     newFromTemplate: (sheet) => openNewDocument(sheet),
 
     save: async () => {
-      const { sheet, sheets, projectSettings, path } = get();
+      const { path, projectSettings } = get();
+      const sheet = liveSheet(get());
+      const sheets = syncProjectSheets(get().sheets, sheet);
       try {
         if (path) {
           const written = await files.saveTo(
@@ -124,7 +126,9 @@ export function createIoSlice(
 
     saveAs: async () => {
       try {
-        const { sheet, sheets, projectSettings } = get();
+        const { projectSettings } = get();
+        const sheet = liveSheet(get());
+        const sheets = syncProjectSheets(get().sheets, sheet);
         const path = await files.saveAs(
           sheet,
           useHistoryStore.getState().entries,
@@ -236,7 +240,7 @@ export function createIoSlice(
         projectSettings: openedSettings,
         // ⚠ `null` for `openFile`'s reason: a restored file computes once, even in manual mode.
         ...gated(opened.sheet, null, openedSheets),
-        formulas: recomputeFormulas(opened.sheet),
+        formulas: recomputeFormulas(opened.sheet, openedSheets),
         selection: {
           rowId: opened.sheet.rows[0]?.id ?? null,
           columnId: opened.sheet.columns[0]?.id ?? null,

@@ -6,6 +6,7 @@ import { viewIsShareable, effectiveRole, explainVerdict, ROLES, SCOPES, serverRo
 import { WEEKDAY_NAMES } from "../../model/dates";
 import { shiftHours, shiftMinutes } from "../../model/shifts";
 import { DEFAULT_CALENDAR } from "../../engine/calendar/calendar";
+import { isResourceCalendarId } from "../../engine/resourceCalendar";
 import { useSheetStore } from "../../store/sheetStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { PLANNED_SECTIONS, SETTINGS_TREE, provenanceOf, readSetting, searchSettings, validateSetting, writeSetting } from "../../model/settingsTree";
@@ -573,6 +574,9 @@ register({
       return {
         error: `"${id}" is the project calendar's id. Use schedule.setCalendar to change that one, or give this a different id.`,
       };
+    }
+    if (isResourceCalendarId(id)) {
+      return { error: `Calendar ids may not begin "resource:" — that is kept for people's own calendars. Choose another id.` };
     }
 
     if (workdays === null) {

@@ -2,7 +2,8 @@ import type { Sheet } from "../../model";
 import { activeBaseline } from "../../model/baseline";
 import { isResourced } from "../../model/assignment";
 import { ownerReaderFor } from "../../model/owner";
-import { sheetToScheduleInput } from "../bridge";
+import { occurrenceRowIds } from "../../model/recurrence";
+import { calendarsFor, sheetToScheduleInput } from "../bridge";
 import type { ScheduleResult } from "./types";
 import { checkQuality, thresholdsFrom, type CheckResult } from "./quality";
 
@@ -20,7 +21,11 @@ export function qualityChecksFor(
   quality: { highDays: number; tolerancePercent: number; checksSkipped: string[] },
 ): CheckResult[] | null {
   if (!derived) return null;
-  return checkQuality(sheetToScheduleInput(sheet), derived, {
+  const occurrences = occurrenceRowIds(sheet);
+  // ⚠⚠ The SHEET's calendars, the ones `derived` was scheduled on (`scheduleSheet` asks
+  // `calendarsFor` too). With none, the input fell back to the built-in Mon–Fri, and DCMA 12 — which
+  // re-runs the engine on this input — compared a finish planned on the wrong week with the real one.
+  return checkQuality(sheetToScheduleInput(sheet, calendarsFor(sheet)), derived, {
     // §5.4's thresholds, authored at WORKSPACE scope (Scheduling ▸ Quality).
     ...thresholdsFrom(quality),
     // §18.2.1's "which DCMA checks run" — a skip list, so an empty one grades everything.
@@ -31,6 +36,8 @@ export function qualityChecksFor(
     // DCMA 10. ⚠ Only when §7.2's resourcing is ON, so an opted-out programme reports
     // `notApplicable` rather than failing every row.
     isResourced: sheet.resourcingEnabled ? (rowId) => isResourced(sheet.assignments, rowId) : undefined,
+    // 0.6.5's recurring tasks: occurrences have no logic by design, so checks 1 and 6 leave them out.
+    isOccurrence: occurrences.size > 0 ? (rowId) => occurrences.has(rowId) : undefined,
     labelOf: (rowId) => {
       const idx = sheet.rows.findIndex((r) => r.id === rowId);
       if (idx < 0) return undefined;

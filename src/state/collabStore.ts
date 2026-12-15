@@ -23,7 +23,8 @@
  * ⚠⚠ **THIS ALSO SAID "THIS MODULE IS THE ONLY PLACE THAT HAS SEEN BOTH", AND IT
  * IS WRONG IN TWO DIRECTIONS AT ONCE.**
  *
- * It was never the only one: `conductor/actions/searchShellActions.ts` (`sync/publish`),
+ * It was never the only one: `conductor/actions/costScenarioActions.ts` (`sync/publish`),
+ * `conductor/actions/searchShellActions.ts` (`sync/publish`),
  * `conductor/actions/workspaceCollabActions.ts` (`sync/permissionsApi`,
  * `sync/publish`), `render/grid/Grid.tsx` (`sync/presence`) and
  * `ui/ConflictBanner.tsx` (`sync/client`) all import the sheet store and `sync/`.
@@ -65,11 +66,101 @@ import { useCommentsStore } from "./commentsStore";
 import type { CommentOp } from "../model/commentWire";
 import { useHistoryStore } from "./historyStore";
 import type { HistoryEntry } from "../model/history";
-import { SheetTransport, type ConnectionState, type SocketLike } from "../sync/transport";
+import { SheetTransport, type ConnectionState, type OutboxState, type SocketLike } from "../sync/transport";
 import { localPresence, type Peer, type SelectionLike } from "../sync/presence";
-import type { Conflict } from "../sync/client";
+import { identityOf, type Conflict, type OfflineOverwrite } from "../sync/client";
+import {
+  outboxFileName,
+  outboxKey,
+  parseOutbox,
+  serializeOutbox,
+  type QueuedChange,
+  type RefusedChange,
+  type StoredOutbox,
+} from "../sync/outbox";
+import { syncedSheet, type SyncedState } from "../sync/bridge";
+import { describeChange } from "./offlineChanges";
+import { configLoad, configSave, hasTauri } from "../ipc/commands";
 import type { SheetOp } from "../model/wire";
 import type { CellValue, ColumnId, RowId } from "../model";
+
+/**
+ * Where §15.4's outbox is written — the config directory on the desktop, local storage in a browser.
+ *
+ * ⚠ `load` may answer SYNCHRONOUSLY (local storage does), and when it does the connection opens in
+ * the same turn as `connect`, exactly as it did before there was an outbox. The desktop's answer is a
+ * round trip to the shell, and the connection waits for it: the queue must be restored BEFORE the
+ * room's snapshot arrives, or the snapshot is written over the very changes it is about to receive.
+ */
+export interface OutboxPersistence {
+  load: (name: string) => string | null | Promise<string | null>;
+  save: (name: string, json: string) => void | Promise<void>;
+}
+
+const browserStorage = (): Storage | null => {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** The real one: `configLoad`/`configSave` on the desktop, local storage in a browser, nothing in Node. */
+export const defaultOutboxPersistence: OutboxPersistence = {
+  load: (name) => (hasTauri() ? configLoad(name) : (browserStorage()?.getItem(`amalgative-${name}`) ?? null)),
+  save: (name, json) => (hasTauri() ? configSave(name, json) : browserStorage()?.setItem(`amalgative-${name}`, json)),
+};
+
+/**
+ * Write the outbox as it changes — every change, so a crash loses at most the write in flight.
+ *
+ * ⚠ One write at a time and the LATEST state wins: an asynchronous save that has not finished is
+ * followed by one more with whatever is current, never by a queue of stale snapshots. An unchanged
+ * outbox is not written again (a live edit's pong would otherwise write the same empty list twice).
+ */
+function outboxWriter(persistence: OutboxPersistence, name: string, key: string): (outbox: StoredOutbox) => void {
+  let latest: string | null = null;
+  let written: string | null = null;
+  let inFlight = false;
+  const warn = (e: unknown) =>
+    console.warn(`Changes waiting for the room could not be written to disk: ${e instanceof Error ? e.message : String(e)}`);
+  const run = (): void => {
+    if (latest === null || latest === written) return;
+    const text = latest;
+    let result: void | Promise<void>;
+    try {
+      result = persistence.save(name, text);
+    } catch (e) {
+      warn(e);
+      return;
+    }
+    if (result && typeof (result as Promise<void>).then === "function") {
+      inFlight = true;
+      (result as Promise<void>)
+        .then(() => {
+          written = text;
+        }, warn)
+        .finally(() => {
+          inFlight = false;
+          run();
+        });
+    } else {
+      written = text;
+    }
+  };
+  return (outbox) => {
+    latest = serializeOutbox(key, outbox);
+    if (!inFlight) run();
+  };
+}
+
+/** A refusal as the store keeps it — the transport's shape, with the words captured at queue time. */
+export interface SheetRefusal {
+  op: SheetOp;
+  reason: string;
+  label?: string;
+  detail?: string;
+}
 
 /**
  * `sync/bridge.ts`'s `StoreLike` plus the one method §13.3's restore needs.
@@ -80,6 +171,8 @@ import type { CellValue, ColumnId, RowId } from "../model";
 export interface SheetStoreLike extends StoreLike {
   getState: () => ReturnType<StoreLike["getState"]> & {
     setCell: (rowId: RowId, columnId: ColumnId, value: CellValue) => void;
+    /** The session ended: the room's scenarios go with it (0.6.6). Optional, so a stub fits. */
+    clearRoomScenarios?: () => void;
   };
 }
 
@@ -122,6 +215,10 @@ export interface ConnectOptions {
   color: string;
   /** Injected in tests. Defaults to a real WebSocket. */
   connect?: (url: string) => SocketLike;
+  /** §15.4's outbox on disk. Injected in tests. Defaults to `defaultOutboxPersistence`. */
+  persistence?: OutboxPersistence;
+  /** The transport's timers (the paced replay, the acknowledgement deadline). Injected in tests. */
+  timer?: import("../sync/transport").TimerLike;
 }
 
 export interface CollabState {
@@ -137,10 +234,33 @@ export interface CollabState {
   peers: Peer[];
   /** §13.3 — edits of this person's that lost, each with a one-click restore. */
   conflicts: readonly Conflict[];
-  /** A16's queue depth: local edits written while not live. */
+  /**
+   * §15.4's "N changes not yet sent" — every change the room has not yet taken: waiting, or sent and
+   * not yet confirmed. ⚠ Persisted (`OutboxPersistence`), so it survives a restart; after `disconnect`
+   * it still counts what is waiting for the room just left.
+   */
   pendingCount: number;
-  /** Ops the server refused, with its reason. Kept so nothing is lost silently. */
-  refusals: { op: SheetOp; reason: string }[];
+  /** The changes behind `pendingCount`, oldest first — what `collab.pendingChanges` lists. */
+  outbox: readonly QueuedChange[];
+  /** Which of those have been SENT and are waiting for the room's confirmation, by `seq`. */
+  unconfirmedSeqs: readonly number[];
+  /** A backlog is being replayed — "Sending…". */
+  sending: boolean;
+  /** A replay just finished with nothing left — "All changes sent", for a few seconds. */
+  allSent: boolean;
+  /** Why the server refused the CONNECTION, when it did. Waiting changes stay waiting. */
+  connectionError: { code: string; message: string } | null;
+  /**
+   * §15.4 — offline changes of this person's that replaced a value written meanwhile, each with
+   * "keep theirs" (`keepTheirs`) and "keep mine" (`keepMine`).
+   */
+  overwrites: readonly OfflineOverwrite[];
+  /**
+   * Ops the server refused, with its reason. Kept so nothing is lost silently.
+   * ⚠ Persisted with the outbox and kept until dismissed — a refused change made offline may be the
+   * only copy of what somebody typed (its column deleted meanwhile), and it must be copyable later.
+   */
+  refusals: SheetRefusal[];
   /**
    * §13.1's comment ops the server refused — kept SEPARATE from `refusals`.
    *
@@ -150,6 +270,12 @@ export interface CollabState {
    * the op's shape to say anything true about it.
    */
   commentRefusals: { op: CommentOp; reason: string }[];
+  /**
+   * This person's shared scenarios that could not be sent as they now stand — a task grown too large
+   * for one change to the room — by scenario id, in words (0.6.6). The Scenarios panel shows it beside
+   * the scenario; it clears the moment the scenario can be sent again.
+   */
+  shareProblems: Readonly<Record<string, string>>;
   room: string | null;
   sheetId: string | null;
 
@@ -168,6 +294,14 @@ export interface CollabState {
    * question on reconnect.
    */
   requestHistory: () => void;
+  /** §15.4's "Send now": reconnect without waiting for the backoff, or send a waiting backlog now. */
+  retrySend: () => boolean;
+  /** Undo an offline change that replaced a value written meanwhile: put their value back, as a fresh edit. */
+  keepTheirs: (overwrite: OfflineOverwrite) => void;
+  /** Keep the offline change and stop showing the notice. Writes nothing. */
+  keepMine: (overwrite: OfflineOverwrite) => void;
+  /** Clear the list of refused changes. ⚠ They were never sent anywhere; this is the person saying so. */
+  dismissRefusals: () => void;
 }
 
 /** A real browser socket, the default `connect`. */
@@ -221,9 +355,25 @@ export const useCollabStore = create<CollabState>((set, get) => {
    * which was already there and answers the same question honestly.
    */
   let sheetStore: SheetStoreLike | null = null;
+  /** §15.4 — writes this session's outbox to disk. Kept past `teardown`: closing writes once more. */
+  let persistOutbox: ((outbox: StoredOutbox) => void) | null = null;
+  /** The outbox as last reported, so a change to the REFUSALS can be written with it. */
+  let lastOutbox: QueuedChange[] = [];
+  /** The browser's own online/offline events, for this session. */
+  let detachNetwork: (() => void) | null = null;
+  let allSentTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** The refusals as they go to disk — both keyspaces, in one list. */
+  const storedRefusals = (): RefusedChange[] => [
+    ...get().refusals.map((r) => ({ ...r, keyspace: "sheet" as const })),
+    ...get().commentRefusals.map((r) => ({ ...r, keyspace: "comment" as const })),
+  ];
+  const writeOutbox = () => persistOutbox?.({ entries: lastOutbox, refused: storedRefusals() });
 
   /** Everything a session leaves behind. Called by `disconnect` and by `connect`. */
   const teardown = () => {
+    detachNetwork?.();
+    detachNetwork = null;
     // ⚠ Order matters: stop emitting BEFORE closing, or the last diff races the
     // socket shutting and lands in a queue nothing will ever drain. The comment
     // emitter is torn down here for the same reason and at the same moment.
@@ -245,8 +395,15 @@ export const useCollabStore = create<CollabState>((set, get) => {
     peers: [],
     conflicts: [],
     pendingCount: 0,
+    outbox: [],
+    unconfirmedSeqs: [],
+    sending: false,
+    allSent: false,
+    connectionError: null,
+    overwrites: [],
     refusals: [],
     commentRefusals: [],
+    shareProblems: {},
     room: null,
     sheetId: null,
 
@@ -270,13 +427,69 @@ export const useCollabStore = create<CollabState>((set, get) => {
        */
       sheetStore = opts.store;
 
-      const bridge = createSheetBridge(opts.store, opts.sheetId);
+      const bridge = createSheetBridge(opts.store, opts.sheetId, {
+        // ⚠ The PERSON, not the session — `sharedBy` on a shared scenario, and how their own comes
+        // back from the room as theirs (0.6.6).
+        identity: opts.identity ?? identityOf(opts.author),
+        name: opts.name,
+        onShareProblem: (scenarioId, reason) => {
+          const { [scenarioId]: _was, ...rest } = get().shareProblems;
+          set({ shareProblems: reason === null ? rest : { ...rest, [scenarioId]: reason } });
+        },
+      });
       // ⚠ Shares the sheet bridge's answer rather than deriving a second one.
       const commentBridge = createCommentBridge(useCommentsStore, bridge.holdsOurSheet);
       // ⚠ **Held so §13.4's recorder can ask whether a change is a colleague's.**
       // A history that attributed a remote edit to whoever is at this keyboard
       // would be a misattribution in the one artefact whose value is who did what.
       set({ isApplyingRemote: () => bridge.isApplyingRemote() });
+
+      /**
+       * §15.4 — this person's outbox for this room and schedule, on disk.
+       *
+       * ⚠ Keyed by the IDENTITY, not the session's author: `author` carries a per-session suffix
+       * (`collab.connect`), and a queue keyed by it could never be found again after a restart.
+       * Keyed by the person, it is theirs alone — a colleague on the same computer does not send it.
+       */
+      const persistence = opts.persistence ?? defaultOutboxPersistence;
+      const key = outboxKey(opts.identity ?? identityOf(opts.author), opts.room, opts.sheetId);
+      const fileName = outboxFileName(key);
+      const write = outboxWriter(persistence, fileName, key);
+      persistOutbox = write;
+      lastOutbox = [];
+      let session: SheetTransport | null = null;
+      /** This session's callbacks speak only while it is the session — a torn-down one is silent. */
+      const current = () => session !== null && transport === session;
+      const onOutbox = (o: OutboxState) => {
+        lastOutbox = [...o.unconfirmed, ...o.queued].sort((a, b) => a.seq - b.seq);
+        // ⚠ Written even after teardown: `close` hands back what was sent and not confirmed, and that
+        // must reach the disk although nobody is listening any more.
+        write({ entries: lastOutbox, refused: storedRefusals() });
+        if (session !== null && !current()) return;
+        const count = lastOutbox.length;
+        const finished = get().sending && !o.sending && count === 0;
+        if (allSentTimer && count > 0) {
+          clearTimeout(allSentTimer);
+          allSentTimer = null;
+        }
+        set({
+          pendingCount: count,
+          outbox: lastOutbox,
+          unconfirmedSeqs: o.unconfirmed.map((e) => e.seq),
+          sending: o.sending,
+          ...(count > 0 ? { allSent: false } : {}),
+        });
+        if (finished) {
+          set({ allSent: true });
+          if (allSentTimer) clearTimeout(allSentTimer);
+          const t = setTimeout(() => {
+            allSentTimer = null;
+            set({ allSent: false });
+          }, 6000) as ReturnType<typeof setTimeout> & { unref?: () => void };
+          t.unref?.();
+          allSentTimer = t;
+        }
+      };
       transport = new SheetTransport({
         url: opts.url,
         room: opts.room,
@@ -287,6 +500,8 @@ export const useCollabStore = create<CollabState>((set, get) => {
         name: opts.name,
         color: opts.color,
         apply: bridge.apply,
+        // A frame from the room, or a restored queue, lands as ONE change to the schedule (0.6.6).
+        applyBatch: bridge.batch,
         // ⚠ **The joiner's slice of the sheet, and without this a joiner sees a
         // live room's OPS but not its STATE** — every edit made after they arrived
         // and nothing that was there before. It merges rather than replaces; see
@@ -297,10 +512,28 @@ export const useCollabStore = create<CollabState>((set, get) => {
         },
         onPeers: (peers) => set({ peers }),
         onConflicts: (conflicts) => set({ conflicts: [...conflicts] }),
-        onRefused: (refused) => set({ refusals: [...get().refusals, ...refused] }),
+        onRefused: (refused) => {
+          set({ refusals: [...get().refusals, ...dedupeRefusals(get().refusals, refused)] });
+          writeOutbox();
+          // ⚠ A refused SHARE means the scenario is not shared (0.6.6) — said in the refusals, and no
+          // longer claimed by the panel.
+          bridge.shareRefused(refused);
+        },
         applyComment: commentBridge.apply,
-        onCommentRefused: (refused) =>
-          set({ commentRefusals: [...get().commentRefusals, ...refused] }),
+        onCommentRefused: (refused) => {
+          set({ commentRefusals: [...get().commentRefusals, ...refused] });
+          writeOutbox();
+        },
+        onOutbox,
+        onOverwrites: (overwrites) => {
+          if (current()) set({ overwrites: [...overwrites] });
+        },
+        onConnectionRefused: (error) => {
+          if (current()) set({ connectionError: error });
+        },
+        // ⚠ The LIVE schedule, as the bridge diffs it — a scenario on screen is not what the room hears.
+        describe: (op) => describeChange(syncedSheet(opts.store.getState() as SyncedState), op),
+        ...(opts.timer ? { timer: opts.timer } : {}),
         /**
          * §13.4's history — `plan.md` D16.
          *
@@ -316,16 +549,31 @@ export const useCollabStore = create<CollabState>((set, get) => {
           const parsed = entries.filter(isWireHistoryEntry);
           useHistoryStore.getState().setRemote(sheetId, parsed, total);
         },
-        onState: (status) => set({ status, pendingCount: transport?.pendingCount ?? 0 }),
+        onState: (status) => {
+          if (!current()) return;
+          // ⚠ Not connected, this client does not know who is in the room: a roster kept from before
+          // the drop would say colleagues are here when nobody can tell (§13.3's own rule for a cursor).
+          set({ status, ...(status === "live" ? { connectionError: null } : { peers: [] }) });
+        },
         connect: opts.connect ?? browserSocket,
       });
+      session = transport;
+      const t = transport;
       set({
         room: opts.room,
         sheetId: opts.sheetId,
         conflicts: [],
         refusals: [],
         commentRefusals: [],
+        shareProblems: {},
         peers: [],
+        pendingCount: 0,
+        outbox: [],
+        unconfirmedSeqs: [],
+        sending: false,
+        allSent: false,
+        connectionError: null,
+        overwrites: [],
       });
       // ⚠ **A5's declaration is registered BEFORE the socket opens**, so the
       // `welcome` handler has it to send. Without it the room refuses every cell op
@@ -339,10 +587,66 @@ export const useCollabStore = create<CollabState>((set, get) => {
           .sheet.columns.filter((c) => isDerivedColumn(c))
           .map((c) => c.id),
       );
-      transport.open();
+
+      /**
+       * §15.4 — take back what an earlier session left waiting, THEN open.
+       *
+       * ⚠⚠ **The order is the point.** Restored first, the queued changes are back on screen and
+       * their stamps are in the client before the room's snapshot arrives, so the snapshot is raced
+       * against them (`client.admitSnapshot`) instead of written over them. A disk that answers
+       * synchronously opens in this same turn; one that answers later opens when it does.
+       * ⚠ A blob that cannot be read does not stop the connection — it is said, and the session
+       * opens without it (the blob stays on disk until this session writes over it).
+       */
+      const start = (text: string | null) => {
+        if (transport !== t) return;
+        const stored = parseOutbox(text, key);
+        if (stored) {
+          if (stored.unreadable > 0) {
+            console.warn(`${stored.unreadable} of the changes waiting for this room could not be read back from disk.`);
+          }
+          const sheetRefusals = stored.refused.filter((r) => r.keyspace === "sheet");
+          const commentRefusals = stored.refused.filter((r) => r.keyspace === "comment");
+          set({
+            refusals: sheetRefusals.map(({ keyspace: _k, ...r }) => r as SheetRefusal),
+            commentRefusals: commentRefusals.map((r) => ({ op: r.op as CommentOp, reason: r.reason })),
+          });
+          t.restore(stored.entries);
+        }
+        t.open();
+      };
+      let loaded: string | null | Promise<string | null>;
+      try {
+        loaded = persistence.load(fileName);
+      } catch {
+        loaded = null;
+      }
+      if (loaded && typeof (loaded as Promise<string | null>).then === "function") {
+        (loaded as Promise<string | null>).then(start, () => start(null));
+      } else {
+        start(loaded as string | null);
+      }
+
+      /**
+       * The browser's word on the network, which arrives long before a dead socket closes: offline
+       * shows at once and reconnecting starts when the network is back, instead of at the next backoff.
+       */
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        const down = () => t.goOffline();
+        const up = () => t.retryNow();
+        window.addEventListener("offline", down);
+        window.addEventListener("online", up);
+        detachNetwork = () => {
+          window.removeEventListener("offline", down);
+          window.removeEventListener("online", up);
+        };
+      }
+
       // ⚠ `attach` AFTER `open`: the transport takes `apply` at construction so a
       // `welcome` has somewhere to land, but emitting local edits before the socket
       // exists just fills the pending queue with the state it already has.
+      // ⚠ (§15.4) When the disk answers later, `open` follows this — and an edit made in that moment
+      // is queued behind the restored ones rather than lost.
       detach = bridge.attach(transport);
       // ⚠ After `open` too, and for the sheet bridge's reason: the transport takes
       // `applyComment` at construction so an arriving frame has somewhere to land,
@@ -397,10 +701,17 @@ export const useCollabStore = create<CollabState>((set, get) => {
       // edit landed.
       useHistoryStore.getState().clearRemote();
       teardown();
+      // ⚠ The room's scenarios go with the room (0.6.6) — a colleague's shared scenario is theirs, not
+      // this file's, and a list of what this person shared is a list of what the ROOM holds. AFTER the
+      // teardown, so the bridge has already sent anything still waiting and sees none of this.
+      sheetStore?.getState().clearRoomScenarios?.();
+      set({ shareProblems: {} });
       // ⚠ Conflicts are NOT cleared. They are things this person lost, and a
       // disconnection is not an answer to any of them — clearing on close would
       // make "close the session" the fastest way to lose an edit for good.
-      set({ status: "idle", peers: [], pendingCount: 0, room: null, sheetId: null });
+      // ⚠ Nor is the outbox (§15.4): what was waiting is on disk and still counted, and goes the next
+      // time this person joins this room — leaving is not a reason to say it is gone.
+      set({ status: "idle", peers: [], sending: false, allSent: false, room: null, sheetId: null });
     },
 
     restore: (conflict) => {
@@ -459,8 +770,59 @@ export const useCollabStore = create<CollabState>((set, get) => {
       if (!transport || !sheetId) return;
       transport.requestHistory(sheetId);
     },
+
+    retrySend: () => {
+      if (!transport) return false;
+      transport.retryNow();
+      return true;
+    },
+
+    keepTheirs: (o) => {
+      /**
+       * §15.4's undo of an offline win — their value back, as an ORDINARY edit.
+       *
+       * ⚠ `restore`'s design, pointed the other way: a fresh write through `setCell` shows on this
+       * screen, goes to the room with a new stamp (so it wins as any later edit does), lands on this
+       * person's undo stack, and `localCell` clears the notice on the way past.
+       * ⚠ Refused for another programme than the one open, for `restore`'s reason.
+       */
+      if (!sheetStore) return;
+      if (String(sheetStore.getState().sheet.id) !== o.sheetId) return;
+      sheetStore.getState().setCell(o.rowId as RowId, o.columnId as ColumnId, o.theirs as CellValue);
+      transport?.client.resolveOverwrite(o);
+      transport?.overwritesChanged();
+      set({ overwrites: [...(transport?.client.offlineOverwrites ?? get().overwrites.filter((x) => x !== o))] });
+    },
+
+    keepMine: (o) => {
+      transport?.client.resolveOverwrite(o);
+      transport?.overwritesChanged();
+      set({ overwrites: [...(transport?.client.offlineOverwrites ?? get().overwrites.filter((x) => x !== o))] });
+    },
+
+    dismissRefusals: () => {
+      set({ refusals: [], commentRefusals: [] });
+      writeOutbox();
+    },
   };
 });
+
+/**
+ * A refusal already in the list is not added twice.
+ *
+ * ⚠ It can arrive twice honestly: a change sent, refused, and re-sent because the connection dropped
+ * before the room's confirmation (`transport.ts` re-sends whatever was unconfirmed) is refused again.
+ */
+function dedupeRefusals(have: readonly SheetRefusal[], incoming: readonly SheetRefusal[]): SheetRefusal[] {
+  const out: SheetRefusal[] = [];
+  for (const r of incoming) {
+    const dup = [...have, ...out].some(
+      (h) => h.reason === r.reason && h.op.kind === r.op.kind && h.op.ts === r.op.ts && h.op.author === r.op.author,
+    );
+    if (!dup) out.push(r);
+  }
+  return out;
+}
 
 // Dev-only handle, matching `sheetStore`'s `__sqStore`. Collaboration is the one
 // surface that cannot be exercised by clicking — it needs a second person or a fake

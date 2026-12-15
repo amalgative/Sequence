@@ -142,3 +142,77 @@ test("a dragged piece's days are the ROW's: working days crossed on a working-da
   assert.equal(pauseDelta(sheet, result, id("Excavate"), fri, 0), 0);
   assert.equal(pauseDelta(sheet, result, id("Cure"), fri, 3), 3, "an elapsed row counts the weekend");
 });
+
+// ── pinned by the 0.6.5 mutation sweep ──────────────────────────────────────────────────────────
+
+test("a split near the END of a very long task counts its work over the whole bar — not a window cut short", () => {
+  // Excavate 1000 working days from Mon 2026-01-05 runs nearly four years; Mon 2029-06-25 is near its
+  // end. The calendar the plan counts on must span start to finish, wherever on the bar the day
+  // clicked is — checked the way the person sees it: written back, the pause STARTS on that day.
+  const { sheet, id, result } = demo((s, id) => setCells(s, id("Excavate"), { [sys(s, "duration")]: "1000d" }));
+  const p = planSplitAt(sheet, result, id("Excavate"), "2029-06-25", 1, "Excavate");
+  assert.ok(!("error" in p), JSON.stringify(p));
+  const after = scheduleSheet(setCells(sheet, id("Excavate"), { [sys(sheet, "splits")]: p.value }))!;
+  const pieces = after.tasks.get(id("Excavate"))!.segments!;
+  assert.equal(pieces[0]!.finish, "2029-06-22", "the work before the pause ends the Friday before");
+  assert.equal(pieces[1]!.start, "2029-06-26", "and resumes the day after the one-day pause");
+});
+
+test("a STARTED row with nothing left to do is refused — 0 remaining is not work to pause", () => {
+  const { sheet, id, result } = demo((s, id) => ({
+    ...setCells(s, id("Excavate"), { [sys(s, "actualStart")]: "2026-01-05", [sys(s, "remainingDuration")]: "0d" }),
+    schedule: { ...s.schedule, dataDate: "2026-01-07" },
+  }));
+  assert.equal(result.tasks.get(id("Excavate"))!.status, "inProgress", "control: started, not finished");
+  const p = planSplitAt(sheet, result, id("Excavate"), "2026-01-07", 1, "Excavate");
+  assert.deepEqual(p, { error: "Excavate has no work left to pause." });
+});
+
+test("a STARTED row: a day inside a pause still AHEAD is 'already in a pause', not 'already done'", () => {
+  // Started Mon, data date Wed, 3 days left, a pause after 3d: Wed worked, Thu paused, Fri + Mon worked.
+  const { sheet, id } = demo((s, id) => ({
+    ...setCells(s, id("Excavate"), {
+      [sys(s, "actualStart")]: "2026-01-05",
+      [sys(s, "remainingDuration")]: "3d",
+      [sys(s, "splits")]: "1d after 3d",
+    }),
+    schedule: { ...s.schedule, dataDate: "2026-01-07" },
+  }));
+  const result = scheduleSheet(sheet)!;
+  assert.equal(result.tasks.get(id("Excavate"))!.finish, "2026-01-12", "control: the pause is laid");
+  const inPause = planSplitAt(sheet, result, id("Excavate"), "2026-01-08", 1, "Excavate");
+  assert.ok("error" in inPause && /already in a pause/.test(inPause.error), JSON.stringify(inPause));
+});
+
+test("Remove split on a row that is no longer a task: every pause can go, but not one by index", () => {
+  // Excavate (not the sheet's first row) carries a pause and then becomes a milestone.
+  const { sheet, id, result } = demo((s, id) =>
+    setCells(s, id("Excavate"), { [sys(s, "duration")]: "0d", [sys(s, "splits")]: "1d after 2d" }),
+  );
+  assert.notEqual(sheet.rows[0]!.id, id("Excavate"), "control: the row is not the first one");
+  const all = planUnsplit(sheet, result, id("Excavate"), undefined, "Excavate");
+  assert.deepEqual(all, { rowId: id("Excavate"), columnId: sys(sheet, "splits"), value: "", text: "Excavate: every pause removed." });
+  const one = planUnsplit(sheet, result, id("Excavate"), 0, "Excavate");
+  assert.ok("error" in one && /milestone/.test(one.error), JSON.stringify(one));
+});
+
+test("Remove split by index: the FIRST pause (index 0) can go; a missing one is named in words", () => {
+  const two = demo((s, id) => setCells(s, id("Excavate"), { [sys(s, "splits")]: "1d after 1d, 1d after 3d" }));
+  const first = planUnsplit(two.sheet, scheduleSheet(two.sheet)!, two.id("Excavate"), 0, "Excavate");
+  assert.ok(!("error" in first), JSON.stringify(first));
+  assert.equal(first.value, "1d after 3d");
+  const missingOfTwo = planUnsplit(two.sheet, scheduleSheet(two.sheet)!, two.id("Excavate"), 2, "Excavate");
+  assert.deepEqual(missingOfTwo, { error: "Excavate has 2 pauses — there is no pause 3." });
+  const one = demo((s, id) => setCells(s, id("Excavate"), { [sys(s, "splits")]: "1d after 1d" }));
+  const missingOfOne = planUnsplit(one.sheet, scheduleSheet(one.sheet)!, one.id("Excavate"), 2, "Excavate");
+  assert.deepEqual(missingOfOne, { error: "Excavate has one pause — there is no pause 3." });
+});
+
+test("Change a pause's length: ONE day is allowed, and a missing pause is named by its number", () => {
+  const { sheet, id } = demo((s, id) => setCells(s, id("Excavate"), { [sys(s, "splits")]: "2d after 2d" }));
+  const result = scheduleSheet(sheet)!;
+  const p = planSplitDays(sheet, result, id("Excavate"), 0, 1, "Excavate");
+  assert.ok(!("error" in p), JSON.stringify(p));
+  assert.equal(p.value, "1d after 2d");
+  assert.deepEqual(planSplitDays(sheet, result, id("Excavate"), 2, 3, "Excavate"), { error: "Excavate has no pause 3." });
+});

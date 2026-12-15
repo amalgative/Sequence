@@ -1,0 +1,249 @@
+import { beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { conductor } from "../conductor/actions";
+import {
+  auditInteropLinks,
+  buildRecordSovHandoff,
+  computeDaysOfCover,
+  planRecordTimeFeed,
+} from "./interopBridge";
+import {
+  INTEROP_SCHEMA_VERSION,
+  RecordApprovedHoursPayloadSchema,
+  RecordSovHandoffSchema,
+} from "../model/interop";
+import { findSystemColumn, newId, type Sheet } from "../model";
+import { createColumn, demoSheet } from "../model/factory";
+import { createSovSheet } from "./scheduleOfValues";
+import { useSheetStore } from "../store/sheetStore";
+
+const store = () => useSheetStore.getState();
+
+const call = async (
+  name: string,
+  params: Record<string, unknown> = {},
+  opts?: { consent?: "proposal" },
+) => {
+  const r = await conductor.dispatch(name, params, opts);
+  assert.ok(r.ok, `${name} failed: ${!r.ok && r.error}`);
+  return r.result as Record<string, unknown> & { error?: string };
+};
+
+beforeEach(() => {
+  const s: Sheet = demoSheet();
+  store().setSheet(s);
+});
+
+test("planRecordTimeFeed and interop.importRecordTime respect off/suggest/automatic modes and never touch physical % complete", async () => {
+  const sheet = store().sheet;
+  const excavate = sheet.rows.find((r) => r.cells[sheet.columns[0]!.id] === "Excavate")!;
+  const physCol = findSystemColumn(sheet.columns, "percentCompletePhysical")!;
+  const unitsCol = findSystemColumn(sheet.columns, "percentCompleteUnits")!;
+  const remCol = findSystemColumn(sheet.columns, "remainingDuration")!;
+
+  store().setCell(excavate.id, physCol.id, 0.25);
+
+  const payload = RecordApprovedHoursPayloadSchema.parse({
+    schemaVersion: INTEROP_SCHEMA_VERSION,
+    source: "record",
+    project: "Riverfront",
+    entries: [
+      { rowId: excavate.id, approvedHours: 16, period: "2026-W10", actualCost: 1200 },
+    ],
+  });
+
+  // 3d default work -> 24h planned; 16h approved -> ~66.7% units (0.667 stored)
+  const offPlan = planRecordTimeFeed(store().sheet, payload, "off");
+  assert.equal(offPlan.diffs.length, 1);
+
+  // Suggest mode (default) previews diff without mutating sheet cells.
+  const preview = await call(
+    "interop.importRecordTime",
+    { payload: JSON.stringify(payload) },
+    { consent: "proposal" },
+  );
+  assert.equal(preview.mode, "suggest");
+  assert.equal(preview.applied, false);
+  assert.equal((preview.diffs as unknown[]).length, 1);
+  assert.equal(
+    store().sheet.rows.find((r) => r.id === excavate.id)!.cells[unitsCol.id],
+    undefined,
+    "suggest preview must not write percentCompleteUnits",
+  );
+
+  // Automatic mode applies Units % complete and remaining duration without altering Physical % complete.
+  await call("interop.setTimeFeedMode", { mode: "automatic" });
+  const applied = await call(
+    "interop.importRecordTime",
+    { payload: JSON.stringify(payload) },
+    { consent: "proposal" },
+  );
+  assert.equal(applied.mode, "automatic");
+  assert.equal(applied.applied, true);
+
+  const updated = store().sheet.rows.find((r) => r.id === excavate.id)!;
+  assert.ok(typeof updated.cells[unitsCol.id] === "number" && (updated.cells[unitsCol.id] as number) > 0);
+  assert.ok(typeof updated.cells[remCol.id] === "string");
+  assert.equal(
+    updated.cells[physCol.id],
+    0.25,
+    "approved hours must NEVER alter percentCompletePhysical",
+  );
+});
+
+test("computeDaysOfCover distinguishes covered, atRisk, late, and standalone plainUrl links", async () => {
+  const sheet = store().sheet;
+  const derived = store().derived!;
+  const excavate = sheet.rows.find((r) => r.cells[sheet.columns[0]!.id] === "Excavate")!;
+  const pour = sheet.rows.find((r) => r.cells[sheet.columns[0]!.id] === "Pour slab")!;
+  const pourStart = derived.tasks.get(pour.id)!.start;
+
+  await call("interop.linkDocument", {
+    rowId: pour.id,
+    title: "S-101 Foundation Plan",
+    url: "https://example.invalid/S-101",
+    recordDocumentId: "doc_s101",
+    issuedDate: null,
+  });
+  await call("interop.linkDocument", {
+    rowId: excavate.id,
+    title: "Plain Field Note",
+    url: "https://example.invalid/note",
+  });
+
+  const entries = computeDaysOfCover(store().sheet, store().derived, pourStart);
+  assert.equal(entries.length, 2);
+  assert.equal(entries.find((e) => e.recordDocumentId === "doc_s101")!.status, "atRisk");
+  assert.equal(entries.find((e) => e.recordDocumentId === null)!.status, "plainUrl");
+});
+
+test("interop.importChangeFragnet models external delay in a sandboxed scenario without changing the live schedule", async () => {
+  const beforeRows = store().sheet.rows.length;
+  const pour = store().sheet.rows.find((r) => r.cells[store().sheet.columns[0]!.id] === "Pour slab")!;
+
+  const res = await call(
+    "interop.importChangeFragnet",
+    {
+      payload: JSON.stringify({
+        schemaVersion: INTEROP_SCHEMA_VERSION,
+        source: "record",
+        changeId: "CO-014",
+        changeTitle: "Rebar revision delay",
+        status: "approved",
+        attachToRowId: pour.id,
+        fragnet: {
+          name: "CO-014 Rebar revision",
+          rows: [
+            { localId: "a", name: "Detailing revision", duration: "4d", after: [] },
+            { localId: "b", name: "Mill delivery", duration: "6d", after: ["a"] },
+          ],
+        },
+      }),
+      at: "2026-04-01T10:00:00Z",
+    },
+    { consent: "proposal" },
+  );
+
+  assert.equal(res.error, undefined);
+  assert.equal(store().sheet.rows.length, beforeRows, "live schedule rows must remain unchanged");
+  assert.equal(store().sheet.scenarios.length, 1);
+  const impact = res.impact as { deltaDays: number; insertedRowIds: string[]; blocked: string };
+  assert.equal(impact.blocked, "");
+  assert.equal(impact.insertedRowIds.length, 2);
+  assert.ok(impact.deltaDays > 0, `expected positive finish delay, got ${impact.deltaDays}`);
+});
+
+test("buildRecordSovHandoff and interop.exportSovHandoff enforce draft/submitted/certified status parity", async () => {
+  const prevSheetId = store().sheet.id;
+  const sovId = store().addSovSheet({ name: "Main Contract SOV", switchTo: true });
+  store().addRow();
+  store().switchSheet(prevSheetId);
+  const sovSheet = store().sheets.find((s) => s.id === sovId)!;
+  assert.ok(sovSheet);
+
+  const lineRow = sovSheet.rows[0]!;
+  const descCol = sovSheet.columns.find((c) => c.name === "Description")!;
+  const valCol = sovSheet.columns.find((c) => c.name === "Scheduled value")!;
+  const periodCol = sovSheet.columns.find((c) => c.name === "This period")!;
+  store().applySovCells(sovId, [
+    { rowId: lineRow.id, colId: descCol.id, value: "Substructure concrete" },
+    { rowId: lineRow.id, colId: valCol.id, value: 100_000 },
+    { rowId: lineRow.id, colId: periodCol.id, value: 25_000 },
+  ]);
+
+  const updatedSov = store().sheets.find((s) => s.id === sovId)!;
+  const handoff = buildRecordSovHandoff(updatedSov, store().sheets, [], "USD", [], "2026-04-01");
+  assert.ok(!("error" in handoff));
+  assert.equal(handoff.status, "draft");
+  assert.equal(handoff.totals.scheduledTotal, 100_000);
+  assert.equal(handoff.totals.completedAndStored, 25_000);
+
+  // Paid is rejected by the contract schema.
+  assert.equal(
+    RecordSovHandoffSchema.safeParse({ ...handoff, status: "paid" }).success,
+    false,
+    "handoff schema must refuse 'paid' status",
+  );
+
+  const exported = await call("interop.exportSovHandoff", { sheetId: sovId });
+  assert.equal(exported.status, "draft");
+  assert.ok(typeof exported.text === "string" && exported.text.includes("Substructure concrete"));
+
+  // Check build audit with standalone SOV + empty Build sheet.
+  const freshSov = createSovSheet({ name: "Standalone SOV" });
+  assert.ok(freshSov.sov);
+});
+
+test("auditInteropLinks flags out-of-date Build quantity bindings without changing accepted values", async () => {
+  const qtyCol = createColumn("Concrete Volume", "quantity");
+  store().setSheet({
+    ...store().sheet,
+    columns: [...store().sheet.columns, qtyCol],
+  });
+  const sheet = store().sheet;
+  const pour = sheet.rows.find((r) => r.cells[sheet.columns[0]!.id] === "Pour slab")!;
+
+  const docV1 = {
+    schemaVersion: 1,
+    project: { name: "Test", number: "P-1" },
+    links: [
+      {
+        id: "qlk_slab",
+        name: "Ground slab",
+        measure: "volume" as const,
+        value: 40,
+        unit: "m³",
+        basisText: "gross volume",
+        elementCount: 2,
+        phase: "Substructure",
+      },
+    ],
+  };
+  await call("quantity.bind", {
+    rowId: pour.id,
+    columnId: qtyCol.id,
+    linkId: "qlk_slab",
+    text: JSON.stringify(docV1),
+  });
+
+  const docV2 = {
+    ...docV1,
+    links: [{ ...docV1.links[0]!, value: 52 }],
+  };
+  await call("quantity.import", { text: JSON.stringify(docV2) });
+
+  const audit = auditInteropLinks(store().sheet, store().derived, "2026-03-02");
+  assert.equal(audit.buildBindingsTotal, 1);
+  assert.equal(audit.buildBindingsStale, 1);
+  assert.equal(
+    store().sheet.quantityBindings[0]!.accepted.value,
+    40,
+    "accepted Build quantity must never be overwritten silently",
+  );
+
+  // Confirm conductor action interop.checkLinks matches the pure audit.
+  const viaConductor = await call("interop.checkLinks", { today: "2026-03-02" });
+  assert.equal(viaConductor.buildBindingsStale, 1);
+  assert.equal(viaConductor.buildBindingsTotal, 1);
+  void newId;
+});

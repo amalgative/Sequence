@@ -68,6 +68,9 @@ import type { ScheduleSystemColumn } from "../../model/column";
 import type { RelationshipType } from "../../model/sheet";
 import { parseXer, rowsOf } from "./xerTokens";
 import { hoursPerDayOf } from "./xerCalendar";
+import type { Resource } from "../../model/resource";
+import { readXerPeople } from "./xerResources";
+import { withPeople } from "./importedPeople";
 
 /**
  * XER's relationship names → ours.
@@ -114,7 +117,7 @@ const toDays = (hours: string | undefined, perDay: number): number | null => {
 export function importXer(
   text: string,
   options: XerImportOptions = {},
-): { sheet: Sheet; report: FidelityReport } {
+): { sheet: Sheet; report: FidelityReport; resources: Resource[] } {
   /*
    * ⚠ "XER", not the vendor's name for it — that name is a watched mark (`tools/bundle-audit.mjs`),
    * and the export's report already reads "to XER". A fidelity report names the FORMAT; the vendor
@@ -373,12 +376,15 @@ export function importXer(
     );
   }
 
+  /**
+   * §7's resources, their assignments and §4.1's resource calendars (0.6.5) — `xerResources.ts`.
+   * The resources come back BESIDE the sheet: the pool is the workspace's, and whoever opens the
+   * import decides who is already in it (`adoptImportedPeople`).
+   */
+  const people = readXerPeople(doc, (taskId) => byTask.get(taskId)?.id, project?.clndr_id, rb);
+
   // §17.3: named, never silently discarded.
   for (const [table, what, why] of [
-    // ⚠ Resources ARE built (§7); this import does not bring them across yet. The reason said
-    //   "not yet built" long after they shipped — the support-site author caught it.
-    ["RSRC", "resource", "not imported from XER yet — add the people and plant in the Resources panel"],
-    ["TASKRSRC", "assignment", "resource assignments are not imported from XER yet"],
     ["UDFVALUE", "user-defined field", "no equivalent yet; re-create as a column"],
     ["ACTVCODE", "activity code", "no equivalent yet; re-create as a dropdown column"],
   ] as const) {
@@ -386,5 +392,5 @@ export function importXer(
     if (n) rb.dropped(what, why, n);
   }
 
-  return { sheet: { ...sheet, rows }, report: rb.build(rows.length) };
+  return { sheet: withPeople({ ...sheet, rows }, people), report: rb.build(rows.length), resources: people.resources };
 }

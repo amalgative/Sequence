@@ -379,6 +379,8 @@ export function writesOf(rule: Pick<AutomationRule, "actions">, columns: readonl
       write(findSystemColumn(columns as Column[], "duration")?.id, null);
       write(findSystemColumn(columns as Column[], "work")?.id, null);
       dates = true;
+    } else if (a.kind === "requestApproval" && a.outcomeColumnId) {
+      write(a.outcomeColumnId, null);
     }
   }
   return { columns: out, datesMayMove: dates };
@@ -456,6 +458,8 @@ export function loopSentence(steps: readonly LoopStep[], columns: readonly Colum
 
 export interface RuleContext {
   resourceIds: ReadonlySet<string>;
+  sheetIds?: ReadonlySet<string>;
+  currentSheetId?: string;
 }
 
 const isDateColumn = (c: Column) => c.type === "date" || c.system === "start" || c.system === "finish";
@@ -503,7 +507,34 @@ export function ruleProblems(rule: AutomationRule, sheet: Pick<Sheet, "columns" 
       if (!(list ?? []).some((x) => x.id === a.sourceId)) out.push(`“Take a snapshot” names a ${a.source} this schedule does not have`);
     }
     if (a.kind === "producePack" && !(sheet.packs ?? []).some((p) => p.id === a.packId)) out.push("“Produce a pack” names a pack this schedule does not have");
-    const text = a.kind === "alert" ? a.message : a.kind === "comment" ? a.body : a.kind === "baseline" ? a.name : null;
+    if (a.kind === "moveRow" || a.kind === "copyRow" || a.kind === "createLinkedRow") {
+      if (ctx.sheetIds && !ctx.sheetIds.has(a.targetSheetId)) out.push("The target sheet named by this rule does not exist");
+      if ((a.kind === "moveRow" || a.kind === "copyRow") && ctx.currentSheetId && a.targetSheetId === ctx.currentSheetId) {
+        out.push("Choose a different target sheet than this one");
+      }
+    }
+    if (a.kind === "requestUpdate") {
+      if (!a.to.owner && !a.to.me && a.to.people.length === 0) out.push("An update request needs someone to ask");
+      for (const id of a.columnIds) {
+        const c = byId.get(id);
+        if (!c) out.push("“Request an update” names a column this sheet does not have");
+        else if (isDerivedColumn(c) || isDerived(c.type)) out.push(`“${c.name}” is calculated, so an update request cannot edit it`);
+      }
+    }
+    if (a.kind === "requestApproval") {
+      if (a.approvers.length === 0) out.push("An approval request needs at least one approver");
+      if (a.outcomeColumnId) {
+        const c = byId.get(a.outcomeColumnId);
+        if (!c) out.push("“Request an approval” names an outcome column this sheet does not have");
+        else if (isDerivedColumn(c) || isDerived(c.type)) out.push(`“${c.name}” is calculated, so an approval outcome cannot be written to it`);
+      }
+    }
+    const text =
+      a.kind === "alert" ? a.message
+      : a.kind === "comment" ? a.body
+      : a.kind === "baseline" ? a.name
+      : a.kind === "requestUpdate" || a.kind === "requestApproval" ? a.message
+      : null;
     if (text !== null) {
       const unknown = placeholdersIn(text).filter((p) => !names.has(p.toLowerCase()) && !(BUILTIN_PLACEHOLDERS as readonly string[]).includes(p.toLowerCase()));
       if (unknown.length) out.push(`${unknown.map((u) => `{${u}}`).join(", ")} ${unknown.length === 1 ? "names no column" : "name no column"} — use a column's name, {row}, {rule} or {today}`);

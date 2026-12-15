@@ -737,7 +737,7 @@ register({
   title: "Save this view…",
   summary: "Save the current way of looking at the sheet as a named view",
   description:
-    "Save the current way of looking at the sheet as a named view \u2014 filter, search, sort, flatten, grouping, frozen count, link mode, timescale, bar labels, row height, split ratio, the Gantt's underlays and the visible COLUMN SELECTION. Views are objects saved WITH the sheet, not per-user layouts \u2014 the deliberate break from the established desktop schedulers. \u26a0 `shared` records intent only: permission is server-side per reader and there is no server until Phase 4.",
+    "Save the current way of looking at the sheet as a named view \u2014 filter, search, sort, flatten, grouping, frozen count, link mode, timescale, bar labels, row height, split ratio, the Gantt's underlays, the visible COLUMN SELECTION, the Board's lanes and swimlanes and the Calendar's person filter. Views are objects saved WITH the sheet, not per-user layouts \u2014 the deliberate break from the established desktop schedulers. \u26a0 `shared` records intent only: permission is server-side per reader and there is no server until Phase 4.",
   kind: "mutate",
   params: z.object({
     name: z.string().min(1),

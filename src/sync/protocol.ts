@@ -83,6 +83,44 @@ export const WireSheetStateSchema = z.object({
    * never be shown as one.
    */
   derivedColumnIds: z.array(z.string()).default([]),
+  /**
+   * Each person's own calendar (§4.1, wire 1.1.0) — the winning `resourceCalendar` op per person,
+   * mirrored from the Server's `SheetState.calendars`. A `null` value is a calendar that was
+   * REMOVED, kept by the room so a joiner learns the removal too.
+   *
+   * ⚠ **Optional**: a server that predates the kind never sends it, a sheet with no calendars
+   * carries no key, and the room sends it only to a reader who sees the whole sheet.
+   *
+   * ⚠ **Entries are `unknown` here, as `rows` and `cells` are, and parsed one by one where they
+   * are applied** (`transport.ts`). Typed here, one malformed calendar would fail the WHOLE welcome
+   * — and a welcome that does not parse is ignored, so the joiner would get no rows and no cells
+   * either, over one person's leave.
+   */
+  calendars: z.array(z.unknown()).optional(),
+  /**
+   * Each recurring task's pattern (wire 1.2.0) — the winning `recurrence` op per task, `null` for one
+   * that stopped repeating. ⚠ `calendars`' rules exactly: optional (a server that predates the kind
+   * never sends it), entries `unknown` and parsed one by one where they are applied, so one bad
+   * pattern cannot cost the joiner the rows and cells — which carry every occurrence regardless.
+   */
+  recurrences: z.array(z.unknown()).optional(),
+  /**
+   * Each column's shared definition (wire 1.3.0) — the winning `column` op per column, a `null` value
+   * for one that was DELETED, kept by the room so a joiner learns the delete and an older add cannot
+   * bring it back. ⚠ `calendars`' rules: optional (a server that predates the kind never sends it),
+   * entries `unknown` and parsed one by one where they are applied (`transport.ts`, which replays
+   * them BEFORE the rows and cells). ⚠ Narrowed by the room like the cells: a reader is sent only the
+   * columns they may see.
+   */
+  columns: z.array(z.unknown()).optional(),
+  /**
+   * The shared scenarios (wire 1.4.0) — the room's winning `scenario` op per scenario PART, a `null`
+   * header for one that was unshared. ⚠ `calendars`' rules: optional (a server that predates the kind
+   * never sends it), entries `unknown` and parsed one by one where they are applied (`transport.ts`,
+   * which replays them AFTER the rows, cells, calendars and patterns). ⚠ Sent only to a reader who
+   * sees the WHOLE sheet — a scenario is a copy of every row and column.
+   */
+  scenarios: z.array(z.unknown()).optional(),
 });
 
 export const WelcomeSchema = z.object({

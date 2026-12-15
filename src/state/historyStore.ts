@@ -42,9 +42,9 @@
 
 import { create } from "zustand";
 import { diffSheet } from "../sync/diff";
-import { applyRetention, entriesFor, structuralEntries, type HistoryEntry } from "../model/history";
+import { syncedSheet, type SyncedState } from "../sync/bridge";
+import { applyRetention, entriesFor, personOfRoomAuthor, structuralEntries, type HistoryEntry } from "../model/history";
 import { permissionEntries, type PermissionsState } from "../model/permissionsHistory";
-import type { Sheet } from "../model";
 
 /**
  * How many entries the in-session log keeps.
@@ -239,7 +239,17 @@ export const useHistoryStore = create<HistoryState>((set) => ({
     set({
       // ⚠ Sorted oldest-last like `entries`, so one `newestFirst` serves both and no
       // consumer has to know which list it was handed.
-      remote: { sheetId, entries: [...entries].sort((a, b) => a.at - b.at), total },
+      // ⚠⚠ And each author made a PERSON here, once (`personOfRoomAuthor`): the room records
+      // `identity#session`, the local log the identity, and every surface shows an author as
+      // held — so the two logs must hold the same thing. Cutting at every surface instead cut
+      // the local log's "ann#site2" to "ann" (0.6.6).
+      remote: {
+        sheetId,
+        entries: entries
+          .map((e) => ({ ...e, author: typeof e.author === "string" ? personOfRoomAuthor(e.author) : null }))
+          .sort((a, b) => a.at - b.at),
+        total,
+      },
     }),
   /**
    * ⚠ **Dropped on disconnect rather than kept as a last-known copy.** A history
@@ -255,7 +265,7 @@ export const useHistoryStore = create<HistoryState>((set) => ({
 
 /** The store shape the recorder needs. Structural, so a test can pass a fake. */
 export interface SheetStoreLike {
-  subscribe: (listener: (state: { sheet: Sheet }, prev: { sheet: Sheet }) => void) => () => void;
+  subscribe: (listener: (state: SyncedState, prev: SyncedState) => void) => () => void;
 }
 
 export interface RecorderOptions {
@@ -320,13 +330,23 @@ export function startPermissionsRecorder(store: PermissionsStoreLike, opts: Reco
 export function startHistoryRecorder(store: SheetStoreLike, opts: RecorderOptions): () => void {
   const record = useHistoryStore.getState().record;
   return store.subscribe((state, prev) => {
+    // ⚠ The sheet object alone — the bridge's reason: only the room writes the parked live copy
+    // without the sheet, and a remote change is not recorded here anyway.
     if (state.sheet === prev.sheet) return;
     // Switching between sheets in a workbook (or loading a different sheet) is not an edit
     // to the previous sheet — diffing two distinct sheet IDs logs every row as deleted/created.
     if (state.sheet.id !== prev.sheet.id) return;
     if (opts.isRemote?.()) return;
+    /**
+     * ⚠ The LIVE schedule on both sides (`syncedSheet`, the room's reading): §13.4's log is the
+     * programme's, and an edit made inside a scenario (0.6.5) is a what-if, not a change to it.
+     * Opening and leaving one changes nothing here either — the live rows were only parked.
+     */
+    const was = syncedSheet(prev);
+    const now = syncedSheet(state);
+    if (was === now) return;
     const meta = { at: opts.now(), author: opts.author(), nextId: opts.newId };
-    const diff = diffSheet(prev.sheet, state.sheet);
+    const diff = diffSheet(was, now);
     /**
      * ⚠ **Structural changes come from a SECOND DIFFER on the same subscription.**
      * Columns, baselines and schedule settings live on the sheet, so they already
@@ -334,8 +354,8 @@ export function startHistoryRecorder(store: SheetStoreLike, opts: RecorderOption
      * say what the WIRE carries and none of it crosses the wire.
      */
     record([
-      ...entriesFor(prev.sheet, diff, meta),
-      ...structuralEntries(prev.sheet, state.sheet, meta),
+      ...entriesFor(was, diff, meta),
+      ...structuralEntries(was, now, meta),
     ]);
   });
 }

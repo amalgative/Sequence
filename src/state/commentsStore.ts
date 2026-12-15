@@ -60,10 +60,12 @@ import {
 import type { CommentIntent, CommentOp } from "../model/commentWire";
 import type { CommentEvent } from "../model/notification";
 import { mentionsIn } from "../model/comment";
+import { isScenarioThread } from "../model/scenarioShare";
 import { newId } from "../model/ids";
 import { useHistoryStore } from "./historyStore";
 import { useNotificationsStore } from "./notificationsStore";
 import { usePermissionsStore } from "./permissionsStore";
+import { roomIdentities } from "./knownIdentities";
 
 interface CommentsState {
   comments: Comment[];
@@ -191,8 +193,17 @@ export const useCommentsStore = create<CommentsState>((set, get) => ({
      * answerable on a client (invariant 6). Until the server enforces it, this is
      * authored and unenforced — like every rule here before D15(i).
      */
-    if (rowId && sheetId !== null) {
-      for (const mentioned of mentionsIn(body)) {
+    /**
+     * ⚠⚠ **Never on a shared scenario's thread** (0.6.6, `model/scenarioShare.ts`). Its `rowId` is a
+     * thread key, not a row; a grant of "sight of row `scenario:…`" would put that key in a narrowed
+     * reader's allow-list, and the room would then send them the very conversation — about a copy of
+     * every row — that narrowing exists to keep from them. A mention there still NOTIFIES (§13.5);
+     * it grants nothing.
+     */
+    if (rowId && sheetId !== null && !isScenarioThread(rowId)) {
+      // ⚠ Read against who the room is known to hold, so "@ann#site2" grants `ann#site2` rather
+      // than `ann` (`mentionsIn`). The comment just added is in the list, which costs nothing.
+      for (const mentioned of mentionsIn(body, roomIdentities(get().comments))) {
         // ⚠ Mentioning yourself grants nothing — you can already see the row.
         if (mentioned === author) continue;
         usePermissionsStore.getState().addMentionGrant({

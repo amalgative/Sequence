@@ -59,6 +59,27 @@ test("⚠ a sheet state's OWN derived ids are not replaced by the default — th
   assert.deepEqual(WireSheetStateSchema.parse({ rows: [], cells: [], derivedColumnIds: ["start"] }).derivedColumnIds, ["start"]);
 });
 
+test("⛔ a sheet state's `calendars` (wire 1.1.0) survive the parse — and an older server's absent key stays absent", () => {
+  // The bug this pins: the schema had no `calendars`, and a non-strict Zod object STRIPS a key it
+  // does not declare — so a joiner never saw the room's calendars at all.
+  const op = { kind: "resourceCalendar", sheetId: "s", resourceId: "r", value: null, ts: 3, author: "a" };
+  assert.deepEqual(WireSheetStateSchema.parse({ rows: [], cells: [], calendars: [op] }).calendars, [op]);
+  assert.equal(WireSheetStateSchema.parse({ rows: [], cells: [] }).calendars, undefined);
+});
+
+test("⚠⚠ one malformed calendar does not cost the joiner the WHOLE welcome", () => {
+  // A welcome that fails to parse is ignored by the transport — no rows, no cells. So the
+  // calendar entries are parsed one by one where they are applied, never here.
+  const parsed = WelcomeSchema.safeParse({
+    t: "welcome",
+    clientId: "ME",
+    snapshot: { room: "project:p1", clock: 4, sheet: { s: { rows: [], cells: [], calendars: [{ kind: "nonsense" }] } } },
+    members: [],
+    clock: 4,
+  });
+  assert.ok(parsed.success, "a bad calendar entry refused the whole welcome");
+});
+
 test("⚠⚠ a welcome's snapshot passes the EDITOR's parts through opaquely", () => {
   // `protocol.ts`: "Sequence does not model markups and must not learn to". A doc room's
   // welcome carries `markups`, `layers` and `pages`; `.strict()` here would refuse the

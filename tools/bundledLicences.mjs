@@ -39,17 +39,59 @@ export function isBundledObject(rel) {
 }
 
 /**
- * The system path an AppDir file was copied from: the same path under `/` if it exists there (gtk,
- * gio and webkit modules keep their layout), else the one place the loader would find that name
- * (`byName`, built from ldconfig and the library directories). `realpath` follows a symlink — the
- * `.so` linuxdeploy copied is often a symlink owned by a `-devel` package, while the BYTES belong to
- * the runtime package that owns its target.
+ * What kind of machine code an ELF file holds — `"<32|64>-bit <LE|BE> machine <e_machine>"` from its
+ * first 20 bytes — or `null` for anything that is not ELF (or too short to say).
+ * `e_ident[EI_CLASS]` is byte 4, `[EI_DATA]` byte 5, `e_machine` the 16-bit word at offset 18.
+ * @param bytes a `Uint8Array` of at least the file's first 20 bytes
  */
-export function resolveSystemPath(rel, { exists, byName, realpath }) {
-  const direct = `/${rel}`;
+export function elfIdentity(bytes) {
+  if (!bytes || bytes.length < 20 || bytes[0] !== 0x7f || bytes[1] !== 0x45 || bytes[2] !== 0x4c || bytes[3] !== 0x46) return null;
+  const bits = { 1: "32", 2: "64" }[bytes[4]];
+  const order = { 1: "LE", 2: "BE" }[bytes[5]];
+  if (!bits || !order) return null;
+  const machine = order === "LE" ? bytes[18] | (bytes[19] << 8) : (bytes[18] << 8) | bytes[19];
+  return `${bits}-bit ${order} machine ${machine}`;
+}
+
+/**
+ * The 64-bit library directories a flattened `usr/lib/<name>` may have come from: rpm's `lib64` and
+ * Debian's multiarch directories, usr-merged or not.
+ */
+const ARCH_LIB_DIRS = ["usr/lib64", "lib64", "usr/lib/x86_64-linux-gnu", "lib/x86_64-linux-gnu", "usr/lib/aarch64-linux-gnu", "lib/aarch64-linux-gnu"];
+
+/**
+ * The system path an AppDir file was copied from: the same path under `/` if it exists there (gtk,
+ * gio and webkit modules keep their layout), then the same file name in the 64-bit library
+ * directories, then wherever the loader would find that name (`byName`, built from ldconfig and the
+ * library directories — one path or several). `realpath` follows a symlink — the `.so` linuxdeploy
+ * copied is often a symlink owned by a `-devel` package, while the BYTES belong to the runtime
+ * package that owns its target.
+ *
+ * ⛔⛔ **A CANDIDATE COUNTS ONLY IF IT IS THE SAME KIND OF MACHINE CODE AS THE BUNDLED FILE (2026-10-18).**
+ * linuxdeploy flattens libraries into `usr/lib/`, and on a Fedora-family host with the 32-bit (i686)
+ * libraries installed, `/usr/lib/libglib-2.0.so.0` EXISTS — it is the i686 copy, and the 64-bit one the
+ * AppImage carries is `/usr/lib64/libglib-2.0.so.0`. Taking the same path first named the wrong arch and
+ * the wrong "copied from" in INDEX.tsv. The path cannot tell them apart; the ELF header can — so
+ * `elf(path)` (→ `elfIdentity`) is asked of the bundled file (`${appDir}/${rel}`) and of each candidate,
+ * and the first that matches wins. A bundled file with no ELF identity keeps the first candidate that
+ * exists; ELF candidates of only the WRONG kind give `null` — "no copy on this system", never the wrong one.
+ */
+export function resolveSystemPath(rel, { exists, byName, realpath, elf, appDir }) {
   const base = rel.slice(rel.lastIndexOf("/") + 1);
-  const found = exists(direct) ? direct : byName(base);
-  return found ? realpath(found) : null;
+  const tail = rel.startsWith("usr/lib/") ? rel.slice("usr/lib/".length) : null;
+  const named = byName(base);
+  // ⚠ The loader's names come from ldconfig and a directory walk — they exist; the guessed paths are asked.
+  const candidates = [
+    ...[`/${rel}`, ...(tail === null ? [] : ARCH_LIB_DIRS.map((d) => `/${d}/${tail}`))].filter((p) => exists(p)),
+    ...(Array.isArray(named) ? named : named ? [named] : []),
+  ].filter((p, i, all) => all.indexOf(p) === i);
+  const want = elf && appDir ? elf(`${appDir}/${rel}`) : null;
+  if (!want) return candidates.length ? realpath(candidates[0]) : null;
+  for (const c of candidates) {
+    const real = realpath(c);
+    if (elf(real) === want) return real;
+  }
+  return null;
 }
 
 /**

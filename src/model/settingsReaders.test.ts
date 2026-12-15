@@ -149,7 +149,7 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/calendar/CalendarView.tsx", /const weekStart = useSettingsStore\(\(s\) => s\.settings\.grid\.firstDayOfWeek\)/],
     // ⚠ The look-ahead's span passes through the same call (2026-10-03), so the week rows of a
     // look-ahead window start on the person's first day of the week too.
-    ["render/calendar/CalendarView.tsx", /calendarGrid\(\{ anchor, mode: lens \? "week" : mode, result: derived, rowIds, weekStart, range: lensRange \}\)/],
+    ["render/calendar/CalendarView.tsx", /calendarGrid\(\{ anchor, mode: lens \? "week" : mode, result: derived, rowIds: shownRowIds, weekStart, range: lensRange \}\)/],
     ["render/calendar/CalendarView.tsx", /weekdayHeadings\(weekStart\)\.map/],
     ["render/calendar/layout.ts", /gridRange\(input\.anchor, input\.mode, input\.weekStart, input\.range\)/],
     ["render/calendar/layout.ts", /if \(range\) return \{ from: startOfWeek\(range\.from, weekStart\), to: startOfWeek\(range\.to, weekStart\) \+ 6 \}/],

@@ -10,11 +10,13 @@
 
 import { SearchIndex, type SearchHit, type SearchKind, type SearchResult } from "../engine/search";
 import { activeBaseline } from "../model/baseline";
-import { ancestorsOf, type RowId, type ColumnId } from "../model";
+import { ancestorsOf, type ColumnId, type RowId, type Sheet, type SheetId } from "../model";
 import { arrange } from "../model/arrange";
 import { makeValueReader } from "../model/formatting";
 import { sheetBackedReader } from "../model/sheetBacked";
 import { costOfFor } from "../engine/cost";
+import { scheduleSheet } from "../engine/bridge";
+import type { ScheduleResult } from "../engine/schedule/types";
 import { openPanel } from "../model/viewSurfaces";
 import { useSheetStore } from "../store/sheetStore";
 import { useCommentsStore } from "../state/commentsStore";
@@ -25,13 +27,26 @@ import { useDashboardViewStore } from "../state/dashboardViewStore";
 import { useSnapshotViewStore } from "../state/snapshotViewStore";
 import { useSearchStore } from "../state/searchStore";
 import { criticalFilterMatch } from "../engine/schedule/critical";
+import { isScenarioThread } from "../model/scenarioShare";
 
 const index = new SearchIndex();
+const siblingScheduleCache = new WeakMap<Sheet, ScheduleResult | null>();
+
+function cachedSiblingSchedule(sib: Sheet): ScheduleResult | null {
+  if (!sib.scheduleEnabled) return null;
+  if (!siblingScheduleCache.has(sib)) {
+    siblingScheduleCache.set(sib, scheduleSheet(sib));
+  }
+  return siblingScheduleCache.get(sib) ?? null;
+}
 
 /** Bring the index up to date with the app as it is now, and return it. */
 export function currentIndex(): SearchIndex {
-  const { sheet, derived, formulas } = useSheetStore.getState();
+  const { sheet, sheets, derived, formulas } = useSheetStore.getState();
   const pool = useResourcePoolStore.getState().pool;
+  const siblingSheets = sheets
+    .filter((s) => s.id !== sheet.id)
+    .map((sib) => ({ sheet: sib, derived: cachedSiblingSchedule(sib) }));
   return index.update({
     sheet,
     derived,
@@ -43,6 +58,7 @@ export function currentIndex(): SearchIndex {
     costOf: sheet.costingEnabled ? costOfFor(sheet, derived, pool) : undefined,
     backed: sheetBackedReader(sheet, pool),
     context: pool,
+    siblingSheets,
   });
 }
 
@@ -50,7 +66,7 @@ export function runSearch(query: string, kinds: readonly SearchKind[] = [], limi
   return currentIndex().query(query, { kinds, limit });
 }
 
-export type JumpTarget = Pick<SearchHit, "kind" | "id"> & { columnId?: string; rowId?: string | null };
+export type JumpTarget = Pick<SearchHit, "kind" | "id"> & { columnId?: string; rowId?: string | null; sheetId?: string };
 
 /**
  * Take a person to what a result names. Returns what happened, or `{ error }`.
@@ -63,6 +79,11 @@ export type JumpTarget = Pick<SearchHit, "kind" | "id"> & { columnId?: string; r
  * - a setting: Settings, searched for it.
  */
 export function jumpTo(t: JumpTarget): Record<string, unknown> {
+  if (t.sheetId && t.sheetId !== useSheetStore.getState().sheet.id) {
+    if (!useSheetStore.getState().switchSheet(t.sheetId as SheetId)) {
+      return { error: "That sheet is no longer in this project." };
+    }
+  }
   const s = useSheetStore.getState();
   const { sheet } = s;
   switch (t.kind) {
@@ -71,6 +92,11 @@ export function jumpTo(t: JumpTarget): Record<string, unknown> {
       if (t.kind === "comment" && !t.rowId) {
         openPanel("comments");
         return { opened: "comments", comment: t.id };
+      }
+      // A shared scenario's conversation (0.6.6) lives in the Scenarios panel, not on a row.
+      if (t.kind === "comment" && isScenarioThread(t.rowId)) {
+        openPanel("scenarios");
+        return { opened: "scenarios", comment: t.id };
       }
       const rowId = (t.kind === "row" ? t.id : t.rowId) as RowId;
       const row = sheet.rows.find((r) => r.id === rowId);

@@ -37,8 +37,7 @@ export default async ({ page, shot, expect }) => {
     globalThis.__sqNotice.getState().show("Moved Excavate to start 3 days later");
     const p = globalThis.__sqFormatPainter.getState();
     p.arm({ scope: "cell", format: {}, fromRowId: "probe", fromColumnId: null }, true);
-    const auto = await import("/src/state/automationStore.ts");
-    auto.useAutomationStore.getState().setCatchUp([
+    globalThis.__sqAutomation.getState().setCatchUp([
       { ruleId: "r1", ruleName: "Weekly", sentence: "Every Monday, mark overdue rows", count: 2, summary: "came due 2 times", lastDue: Date.now() },
     ]);
   });
@@ -81,8 +80,7 @@ export default async ({ page, shot, expect }) => {
   await page.evaluate(async () => {
     globalThis.__sqNotice.getState().dismiss();
     globalThis.__sqFormatPainter.getState().stop();
-    const auto = await import("/src/state/automationStore.ts");
-    auto.useAutomationStore.getState().setCatchUp(null);
+    globalThis.__sqAutomation.getState().setCatchUp(null);
   });
   await settle(page, 200);
 
@@ -122,9 +120,10 @@ export default async ({ page, shot, expect }) => {
   // The bar read `wantsNativeMenu()` when it mounted, so tell the app the system bar is installed
   // (the module's own `setNativeMenu`, against the fake shell): `App` then mounts the bar OUTSIDE
   // `.menubar` as on macOS, and that new instance hands the shell its real tree and listens.
+  // ⚠ Through `__sqNativeMenu` (and `__sqAutomation` above), the app's OWN copies: an `import()` of
+  // the module from the page is a second instance after any hot update, which the bar never hears.
   await page.evaluate(async () => {
-    const m = await import("/src/ui/nativeMenu.ts");
-    await m.setNativeMenu([]);
+    await globalThis.__sqNativeMenu.setNativeMenu([]);
   });
   await page.waitForFunction(() => globalThis.__nativeMenus?.length > 0 && document.querySelectorAll("[data-menu-title]").length === 0, null, { timeout: 5000 })
     .then(() => expect(true, "[macOS] the system bar took the menus; the in-window titles are gone"))

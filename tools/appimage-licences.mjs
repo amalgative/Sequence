@@ -21,12 +21,12 @@
  *
  * Exit: 0 done | 1 a bundled file's package or licence could not be established, or a step failed.
  */
-import { existsSync, readFileSync, readdirSync, lstatSync, mkdirSync, copyFileSync, writeFileSync, realpathSync, rmSync, renameSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, lstatSync, mkdirSync, copyFileSync, writeFileSync, realpathSync, rmSync, renameSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join, resolve, dirname, basename, relative } from "node:path";
 import { homedir, arch as osArch } from "node:os";
 import { fileURLToPath } from "node:url";
-import { LICENCE_DIR, isBundledObject, resolveSystemPath, collect, writeInto, rpmAdapter, dpkgAdapter } from "./bundledLicences.mjs";
+import { LICENCE_DIR, isBundledObject, resolveSystemPath, elfIdentity, collect, writeInto, rpmAdapter, dpkgAdapter } from "./bundledLicences.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -77,14 +77,20 @@ function meta() {
 
 /* -- the library-name index the loader would use ---------------------------- */
 const LIB_DIRS = ["/usr/lib64", "/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib"];
+/**
+ * Name → EVERY path it was found at, in this order. ⚠ Every one, not the first: on a multilib host
+ * the same name is both a 64-bit and a 32-bit library, and `resolveSystemPath` picks by ELF header.
+ */
 function byNameIndex() {
   const index = new Map();
   const add = (base, path) => {
-    if (!index.has(base)) index.set(base, path);
+    const at = index.get(base) ?? [];
+    if (!at.includes(path)) index.set(base, [...at, path]);
   };
   try {
     for (const line of run("ldconfig", ["-p"]).split("\n")) {
-      const m = /^\s*(\S+) \(([^)]*)\) => (\S+)$/.exec(line);
+      // ⚠ `(.+)`, not `(\S+)`: a library path may hold a space (the test's fake tree under this repo's own path does).
+      const m = /^\s*(\S+) \(([^)]*)\) => (.+?)\s*$/.exec(line);
       if (m && (/x86-64|AArch64/.test(m[2]) || !/,/.test(m[2]))) add(m[1], m[3]);
     }
   } catch {
@@ -106,6 +112,20 @@ function byNameIndex() {
   };
   for (const d of LIB_DIRS) walk(d, 4);
   return index;
+}
+
+/** The ELF identity of a file (`elfIdentity`), or null — unreadable or not ELF. */
+function elfOf(path) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const head = Buffer.alloc(20);
+    return elfIdentity(head.subarray(0, readSync(fd, head, 0, 20, 0)));
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /* -- the AppDir ------------------------------------------------------------- */
@@ -136,7 +156,8 @@ function addLicences(appDir) {
   const result = collect(
     files,
     {
-      resolve: (rel) => resolveSystemPath(rel, { exists: existsSync, byName: (b) => names.get(b) ?? null, realpath: realpathSync }),
+      // ⚠ elf + appDir: the system copy must be the bundled file's KIND of machine code (multilib hosts).
+      resolve: (rel) => resolveSystemPath(rel, { exists: existsSync, byName: (b) => names.get(b) ?? [], realpath: realpathSync, elf: elfOf, appDir }),
       owner: (p) => adapter.owner(p),
       licences: (pkg) => adapter.licences(pkg),
       // ⚠ dpkg only: each package's archive origin and component, asked of apt in one batch.

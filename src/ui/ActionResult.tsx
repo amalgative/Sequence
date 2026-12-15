@@ -8,6 +8,8 @@ import { ConvertTypeProposal } from "./panels/ConvertTypeProposal";
 import { isConversionProposal } from "./panels/convertTypeProposalModel";
 import { DataDateProposal } from "./panels/DataDateProposal";
 import { isDateProposal } from "./panels/dataDateProposalModel";
+import { SovProgressProposal } from "./panels/SovProgressProposal";
+import { isSovProgressProposal } from "./panels/sovProgressProposalModel";
 import { describe, type FileToSave } from "./resultSentence";
 
 /**
@@ -32,7 +34,7 @@ import { describe, type FileToSave } from "./resultSentence";
 export type Saveable = {
   filename: string;
   mime: string;
-  artifact: "csv" | "ics" | "xlsx" | "schedulexml" | "xer" | "pdf" | "pptx" | "svg" | "png" | "json" | "zip" | "amsq";
+  artifact: "csv" | "ics" | "xlsx" | "schedulexml" | "xer" | "pdf" | "pptx" | "svg" | "png" | "json" | "zip" | "amsq" | "amtask";
   /** Text formats. ⚠ Exactly one of `text` and `base64` is ever present. */
   text?: string;
   /** Binary formats — a workbook is bytes, and JSON is not. */
@@ -227,7 +229,7 @@ function SaveableResult({ value }: { value: Saveable }) {
           schedule-status file's is JSON — previewing either puts back exactly the raw
           dump `resultSentence.ts` exists to remove. */}
       {value.text !== undefined && value.artifact !== "svg" && value.artifact !== "json" && (
-        <pre style={{ marginTop: 8, maxHeight: 160, overflow: "auto", fontSize: 11 }}>
+        <pre tabIndex={0} role="region" aria-label={`Preview of ${value.filename}`} style={{ marginTop: 8, maxHeight: 160, overflow: "auto", fontSize: 11 }}>
           {value.text.slice(0, 2000)}
           {value.text.length > 2000 ? "\n…" : ""}
         </pre>
@@ -273,6 +275,9 @@ export function ActionResult({
   const shortcutsNode = renderShortcuts?.(value) ?? null;
   return (
     <div
+      role="region"
+      aria-label={title}
+      data-action-result
       style={{
         flex: "0 0 auto",
         maxHeight: "34%",
@@ -296,6 +301,8 @@ export function ActionResult({
         <span style={{ flex: 1 }} />
         <button
           onClick={onClose}
+          aria-label={`Close ${title}`}
+          title="Close"
           style={{ background: "transparent", border: 0, color: "var(--text-dim)", cursor: "pointer", font: "inherit" }}
         >
           ✕
@@ -309,6 +316,8 @@ export function ActionResult({
         <SaveableResult value={value} />
       ) : isDateProposal(value) ? (
         <DataDateProposal value={value} />
+      ) : isSovProgressProposal(value) ? (
+        <SovProgressProposal value={value} />
       ) : /* ⚠ §2.2's conversion, for the same reason as the data date one
              above: `column.convertType` is guarded and its consent copy
              promises an acceptable proposal, so it gets a renderer with an

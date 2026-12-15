@@ -28,7 +28,10 @@ use rusqlite::{params, Connection};
 /// itself. `the_rust_and_typescript_schema_versions_agree` is the guard, and it
 /// only guards when `cargo test` is actually run: a diff that touches no Rust is
 /// exactly when it must be.
-pub(super) const AMSQ_SCHEMA: i64 = 9; // 9: §4.11's hammock system column — mirrors AMSQ_SCHEMA_VERSION
+/// 9 — §4.11's hammock system column (`0.7.0`–`0.8.2`).
+/// 10 — merges `resourceCalendars`, `recurrences`, `scenario.recurrences`, and saved-view
+///      `board`/`calendar` settings onto shipped schema 9 sheet metadata (verbatim in `document`).
+pub(super) const AMSQ_SCHEMA: i64 = 10; // mirrors AMSQ_SCHEMA_VERSION in src/io/amsq.ts
 
 /// How many history entries a read hands back — the newest this many.
 ///

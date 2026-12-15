@@ -3,6 +3,9 @@ import { drivingPathForward, drivingPathSummary } from "../../engine/schedule/dr
 import { freeFloatConsumer, totalFloatConsumer } from "../../engine/schedule/floatConsumers";
 import { formatLag } from "../../model/predecessorCell";
 import { hasSubDayDuration } from "../../model/scheduleSettings";
+import { explainCalendar } from "../../engine/resourceCalendar";
+import { explainPausesFor } from "../../engine/schedule/explainPauses";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { SpecRef } from "../specRef";
 import {
@@ -73,6 +76,7 @@ export function WhyPanel() {
       ? sheet.rows.find((x) => x.id === selection.rowId)?.cells[durationCol.id]
       : undefined;
   const subDayDuration = hasSubDayDuration(sheet.schedule, durationCell);
+  const pauseLines = selection.rowId && r ? explainPausesFor(sheet, selection.rowId, r) : [];
 
   // §3.7 — the panel exists for ANY row; §4.9's explanation is the part that
   // needs a scheduled one. A row with no schedule result still shows its fields,
@@ -264,7 +268,9 @@ export function WhyPanel() {
       {e.bindingConstraint && (
         <Item label="Constraint">{`${e.bindingConstraint.type} — ${e.bindingConstraint.effect}`}</Item>
       )}
-      <Item label="Calendar">{`${e.calendar.id} (from the ${e.calendar.source})`}</Item>
+      <Item label="Calendar">
+        {explainCalendar(e.calendar, (id) => useResourcePoolStore.getState().pool.find((p) => p.id === id)?.name)}
+      </Item>
       {/*
         * §4.9 item 4 is "Total and free float, AND WHAT WOULD CONSUME THEM". The
         * two numbers alone were the least actionable lines in this panel: `7d`
@@ -315,6 +321,17 @@ export function WhyPanel() {
           <span style={{ color: "var(--danger)" }}>
             {`${e.deadlineMissed.byDays}d past ${e.deadlineMissed.deadline}`}
           </span>
+        </Item>
+      )}
+      {pauseLines.length > 0 && (
+        <Item label="Paused">
+          <div data-why-pauses="">
+            {pauseLines.map((line, i) => (
+              <div key={i} data-why-pause={i}>
+                {line}
+              </div>
+            ))}
+          </div>
         </Item>
       )}
 

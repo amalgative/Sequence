@@ -130,6 +130,14 @@ test("⚠ an @mention notifies somebody with NO subscription at all (§13.1)", (
   assert.equal(out[0].kind, "mention");
 });
 
+test("⚠⚠ '@bob#site2' notifies bob#site2 when the room is known to hold them — and bob when it is not", () => {
+  const known = run(post(comment({ body: "@bob#site2 please look" })), { knownIdentities: new Set(["bob#site2"]) });
+  assert.deepEqual(known.map((n) => [n.recipient, n.kind]), [["bob#site2", "mention"]]);
+  // Nobody known: the old rule, so the bell rings for "bob" exactly as before.
+  const unknown = run(post(comment({ body: "@bob#site2 please look" })));
+  assert.deepEqual(unknown.map((n) => n.recipient), ["bob"]);
+});
+
 test("⚠⚠ mentioned AND subscribed is ONE notification, and it is the mention", () => {
   const out = run(post(comment({ body: "@bob please look" })), {
     subscriptions: [sub({ subscriber: "bob" })],

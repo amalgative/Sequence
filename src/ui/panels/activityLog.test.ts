@@ -22,6 +22,7 @@ import {
   newestFirst,
 } from "./activityLog";
 import type { HistoryEntry } from "../../model/history";
+import { useHistoryStore } from "../../state/historyStore";
 
 const entry = (over: Partial<HistoryEntry> & { id: string }): HistoryEntry => ({
   at: 1_000,
@@ -29,6 +30,18 @@ const entry = (over: Partial<HistoryEntry> & { id: string }): HistoryEntry => ({
   kind: "cell",
   ...over,
 });
+
+/** The room's record as the panel receives it: through `setRemote`, in the order given. */
+function useHistoryRoom(authors: { author: string }[]): HistoryEntry[] {
+  useHistoryStore.getState().setRemote(
+    "sht_1",
+    authors.map((a, i) => entry({ id: `srv_${i}`, at: 1_000 + i, author: a.author })),
+    authors.length,
+  );
+  const held = useHistoryStore.getState().remote!.entries;
+  useHistoryStore.getState().clearRemote();
+  return held;
+}
 
 const names = {
   rowNumber: (rowId: string) => (rowId === "gone" ? null : 3),
@@ -127,23 +140,35 @@ test("row added and deleted read differently", () => {
   );
 });
 
-test("⚠⚠ authors are listed by PERSON, not by session", () => {
-  // The log stores `identity#session`. Listing raw values would show one person
-  // once per session they worked in — and passing that raw value to
-  // `history.export` matches nothing, because the action compares the display
-  // form. One reading of "a person", shared with the export.
-  const es = [
-    entry({ id: "1", author: "ann@x#a1b2" }),
-    entry({ id: "2", author: "ann@x#c3d4" }),
-    entry({ id: "3", author: "bob@x#e5f6" }),
-  ];
-  assert.deepEqual(authorsIn(es), ["ann@x", "bob@x"]);
+test("⚠⚠ authors are listed by PERSON — the room's sessions were dropped on the way in", () => {
+  // The room records `identity#session`; `historyStore.setRemote` makes each a person once
+  // (`personOfRoomAuthor`), so a room log reaches here as people and the picker lists each once.
+  const room = useHistoryRoom([
+    { author: "ann@x#a1b2" },
+    { author: "ann@x#c3d4" },
+    { author: "bob@x#e5f6" },
+  ]);
+  assert.deepEqual(authorsIn(room), ["ann@x", "bob@x"]);
+  assert.equal(matchesAuthor(room[0]!, "ann@x"), true);
+  assert.equal(matchesAuthor(room[1]!, "ann@x"), true);
+  assert.equal(matchesAuthor(room[2]!, "ann@x"), false);
 });
 
-test("⚠ matching a person catches every session they worked in", () => {
-  assert.equal(matchesAuthor(entry({ id: "1", author: "ann@x#a1b2" }), "ann@x"), true);
-  assert.equal(matchesAuthor(entry({ id: "2", author: "ann@x#c3d4" }), "ann@x"), true);
-  assert.equal(matchesAuthor(entry({ id: "3", author: "bob@x#e5f6" }), "ann@x"), false);
+test("⚠⚠ an identity holding a `#` is ONE person, shown whole — in the room's log and in this machine's", () => {
+  // This machine's log stores the identity as set; cutting it at a `#` named somebody else (0.6.6).
+  const local = [
+    entry({ id: "1", author: "ann#site2" }),
+    entry({ id: "2", author: "ann" }),
+    entry({ id: "3", author: "Automation · Pour #2" }),
+  ];
+  assert.deepEqual(authorsIn(local), ["Automation · Pour #2", "ann", "ann#site2"]);
+  assert.equal(describeAuthor(local[0]!), "ann#site2");
+  assert.equal(matchesAuthor(local[0]!, "ann#site2"), true);
+  assert.equal(matchesAuthor(local[0]!, "ann"), false, "ann#site2's change filed under ann");
+  // The room's author for the same person is `ann#site2#<session>`: the same person on the way in.
+  const room = useHistoryRoom([{ author: "ann#site2#a1b2c3d4" }]);
+  assert.deepEqual(authorsIn(room), ["ann#site2"]);
+  assert.equal(describeAuthor(room[0]!), "ann#site2");
 });
 
 // ── §19's audit export over a date range ─────────────────────────────────────

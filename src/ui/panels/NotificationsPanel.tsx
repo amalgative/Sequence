@@ -18,7 +18,8 @@
 import { useCommentsStore } from "../../state/commentsStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
 import { useSettingsStore } from "../../state/settingsStore";
-import { useSheetStore } from "../../store/sheetStore";
+import { scenariosSheet, useSheetStore } from "../../store/sheetStore";
+import { scenarioThreadOf } from "../../model/scenarioShare";
 import {
   DIGEST_CADENCES,
   unreadCount,
@@ -71,6 +72,8 @@ export function NotificationsPanel() {
   const persistedFor = useNotificationsStore((s) => s.sheetId);
   const identity = useSettingsStore((s) => s.settings.collab.identity);
   const sheet = useSheetStore((s) => s.sheet);
+  const scenariosOf = useSheetStore(scenariosSheet);
+  const scenarioNames = new Map(scenariosOf.scenarios.map((x) => [x.id, x.name]));
   const comments = useCommentsStore((s) => s.comments);
 
   const unread = unreadCount(notifications, identity || "");
@@ -78,6 +81,12 @@ export function NotificationsPanel() {
   const followingSheet = subscriptions.some((s) => s.target.kind === "sheet");
 
   const rowName = (id: string) => {
+    // A shared scenario's conversation (0.6.6) is not a row of this schedule, and says which scenario.
+    const thread = scenarioThreadOf(id);
+    if (thread) {
+      const named = scenarioNames.get(thread.scenarioId);
+      return `scenario ${named ? `“${named}”` : "conversation"}`;
+    }
     const row = sheet.rows.find((r) => String(r.id) === id);
     return row ? String(row.cells?.["__name"] ?? "(unnamed row)") : "(row not in this sheet)";
   };

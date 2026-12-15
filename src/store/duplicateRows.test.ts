@@ -28,7 +28,7 @@ import { findSystemColumn } from "../model/column";
 import { ordersWellFormed } from "../model/rowOrder";
 import { ordersBetween } from "../model/order";
 import { readLinks } from "../model/predecessorCell";
-import { planDuplicate, duplicateSentence } from "../model/duplicateRows";
+import { applyDuplicate, planDuplicate, duplicateSentence } from "../model/duplicateRows";
 import { diffSheet } from "../sync/diff";
 import { useNoticeStore } from "../state/noticeStore";
 import type { Row, Sheet } from "../model";
@@ -229,6 +229,19 @@ test("the copies are selected afterwards — and only the copies", () => {
   assert.deepEqual(selectedRowIds(st().selection, ids()), plan.rows.map((r) => r.id));
 });
 
+test("ONE copy is selected as the active row alone — no list of one picked row (0.6.5 mutation sweep)", () => {
+  fixture();
+  const plan = st().duplicateRows(["row_E"] as never)!;
+  assert.equal(plan.rows.length, 1, "control: one row was copied");
+  assert.equal(st().selection.rowId, plan.rows[0]!.id);
+  assert.equal("rows" in st().selection, false);
+  // The same rule for a task template placed as one row — it is the same plan shape.
+  const one = planDuplicate(st().sheet, ["row_X"], { row: () => "row_t", assignment: () => "assignment_t" })!;
+  st().insertTaskTemplate(one as never);
+  assert.equal(st().selection.rowId, "row_t");
+  assert.equal("rows" in st().selection, false);
+});
+
 test("rows.duplicate: the selected rows by default, its notice with Undo, and its refusals", async () => {
   fixture();
   st().setSelection({ rowId: "row_E" as never, columnId: null, anchorRowId: "row_D" as never });
@@ -258,4 +271,25 @@ test("the notice sentence — a summary and its tasks, outside links, reset prog
   const mixed = planDuplicate(st().sheet, ["row_A", "row_E"], { row: (() => { let n = 0; return () => `row_m${n++}`; })(), assignment: () => "assignment_m" })!;
   assert.match(duplicateSentence(mixed), /^Duplicated 4 rows \(a summary and its 2 tasks, plus 1 more\);/);
   assert.equal(planDuplicate(st().sheet, ["row_nope"], { row: () => "row_z", assignment: () => "assignment_z" }), null);
+});
+
+// ── pinned by the 0.6.5 mutation sweep ──────────────────────────────────────────────────────────
+
+test("the notice for a copy with NO outside link says nothing about links", () => {
+  fixture();
+  const plan = planDuplicate(st().sheet, ["row_E"], { row: () => "row_e_copy", assignment: () => "assignment_e" })!;
+  assert.equal(plan.linksDropped, 0, "control: E links to nothing and nothing links to it");
+  assert.equal(duplicateSentence(plan), "Duplicated 1 row.");
+});
+
+test("applying a copy that carries no assignment, cost code, bar override or recurring task leaves those maps as they were", () => {
+  fixture();
+  const sheet = st().sheet;
+  const plan = planDuplicate(sheet, ["row_E"], { row: () => "row_e_copy", assignment: () => "assignment_e" })!;
+  const after = applyDuplicate(sheet, plan);
+  assert.equal(after.rows.length, sheet.rows.length + 1, "control: the copy was applied");
+  assert.equal(after.assignments, sheet.assignments);
+  assert.equal(after.costAllocations, sheet.costAllocations);
+  assert.equal(after.barOverrides, sheet.barOverrides);
+  assert.equal(after.recurrences, sheet.recurrences);
 });

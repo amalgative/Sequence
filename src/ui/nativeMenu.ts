@@ -190,3 +190,10 @@ export function wantsNativeMenu(ua: string = typeof navigator === "undefined" ? 
 export function useNativeMenuBar(): boolean {
   return useSyncExternalStore(subscribeNativeMenu, nativeMenuInstalled, () => false);
 }
+
+// ⚠ A probe handle, dev builds only, like `__sqNotice`: `installed` is module state, so importing this
+//   module from a page after a hot update gives a SECOND copy the bar is not listening to.
+const viteEnv = (import.meta as { env?: { DEV?: boolean } }).env;
+if (viteEnv?.DEV) {
+  (globalThis as unknown as { __sqNativeMenu?: { setNativeMenu: typeof setNativeMenu } }).__sqNativeMenu = { setNativeMenu };
+}

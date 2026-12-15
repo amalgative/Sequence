@@ -106,6 +106,8 @@ const STORED_OR_INPUT: readonly string[] = [
   // A `LookaheadRow` the module built itself — an intermediate type.
   "engine/lookahead.ts: a.start",
   "engine/lookahead.ts: b.start",
+  // A recurring task's PATTERN start — authored and stored on the sheet (`Sheet.recurrences`), never a result.
+  "model/recurrence.ts: p.start",
   // `datesOf()`'s return, an intermediate — not a result.
   "engine/scenarioDiff.ts: a.finish",
   "engine/scenarioDiff.ts: b.finish",

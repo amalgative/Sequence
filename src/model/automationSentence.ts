@@ -21,6 +21,7 @@ export interface SentenceNames {
   pack?: (id: string) => string | undefined;
   resource?: (id: string) => string | undefined;
   check?: (ref: string) => string | undefined;
+  sheet?: (id: string) => string | undefined;
 }
 
 const GONE = "a column that no longer exists";
@@ -123,6 +124,31 @@ export function actionPhrase(a: AutomationAction, names: SentenceNames): string 
     case "producePack": {
       const name = names.pack?.(a.packId);
       return `produce the pack ${name ? quote(name) : "that no longer exists"}`;
+    }
+    case "moveRow": {
+      const target = names.sheet?.(a.targetSheetId);
+      return `move the row to ${target ? quote(target) : "a sheet that no longer exists"}`;
+    }
+    case "copyRow": {
+      const target = names.sheet?.(a.targetSheetId);
+      return `copy the row to ${target ? quote(target) : "a sheet that no longer exists"}`;
+    }
+    case "createLinkedRow": {
+      const target = names.sheet?.(a.targetSheetId);
+      const lag = a.lagDays === 0 ? "" : a.lagDays > 0 ? `+${a.lagDays}d` : `${a.lagDays}d`;
+      return `create a linked row on ${target ? quote(target) : "a sheet that no longer exists"} (${a.linkType}${lag})`;
+    }
+    case "requestUpdate": {
+      const who = [...(a.to.owner ? ["the row's owner"] : []), ...(a.to.me ? ["you"] : []), ...a.to.people];
+      const cols = a.columnIds.length ? ` on ${joinAnd(a.columnIds.map((id) => col(names, id)))}` : "";
+      return `request an update${cols} from ${who.length ? joinAnd(who) : "nobody"}: ${quote(a.message)}`;
+    }
+    case "requestApproval": {
+      const extras: string[] = [];
+      if (a.outcomeColumnId) extras.push(`writing to ${col(names, a.outcomeColumnId)}`);
+      if (a.lockOnApprove) extras.push("locking the row on approval");
+      const tail = extras.length ? ` (${extras.join(" and ")})` : "";
+      return `request ${a.mode} approval from ${joinAnd(a.approvers)}${tail}: ${quote(a.message)}`;
     }
   }
 }

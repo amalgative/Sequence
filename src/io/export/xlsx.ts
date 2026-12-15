@@ -28,6 +28,7 @@ import { rowDetailFields } from "../../model/rowDetail";
 import { sheetBackedReader } from "../../model/sheetBacked";
 import type { Resource } from "../../model/resource";
 import { depthIndex, wbsCodes } from "../../model/row";
+import { recurringTaskIds } from "../../model/recurrence";
 import { zip } from "./zip";
 
 export interface ScheduleXlsxInput {
@@ -60,6 +61,7 @@ export interface ScheduleXlsxInput {
 
 import type { ReportBuilder } from "../fidelity";
 import { isDerivedColumn, type Column } from "../../model/column";
+import { defaultExportColumns, reportPauses } from "./exportColumns";
 
 /**
  * The column types a reader would expect to COMPUTE with, and therefore the
@@ -126,14 +128,27 @@ export function toScheduleXlsx(input: ScheduleXlsxInput): Uint8Array {
 
   const columns = columnIds
     ? columnIds.map((id) => sheet.columns.find((c) => c.id === id)).filter((c) => c !== undefined)
-    : sheet.columns.filter((c) => !c.hidden);
+    : defaultExportColumns(sheet);
 
   if (report) {
     report.carried("Columns", columns.length);
+    reportPauses(report, sheet, columns);
     // ⚠ CARRIED, unlike CSV's: `outlineLevel` is a real spreadsheet outline, so the
     // rows group and collapse as they do on screen. This is the one structural
     // thing the workbook does not have to approximate.
     report.carried("Row hierarchy", 1);
+    /**
+     * Recurring tasks (0.6.5) — the occurrences are real rows, grouped under their task by the outline
+     * above; the PATTERN has no place in a worksheet. Said in the Schedule XML and XER lines' words.
+     */
+    const recurring = recurringTaskIds(sheet).length;
+    if (recurring) {
+      report.approximated(
+        "recurring task",
+        "Each recurring task is written as an outline row with every occurrence grouped under it as an ordinary row on its scheduled dates. A worksheet has no place for the pattern itself, so the workbook shows the occurrences but not how they repeat, and editing it adds or moves none of them.",
+        recurring,
+      );
+    }
     /**
      * ⚠⚠ **The entry this whole change exists for.** The workbook carries NO
      * formulas — a deliberate refusal, because durations, dates and rollups come

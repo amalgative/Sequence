@@ -21,7 +21,8 @@ import { readHammock } from "../model/hammockCell";
 /** Used only when a sheet states neither a project start nor a data date. */
 export const DEFAULT_PROJECT_START = "2026-01-05";
 import type { ScheduleInput, ScheduleResult, TaskInput } from "./schedule/types";
-import { DEFAULT_CALENDAR, type CalendarDef } from "./calendar/calendar";
+import { compileCalendars, DEFAULT_CALENDAR, type CalendarDef, type WorkingCalendar } from "./calendar/calendar";
+import { peopleCalendars, resourceCalendarPlan, type PeopleCalendars } from "./resourceCalendar";
 import { hoursPerDayOf } from "../model/scheduleSettings";
 import {
   findSystemColumn,
@@ -149,6 +150,105 @@ export function calendarsFor(sheet: Sheet): CalendarDef[] {
   return out;
 }
 
+/**
+ * Each person's own calendar, as the load and levelling read it — `null` when nobody on the sheet
+ * has one. ⚠ Resolved against `calendarsFor(sheet)`, the same list the schedule's own calendars come
+ * from, so a person's base calendar means the same thing to the dates and to the load.
+ */
+export function peopleCalendarsOf(sheet: Sheet): PeopleCalendars | null {
+  return peopleCalendars(sheet, calendarsFor(sheet));
+}
+
+/**
+ * §4.1's resource term for a sheet — ONE reading of the Calendar cell, shared by `sheetToScheduleInput`
+ * and `scheduleCalendarsFor`, so a surface that resolves a row's calendar finds the definition the
+ * engine scheduled that row on.
+ */
+function resourcePlanFor(sheet: Sheet, calendars: CalendarDef[]) {
+  const calendarColumn = findSystemColumn(sheet.columns, "calendar");
+  return resourceCalendarPlan(sheet, calendars, (row) => str(cellOf(row, calendarColumn)));
+}
+
+/**
+ * EVERY calendar the engine is handed for this sheet: `calendarsFor`'s, then the ones §4.1's resource
+ * term builds for the people driving rows. A row's `explanation.calendar.id` always names one of these.
+ *
+ * ⚠⚠ For a surface that draws or counts a ROW's working days the way the dates were planned (§4.7's
+ * progress line). `calendarsFor` alone misses a row driven by a person with their own calendar — that
+ * row's calendar exists only in the engine input.
+ * ⚠ The SAME array as `calendarsFor` when nobody has a calendar of their own, as in the input.
+ */
+export function scheduleCalendarsFor(sheet: Sheet): CalendarDef[] {
+  const calendars = calendarsFor(sheet);
+  const extra = resourcePlanFor(sheet, calendars).extra;
+  return extra.length > 0 ? [...calendars, ...extra] : calendars;
+}
+
+/**
+ * §4.1's first two terms for one row — its own Calendar cell, else the calendar of the people driving
+ * it — or `undefined`, meaning "the project's". What `sheetToScheduleInput` hands the engine as
+ * `calendarId`, and what `rowCalendarResolver` resolves: ONE reading, so the two cannot drift.
+ */
+function requestedCalendarId(
+  row: Row,
+  calendarColumn: Column | undefined,
+  plan: ReturnType<typeof resourcePlanFor>,
+): string | undefined {
+  return str(cellOf(row, calendarColumn)) ?? plan.byRow.get(row.id);
+}
+
+/** Which calendar each row is planned on, worked out from the sheet alone — `rowCalendarResolver`. */
+export interface RowCalendarResolver {
+  /** Every calendar the engine is handed for this sheet — `scheduleCalendarsFor`'s list, project first. */
+  defs: CalendarDef[];
+  /** The id of the calendar the engine plans `row` on: always the id of one of `defs`. */
+  idOf(row: Row): string;
+}
+
+/**
+ * The calendar the engine plans each row on — §4.1's row → people → project — decided from the SHEET,
+ * with no schedule result. For a surface that must answer where no result exists or it may be stale:
+ * §3.6's `WORKDAY` and `NETWORKDAYS`, evaluated on every edit, on sheets with scheduling off, and on an
+ * automation's trial sheet that is never scheduled.
+ *
+ * ⚠⚠ The same decision as the engine's, not a second one: the requested id is `requestedCalendarId`,
+ * which `sheetToScheduleInput` sends; and a requested id naming no defined calendar falls back to the
+ * project's, as `schedule.ts` does (it warns "names calendar … which is not defined"). So for any sheet
+ * the engine schedules, `idOf(row)` is that row's `explanation.calendar.id`.
+ * ⚠ A surface that HAS the result (the progress line) reads `explanation.calendar.id` instead.
+ */
+export function rowCalendarResolver(sheet: Sheet): RowCalendarResolver {
+  const calendars = calendarsFor(sheet);
+  const plan = resourcePlanFor(sheet, calendars);
+  const defs = plan.extra.length > 0 ? [...calendars, ...plan.extra] : calendars;
+  const defined = new Set(defs.map((d) => d.id));
+  const calendarColumn = findSystemColumn(sheet.columns, "calendar");
+  const project = calendars[0]!.id;
+  return {
+    defs,
+    idOf: (row) => {
+      const id = requestedCalendarId(row, calendarColumn, plan);
+      return id !== undefined && defined.has(id) ? id : project;
+    },
+  };
+}
+
+/**
+ * The PROJECT calendar, compiled over `[from, to]` — what a day-level surface means by "a working
+ * day" when it is not asking about one row: the Calendar view's and the Gantt's non-working shading,
+ * and a fill's working-day series.
+ *
+ * ⚠⚠ Each of those compiled `DEFAULT_CALENDAR` until 0.6.5, so on a sheet with another working week
+ * or a holiday they shaded, and filled across, the built-in Monday-to-Friday while the dates beside
+ * them were planned on the sheet's own. `calendarsFor(sheet)[0]` IS the project calendar — the head
+ * the engine reads as `projectCalendarId`.
+ * ⚠ Throws as `compileCalendars` does; and the compiled calendar throws outside `[from, to]`.
+ */
+export function projectWorkingCalendar(sheet: Sheet, from: number, to: number): WorkingCalendar {
+  const project = calendarsFor(sheet)[0]!;
+  return compileCalendars([project], from, to).get(project.id)!;
+}
+
 export function sheetToScheduleInput(
   sheet: Sheet,
   calendars: CalendarDef[] = [DEFAULT_CALENDAR],
@@ -194,6 +294,14 @@ export function sheetToScheduleInput(
     : undefined;
 
   const hoursPerDay = hoursPerDayOf(sheet.schedule);
+  /**
+   * §4.1's MIDDLE term — row → **resource** → project. `engine/resourceCalendar.ts` holds the rule
+   * (the driving people decide; several share their common working time).
+   *
+   * ⚠⚠ For a sheet where nobody has a calendar of their own this is EMPTY — no extra calendar, no
+   * row mapped, no warning — so every existing programme reaches the engine exactly as it did.
+   */
+  const resourcePlan = resourcePlanFor(sheet, calendars);
   const tasks: TaskInput[] = sheet.rows.map((row) => {
     // ⚠ ONE parse, not two. `elapsed` used to come from a separate `/ed$/` regex
     // over the raw cell while the number came from `parseFloat` — so the two could
@@ -225,7 +333,10 @@ export function sheetToScheduleInput(
       durationDays: duration?.days ?? 1,
       elapsed: duration?.elapsed ?? false,
       predecessors: readLinks(cellOf(row, cols.predecessors)),
-      calendarId: str(cellOf(row, cols.calendar)),
+      calendarId: requestedCalendarId(row, cols.calendar, resourcePlan),
+      // ⚠ Present only when the resource term chose the calendar, so an unresourced row is
+      // handed to the engine exactly as it always was.
+      ...(resourcePlan.byRow.has(row.id) ? { calendarFrom: "resource" as const } : {}),
       constraint: str(cellOf(row, cols.constraint)) as ConstraintType | undefined,
       constraintDate: str(cellOf(row, cols.constraintDate)),
       // ⚠ §4.5. This line is the whole of what was missing: the engine has read
@@ -273,8 +384,10 @@ export function sheetToScheduleInput(
 
   return {
     tasks,
-    calendars,
+    // ⚠ The SAME array when the resource term added nothing — see `resourcePlan`.
+    calendars: resourcePlan.extra.length > 0 ? [...calendars, ...resourcePlan.extra] : calendars,
     projectCalendarId: calendars[0]?.id ?? DEFAULT_CALENDAR.id,
+    ...(resourcePlan.warnings.length > 0 ? { notes: resourcePlan.warnings } : {}),
     // Explicit, in this order: the project's own start, then the data date (work
     // cannot be planned before it), then a fallback for a sheet that has neither.
     projectStart: sheet.schedule.projectStart ?? sheet.schedule.dataDate ?? DEFAULT_PROJECT_START,
@@ -296,38 +409,124 @@ export function sheetToScheduleInput(
   };
 }
 
+/**
+ * Every field of the sheet `scheduleSheet` reads — and so everything its answer can depend on.
+ *
+ * ⚠⚠ **`reusingScheduler` trusts this list.** Two sheets that agree, by reference, on all of these
+ * schedule identically, so a result computed for one is the answer for the other. A field the
+ * bridge starts reading that is not listed here would let a stale result through —
+ * `scheduleReuse.test.ts` records every top-level read `scheduleSheet` makes and fails on one
+ * missing from this list.
+ */
+export const SCHEDULE_READS = [
+  "scheduleEnabled",
+  "rows",
+  "columns",
+  "schedule",
+  "costingEnabled",
+  "baselines",
+  "resourcingEnabled",
+  "assignments",
+  "resourceCalendars",
+] as const satisfies readonly (keyof Sheet)[];
+
+/**
+ * `scheduleSheet` that remembers its last `size` answers, keyed by `SCHEDULE_READS` by reference.
+ *
+ * ⚠ Why (0.6.5 performance pass): Undo and Redo restore a sheet the engine has already scheduled,
+ * and leaving a scenario restores the live one — each ran the full engine again (~70 ms on a
+ * 6,700-row programme) for the answer it had a moment ago. An edit that touches none of the listed
+ * fields (a format rule, a view, a comment) re-ran it too.
+ *
+ * ⚠ The SAME result object comes back on a hit — results are never mutated after `schedule`
+ * returns, and every memo keyed on a result (`costMapFor`) checks what else it was built from.
+ * ⚠ Only for callers that do not pass their own calendars; `scheduleSheet(sheet, calendars)` is
+ * unchanged. Each caller makes its own, so one surface's answers do not push out another's.
+ */
+export interface ReusingScheduler {
+  (sheet: Sheet): ScheduleResult | null;
+  /**
+   * Keep the answer already remembered for `sheet` — if there is one — however much is scheduled
+   * after it, until the next `hold`; `null` lets it go. ⚠ Never schedules: a sheet with no
+   * remembered answer holds nothing. (The store holds the live schedule's answer while a scenario
+   * is open, so a long visit cannot push it out before the way back.)
+   */
+  hold(sheet: Sheet | null): void;
+}
+
+export function reusingScheduler(size: number): ReusingScheduler {
+  const recent: { key: unknown[]; result: ScheduleResult | null }[] = [];
+  let held: { key: unknown[]; result: ScheduleResult | null } | null = null;
+  const same = (a: unknown[], b: unknown[]) => a.every((v, j) => v === b[j]);
+  const remember = (entry: { key: unknown[]; result: ScheduleResult | null }) => {
+    recent.unshift(entry);
+    if (recent.length > size) recent.length = size;
+  };
+  const reuse = (sheet: Sheet): ScheduleResult | null => {
+    const key = SCHEDULE_READS.map((k) => sheet[k]);
+    const i = recent.findIndex((e) => e.key.every((v, j) => v === key[j]));
+    if (i >= 0) {
+      const [hit] = recent.splice(i, 1);
+      recent.unshift(hit!);
+      return hit!.result;
+    }
+    // The held answer comes back into the remembered ones, so a later `hold` can find it again.
+    if (held && same(held.key, key)) {
+      remember(held);
+      return held.result;
+    }
+    const result = scheduleSheet(sheet);
+    remember({ key, result });
+    return result;
+  };
+  return Object.assign(reuse, {
+    hold(sheet: Sheet | null) {
+      if (!sheet) {
+        held = null;
+        return;
+      }
+      const key = SCHEDULE_READS.map((k) => sheet[k]);
+      held = recent.find((e) => same(e.key, key)) ?? null;
+    },
+  });
+}
+
 /** Run the engine over a sheet. Cheap enough to call on every edit (plan.md §4.3). */
 export function scheduleSheet(sheet: Sheet, calendars?: CalendarDef[]): ScheduleResult | null {
-  if (!sheet.scheduleEnabled || sheet.rows.length === 0) return null;
+  return scheduleSheetWithInput(sheet, calendars).result;
+}
+
+/**
+ * `scheduleSheet`, also handing back the engine input it built — for a caller that reads the input
+ * as well (Compare's durations and links), which otherwise built the same input a second time.
+ * ⚠ `input` is `null` wherever `scheduleSheet` would not have reached the engine with one.
+ */
+export function scheduleSheetWithInput(sheet: Sheet, calendars?: CalendarDef[]): { input: ScheduleInput | null; result: ScheduleResult | null } {
+  if (!sheet.scheduleEnabled || sheet.rows.length === 0) return { input: null, result: null };
   try {
     // ⚠ The sheet's own calendar when the caller does not override — see
     // `calendarsFor`. Seven callers passed nothing and got Mon–Fri regardless.
-    return schedule(sheetToScheduleInput(sheet, calendars ?? calendarsFor(sheet)));
+    const input = sheetToScheduleInput(sheet, calendars ?? calendarsFor(sheet));
+    return { input, result: schedule(input) };
   } catch (e) {
-    // A throw here is an engine bug, not user error. Surfacing it as a warning
-    // beats blanking every date in the grid while someone is mid-edit.
-    return {
-      tasks: new Map(),
-      projectStart: sheet.schedule.dataDate ?? "",
-      projectFinish: "",
-      /**
-       * ⚠⚠ **A DOCUMENTED DEAD VALUE, not a silent one.** This result is
-       * DEGENERATE — the engine threw, `tasks` is empty and `warnings` says so
-       * — and `projectFinish` here is `""`, which is not a date and has no day
-       * index. `0` would read as 1970-01-01, a real date, so it is written down
-       * as meaningless rather than left to look meaningful.
-       *
-       * ⚠ Nothing may do arithmetic on a result with no tasks. The invariant
-       * test in `bridge.test.ts` asserts the index/string agreement only where
-       * tasks exist, for exactly this reason.
-       */
-      projectStartDay: 0,
-      projectFinishDay: 0,
-      cycles: [],
-      openEnds: { noPredecessor: [], noSuccessor: [] },
-      warnings: [e instanceof Error ? e.message : String(e)],
-    };
+    return { input: null, result: degenerateResult(sheet, e) };
   }
+}
+
+/** What `scheduleSheet` answers when the engine threw — see the notes inside. */
+function degenerateResult(sheet: Sheet, e: unknown): ScheduleResult {
+  // A throw here is an engine bug, not user error. Surfacing it as a warning
+  // beats blanking every date in the grid while someone is mid-edit.
+  return {
+    tasks: new Map(),
+    projectStart: sheet.schedule.dataDate ?? "",
+    projectFinish: "",
+    projectStartDay: 0,
+    projectFinishDay: 0,
+    cycles: [],
+    openEnds: { noPredecessor: [], noSuccessor: [] },
+    warnings: [e instanceof Error ? e.message : String(e)],
+  };
 }
 
 /**
@@ -423,15 +622,6 @@ export function scheduleProject(
       warnings: [...crossWarnings, ...full.warnings],
     };
   } catch (e) {
-    return {
-      tasks: new Map(),
-      projectStart: active.schedule.dataDate ?? "",
-      projectFinish: "",
-      projectStartDay: 0,
-      projectFinishDay: 0,
-      cycles: [],
-      openEnds: { noPredecessor: [], noSuccessor: [] },
-      warnings: [e instanceof Error ? e.message : String(e)],
-    };
+    return degenerateResult(active, e);
   }
 }

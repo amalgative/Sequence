@@ -144,12 +144,20 @@ export default async ({ page, shot, expect }) => {
   // ── 3. The details panel lists the pause ────────────────────────────────────────────────────
   await page.evaluate((i) => { const st = globalThis.__sqStore.getState(); st.select(i, st.sheet.columns[0].id); }, ids.cure);
   await page.keyboard.press("Escape");
-  const openDetails = await page.evaluate(async () => {
-    const m = await import("/src/conductor/actions.ts");
-    return (await m.conductor.dispatch("schedule.rowDetail", {})).ok;
-  });
-  await frames(6);
+  /*
+   * ⚠⚠ Opened from the rail, NOT by `import("/src/conductor/actions.ts")` + dispatch: after any Vite
+   * hot update a bare import is a SECOND actions.ts, whose dev-only guard reloads the page — and with
+   * the sheet dirty the unsaved-work guard raises a `beforeunload` dialog. See
+   * `resource-calendars.steps.mjs`. Row detail is docked by default and follows the selection, so the
+   * rail is pressed only if the pause list is not already showing; ⚠ the icon TOGGLES and may first
+   * bring a background tab forward, hence up to two presses.
+   */
   const pauseRow = page.locator("[data-row-split='0']");
+  for (let i = 0; i < 2 && (await pauseRow.count()) === 0; i++) {
+    await page.locator('[role="toolbar"][aria-label="Panels"] [data-panel="detail"]').click();
+    await frames(6);
+  }
+  const openDetails = (await pauseRow.count()) > 0;
   const shown = (await pauseRow.count()) ? await pauseRow.first().innerText() : "";
   console.log("details pause:", JSON.stringify(shown), "opened:", openDetails);
   expect(/A 1-calendar-day pause after 3 days of work/.test(shown) && /resumes 2026-01-27/.test(shown), `the details list the pause (${shown})`);

@@ -73,7 +73,10 @@ function contextOf(sheet: Sheet, result: ScheduleResult | null, rowId: string, n
 
 /** The row's own calendar, compiled over a window that covers `days`. */
 function calendarOf(sheet: Sheet, input: TaskInput, days: DayIndex[]): WorkingCalendar {
-  const defs = calendarsFor(sheet);
+  // ⚠ The INPUT's calendars, not `calendarsFor(sheet)`: a row worked by a person with a calendar
+  // of their own names one the bridge adds (§4.1's resource term), and looking it up among the
+  // sheet's authored calendars alone would fall back to the project's and count the wrong days.
+  const defs = sheetToScheduleInput(sheet, calendarsFor(sheet)).calendars;
   const from = Math.min(...days) - 800;
   const to = Math.max(...days) + 800;
   const compiled = compileCalendars(defs, from, to);

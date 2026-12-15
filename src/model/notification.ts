@@ -40,6 +40,7 @@
 import { z } from "zod";
 import { idSchema, newId } from "./ids";
 import { mentionsIn } from "./comment";
+import { isScenarioThread } from "./scenarioShare";
 import type { Comment } from "./comment";
 import { FilterSchema } from "./view";
 
@@ -212,7 +213,14 @@ export function inQuietHours(at: number, q: QuietHours): boolean {
  * such a record, and it travels to a person's centre rather than to the thread.
  */
 export function causeFor(event: CommentEvent, kind: CommentNotificationKind): string {
-  const where = event.comment.rowId === null ? "the sheet conversation" : "a row you follow";
+  // ⚠ A shared scenario's conversation (0.6.6) is named as one — "a row you follow" would send the
+  // reader looking for a row that is not on the schedule.
+  const where =
+    event.comment.rowId === null
+      ? "the sheet conversation"
+      : isScenarioThread(event.comment.rowId)
+        ? "a shared scenario's conversation"
+        : "a row you follow";
   switch (kind) {
     case "mention":
       return `${event.comment.author} mentioned you in ${where}`;
@@ -282,6 +290,11 @@ export function notificationsFor(
     threadParticipants: string[];
     rowMatchesFilter: (rowId: string, target: SubscriptionTarget) => boolean;
     mintId?: () => string;
+    /**
+     * The identities this room is known to hold, so "@ann#site2" reaches `ann#site2` rather than
+     * `ann` — `mentionsIn`'s rule. Absent: the name stops at the first `#`, as it always did.
+     */
+    knownIdentities?: ReadonlySet<string>;
   },
 ): Notification[] {
   const mint = opts.mintId ?? (() => newId("notification"));
@@ -312,7 +325,7 @@ export function notificationsFor(
     for (const p of opts.threadParticipants) consider(p, "resolved");
   } else {
     // ⚠ Rule 2: mentions bypass subscriptions entirely (§13.1).
-    for (const m of mentionsIn(c.body)) consider(m, "mention");
+    for (const m of mentionsIn(c.body, opts.knownIdentities)) consider(m, "mention");
     for (const p of opts.threadParticipants) consider(p, "reply");
     for (const sub of opts.subscriptions) {
       if (subscriptionCovers(sub, c.rowId, opts.rowMatchesFilter)) {

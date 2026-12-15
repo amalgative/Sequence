@@ -148,6 +148,8 @@ function fakeSibling(ws: string, name: string) {
   return { origin, sibling: join(ws, name) };
 }
 const NO_GIT = spawnSync("git", ["--version"]).status !== 0 ? "git is not installed" : false;
+/** The release fixture's fake `bin/` is POSIX — `sh` scripts, symlinks, `/bin/sh` — so not on Windows. */
+const NO_POSIX_BIN = process.platform === "win32" ? "the fake bin/ is POSIX sh scripts and symlinks; a release is cut on Linux" : NO_GIT;
 
 test("⛔ gitFetch, for real: a sibling whose origin moved is brought up to it; one whose origin is gone FAILS with git's message", { skip: NO_GIT }, () => {
   const ws = mkdtempSync(join(REPO, "node_modules", ".fetch-siblings-git-"));
@@ -215,7 +217,7 @@ function scratchRelease() {
   return { ws, seq, release, boxLog, done: () => rmSync(ws, { recursive: true, force: true }) };
 }
 
-test("⛔⛔ RELEASE: a present sibling whose fetch FAILS refuses the cut, before step 2", { skip: NO_GIT }, () => {
+test("⛔⛔ RELEASE: a present sibling whose fetch FAILS refuses the cut, before step 2", { skip: NO_POSIX_BIN }, () => {
   const s = scratchRelease();
   try {
     const { sibling } = fakeSibling(s.ws, "Redline");
@@ -233,7 +235,7 @@ test("⛔⛔ RELEASE: a present sibling whose fetch FAILS refuses the cut, befor
   }
 });
 
-test("⛔⛔ RELEASE: fetched siblings and absent ones let it proceed — and the notices census goes into the box, nothing else", { skip: NO_GIT }, () => {
+test("⛔⛔ RELEASE: fetched siblings and absent ones let it proceed — and the notices census goes into the box, nothing else", { skip: NO_POSIX_BIN }, () => {
   const s = scratchRelease();
   try {
     const { origin, sibling } = fakeSibling(s.ws, "Redline");
@@ -256,7 +258,7 @@ test("⛔⛔ RELEASE: fetched siblings and absent ones let it proceed — and th
   }
 });
 
-test("⛔⛔ RELEASE inside the build box: refused with 'cut on the HOST', and NO fetch is attempted", { skip: NO_GIT }, () => {
+test("⛔⛔ RELEASE inside the build box: refused with 'cut on the HOST', and NO fetch is attempted", { skip: NO_POSIX_BIN }, () => {
   const s = scratchRelease();
   try {
     const { origin, sibling } = fakeSibling(s.ws, "Redline");

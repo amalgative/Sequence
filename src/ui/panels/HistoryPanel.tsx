@@ -121,19 +121,7 @@ export function HistoryPanel() {
     [sheet],
   );
 
-  const exportLog = async () => {
-    /**
-     * ⚠ Through the ACTION, not a local CSV builder. `history.export` carries
-     * §13.4's provenance header — which record, what window, how many entries
-     * lie beyond it, and that the "who" is a name a client declared rather than
-     * an identity anything verified. A panel that wrote its own CSV would drop
-     * exactly the part an audit needs.
-     */
-    /**
-     * ⚠ The SAME filter the list is showing. Exporting everything while the
-     * screen shows one kind would make the kind picker look like it scoped the
-     * file — it did exactly that until this was passed through.
-     */
+  const exportLog = async (format: "csv" | "json" = "csv") => {
     if (!range.ok) {
       setNote(range.reason);
       return;
@@ -143,37 +131,41 @@ export function HistoryPanel() {
       ...(kind === "all" ? {} : { kind }),
       ...(range.from === undefined ? {} : { from: range.from }),
       ...(range.to === undefined ? {} : { to: range.to }),
+      ...(format === "json" ? { format: "json" as const } : {}),
     };
     const r = (await conductor.dispatch("history.export", filter)) as {
-      result?: { csv?: string; error?: string; source?: string; entries?: number };
+      result?: { csv?: string; json?: string; error?: string; source?: string; entries?: number };
     };
-    if (r.result?.error || !r.result?.csv) {
+    const payload = format === "json" ? r.result?.json : r.result?.csv;
+    if (!r.result || r.result.error || !payload) {
       setNote(r.result?.error ?? "Nothing to export.");
       return;
     }
-    /**
-     * ⚠⚠ This wrote the CSV the browser way — blob URL, detached `<a download>`
-     * — which produces **no file at all** inside the desktop webview, and then
-     * said "Exported 12 entries from the … record". A claim of success over a
-     * write that never happened is worse than the silence: the note is the only
-     * evidence the user has.
-     */
     let written: string | null;
     try {
-      written = await saveArtifact({
-        defaultName: `activity-${sheet.name || "schedule"}.csv`,
-        data: r.result.csv,
-        mime: "text/csv;charset=utf-8",
-        format: ARTIFACT_FORMATS.csv,
-        title: "Export the activity record",
-      });
+      written = await saveArtifact(
+        format === "json"
+          ? {
+              defaultName: `audit-${sheet.name || "schedule"}.json`,
+              data: payload,
+              mime: "application/json;charset=utf-8",
+              format: ARTIFACT_FORMATS.json,
+              title: "Export JSON audit log",
+            }
+          : {
+              defaultName: `activity-${sheet.name || "schedule"}.csv`,
+              data: payload,
+              mime: "text/csv;charset=utf-8",
+              format: ARTIFACT_FORMATS.csv,
+              title: "Export the activity record",
+            },
+      );
     } catch (e) {
       return setNote(`Could not write the file: ${e instanceof Error ? e.message : String(e)}`);
     }
-    // ⚠ Cancelling is not exporting, and must not report a count.
     if (!written) return setNote("Export cancelled.");
     const n = r.result.entries ?? 0;
-    setNote(`Exported ${n} entr${n === 1 ? "y" : "ies"} from the ${r.result.source} record.`);
+    setNote(`Exported ${n} entr${n === 1 ? "y" : "ies"} from the ${r.result.source} record (${format.toUpperCase()}).`);
   };
 
   return (
@@ -277,9 +269,14 @@ export function HistoryPanel() {
           <div style={{ color: "var(--danger)", fontSize: 10, marginTop: 3 }}>{range.reason}</div>
         )}
 
-        <button onClick={() => void exportLog()} style={{ ...field, marginTop: 4, cursor: "pointer" }}>
-          Export as CSV…
-        </button>
+        <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+          <button onClick={() => void exportLog("csv")} style={{ ...field, flex: 1, cursor: "pointer" }}>
+            Export CSV…
+          </button>
+          <button onClick={() => void exportLog("json")} style={{ ...field, flex: 1, cursor: "pointer" }}>
+            Export JSON audit…
+          </button>
+        </div>
         {note && (
           <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
             {note}

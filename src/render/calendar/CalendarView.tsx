@@ -20,20 +20,29 @@
  * inside the Gantt, so agreeing once on the timeline would not have counted here.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
-import { compileCalendars, DEFAULT_CALENDAR } from "../../engine/calendar/calendar";
+import { projectWorkingCalendar } from "../../engine/bridge";
 import { fromDayIndex, toDayIndex, type DayIndex } from "../../model/dates";
 import { agenda, calendarExceptionMap, calendarGrid, shiftAnchor, weekdayHeadings, type CalendarMode } from "./layout";
 import { useSettingsStore } from "../../state/settingsStore";
-import { logicEarliest, rowNameOf } from "../scheduleMove";
-import { commitDragPlan, planBarDrag } from "../gantt/dragPreview";
+import { logicEarliest, type MoveLimit } from "../scheduleMove";
+import { commitDragPlan, type DragPreview } from "../gantt/dragPreview";
 import { todayLocal } from "../gantt/viewport";
 import { useNoticeStore } from "../../state/noticeStore";
 import { formatDate } from "../../model/displayFormat";
 import { useLookAheadLens } from "../lookAheadLens";
 import { LookAheadBanner } from "../LookAheadBanner";
 import { conductor } from "../../conductor/actions";
+import { calendarRowIds, ghostSegments, ownDaysOff, previewCalendarDrag, type CalendarDragZone } from "./calendarDrag";
+import { calendarKeyAction } from "./calendarKeys";
+import { liveSnapSay } from "../dragSnap";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { resolveResource } from "../../model/resource";
+import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
+import { Select } from "../../common/Select";
+import { occurrenceRowIds, recurringTaskReader } from "../../model/recurrence";
+import { shortcutLabel } from "../../keys";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -51,6 +60,17 @@ const btn: React.CSSProperties = {
   padding: "2px 8px",
 };
 
+const OWN_DAY_OFF_HATCH =
+  "repeating-linear-gradient(135deg, rgba(var(--wash-rgb), 0.55) 0 2px, transparent 2px 5px)";
+const OWN_DAY_OFF_EDGE = "2px dotted currentColor";
+
+interface HeldDrag {
+  rowId: string;
+  zone: CalendarDragZone;
+  fromDay: DayIndex;
+  overDay: DayIndex;
+}
+
 export function CalendarView() {
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
@@ -58,6 +78,11 @@ export function CalendarView() {
   const select = useSheetStore((s) => s.select);
   const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
   const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);
+  const pool = useResourcePoolStore((s) => s.pool);
+  const person = useCalendarViewStore((s) => s.person);
+  const setPerson = useCalendarViewStore((s) => s.setPerson);
+  const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
+  const fmt = (d: string) => formatDate(d, dateFormat);
   /**
    * Settings ▸ Grid ▸ Dates and units ▸ "First day of the week" — the same value
    * the Gantt header reads, through the same `startOfWeek`. ⚠ Until 2026-10-02
@@ -92,30 +117,21 @@ export function CalendarView() {
    * way, and dragging a `draggable` element cannot be driven by the test
    * harness, so a DnD version would be unverifiable.
    */
-  const [drag, setDrag] = useState<{ rowId: string; fromDay: DayIndex; overDay: DayIndex } | null>(
-    null,
-  );
+  const [drag, setDrag] = useState<HeldDrag | null>(null);
+  const [preview, setPreview] = useState<DragPreview | null>(null);
+  const refocus = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const dayUnderPointer = (e: MouseEvent | React.MouseEvent): DayIndex | null => {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const cell = el?.closest<HTMLElement>("[data-day]");
+    const stack = document.elementsFromPoint(e.clientX, e.clientY);
+    const cell = stack.map((el) => el.closest<HTMLElement>("[data-day]")).find((c) => c !== null) ?? null;
     const raw = cell?.dataset.day;
     return raw === undefined ? null : Number(raw);
   };
 
-  const beginDrag = (rowId: string, e: React.MouseEvent) => {
-    /**
-     * ⚠ **The span has to stop hit-testing BEFORE the origin is read.**
-     * `elementFromPoint` returns the topmost element, which at mousedown is the
-     * span being grabbed — so `closest("[data-day]")` found nothing, `from` was
-     * null, and the drag returned early EVERY time. Not a harness artefact: no
-     * drag could ever have started, for anyone.
-     *
-     * The `pointerEvents: "none"` in the style below only applies once drag
-     * state exists, which is a render too late. Suppressing it for the duration
-     * of this one hit test is what makes the first reading possible at all.
-     */
-    const el = e.currentTarget as HTMLElement;
+  const beginDrag = (rowId: string, zone: CalendarDragZone, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    const el = ((e.currentTarget as HTMLElement).closest("[data-cal-row]") as HTMLElement | null) ?? (e.currentTarget as HTMLElement);
     const restore = el.style.pointerEvents;
     el.style.pointerEvents = "none";
     const from = dayUnderPointer(e);
@@ -123,92 +139,132 @@ export function CalendarView() {
 
     if (from === null || !derived) return;
     e.preventDefault();
-    // Listeners attach HERE rather than in an effect keyed on state — the effect
-    // version subscribes a render too late and drops fast drags. The Gantt's
-    // fill handle carries the same note and the same reason.
-    const dragState = { rowId, fromDay: from, overDay: from };
-    setDrag(dragState);
+    e.stopPropagation();
+    select(rowId as never, selection.columnId);
+    const held: HeldDrag = { rowId, zone, fromDay: from, overDay: from };
+    setDrag(held);
+    let current: DragPreview | null = null;
+    let earliest: MoveLimit | null | undefined;
+    const today = todayLocal();
 
+    const replan = () => {
+      const st = useSheetStore.getState();
+      if (!st.derived) return;
+      const days = held.overDay - held.fromDay;
+      if (zone === "move" && days < 0 && earliest === undefined && st.derived.tasks.get(rowId)?.status === "notStarted") {
+        earliest = logicEarliest(st.sheet, rowId);
+      }
+      current = previewCalendarDrag(
+        { sheet: st.sheet, result: st.derived, rowId, zone, fromDay: held.fromDay, overDay: held.overDay, earliest: earliest ?? null, today },
+        liveSnapSay(st.sheet),
+      );
+      setPreview(current);
+    };
+    const stop = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("keydown", key);
+      setDrag(null);
+      setPreview(null);
+    };
     const move = (m: MouseEvent) => {
       const over = dayUnderPointer(m);
-      if (over !== null) {
-        dragState.overDay = over;
-        setDrag({ ...dragState });
+      if (over !== null && over !== held.overDay) {
+        held.overDay = over;
+        setDrag({ ...held });
+        replan();
       }
     };
     const up = () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      setDrag(null);
-      const days = dragState.overDay - dragState.fromDay;
-      const result = useSheetStore.getState().derived;
-      if (days === 0 || !result) return;
-      // §6.2's flow, shared with the Gantt (`scheduleMove.ts`): no question first — it commits as one
-      // undo step and says what it wrote, with Undo. ⚠ A drag earlier stops where logic allows; a
-      // started or finished row moves its ACTUAL dates, never past the data date (or today).
-      // ⚠ The Gantt's own planner, so the two surfaces word, tone and limit a move identically.
-      const before = useSheetStore.getState().sheet;
-      const unstarted = result.tasks.get(rowId)?.status === "notStarted";
-      const dateFormat = useSettingsStore.getState().settings.grid.dateFormat;
-      const plan = planBarDrag({
-        sheet: before,
-        result,
-        drag: { rowId, zone: "move", dxDays: days },
-        earliest: days < 0 && unstarted ? logicEarliest(before, rowId) : null,
-        nameOf: rowNameOf(before),
-        fmt: (d) => formatDate(d, dateFormat),
-        today: todayLocal(),
+      stop();
+      if (held.overDay === held.fromDay || !current) return;
+      commitDragPlan(current.plan, {
+        getSheet: () => useSheetStore.getState().sheet,
+        setCells: (w) => useSheetStore.getState().setCells(w as never),
+        show: (text, opts) => useNoticeStore.getState().show(text, opts),
       });
-      if (!plan) return;
-      commitDragPlan(
-        plan,
-        {
-          getSheet: () => useSheetStore.getState().sheet,
-          // One commit — §2.2. A drag is one gesture and undoes in one press.
-          setCells: (w) => useSheetStore.getState().setCells(w as never),
-          show: (text, opts) => useNoticeStore.getState().show(text, opts),
-        },
-      );
+    };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      stop();
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
+    window.addEventListener("keydown", key);
   };
 
   const nameOf = (id: string) =>
     String(sheet.rows.find((r) => r.id === id)?.cells[sheet.columns[0]?.id ?? ""] ?? "");
+  const personName = (id: string) => resolveResource(pool, id)?.name ?? "Unknown resource";
+
+  const people = useMemo(() => {
+    const ids = new Set(Object.values(sheet.assignments ?? {}).flat().map((a) => a.resourceId));
+    return [...ids].map((id) => ({ id, name: personName(id) })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [sheet.assignments, pool]);
+
+  const shownRowIds = useMemo(() => {
+    if (!derived) return [];
+    const base = calendarRowIds(sheet, derived, person, NOBODY_ASSIGNED, lens ? lens.rows.rowIds : null);
+    if (lens || !criticalOnly) return base;
+    return base.filter((id) => derived.tasks.get(id)?.critical === true);
+  }, [derived, sheet, lens, person, criticalOnly]);
 
   const grid = useMemo(() => {
     if (!derived) return null;
-    // Summaries are spans of their children, and a calendar showing both draws
-    // the same fortnight twice at two heights.
-    const rowIds = lens
-      ? [...lens.rows.rowIds]
-      : sheet.rows
-          .map((r) => r.id)
-          .filter((id) => {
-            const task = derived.tasks.get(id);
-            if (task?.role === "summary") return false;
-            return !criticalOnly || task?.critical === true;
-          });
-    return calendarGrid({ anchor, mode: lens ? "week" : mode, result: derived, rowIds, weekStart, range: lensRange });
-  }, [derived, sheet.rows, anchor, mode, weekStart, lens, lensRange, criticalOnly]);
+    return calendarGrid({ anchor, mode: lens ? "week" : mode, result: derived, rowIds: shownRowIds, weekStart, range: lensRange });
+  }, [derived, shownRowIds, anchor, mode, weekStart, lens, lensRange]);
 
-  /**
-   * §6.4's holiday overlay, using the active sheet's project calendar when present
-   * and falling back to DEFAULT_CALENDAR otherwise.
-   */
   const working = useMemo(() => {
     if (!grid) return () => true;
-    const projectCalendar = sheet.schedule.projectCalendar ?? DEFAULT_CALENDAR;
     try {
-      const cal = compileCalendars([projectCalendar], grid.from, grid.to).get(projectCalendar.id);
-      return (d: DayIndex) => (cal ? cal.isWorking(d) : true);
+      const cal = projectWorkingCalendar(sheet, grid.from, grid.to);
+      return (d: DayIndex) => cal.isWorking(d);
     } catch {
-      // A calendar window that does not cover the grid is not worth a blank view.
       return () => true;
     }
-  }, [grid, sheet.schedule.projectCalendar]);
+  }, [grid, sheet.schedule]);
   const exceptions = useMemo(() => calendarExceptionMap(sheet.schedule.projectCalendar), [sheet.schedule.projectCalendar]);
+
+  const ownOff = useMemo(() => {
+    if (!grid || !derived) return new Map<string, { days: ReadonlySet<DayIndex>; words: string }>();
+    try {
+      return ownDaysOff(sheet, derived, shownRowIds, grid.from, grid.to, (id) => resolveResource(pool, id)?.name);
+    } catch {
+      return new Map<string, { days: ReadonlySet<DayIndex>; words: string }>();
+    }
+  }, [grid, derived, sheet, shownRowIds, pool]);
+
+  const occurrences = useMemo(() => occurrenceRowIds(sheet), [sheet]);
+  const seriesOf = useMemo(() => recurringTaskReader(sheet), [sheet]);
+  const ghosts = useMemo(() => (grid && preview ? ghostSegments(grid, preview.ghosts) : []), [grid, preview]);
+
+  useEffect(() => {
+    const id = refocus.current;
+    if (!id || !grid || !derived) return;
+    const t = derived.tasks.get(id);
+    if (t && (t.startDay > grid.to || t.finishDay < grid.from) && !lens) {
+      setAnchor(fromDayIndex(t.startDay));
+      return;
+    }
+    refocus.current = null;
+    const el = rootRef.current?.querySelector<HTMLElement>(`[data-cal-row="${CSS.escape(id)}"]`);
+    el?.focus();
+  }, [grid, derived, lens]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const k = calendarKeyAction(e.nativeEvent);
+    if (!k) return;
+    const target = (e.target as HTMLElement).closest<HTMLElement>("[data-cal-row]");
+    const rowId = target?.dataset.calRow ?? selection.rowId;
+    e.preventDefault();
+    if (!rowId) {
+      useNoticeStore.getState().show("Select a task first — Tab to one, then this key moves it.", { tone: "refusal", undoAfter: null });
+      return;
+    }
+    refocus.current = rowId;
+    void conductor.dispatch(k.action, { ...k.params, rowId });
+  };
 
   if (!derived || !grid) {
     return (
@@ -231,9 +287,17 @@ export function CalendarView() {
         : `Week of ${fromDayIndex(grid.from)}`;
 
   const laneH = 17;
+  const showing =
+    person === null ? null : person === NOBODY_ASSIGNED ? "Showing tasks nobody is assigned to" : `Showing ${personName(person)}'s tasks`;
+  const chord = (action: string, days: number) => shortcutLabel(action, { days })?.replace(/ \([^)]*\)$/, "") ?? null;
+  const keysHint = [
+    chord("row.nudge", -1) && chord("row.nudge", 1) ? `${chord("row.nudge", -1)} / ${chord("row.nudge", 1)} move the task a day earlier or later` : "",
+    chord("row.nudge", -7) && chord("row.nudge", 7) ? `${chord("row.nudge", -7)} / ${chord("row.nudge", 7)} a week` : "",
+    chord("row.resize", 1) && chord("row.resize", -1) ? `${chord("row.resize", 1)} / ${chord("row.resize", -1)} make it a working day longer or shorter` : "",
+  ].filter(Boolean).join("; ") + ".";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <div ref={rootRef} data-surface="calendar" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       {lens && <LookAheadBanner lens={lens} />}
       <div
         style={{
@@ -243,6 +307,7 @@ export function CalendarView() {
           padding: "6px 10px",
           borderBottom: "1px solid var(--border)",
           flex: "0 0 auto",
+          flexWrap: "wrap",
         }}
       >
         {/* ⚠ In look-ahead mode ‹ › step the WINDOW a week — the same action as the banner's
@@ -262,6 +327,7 @@ export function CalendarView() {
           ›
         </button>
         <strong style={{ fontSize: 13, color: "var(--text)" }}>{title}</strong>
+        {showing && <span style={{ fontSize: 11, color: "var(--text)" }}>· {showing}</span>}
         {!lens && (
           <button
             type="button"
@@ -287,6 +353,18 @@ export function CalendarView() {
           </span>
         )}
         <span style={{ flex: 1 }} />
+        {people.length > 0 && (
+          <Select
+            ariaLabel="Show the tasks of"
+            value={person ?? ""}
+            onChange={(v) => setPerson(v === "" ? null : v)}
+            options={[
+              { value: "", label: "Everyone" },
+              ...people.map((p) => ({ value: p.id, label: p.name })),
+              { value: NOBODY_ASSIGNED, label: "Nobody assigned" },
+            ]}
+          />
+        )}
         {!lens && (<>
         <button
           type="button"
@@ -319,6 +397,21 @@ export function CalendarView() {
         </button>
         </>)}
       </div>
+      {(preview || ownOff.size > 0) && mode !== "agenda" && (
+        <div
+          data-calendar-status
+          style={{ padding: "3px 10px", fontSize: 11, color: preview?.plan.tone === "refusal" ? "var(--danger, #c0392b)" : "var(--text-dim)", borderBottom: "1px solid var(--border)", display: "flex", gap: 10, alignItems: "center" }}
+        >
+          {preview ? (
+            <span>{preview.plan.text}</span>
+          ) : (
+            <>
+              <span aria-hidden style={{ display: "inline-block", width: 18, height: 10, background: OWN_DAY_OFF_HATCH, border: "1px solid var(--border)", borderBottom: OWN_DAY_OFF_EDGE, color: "var(--text)" }} />
+              <span>Hatched, with a dotted edge: a day off on the task's own calendar (a person's leave, a crew's shorter week). Grey days are the project's days off.</span>
+            </>
+          )}
+        </div>
+      )}
 
       {mode === "agenda" && !lens ? (
         <AgendaList
@@ -326,13 +419,7 @@ export function CalendarView() {
             anchor,
             mode: "agenda",
             result: derived,
-            rowIds: sheet.rows
-              .map((r) => r.id)
-              .filter((id) => {
-                const task = derived.tasks.get(id);
-                if (task?.role === "summary") return false;
-                return !criticalOnly || task?.critical === true;
-              }),
+            rowIds: shownRowIds,
           })}
           nameOf={nameOf}
           onSelect={(id) => select(id as never, selection.columnId)}
@@ -356,7 +443,7 @@ export function CalendarView() {
       </div>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
-        {grid.weeks.map((week) => (
+        {grid.weeks.map((week, weekIndex) => (
           <div
             key={week.days[0]}
             style={{
@@ -376,6 +463,7 @@ export function CalendarView() {
                 : mode === "week" ||
                   new Date(fromDayIndex(d) + "T00:00:00Z").getUTCMonth() === anchorMonth;
               const exc = exceptions.get(fromDayIndex(d));
+              const target = drag !== null && d === drag.overDay;
               return (
                 <div
                   key={d}
@@ -393,6 +481,7 @@ export function CalendarView() {
                     // it looks — and a wash rather than a hue, so it reads as
                     // "nothing happens here" without competing with the spans.
                     background: working(d) ? "transparent" : "rgba(var(--wash-rgb), 0.035)",
+                    boxShadow: target ? "inset 0 0 0 2px var(--accent, #2c6fb5)" : undefined,
                     // Days from the neighbouring month are real and carry real
                     // spans; they are dimmed, never hidden.
                     opacity: inMonth ? 1 : 0.45,
@@ -425,15 +514,35 @@ export function CalendarView() {
             {week.segments.map((s) => {
               const selected = s.rowId === selection.rowId;
               const label = nameOf(s.rowId);
-              // §5.5 — a pulled-in predecessor, ringed in the danger colour as the Gantt rings it.
+              const task = derived.tasks.get(s.rowId);
+              const dragging = drag?.rowId === s.rowId;
               const holdingUp = lens?.rows.predecessors.has(s.rowId) ?? false;
+              const off = ownOff.get(s.rowId);
+              const offHere = off ? week.days.filter((d, i) => i >= s.fromCol && i <= s.toCol && off.days.has(d)) : [];
+              const occurrence = occurrences.has(s.rowId);
+              const series = occurrence ? nameOf(seriesOf(s.rowId) ?? "") : "";
+              const span = task ? `${fmt(task.start)} to ${fmt(task.finish)}` : "";
+              const aria = [
+                label || "Untitled task",
+                s.milestone ? `milestone, ${task ? fmt(task.start) : ""}` : span,
+                s.critical ? "critical" : "",
+                occurrence ? `repeats — one occurrence of ${series || "a recurring task"}` : "",
+                off ? `not worked on ${[...off.days].map((d) => fmt(fromDayIndex(d))).join(", ")} (${off.words})` : "",
+              ].filter(Boolean).join(", ");
+              const edge = !s.continuesRight && !s.milestone;
               return (
                 <button
                   key={`${s.rowId}-${s.fromCol}`}
-                  title={`${label} — ${derived.tasks.get(s.rowId)?.start} → ${derived.tasks.get(s.rowId)?.finish}${holdingUp ? " · not started, holding up work in the look-ahead" : ""}`}
+                  data-cal-row={s.rowId}
+                  aria-label={aria}
+                  aria-describedby="calendar-keys-hint"
+                  title={`${label} — ${task?.start} → ${task?.finish}${holdingUp ? " · not started, holding up work in the look-ahead" : ""}${off ? ` · hatched: not worked on its own calendar (${off.words})` : ""}${occurrence ? ` · one occurrence of ${series}` : ""}`}
                   data-lookahead-predecessor={holdingUp ? "true" : undefined}
                   onClick={() => select(s.rowId as never, selection.columnId)}
-                  onMouseDown={(e) => beginDrag(s.rowId, e)}
+                  onFocus={() => {
+                    if (useSheetStore.getState().selection.rowId !== s.rowId) select(s.rowId as never, selection.columnId);
+                  }}
+                  onMouseDown={(e) => beginDrag(s.rowId, "move", e)}
                   style={{
                     position: "absolute",
                     left: `calc(${(s.fromCol / 7) * 100}% + 3px)`,
@@ -446,9 +555,6 @@ export function CalendarView() {
                     padding: "0 5px",
                     fontSize: 11,
                     textAlign: "left",
-                    // ⚠ The foreground has to follow whichever fill this span
-                    // actually uses: white on light's danger reads at 4.83:1 and
-                    // on dark's at 3.03:1. Both are derived by the theme engine.
                     color: s.critical ? "var(--danger-fg)" : "var(--accent-fg)",
                     background: s.milestone
                       ? "transparent"
@@ -456,30 +562,37 @@ export function CalendarView() {
                         ? "var(--danger, #c0392b)"
                         : "var(--accent, #22c55e)",
                     border: selected ? "1px solid var(--text)" : "1px solid transparent",
-                    // ⚠ A solid ring, never a dash — dash is reserved on the Gantt (§6.2) and the
-                    // two surfaces should mark the same row the same way.
                     boxShadow: holdingUp ? "0 0 0 2px var(--danger, #c0392b)" : undefined,
-                    // A continuation is square where it runs on and round where
-                    // it really begins or ends — the shape says which.
                     borderTopLeftRadius: s.continuesLeft ? 0 : 3,
                     borderBottomLeftRadius: s.continuesLeft ? 0 : 3,
                     borderTopRightRadius: s.continuesRight ? 0 : 3,
                     borderBottomRightRadius: s.continuesRight ? 0 : 3,
-                    cursor: drag?.rowId === s.rowId ? "grabbing" : "grab",
-                    // ⚠ The dragged span stops taking pointer events so
-                    // `elementFromPoint` sees the day cell UNDER it rather than
-                    // the span itself — otherwise every drag reports zero days.
-                    pointerEvents: drag?.rowId === s.rowId ? "none" : "auto",
-                    opacity: drag?.rowId === s.rowId ? 0.55 : 1,
+                    cursor: dragging ? "grabbing" : "grab",
+                    pointerEvents: dragging ? "none" : "auto",
+                    opacity: dragging ? 0.45 : 1,
                     overflow: "hidden",
                     whiteSpace: "nowrap",
                   }}
                 >
+                  {offHere.map((d) => {
+                    const i = week.days.indexOf(d) - s.fromCol;
+                    const n = s.toCol - s.fromCol + 1;
+                    return (
+                      <span
+                        key={`off-${d}`}
+                        aria-hidden
+                        data-own-day-off={d}
+                        style={{ position: "absolute", top: 0, bottom: 0, left: `${(i / n) * 100}%`, width: `${100 / n}%`, boxSizing: "border-box", background: OWN_DAY_OFF_HATCH, borderBottom: OWN_DAY_OFF_EDGE, pointerEvents: "none" }}
+                      />
+                    );
+                  })}
                   {s.milestone && (
                     <span style={{ color: s.critical ? "var(--danger, #c0392b)" : "var(--text)" }}>◆</span>
                   )}
+                  {occurrence && <span aria-hidden>↻</span>}
                   <span
                     style={{
+                      position: "relative",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       color: s.milestone
@@ -491,14 +604,47 @@ export function CalendarView() {
                   >
                     {label}
                   </span>
+                  {edge && (
+                    <span
+                      aria-hidden
+                      data-cal-finish={s.rowId}
+                      title="Drag to change where it finishes"
+                      onMouseDown={(e) => beginDrag(s.rowId, "finish", e)}
+                      style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 7, cursor: "ew-resize", borderRight: "2px solid rgba(var(--wash-rgb), 0.35)" }}
+                    />
+                  )}
                 </button>
               );
             })}
+            {ghosts
+              .filter((g) => g.week === weekIndex)
+              .map((g) => (
+                <div
+                  key={`ghost-${g.rowId}-${g.fromCol}`}
+                  data-cal-ghost={g.rowId}
+                  aria-hidden
+                  style={{
+                    position: "absolute",
+                    left: `calc(${(g.fromCol / 7) * 100}% + 3px)`,
+                    width: `calc(${((g.toCol - g.fromCol + 1) / 7) * 100}% - 6px)`,
+                    top: 20 + g.lane * laneH,
+                    height: laneH - 3,
+                    boxSizing: "border-box",
+                    border: "2px solid var(--accent, #2c6fb5)",
+                    background: "rgba(var(--wash-rgb), 0.08)",
+                    borderRadius: 3,
+                    pointerEvents: "none",
+                  }}
+                />
+              ))}
           </div>
         ))}
       </div>
         </>
       )}
+      <span id="calendar-keys-hint" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
+        {keysHint}
+      </span>
     </div>
   );
 }

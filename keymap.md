@@ -155,6 +155,15 @@ table above, and `Ctrl`/`Cmd`+`Shift`+`C` is the browser's inspect-element on th
 `Ctrl`/`Cmd`+`Alt`+`M` comment chord this file already takes from them. Clicking a cell or a bar
 while it is armed applies it too, and `Esc` stops it.
 
+**Undo and Redo work from every surface, not only the grid** (2026-10-19). The three chords were
+bound `when: "app && !editing"` from the start, but only the grid listened, so with the TIMELINE
+focused — straight after duplicating or linking from a bar — `Ctrl`/`Cmd`+`Z` did nothing. A shell
+listener in `App.tsx` (`src/ui/undoChords.ts`) now takes them from the timeline, a view, or anywhere
+that is not a text field. The grid keeps its own handler and runs first; it calls `preventDefault`,
+and the shell listener lets a handled keystroke go, so one press is one undo step on either surface.
+A text field (a panel's search box) keeps the chord for its own undo, and the cell editor keeps it
+through `!editing`.
+
 ## Rows, columns and hierarchy
 
 | Action | Chord | Phase |
@@ -218,14 +227,27 @@ to reach for the alias. `Alt+Shift+←/→` is the outline convention (word proc
 mail clients, desktop schedulers) and is safe everywhere — it is an alias, not a fallback,
 and is documented as an equal first-class binding.
 
-**Duplicate row(s) is BUILT, its chord is NOT** (2026-10-07). Edit ▸ *Duplicate* and the grid's
-and the bar's right-click menus run `rows.duplicate` — a summary brings its subtree, links inside
-the copy are kept and links to rows outside it are left off, progress is cleared, one undo step.
-`Ctrl`/`Cmd` + `Shift` + `D` was left unbound when it was built (the commit cites *Fill down* on
-`Ctrl`/`Cmd` + `D`) and stays in `UNWIRED` until it is ruled in. ⚠ `UNWIRED`'s `why` for it still reads
-"Not built yet.", which is now wrong about the command — it is the KEY that is not built. That
-sentence is product copy in `src/keys/defaults.ts` and the generated register, and is not changed
-here.
+✅ **Duplicate row(s) — BUILT 2026-10-07, its chord BOUND 2026-10-18.** Edit ▸ *Duplicate* and the
+grid's and the bar's right-click menus run `rows.duplicate` — a summary brings its subtree, links
+inside the copy are kept and links to rows outside it are left off, progress is cleared, one undo
+step. `Ctrl`/`Cmd` + `Shift` + `D` was left unbound when the command was built and sat in `UNWIRED`;
+it is now bound with `when: "app && !editing"` — the GRID or the TIMELINE, because a selection made by
+Ctrl-clicking bars is duplicated with the timeline focused, exactly as `Ctrl`/`Cmd` + `L` links one.
+It shares *Link selected*'s listener in `App.tsx` (`src/ui/selectionChords.ts`): the action shows
+its own notice with Undo, and a refusal (nothing selected) is said by the listener.
+
+Conflicts checked:
+
+- **`Ctrl`/`Cmd` + `D` is *Fill down*** — no collision: the registry matches the WHOLE chord, so
+  `Shift` held is a different binding. Pinned by `selectionChords.test.ts`'s control.
+- **The browser, on the web surface**: `Ctrl`/`Cmd` + `Shift` + `D` is *Bookmark all tabs* in
+  Chrome, Edge and Firefox, and *Add to Reading List* in Safari. The listener calls
+  `preventDefault`. Whether every browser lets a page have the chord first is INFERRED — not pressed
+  in a real browser (`WEB_PARITY.md` #47). It is not one of the four §Reserved leaves to the browser.
+- **Not while typing**: in a cell editor (`!editing`) or any text field (a panel's search box) the
+  chord is the field's, as *Link selected*'s is.
+- **The timeline's own chords**: `Alt` + `Shift` + `D` is *Describe the selection*
+  (`HANDLED_ELSEWHERE`) — a different modifier set, no collision.
 
 `Ctrl+Shift+Space` reads as "select the row, then open it" — `Shift+Space`
 already selects the row. Double-clicking the row gutter is the mouse route.
@@ -305,6 +327,17 @@ Follows the editor's viewport scheme so the family's canvases behave alike.
 | Scroll to the programme's start / finish | `Home` / `End` | 1 |
 | Describe the selection | `Alt` + `Shift` + `D` | 1 |
 | Quick-pan (hold) | `Space` + drag | 1 |
+
+✅ **The Calendar and the Board, built 0.6.6.** With a task focused on the Calendar,
+`Alt` + `Shift` + `←` / `→` moves it a day (the row above — one binding, its `when` is
+`(timeline || calendar)`), `Alt` + `Shift` + `↑` / `↓` moves it a WEEK (up and down on a
+month grid are the week before and after), and `Alt` + `Shift` + `=` / `-` makes it a working
+day longer / shorter — the finish edge's drag (`row.resize`; plus and minus for length).
+⚠ Not `Ctrl`/`Cmd` + `Shift` + arrow, which was the first choice: the grid reads that family
+itself and §Reserved refuses it. With a card focused on the Board, `Alt` + `Shift` + `←` / `→`
+moves it one lane (`board.moveCard`). On the grid these are the outline's chords (Outdent,
+Indent, Move row up / down); `calendar` and `board` are surfaces of their own, resolved with
+`grid` false, so the two readings never meet. Menus label them "(Calendar)" and "(Board)".
 
 ✅ *Fit the programme* and *Fit the selection* are the toolbar's and View menu's **Zoom to fit**
 and **Zoom to selection** (`view.zoomToFit`, `view.zoomToSelection`, 2026-10-06): the chords go

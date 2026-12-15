@@ -72,10 +72,16 @@ const OUT = "COMMAND_REGISTER.html";
 /* ───────────────────────── live data ───────────────────────── */
 
 const actions = conductor.list().slice().sort((a, b) => a.name.localeCompare(b.name));
+/**
+ * ⚠⚠ **A DECLARED `Binding` CARRIES ITS CHORD IN `key`; ONLY A *RESOLVED* ONE CALLS IT `chord`.**
+ * This file read `b.chord` off `DEFAULT_BINDINGS` from the day it was written, so every chord on
+ * the page printed as `undefined` and `--check` byte-compared the wrong page as faithfully as a
+ * right one. `src/commandRegisterChords.test.ts` regenerates the page and holds this shut.
+ */
 const boundTo = new Map();
 for (const b of DEFAULT_BINDINGS) {
   if (!boundTo.has(b.command)) boundTo.set(b.command, []);
-  boundTo.get(b.command).push(b.chord);
+  boundTo.get(b.command).push(b.key);
 }
 const shippedPanels = PANELS.filter((p) => p.stage === "shipped");
 const settings = SETTINGS_TREE.flatMap((g) =>
@@ -931,7 +937,7 @@ ${rows}
 const bindingRows = DEFAULT_BINDINGS.slice()
   .sort((a, b) => a.command.localeCompare(b.command))
   .map(
-    (b) => `<tr><td class="chord"><kbd>${esc(b.chord)}</kbd></td><td><code>${esc(b.command)}</code></td>
+    (b) => `<tr><td class="chord"><kbd>${esc(b.key)}</kbd></td><td><code>${esc(b.command)}</code></td>
 <td>${esc(b.title ?? "")}</td><td><code class="when">${esc(b.when ?? "always")}</code></td></tr>`,
   )
   .join("\n");

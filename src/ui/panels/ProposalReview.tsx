@@ -54,6 +54,7 @@ export function ProposalReview({
   caveat,
   action,
   emptyLabel = "Nothing to propose.",
+  idPrefix,
 }: {
   items: ProposalItem[];
   /**
@@ -75,6 +76,12 @@ export function ProposalReview({
   /** The apply control, or the reason there is not one. */
   action?: ReactNode;
   emptyLabel?: string;
+  /**
+   * ⚠ Given, each checkbox is DESCRIBED by its detail lines (`aria-describedby`), so a screen reader
+   * hears the dates and the cost with the name rather than a bare list of task names (0.6.6's
+   * levelling review). Must be unique on the page.
+   */
+  idPrefix?: string;
 }) {
   if (items.length === 0) {
     return <Note>{emptyLabel}</Note>;
@@ -96,6 +103,7 @@ export function ProposalReview({
                 type="checkbox"
                 checked={accepted?.has(item.id) ?? false}
                 onChange={() => onToggle?.(item.id)}
+                aria-describedby={idPrefix && item.detail.length > 0 ? `${idPrefix}-${item.id}-detail` : undefined}
               />
             )}
             <span
@@ -127,6 +135,7 @@ export function ProposalReview({
             )}
             {item.detail.length > 0 && (
               <div
+                id={idPrefix ? `${idPrefix}-${item.id}-detail` : undefined}
                 style={{
                   // Indented under the checkbox when there is one, flush when not.
                   paddingLeft: selectable ? 20 : 0,

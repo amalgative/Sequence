@@ -37,6 +37,7 @@ import { formatCell } from "../model/coerce";
 import { derivedCellText } from "../model/derived";
 import { isDerivedColumn } from "../model/column";
 import { formatPredecessorCell, readLinks } from "../model/predecessorCell";
+import { scenarioThreadOf } from "../model/scenarioShare";
 import { rowLabel } from "../model/rowLabel";
 import { SETTINGS_TREE } from "../model/settingsTree";
 import { SEARCH_KINDS, SEARCH_KIND_LABELS, type SearchKind } from "../model/savedSearch";
@@ -64,6 +65,15 @@ export interface SearchDoc {
   fields: SearchField[];
   /** A comment's row, so the jump can select it. `null` for the sheet's own conversation. */
   rowId?: string | null;
+  /** Present when the hit comes from a sibling sheet in a multi-sheet project. */
+  sheetId?: string;
+  sheetName?: string;
+}
+
+export interface SiblingSearchSource {
+  sheet: Sheet;
+  derived?: { tasks: Map<string, TaskResult> } | null;
+  formulas?: EvaluationResult | null;
 }
 
 /** Everything the index reads. The caller gathers it; nothing here fetches. */
@@ -86,6 +96,8 @@ export interface SearchSources {
   context?: unknown;
   /** Include §18.2's settings. Default true. */
   settings?: boolean;
+  /** Sibling sheets in a multi-sheet project. */
+  siblingSheets?: readonly SiblingSearchSource[];
 }
 
 // ── folding ─────────────────────────────────────────────────────────────────────────────────
@@ -167,7 +179,18 @@ export function rowTexts(
 function commentDoc(c: Comment, sheet: Sheet, rowsById: Map<string, Row>): SearchDoc | null {
   if (c.deletedAt !== null || !c.body.trim()) return null; // a tombstone has nothing left to find
   const row = c.rowId ? rowsById.get(c.rowId) : undefined;
-  const on = c.rowId ? (row ? rowLabel([row], sheet.columns, String(row.id)) : "a deleted row") : null;
+  // A shared scenario's conversation (0.6.6) is not a row — "a deleted row" would send the reader looking.
+  const thread = scenarioThreadOf(c.rowId);
+  const named = thread ? sheet.scenarios.find((s) => s.id === thread.scenarioId)?.name : undefined;
+  const on = thread
+    ? named
+      ? `scenario “${named}”`
+      : "a shared scenario"
+    : c.rowId
+      ? row
+        ? rowLabel([row], sheet.columns, String(row.id))
+        : "a deleted row"
+      : null;
   const body = c.body.replace(/\s+/g, " ").trim();
   return {
     kind: "comment",
@@ -291,6 +314,9 @@ export interface SearchHit {
   /** For a row: the column matched. For a comment: its row. */
   columnId?: string;
   rowId?: string | null;
+  /** Set for hits belonging to a sibling sheet in a multi-sheet project. */
+  sheetId?: string;
+  sheetName?: string;
   score: number;
 }
 
@@ -336,6 +362,7 @@ export class SearchIndex {
   private rows: { key: unknown[] | null; entries: WeakMap<Row, RowEntry>; list: Omit<Prepared, "seq">[] } = { key: null, entries: new WeakMap(), list: [] };
   private comments: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private objects: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
+  private siblings: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private settings: Omit<Prepared, "seq">[] | null = null;
   private all: Prepared[] = [];
   /** How many row documents the last `update` had to build — the incremental-update test reads it. */
@@ -387,10 +414,53 @@ export class SearchIndex {
     const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.columns];
     if (!same(this.objects.key, objectKey)) this.objects = { key: objectKey, list: objectDocs(sheet).map(prepare) };
 
+    const sibs = src.siblingSheets ?? [];
+    const sibKey = [src.displayFormat, ...sibs.flatMap((s) => [s.sheet, s.derived ?? null, s.formulas ?? null])];
+    if (!same(this.siblings.key, sibKey)) {
+      const sibPrepared: Omit<Prepared, "seq">[] = [];
+      for (const sib of sibs) {
+        const s = sib.sheet;
+        const sibRowIds = s.rows.map((r) => String(r.id));
+        const sibSrc: SearchSources = {
+          sheet: s,
+          derived: sib.derived ?? null,
+          formulas: sib.formulas ?? null,
+          displayFormat: src.displayFormat,
+        };
+        s.rows.forEach((row, i) => {
+          const id = String(row.id);
+          const fields = rowTexts(row, s.columns, sibSrc, sibRowIds);
+          const label = rowLabel([row], s.columns, id);
+          sibPrepared.push(
+            prepare({
+              kind: "row",
+              id,
+              title: label === id ? "Unnamed row" : label,
+              where: `${s.name} · Row ${i + 1}`,
+              fields,
+              sheetId: String(s.id),
+              sheetName: s.name,
+            }),
+          );
+        });
+        for (const doc of objectDocs(s)) {
+          sibPrepared.push(
+            prepare({
+              ...doc,
+              where: `${s.name} · ${doc.where}`,
+              sheetId: String(s.id),
+              sheetName: s.name,
+            }),
+          );
+        }
+      }
+      this.siblings = { key: sibKey, list: sibPrepared };
+    }
+
     if (src.settings === false) this.settings = [];
     else if (!this.settings || this.settings.length === 0) this.settings = settingDocs().map(prepare);
 
-    this.all = [...this.rows.list, ...this.comments.list, ...this.objects.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
+    this.all = [...this.rows.list, ...this.comments.list, ...this.objects.list, ...this.siblings.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
     return this;
   }
 
@@ -458,6 +528,8 @@ export class SearchIndex {
       const hit: SearchHit = { kind: p.doc.kind, id: p.doc.id, title: p.doc.title, where: p.doc.where, field: field.label, snippet, marks, score };
       if (p.doc.kind === "row") hit.columnId = "columnId" in field ? field.columnId : undefined;
       if (p.doc.kind === "comment") hit.rowId = p.doc.rowId ?? null;
+      if (p.doc.sheetId) hit.sheetId = p.doc.sheetId;
+      if (p.doc.sheetName) hit.sheetName = p.doc.sheetName;
       return hit;
     });
     return { query: q, terms, total, facets, hits, more: Math.max(0, scored.length - hits.length) };

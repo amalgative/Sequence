@@ -2,7 +2,10 @@ import { localToday, register, selectedRowRange, store } from "./context";
 import { z } from "zod";
 import { RELATIONSHIP_TYPES, type ColumnId, type RowId } from "../../model";
 import { addLinkWrite, removeLinkWrite } from "../../model/linkEdit";
-import { moveBars, nudgeBar } from "../../model/barNudgeSurface";
+import { moveBars, nudgeBar, resizeBar } from "../../model/barNudgeSurface";
+import { scenariosSheet } from "../../store/sheetStore";
+import { roomScenarioOf } from "../../store/sheetStore";
+import { scenarioThreadId } from "../../model/scenarioShare";
 import { useCommentsStore } from "../../state/commentsStore";
 import { isResolved, repliesTo, threadRoots } from "../../model/comment";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -331,6 +334,30 @@ function movedResult(out: ReturnType<typeof moveBars>, rows: readonly string[]) 
 }
 
 register({
+  name: "row.resize",
+  title: "Lengthen or shorten a task by days…",
+  summary: "Make the selected task longer or shorter by whole working days, exactly as dragging its end would",
+  description:
+    "Change a task's length by `days` working days (negative is shorter) through the SAME rules as dragging the end of its bar on the Gantt or its span on the Calendar: an unstarted or started task's duration changes (an elapsed duration stays elapsed, a duration in hours keeps its hours, and nothing goes below one day), and what follows it moves by logic; a finished task's actual finish moves instead, never before its actual start or past the data date (today without one). A summary is refused (its dates come from its children), and so is a milestone (it has no length). One undo step, and the app shows a notice with Undo. `rowId` defaults to the selected row. The Calendar's Alt+Shift+= / - (Option on a Mac) run this.",
+  kind: "mutate",
+  params: z.object({
+    days: z
+      .number()
+      .int()
+      .refine((d) => d !== 0, "Give a non-zero number of days.")
+      .describe("Whole working days; negative makes it shorter"),
+    rowId: z.string().optional().describe("Defaults to the selected row"),
+  }),
+  handler: ({ days, rowId }) => {
+    const id = rowId ?? store().selection.rowId;
+    if (!id) return { error: "Select a task first." };
+    const out = resizeBar(String(id), days);
+    if (out.moved) return { changed: true, row: id, said: out.text };
+    return out.shown ? { changed: false, row: id, said: out.text } : { changed: false, error: out.text };
+  },
+});
+
+register({
   name: "rows.move",
   title: "Move several bars by days…",
   summary: "Move every selected bar earlier or later by the same whole days, as dragging them together would",
@@ -439,26 +466,41 @@ register({
 // Invariant 9 again, on a capability the model documents in its own schema.
 // ---------------------------------------------------------------------------
 
+const findAnyScenarioInComments = (idOrName: string) => {
+  const all = scenariosSheet(store()).scenarios;
+  return all.find((x) => x.id === idOrName) ?? all.find((x) => x.name === idOrName) ?? null;
+};
+
 register({
   name: "comment.list",
   title: "Read comments",
   summary: "Read a row's conversation, or the sheet-level one",
   description:
-    "The comment threads. Give `rowId` for one row's conversation; omit it for the SHEET-level conversation, which is a distinct thread rather than 'all comments'. ⚠ Pass `all: true` for every thread on the schedule. ⚠ Resolved threads are returned and marked, never hidden — they are kept, collapsed.",
+    "The comment threads. Give `rowId` for one row's conversation; omit it for the SHEET-level conversation, which is a distinct thread rather than 'all comments'. Give `scenarioId` for a shared scenario's conversation — with `rowId`, one of its tasks' (a scenario task's thread is its own, apart from the live task's). ⚠ Pass `all: true` for every thread on the schedule. ⚠ Resolved threads are returned and marked, never hidden — they are kept, collapsed.",
   kind: "read",
   params: z.object({
     rowId: z.string().optional(),
+    scenarioId: z.string().optional().describe("A scenario id or name: that scenario's conversation."),
     all: z.boolean().optional().describe("Every thread, row-level and sheet-level."),
   }),
-  handler: ({ rowId, all }) => {
+  handler: ({ rowId, scenarioId, all }) => {
     const comments = useCommentsStore.getState().comments;
+    const scenario = scenarioId ? findAnyScenarioInComments(scenarioId) : null;
+    if (scenarioId && !scenario) return { error: `No scenario called "${scenarioId}".` };
+    const key = scenario ? scenarioThreadId(scenario.id, rowId ?? null) : (rowId ?? null);
     const roots = all
       ? comments.filter((c) => c.parentId === null).sort((a, b) => a.at - b.at)
-      : threadRoots(comments, rowId ?? null);
+      : threadRoots(comments, key);
     return {
       // ⚠ Says WHICH thread was read, so an omitted `rowId` cannot be mistaken
       // for "everything" by a caller that expected it to mean that.
-      scope: all ? "all" : rowId ? `row ${rowId}` : "the sheet-level conversation",
+      scope: all
+        ? "all"
+        : scenario
+          ? `scenario “${scenario.name}”${rowId ? `, task ${rowId}` : ""}`
+          : rowId
+            ? `row ${rowId}`
+            : "the sheet-level conversation",
       threads: roots.map((root) => ({
         id: root.id,
         rowId: root.rowId,
@@ -489,16 +531,37 @@ register({
   title: "Post a comment",
   summary: "Post a comment on a row or on the sheet, optionally as a reply",
   description:
-    "Add a comment. Give `rowId` to comment on a row, or omit it for the sheet-level conversation. `parentId` makes it a reply. ⚠⚠ An @mention GRANTS the mentioned person sight of that row — recorded, attributed and revocable, and it appears wherever permissions are listed. ⚠ A commenter cannot mention somebody into a row they cannot see themselves. ⚠ `at` is supplied, never read from a clock, so the model stays reproducible.",
+    "Add a comment. Give `rowId` to comment on a row, or omit it for the sheet-level conversation. Give `scenarioId` to comment on a SHARED scenario — on the scenario as a whole, or with `rowId` on one of its tasks; everyone the scenario is shared with sees it, and an @mention there notifies without granting anything. `parentId` makes it a reply. ⚠⚠ On a row of the schedule, an @mention GRANTS the mentioned person sight of that row — recorded, attributed and revocable, and it appears wherever permissions are listed. ⚠ A commenter cannot mention somebody into a row they cannot see themselves. ⚠ `at` is supplied, never read from a clock, so the model stays reproducible.",
   kind: "mutate",
   params: z.object({
     rowId: z.string().nullable().optional(),
+    scenarioId: z.string().optional().describe("A shared scenario's id or name: comment on its conversation."),
     parentId: z.string().nullable().optional(),
     body: z.string().min(1),
     at: z.number().int().nonnegative().describe("Epoch ms. ⚠ Supplied, never Date.now()."),
     author: z.string().optional().describe("Defaults to the configured identity."),
   }),
-  handler: ({ rowId, parentId, body, at, author }) => {
+  handler: ({ rowId, scenarioId, parentId, body, at, author }) => {
+    if (scenarioId !== undefined) {
+      const who = author ?? useSettingsStore.getState().settings.collab.identity;
+      if (!who) return { posted: false, reason: "No identity is set, and a comment must be attributable." };
+      const scenario = findAnyScenarioInComments(scenarioId);
+      if (!scenario) return { posted: false, reason: `No scenario called "${scenarioId}".` };
+      const s = store();
+      if (!(scenario.id in s.scenarioShares) && !roomScenarioOf(s, scenario.id)) {
+        return { posted: false, reason: `“${scenario.name}” is not shared with the room, so there is nobody to discuss it with. Share it first (schedule.scenario.share).` };
+      }
+      if (rowId && !scenario.rows.some((r) => r.id === rowId)) return { posted: false, reason: `No task ${rowId} in “${scenario.name}”.` };
+      const created = useCommentsStore.getState().add({
+        rowId: scenarioThreadId(scenario.id, rowId ?? null),
+        parentId: parentId ?? null,
+        author: who,
+        body,
+        at,
+        sheetId: null,
+      });
+      return { posted: true, id: created.id, scope: `scenario “${scenario.name}”${rowId ? `, task ${rowId}` : ""}` };
+    }
     const actor = author ?? useSettingsStore.getState().settings.collab.identity;
     /**
      * ⚠ Refused rather than posted anonymously. `RowComments` makes the same

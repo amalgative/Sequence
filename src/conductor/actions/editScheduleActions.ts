@@ -3,7 +3,9 @@ import { qualityCompleted } from "../automation";
 import { z } from "zod";
 import { CONSTRAINT_LABELS, CONSTRAINT_TYPES, type RowId } from "../../model";
 import { findSystemColumn } from "../../model/column";
-import { applyLevelling, proposeLevelling } from "../../engine/levelling";
+import { applyLevelling, evaluateLevellingSelection, proposeLevelling, type LevellingOptions } from "../../engine/levelling";
+import { useLevellingReviewStore } from "../../state/levellingReviewStore";
+import { explainPausesFor } from "../../engine/schedule/explainPauses";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useNoticeStore } from "../../state/noticeStore";
 import { duplicateSentence } from "../../model/duplicateRows";
@@ -188,7 +190,7 @@ register({
   title: "Duplicate",
   summary: "Copy the selected rows, and everything under a selected summary, directly below them",
   description:
-    "Copy rows as one block placed directly below the last of them, at its level; a summary brings every row beneath it. The copies keep their names, values, formatting, resources and cost codes, and are selected afterwards. Links between copied rows are recreated between the copies; links to rows that were not copied are left off, so nothing outside is driven twice, and the notice says how many. Progress starts again on the copies: actual dates, remaining duration, percent complete and actual cost are cleared. Baselines, comments, attachments and Build quantity links stay with the originals. A locked row can be duplicated, and its copy is not locked. Give rows, or the selected rows are copied. One undo step.",
+    "Copy rows as one block placed directly below the last of them, at its level; a summary brings every row beneath it. The copies keep their names, values, formatting, resources and cost codes, and are selected afterwards. Links between copied rows are recreated between the copies; links to rows that were not copied are left off, so nothing outside is driven twice, and the notice says how many. Progress starts again on the copies: actual dates, remaining duration, percent complete and actual cost are cleared. Baselines, comments, attachments and Build quantity links stay with the originals. A locked row can be duplicated, and its copy is not locked. A recurring task copied with all of its occurrences (select the task) repeats on the same pattern; occurrences copied without it are ordinary tasks, and the notice says so. Give rows, or the selected rows are copied. One undo step.",
   kind: "mutate",
   params: z.object({
     rows: z.array(z.string().min(1)).optional().describe("Row ids to copy; defaults to the selected rows"),
@@ -206,6 +208,8 @@ register({
       rows: plan.rows.map((r) => r.id as string),
       linksCopied: plan.linksKept,
       linksLeftOff: plan.linksDropped,
+      recurringTasks: Object.keys(plan.recurrences).length,
+      occurrencesAsOrdinaryTasks: plan.occurrencesAsTasks,
       said,
     };
   },
@@ -252,7 +256,7 @@ register({
   title: "Why is this date?",
   summary: "For one row, what is driving its dates: the predecessor, the constraint, the calendar and its float",
   description:
-    "For one row: the driving predecessor, the binding constraint, the calendar in force, float, and the non-working days inside its span. It is the answer to 'why did this move?', which is what a schedule review consists of.",
+    "For one row: the driving predecessor, the binding constraint, the calendar in force, float, the non-working days inside its span, and — where its work is paused — each pause that moved its finish, as a sentence with the dates either side. It is the answer to 'why did this move?', which is what a schedule review consists of.",
   kind: "read",
   params: z.object({ rowId: z.string().optional().describe("Defaults to the selected row") }),
   handler: ({ rowId }) => {
@@ -281,6 +285,7 @@ register({
       nonWorkingDaysInSpan: e.nonWorkingDaysInSpan.length,
       manualConflict: e.manualConflict ?? null,
       progress: e.progress ?? null,
+      pauses: explainPausesFor(sheet, id!, r),
     };
   },
 });
@@ -319,6 +324,11 @@ register({
     takenAt: z.string().optional().describe("ISO instant; defaults to now"),
   }),
   handler: ({ name, takenBy, takenAt }) => {
+    if (store().scenarioEdit) {
+      return {
+        error: "A scenario is open for editing, and a baseline records the live schedule's dates. Return to the live schedule first (Schedule ▸ Scenarios ▸ Return to the live schedule).",
+      };
+    }
     store().takeBaseline(name, takenAt ?? new Date().toISOString(), takenBy);
     const list = store().sheet.baselines;
     const b = list[list.length - 1];
@@ -485,35 +495,149 @@ register({
   },
 });
 
+const LEVEL_OPTION_PARAMS = {
+  withinFloatOnly: z
+    .boolean()
+    .optional()
+    .describe(
+      "The default (true): keep the finish date, moving tasks only within their float. False lets the project finish move — a choice, never an assumption.",
+    ),
+  resourceIds: z.array(z.string()).optional().describe("Which resources to consider. Omit for all of them."),
+  rowIds: z
+    .array(z.string())
+    .optional()
+    .describe("The only rows that may move. Omit for any row. Days with none of these rows booked are left alone."),
+  priorityColumnId: z
+    .string()
+    .optional()
+    .describe("The priority column. Lower sorts first and is protected; blank moves first."),
+  windowFrom: z.string().optional().describe("First day to level, YYYY-MM-DD. Needs windowTo too."),
+  windowTo: z.string().optional().describe("Last day to level, YYYY-MM-DD. Needs windowFrom too."),
+};
+
+type LevelOptionParams = {
+  withinFloatOnly?: boolean;
+  resourceIds?: string[];
+  rowIds?: string[];
+  priorityColumnId?: string;
+  windowFrom?: string;
+  windowTo?: string;
+};
+
+function levellingOptionsOf(p: LevelOptionParams): LevellingOptions {
+  return {
+    withinFloatOnly: p.withinFloatOnly,
+    resourceIds: p.resourceIds,
+    rowIds: p.rowIds,
+    priorityColumnId: p.priorityColumnId,
+    window: p.windowFrom && p.windowTo ? { from: p.windowFrom, to: p.windowTo } : undefined,
+  };
+}
+
+function levellingScope(): { scenarioId: string | null; scope: string } {
+  const s = store();
+  const id = s.scenarioEdit?.scenarioId ?? null;
+  const scenario = id ? s.sheet.scenarios.find((x) => x.id === id) : undefined;
+  return id
+    ? { scenarioId: id, scope: `scenario “${scenario?.name ?? id}” — the live schedule is not touched` }
+    : { scenarioId: null, scope: "the live schedule" };
+}
+
+function levellingProposalFor(p: LevelOptionParams) {
+  const s = store();
+  const pool = useResourcePoolStore.getState().pool;
+  return proposeLevelling(s.sheet, s.sheet.assignments, pool, levellingOptionsOf(p));
+}
+
+function applyLevellingNow(p: LevelOptionParams, accept: string[], basis?: string) {
+  const s = store();
+  const pool = useResourcePoolStore.getState().pool;
+  const options = levellingOptionsOf(p);
+  const proposal = proposeLevelling(s.sheet, s.sheet.assignments, pool, options);
+  if (proposal.blocked) return { applied: false, ...proposal };
+  if (basis !== undefined && basis !== proposal.basis) {
+    return {
+      applied: false,
+      error: "The schedule has changed since that proposal was made, so its moves are not the ones on offer now. Propose again and review the new moves.",
+      basis: proposal.basis,
+    };
+  }
+  const proposed = new Set(proposal.moves.map((m) => m.rowId));
+  const strangers = accept.filter((id) => !proposed.has(id));
+  if (basis !== undefined && strangers.length) {
+    return { applied: false, error: `Not moves of this proposal: ${strangers.join(", ")}. Accept only row ids from its moves.` };
+  }
+  if (!accept.some((id) => proposed.has(id))) {
+    return { applied: false, ...proposal, error: "None of those rows is a move of this proposal, so nothing was applied." };
+  }
+  const selection = evaluateLevellingSelection(s.sheet, s.sheet.assignments, pool, proposal, accept, options);
+  s.setSheet(applyLevelling(s.sheet, proposal.moves, accept));
+  const applied = proposal.moves.filter((m) => accept.includes(m.rowId));
+  return {
+    applied: true,
+    ...proposal,
+    moves: applied,
+    projectFinish: selection.projectFinish,
+    unresolved: selection.remaining,
+    ...levellingScope(),
+  };
+}
+
+register({
+  name: "schedule.levelPropose",
+  title: "Propose levelling",
+  summary: "Suggest which tasks to delay so nobody is booked beyond their capacity. Changes nothing",
+  description:
+    "Resolve resource over-allocation by delaying tasks — as a PROPOSAL that changes nothing. Returns each suggested move: the task, its current and proposed dates, how many working days later it starts (`delayWorkingDays`, on the task's own calendar), the over-allocation it resolves (person, day, load against capacity), its float before (`floatBefore`) and whether the move fits inside it, and how far the project finish moves if that move alone were applied (`finishImpactDays`, working days). Also the project finish before and after the whole proposal, and every over-allocated day it could NOT resolve, each with its reason in words. Levelling only ever delays; it never splits, stretches or re-rates anything. It never moves a task that has started, an occurrence of a recurring task (each keeps the date its pattern gave it — the other tasks move around it), or a task with a constraint somebody set other than start-no-earlier-than; a resource's own working calendar and leave are its capacity. Pass `accept` (row ids from the moves) to also get `selection`: the finish, the rows that would move and the conflicts left if exactly those were applied. Pass the returned `basis` to schedule.levelApply so it applies exactly what was reviewed. While a scenario is open the proposal is about the scenario.",
+  kind: "read",
+  params: z.object({
+    ...LEVEL_OPTION_PARAMS,
+    accept: z
+      .array(z.string())
+      .optional()
+      .describe("Row ids from the moves: also report what applying exactly these would do. Nothing is applied."),
+  }),
+  handler: ({ accept, ...p }) => {
+    const s = store();
+    const pool = useResourcePoolStore.getState().pool;
+    const proposal = levellingProposalFor(p);
+    const selection =
+      accept && !proposal.blocked
+        ? evaluateLevellingSelection(s.sheet, s.sheet.assignments, pool, proposal, accept, levellingOptionsOf(p))
+        : undefined;
+    return { applied: false, ...proposal, ...(selection ? { selection } : {}), ...levellingScope() };
+  },
+});
+
+register({
+  name: "schedule.levelApply",
+  title: "Apply levelling",
+  summary: "Carry out the levelling moves you accepted, as one step you can undo",
+  description:
+    "Carry out the accepted moves of a levelling proposal (see schedule.levelPropose), as ONE undo step. Give the same options the proposal was made with, `accept` (row ids from its moves) and the proposal's `basis`: the proposal is made again and, if the schedule has changed so that its moves differ from the ones reviewed, nothing is applied and you are asked to propose again. Each accepted task gets a start-no-earlier-than constraint on its proposed start. Returns the moves applied, the project finish before and after them, and the over-allocated days they leave, each with its reason. On the live schedule this is an ordinary edit, shared with everyone working on it; while a scenario is open it changes only the scenario.",
+  kind: "mutate",
+  guard: "proposal",
+  params: z.object({
+    ...LEVEL_OPTION_PARAMS,
+    accept: z.array(z.string()).min(1).describe("Row ids from the proposal's moves. The whole set lands as ONE undo step."),
+    basis: z
+      .string()
+      .optional()
+      .describe("The proposal's `basis`. When given, nothing is applied unless a fresh proposal still has exactly those moves."),
+  }),
+  handler: ({ accept, basis, ...p }) => applyLevellingNow(p, accept, basis),
+});
+
 register({
   name: "schedule.level",
   title: "Level resources…",
   summary: "Resolve resource over-allocation by delaying rows. It proposes the moves rather than making them",
   description:
-    "Resolve resource over-allocation by delaying rows. Called normally it applies NOTHING and returns the suggested moves — each with the row, its current and proposed dates, the over-allocation being resolved, and whether the move fits inside the row's float — plus the knock-on to the project finish and any conflict it could NOT fix. Pass `accept` with the row ids you want to carry out. Levelling only ever delays; it never splits, stretches or re-rates anything.",
+    "Resolve resource over-allocation by delaying rows. Called normally it applies NOTHING and returns the suggested moves — each with the row, its current and proposed dates, the over-allocation being resolved, and whether the move fits inside the row's float — plus the knock-on to the project finish and any conflict it could NOT fix, with the reason. Pass `accept` with the row ids you want to carry out. Levelling only ever delays; it never splits, stretches or re-rates anything. ⚠ The combined form of schedule.levelPropose and schedule.levelApply, kept for callers that already use it; those two add the working-day figures, a preview of a subset, and a check that the moves applied are the ones reviewed.",
   kind: "mutate",
-  /**
-   * ⚠⚠ **The action `engine/proposal.ts` was written for.** Its header has said
-   * since 2026-07-29 that "levelling and scenario merge are meant to reuse it
-   * rather than grow their own"; `schedule.setDataDate` became the first guarded
-   * action only because it moved dates before levelling existed. This is the
-   * second, and the one `plan.md` invariant 4 names first.
-   */
   guard: "proposal",
   params: z.object({
-    withinFloatOnly: z
-      .boolean()
-      .optional()
-      .describe(
-        "The default (true). When false the project finish may move — a choice, never an assumption.",
-      ),
-    resourceIds: z.array(z.string()).optional().describe("Which resources to consider."),
-    priorityColumnId: z
-      .string()
-      .optional()
-      .describe("The priority column. Lower sorts first and is protected; blank moves first."),
-    windowFrom: z.string().optional(),
-    windowTo: z.string().optional(),
+    ...LEVEL_OPTION_PARAMS,
     accept: z
       .array(z.string())
       .optional()
@@ -521,55 +645,51 @@ register({
         "Row ids from a previous call's moves. The whole accepted set lands as ONE undo step.",
       ),
   }),
-  handler: ({ withinFloatOnly, resourceIds, priorityColumnId, windowFrom, windowTo, accept }) => {
-    /**
-     * ⚠⚠ **§15.2 keeps APPLYING a levelling proposal off the web surface — not
-     * computing one.** Amended 2026-08-12 with the owner's decision; the spec
-     * clause moved with it, because what a surface may do is behaviour.
-     *
-     * ⚠ The test is `accept`, not `hasTauri()` alone. Without `accept` this
-     * action writes nothing — it returns a proposal — and `plan.md` §7's rule
-     * that such operations are "refused by capability, not hidden" is about
-     * consequence, which a read has none of.
-     *
-     * ⚠⚠ **The refusal stays on the APPLY path rather than moving to the panel.**
-     * Guarding it in the UI would leave the action itself appliable on web by any
-     * agent calling it directly — the capability rule enforced by whoever
-     * happened to render a button. One chokepoint, as before.
-     */
-    /*
-     * ⛔ **THE WEB REFUSAL THAT STOOD HERE WAS LIFTED BY THE OWNER, 2026-09-23** (WEB_PARITY.md #29):
-     * applying is allowed on the web BEHIND CONFIRMATION. For an agent the confirmation is the
-     * `proposal` guard, the same on both surfaces; for a person the panel asks before it dispatches
-     * (`ui/webApply.ts`). The comment above records why it was refused — kept, because the reason
-     * (high consequence) is what the confirmation now answers.
-     */
+  handler: ({ accept, ...p }) => {
+    if (!accept?.length) {
+      const proposal = levellingProposalFor(p);
+      return { applied: false, ...proposal };
+    }
+    return applyLevellingNow(p, accept);
+  },
+});
+
+register({
+  name: "schedule.levelReview",
+  title: "Level resources…",
+  summary: "Open the levelling review: see the suggested moves, accept or reject each, then apply",
+  description:
+    "Open the levelling review for the schedule on screen (the scenario, while one is open). It proposes moves that clear over-allocation and shows them as ghost bars on the Gantt; the person accepts or rejects each, sees the project finish change as they do, and applies the accepted set as one undo step. Nothing changes until they apply. `resource` (id or name) levels just that person — Level this person; `selected: true` lets only the selected tasks move — Level selected tasks. `withinFloatOnly: false` starts with the finish allowed to move. Opening it changes nothing.",
+  kind: "read",
+  params: z.object({
+    resource: z.string().optional().describe("Level only this resource — id or name."),
+    selected: z.boolean().optional().describe("Only the selected tasks may move."),
+    withinFloatOnly: z.boolean().optional().describe("false to start with the finish date allowed to move."),
+  }),
+  handler: ({ resource, selected, withinFloatOnly }) => {
     const s = store();
-    const pool = useResourcePoolStore.getState().pool;
-    const proposal = proposeLevelling(s.sheet, s.sheet.assignments, pool, {
-      withinFloatOnly,
+    if (!s.sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled, so there is nothing to level." };
+    if (!s.sheet.resourcingEnabled) {
+      return { error: "Resourcing is not enabled on this project, so there is nothing to level. Turn it on in the Resources panel." };
+    }
+    let resourceIds: string[] = [];
+    if (resource) {
+      const pool = useResourcePoolStore.getState().pool;
+      const found = pool.find((r) => r.id === resource) ?? pool.find((r) => r.name === resource);
+      if (!found) return { error: `No resource ${resource} in the pool. Call resource.pool to list them.` };
+      resourceIds = [found.id];
+    }
+    let rowIds: string[] = [];
+    if (selected) {
+      rowIds = selectedRowRange();
+      if (rowIds.length === 0) return { error: "Select the tasks to level first." };
+    }
+    useLevellingReviewStore.getState().show({
       resourceIds,
-      priorityColumnId,
-      window: windowFrom && windowTo ? { from: windowFrom, to: windowTo } : undefined,
+      rowIds,
+      ...(withinFloatOnly === false ? { withinFloatOnly: false } : {}),
     });
-
-    // ⚠ A blocked proposal is never applied, even with `accept`. Accepting a diff
-    // that could not be computed would move dates nobody was shown — the rule
-    // `schedule.setDataDate` records.
-    if (proposal.blocked) return { applied: false, ...proposal };
-    if (!accept?.length) return { applied: false, ...proposal };
-
-    /**
-     * ⚠⚠ **ONE `setSheet`, so the whole accepted set is ONE undo step**, which
-     * §7.6 requires outright. `setSheet` routes through the store's `commit`, so
-     * applying move by move would put N entries on the undo stack and N diffs on
-     * the wire for a single decision.
-     */
-    s.setSheet(applyLevelling(s.sheet, proposal.moves, accept));
-    // ⚠ Reports what was ACCEPTED, not what was proposed: a caller that accepted
-    // two of five moves should not read back a result claiming five.
-    const applied = proposal.moves.filter((m) => accept.includes(m.rowId));
-    return { applied: true, ...proposal, moves: applied };
+    return { opened: "levelling review", resourceIds, rowIds, ...levellingScope() };
   },
 });
 

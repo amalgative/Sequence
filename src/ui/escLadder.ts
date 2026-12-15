@@ -75,6 +75,16 @@ export function escapeBelongsToOpenSelect(
   return hasOpenPopup || !!target?.closest?.('[role="combobox"][aria-expanded="true"]');
 }
 
+/**
+ * Rung 0c: `Esc` pressed inside the LEVELLING REVIEW (0.6.6) belongs to it — it cancels the
+ * review, and nothing changes. The review is NON-modal (the Gantt's ghost bars must stay visible), so
+ * rung 1's `[aria-modal="true"]` test does not see it, and without this the ladder — listening in the
+ * capture phase — closed the dock panel in front while the review stayed open.
+ */
+export function escapeBelongsToLevellingReview(target: { closest?: (selector: string) => unknown } | null | undefined): boolean {
+  return !!target?.closest?.("[data-levelling-review]");
+}
+
 /** What `Esc` does inside Print / plot's preview — see `previewEscape`. */
 export type PreviewEscape = "defer" | "cancel-region" | "cancel-drag" | "deselect" | "close";
 

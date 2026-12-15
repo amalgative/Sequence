@@ -81,6 +81,7 @@ const row = (over: Partial<GridRowView> = {}): GridRowView => ({
   manualConflict: null,
   cycle: false,
   locked: false,
+  repeats: null,
   editingColumnId: null,
   cells: [cell(), cell({ columnId: "col_b" as ColumnId, text: 5 })],
   ...over,

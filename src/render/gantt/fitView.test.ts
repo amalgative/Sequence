@@ -74,6 +74,16 @@ test("⚠ a pane of no width keeps the current zoom — nothing to fit into", ()
   assert.equal(fitView({ startDay: D0, finishDay: D0 + 9 }, { before: 1, after: 1 }, fromDayIndex(D0), 0, 14).pxPerDay, 14);
 });
 
+/** ⚠ Pinned by the 0.6.5 mutation sweep: a label with NO room left is not fitted by zooming out to nothing. */
+test("a label whose end leaves exactly NO room does not zoom the work out to the floor", () => {
+  const span = { startDay: D0 + 10, finishDay: D0 + 19 };
+  const plain = fitView(span, { before: 1, after: 1 }, fromDayIndex(D0 + 5), 1200, 14);
+  // 1200 px of pane, a 12 px end margin and a label 1188 px wide: the room is exactly 0.
+  const full = fitView(span, { before: 1, after: 1 }, fromDayIndex(D0 + 5), 1200, 14, [{ day: D0 + 15, px: 1188 }]);
+  assert.equal(full.pxPerDay, plain.pxPerDay);
+  assert.ok(plain.pxPerDay > MIN_PX_PER_DAY, "control: the fit is above the floor, so a fall to it would show");
+});
+
 /* -- the margins ------------------------------------------------------------ */
 
 test("selectionPad: a twentieth of the span a side, rounded", () => {

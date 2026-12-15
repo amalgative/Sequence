@@ -72,3 +72,50 @@ export function stackSegments(
     return { rowId, from, to: sum };
   });
 }
+
+/** A stretch of over-allocated periods, as the chart LISTS it — in words, not only in red. */
+export interface OverPeriod {
+  from: string;
+  to: string;
+  /** The highest load in the stretch, against the capacity of the period it fell in. */
+  peak: number;
+  capacity: number;
+  /** Over-allocated days in the stretch. */
+  overDays: number;
+}
+
+/**
+ * One person's over-allocated periods, merged into stretches — what the pane writes beside the chart
+ * so over-allocation is never colour alone (0.6.6). ⚠ Two over periods join across at most TWO idle
+ * periods between them (a weekend at day resolution), never across one carrying load: a busy but
+ * not over period between two clashes leaves two clashes.
+ */
+export function overPeriods(
+  buckets: readonly Pick<LoadBucket, "start" | "end" | "peak" | "capacity" | "over" | "overDays">[],
+): OverPeriod[] {
+  const out: OverPeriod[] = [];
+  let lastIndex = -10;
+  buckets.forEach((b, i) => {
+    if (!b.over) return;
+    const last = out[out.length - 1];
+    const joins = last !== undefined && i - lastIndex <= 3 && buckets.slice(lastIndex + 1, i).every((g) => g.peak === 0);
+    if (joins) {
+      last.to = b.end;
+      last.overDays += b.overDays.length;
+      if (b.peak > last.peak) {
+        last.peak = b.peak;
+        last.capacity = b.capacity;
+      }
+    } else {
+      out.push({ from: b.start, to: b.end, peak: b.peak, capacity: b.capacity, overDays: b.overDays.length });
+    }
+    lastIndex = i;
+  });
+  return out;
+}
+
+/** "2026-01-05 to 2026-01-09: up to 200% of 100%, 5 days over" — one stretch in words. */
+export function overPeriodWords(p: OverPeriod): string {
+  const when = p.from === p.to ? p.from : `${p.from} to ${p.to}`;
+  return `${when}: ${p.overDays > 1 ? "up to " : ""}${Math.round(p.peak)}% of ${Math.round(p.capacity)}%, ${p.overDays} day${p.overDays === 1 ? "" : "s"} over`;
+}

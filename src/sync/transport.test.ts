@@ -129,7 +129,18 @@ function live(h: ReturnType<typeof makeTransport>) {
     members: [{ clientId: "ME", presence: { name: "Me", color: "#f00" } }],
     clock: 7,
   });
+  // The handshake's pong — the room answers frames in order, so it follows the welcome (§15.4).
+  h.sockets[0]!.deliver({ t: "pong" });
   return h.sockets[0]!;
+}
+
+/**
+ * The room confirms what was sent: the transport pings once per turn (a microtask), and the pong
+ * says every frame before that ping was handled.
+ */
+async function confirm(s: FakeSocket) {
+  await Promise.resolve();
+  s.deliver({ t: "pong" });
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +234,7 @@ test("⚠ an edit made OFFLINE is queued, not dropped", () => {
   assert.equal(h.t.connectionState, "offline");
 });
 
-test("⚠ the queue flushes on reconnect, and the ops keep their ORIGINAL stamps", () => {
+test("⚠ the queue flushes on reconnect, and the ops keep their ORIGINAL stamps", async () => {
   // Re-stamping on flush would make an hour-old offline edit beat everything that
   // happened while its author was away — and it would make §13.3's banner
   // unreachable, because a re-stamped op always wins.
@@ -235,10 +246,14 @@ test("⚠ the queue flushes on reconnect, and the ops keep their ORIGINAL stamps
   h.t.open();
   const s2 = h.sockets[1]!;
   s2.open();
+  // §15.4: not with the hello — a room that refuses the hello drops every frame after it.
+  assert.equal(s2.ofType("sheetOp").length, 0, "the queue went out before the room accepted the hello");
+  s2.deliver({ t: "pong" });
   const frames = s2.ofType("sheetOp");
   assert.equal(frames.length, 1, "the queue did not flush");
   const flushed = (frames[0]!.ops as SheetOp[])[0]!;
   assert.equal(flushed.ts, authored.ts, "the op was re-stamped on flush");
+  await confirm(s2);
   assert.equal(h.t.pendingCount, 0);
 });
 
@@ -497,7 +512,7 @@ test("a local comment goes out as its own frame, not folded into sheetOp", () =>
   assert.equal(s.ofType("sheetOp").length, 0);
 });
 
-test("⚠ a comment written OFFLINE is queued, counted, and flushed on reconnect", () => {
+test("⚠ a comment written OFFLINE is queued, counted, and flushed on reconnect", async () => {
   const h = harness();
   h.t.comments.local({ kind: "post", commentId: "cmt_offline", rowId: "row_1", parentId: null, author: "me@x", at: 1, body: "on site" });
   assert.equal(h.t.pendingCount, 1, "A16's queue counts BOTH keyspaces, or a surface lies about what is unsent");
@@ -505,6 +520,8 @@ test("⚠ a comment written OFFLINE is queued, counted, and flushed on reconnect
   const sent = s.ofType("commentOp");
   assert.equal(sent.length, 1);
   assert.equal((sent[0]!.ops as CommentOp[])[0]!.commentId, "cmt_offline");
+  assert.equal(h.t.pendingCount, 1, "§15.4: sent is not taken — it counts until the room confirms it");
+  await confirm(s);
   assert.equal(h.t.pendingCount, 0);
 });
 

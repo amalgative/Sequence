@@ -363,10 +363,17 @@ const SHELL_CHORDS = [
   // selected tasks, from the grid or the timeline; dispatched as `rows.link` / `rows.unlink`.
   "rows.link",
   "rows.unlink",
+  // ⚠ Added 2026-10-18 to the same listener — Mod+Shift+D, Duplicate, from the grid or the timeline.
+  "rows.duplicate",
   // ⚠ Added 2026-10-07 with their listener in `ui/App.tsx` — Copy formatting's Mod+Alt+C / Mod+Alt+V,
   // one listener for the grid and the timeline, dispatched with the binding's arguments.
   "format.copy",
   "format.paste",
+  // ⚠ Added 0.6.6 with their listeners in `render/calendar/CalendarView.tsx` and
+  // `render/board/BoardView.tsx` — the Calendar's Alt+Shift+= / - (`row.resize`; its Alt+Shift+arrows
+  // are `row.nudge`, above) and the Board's Alt+Shift+←/→, resolved by `render/calendar/calendarKeys.ts`.
+  "row.resize",
+  "board.moveCard",
 ];
 const dispatchable = (command: string) =>
   command in COMMANDS || SHELL_CHORDS.includes(command);

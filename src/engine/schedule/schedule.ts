@@ -49,7 +49,7 @@ import { isMilestone } from "../../model/duration";
 interface Working {
   input: TaskInput;
   cal: WorkingCalendar;
-  calSource: "row" | "project";
+  calSource: "row" | "resource" | "project";
   es: DayIndex;
   ef: DayIndex;
   ls: DayIndex;
@@ -497,7 +497,8 @@ function pauseDays(t: TaskInput): number {
 }
 
 export function schedule(input: ScheduleInput): ScheduleResult {
-  const warnings: string[] = [];
+  // ⚠ What the bridge had to work around comes first — see `ScheduleInput.notes`.
+  const warnings: string[] = input.notes ? [...input.notes] : [];
 
   // §1.3/§4.8 — a summary DERIVES its span from its subtree. It must therefore be
   // kept out of the passes entirely, not scheduled and then overwritten: while it
@@ -713,10 +714,12 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     if (t.calendarId && !rowCal) {
       warnings.push(`Row ${t.id} names calendar "${t.calendarId}", which is not defined.`);
     }
+    // §4.1's three terms. ⚠ "resource" changes only what the explanation SAYS — see `calendarFrom`.
+    const calSource = rowCal ? (t.calendarFrom === "resource" ? "resource" : "row") : "project";
     work.set(t.id, {
       input: scheduledById.get(t.id) ?? t,
       cal: rowCal ?? projectCal,
-      calSource: rowCal ? "row" : "project",
+      calSource,
       es: projectStart,
       ef: projectStart,
       ls: projectStart,
@@ -730,7 +733,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
       percentComplete: 0,
       explanation: {
         otherPredecessors: [],
-        calendar: { id: (rowCal ?? projectCal).id, source: rowCal ? "row" : "project" },
+        calendar: { id: (rowCal ?? projectCal).id, source: calSource },
         nonWorkingDaysInSpan: [],
       },
     });

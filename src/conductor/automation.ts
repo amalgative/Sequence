@@ -43,7 +43,8 @@ import { ownerOf } from "../model/owner";
 import { coerce, formatCell, validate } from "../model/coerce";
 import { findSystemColumn, isDerived, isDerivedColumn } from "../model/column";
 import { fromDayIndex } from "../model/dates";
-import type { CellValue, Column, RowId, Sheet } from "../model";
+import type { CellValue, Column, RowId, Sheet, SheetId } from "../model";
+import { WorkflowRequestSchema } from "../model/workflowRequest";
 import {
   enabledRules,
   clockOf,
@@ -149,6 +150,7 @@ export function sentenceNames(sheet: Sheet): SentenceNames {
     dashboard: (id) => sheet.dashboards?.find((d) => d.id === id)?.name,
     pack: (id) => sheet.packs?.find((p) => p.id === id)?.name,
     resource: (id) => pool.find((r) => r.id === id)?.name,
+    sheet: (id) => store().sheets.find((s) => s.id === id)?.name,
   };
 }
 
@@ -363,6 +365,96 @@ function applyAction(rule: AutomationRule, action: AutomationAction, rows: strin
         else out.problems.push(res.error ?? "The pack could not be produced");
       });
       return;
+    case "copyRow": {
+      for (const rowId of rows) {
+        const res = s.copyRowToSheet(rowId as RowId, action.targetSheetId as SheetId);
+        if ("error" in res) out.problems.push(`${label(rowId)}: ${res.error}`);
+        else out.effects.push(`Copied ${label(rowId)} to “${res.targetSheetName}”`);
+      }
+      return;
+    }
+    case "moveRow": {
+      for (const rowId of unlocked("moved")) {
+        const res = s.copyRowToSheet(rowId as RowId, action.targetSheetId as SheetId, { move: true });
+        if ("error" in res) out.problems.push(`${label(rowId)}: ${res.error}`);
+        else out.effects.push(`Moved ${label(rowId)} to “${res.targetSheetName}”`);
+      }
+      return;
+    }
+    case "createLinkedRow": {
+      for (const rowId of rows) {
+        const res = s.copyRowToSheet(rowId as RowId, action.targetSheetId as SheetId, {
+          link: { type: action.linkType, lagDays: action.lagDays },
+        });
+        if ("error" in res) out.problems.push(`${label(rowId)}: ${res.error}`);
+        else out.effects.push(`Created linked row for ${label(rowId)} on “${res.targetSheetName}” (${action.linkType})`);
+      }
+      return;
+    }
+    case "requestUpdate": {
+      const me = useSettingsStore.getState().settings.collab.identity || "";
+      for (const rowId of rows) {
+        const owner = action.to.owner ? ownerOf(sheet, rowId) : null;
+        const alertRecipients = [...(owner ? [owner] : []), ...(action.to.me ? [me] : []), ...action.to.people];
+        const recipients = [...new Set([...(owner ? [owner] : []), ...(action.to.me ? [me || "You"] : []), ...action.to.people].filter(Boolean))];
+        const message = fill(action.message, rowId);
+        s.addWorkflowRequest(
+          WorkflowRequestSchema.parse({
+            id: newId("workflowRequest"),
+            kind: "update",
+            status: "pending",
+            ruleId: rule.id,
+            ruleName: rule.name,
+            rowId,
+            rowLabel: label(rowId),
+            createdAt: now(),
+            resolvedAt: null,
+            message,
+            recipients,
+            columnIds: action.columnIds,
+          }),
+        );
+        useNotificationsStore.getState().recordAutomationAlert(
+          { rowId, ruleId: rule.id, cause: message, recipients: alertRecipients, actor: actorOf(rule) },
+          now(),
+        );
+        out.effects.push(`Requested update on ${label(rowId)} from ${recipients.join(", ") || "owner"}`);
+      }
+      return;
+    }
+    case "requestApproval": {
+      for (const rowId of rows) {
+        const message = fill(action.message, rowId);
+        s.addWorkflowRequest(
+          WorkflowRequestSchema.parse({
+            id: newId("workflowRequest"),
+            kind: "approval",
+            status: "pending",
+            ruleId: rule.id,
+            ruleName: rule.name,
+            rowId,
+            rowLabel: label(rowId),
+            createdAt: now(),
+            resolvedAt: null,
+            message,
+            recipients: action.approvers,
+            columnIds: [],
+            mode: action.mode,
+            outcomeColumnId: action.outcomeColumnId,
+            approvedValue: action.approvedValue,
+            rejectedValue: action.rejectedValue,
+            lockOnApprove: action.lockOnApprove,
+            decisions: [],
+          }),
+        );
+        useNotificationsStore.getState().recordAutomationAlert(
+          { rowId, ruleId: rule.id, cause: message, recipients: action.approvers, actor: actorOf(rule) },
+          now(),
+        );
+        out.effects.push(`Requested ${action.mode} approval on ${label(rowId)} from ${action.approvers.join(", ")}`);
+      }
+      return;
+    }
   }
 }
 
@@ -503,6 +595,14 @@ const worthAsking = (d: Due) => d.sheetLevel || d.rows.length > 0;
 export function checkDue(at: number = now()): Promise<void> {
   return enqueue(async () => {
     if (!store().documentOpen) return;
+    // ⚠ Not while a scenario is open for editing: a rule acts on the programme, and the rows on
+    // screen are a what-if's. Nothing is marked as checked, so the first tick back on the live
+    // schedule finds the rule still due and runs it there. ⚠ The tick IS recorded: the app was awake
+    // throughout, and a long edit must not read as a sleep that asks the catch-up question.
+    if (store().scenarioEdit) {
+      lastTick = at;
+      return;
+    }
     const asleep = lastTick !== null && at - lastTick > ASLEEP_MS;
     lastTick = at;
     const pending = new Set((useAutomationStore.getState().catchUp ?? []).map((c) => c.ruleId));

@@ -39,6 +39,7 @@ import type { ScheduleResult } from "./schedule/types";
 import { toDayIndex, fromDayIndex, type DateStr } from "../model/dates";
 import { capacityAt, resolveResource, type Resource } from "../model/resource";
 import { assignmentsFor, type AssignmentsByRow, type Assignment } from "../model/assignment";
+import type { PeopleCalendars } from "./resourceCalendar";
 
 /** One resource's load on one day. */
 export interface DayLoad {
@@ -72,11 +73,21 @@ export interface AllocationOptions {
    * Whether a day is a working day. ⚠ Injected because the compiled calendars
    * live in the caller; defaults to every day working.
    *
-   * ⚠ **The resource's OWN calendar (§7.1) is not consulted yet.** A resource on
-   * a different shift pattern to the project loads on the project's days. Stated
-   * rather than silently approximated — it is the next refinement here.
+   * ⚠ Asked with the ROW as well as the day, because a row worked to a person's own calendar
+   * (§4.1's resource term) has working days of its own — see `workingDayReaderFor`.
    */
-  isWorkingDay?: (day: number) => boolean;
+  isWorkingDay?: (day: number, rowId: string) => boolean;
+  /**
+   * Each person's OWN calendar (§4.1, §7.1's "Availability is a calendar plus a capacity profile"),
+   * or absent when nobody has one. ⚠ Built 2026-10-18 — until then a person on a different pattern
+   * loaded on the project's days and their leave was invisible here.
+   *
+   * A day the person does not work by their own calendar has NO capacity: work booked on it (a row
+   * whose own Calendar cell overrides theirs, §4.1's first term) is over-allocation, the conflict
+   * levelling then moves. Their calendar's hours also convert an hours-based assignment where the
+   * capacity profile states none.
+   */
+  people?: PeopleCalendars | null;
 }
 
 /**
@@ -92,6 +103,8 @@ export function demandOf(
   assignment: Assignment,
   resource: Resource | null,
   date: DateStr,
+  /** The person's own calendar's hours a day — used only where the capacity profile states none. */
+  calendarHours?: number,
 ): number | null {
   switch (assignment.unitKind) {
     case "percent":
@@ -100,7 +113,8 @@ export function demandOf(
       return assignment.units * 100;
     case "hours": {
       // ⚠ The resource's stated hours on THAT day, never a default. See the header.
-      const hours = resource ? (capacityAt(resource, date)?.hoursPerDay ?? null) : null;
+      // ⚠ Then the hours of their OWN calendar, which is a stated working day too — never a default.
+      const hours = (resource ? (capacityAt(resource, date)?.hoursPerDay ?? null) : null) ?? calendarHours ?? null;
       if (hours === null || hours <= 0) return null;
       return (assignment.units / hours) * 100;
     }
@@ -138,9 +152,23 @@ export function availableOn(resource: Resource | null, date: DateStr): number {
  * there, so no assignment can load them, and claiming otherwise would be a
  * statement about a calendar this function deliberately does not have.
  */
-export function workingDayReaderFor(result: ScheduleResult): (day: number) => boolean {
+export function workingDayReaderFor(result: ScheduleResult): (day: number, rowId?: string) => boolean {
   const nonWorking = nonWorkingDaysOf(result);
-  return (day) => !nonWorking.has(day);
+  /**
+   * ⚠⚠ A row worked to a PERSON's calendar answers from its own span alone. Their leave is a
+   * non-working day of that row and of nobody else's: pooled into the shared set, one person's
+   * fortnight off would have unloaded every colleague's row across the same fortnight.
+   */
+  const own = new Map<string, Set<number>>();
+  for (const [rowId, task] of result.tasks) {
+    if (task.explanation?.calendar.source !== "resource") continue;
+    own.set(rowId, new Set((task.explanation.nonWorkingDaysInSpan ?? []).map(toDayIndex)));
+  }
+  if (own.size === 0) return (day) => !nonWorking.has(day);
+  return (day, rowId) => {
+    const mine = rowId === undefined ? undefined : own.get(rowId);
+    return mine ? !mine.has(day) : !nonWorking.has(day);
+  };
 }
 
 /**
@@ -155,6 +183,8 @@ export function workingDayReaderFor(result: ScheduleResult): (day: number) => bo
 export function nonWorkingDaysOf(result: ScheduleResult): ReadonlySet<number> {
   const nonWorking = new Set<number>();
   for (const [, task] of result.tasks) {
+    // ⚠ Not a row on a person's own calendar: their leave is theirs — see `workingDayReaderFor`.
+    if (task.explanation?.calendar.source === "resource") continue;
     for (const d of task.explanation?.nonWorkingDaysInSpan ?? []) nonWorking.add(toDayIndex(d));
   }
   return nonWorking;
@@ -199,6 +229,7 @@ export function dailyLoad(
   options: AllocationOptions = {},
 ): DayLoad[] {
   const isWorkingDay = options.isWorkingDay ?? (() => true);
+  const people = options.people ?? null;
   /** `resourceId` → day index → accumulating load. */
   const byResource = new Map<string, Map<number, DayLoad>>();
 
@@ -215,7 +246,7 @@ export function dailyLoad(
         byResource.set(assignment.resourceId, days);
       }
       for (let day = span.from; day <= span.to; day++) {
-        if (!isWorkingDay(day)) continue;
+        if (!isWorkingDay(day, rowId)) continue;
         const date = fromDayIndex(day);
         let entry = days.get(day);
         if (!entry) {
@@ -223,7 +254,8 @@ export function dailyLoad(
             resourceId: assignment.resourceId,
             date,
             allocated: 0,
-            available: availableOn(resource, date),
+            // ⚠ A day off by their own calendar has no capacity at all — see `people`.
+            available: people?.works(assignment.resourceId, day) === false ? 0 : availableOn(resource, date),
             rowIds: [],
             byRow: {},
             indeterminate: false,
@@ -232,7 +264,7 @@ export function dailyLoad(
         }
         // ⚠ Resolved per DAY, because `hoursPerDay` is effective-dated like
         // everything else in §7.1 — see `demandOf`.
-        const demand = demandOf(assignment, resource, date);
+        const demand = demandOf(assignment, resource, date, people?.hours(assignment.resourceId));
         // ⚠ The row is recorded even when its demand is indeterminate: it IS
         // contributing, and a conflict list that omitted it would send somebody
         // looking for a phantom.
@@ -268,8 +300,14 @@ export function scheduleLoad(
   result: ScheduleResult,
   assignments: AssignmentsByRow,
   pool: Resource[],
+  /**
+   * Each person's own calendar — `bridge.peopleCalendarsOf(sheet)`. ⛔ Every PRODUCTION caller
+   * passes it (`resourceCalendarCallers.test.ts` holds them to it): a reading without it is the
+   * second opinion this function exists to prevent, with leave as the thing it disagrees about.
+   */
+  people: PeopleCalendars | null = null,
 ): DayLoad[] {
-  return dailyLoad(result, assignments, pool, { isWorkingDay: workingDayReaderFor(result) });
+  return dailyLoad(result, assignments, pool, { isWorkingDay: workingDayReaderFor(result), people });
 }
 
 /**

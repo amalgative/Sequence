@@ -291,22 +291,33 @@ export function authorIsProven(_entry: HistoryEntry): boolean {
 }
 
 /**
- * An author as a person, not as a session.
+ * The ROOM's author as a person, not as a session.
  *
  * ⚠ **The room records `op.author`, which is `identity#session`** — `collab.connect`
  * builds it that way because two tabs sharing one author id tie on `ts`, then tie on
  * `author`, and `beats` calls that "neither wins", so the second write vanishes while
  * its author watches. The suffix is load-bearing on the wire and noise to a reader.
  *
- * ⚠ **Stripped HERE rather than server-side**, because the format is Sequence's own: a
- * server that split on `#` would be parsing a convention it does not define, and the
- * editor's clients do not share it.
+ * ⚠ At the LAST `#`, the rule `sync/client.ts`'s `identityOf` and the room both read an author by:
+ * the session is the identity plus one `#` and a suffix with none, so only the last `#` is the
+ * session's. Cutting at the first turned "ann#site2#a1b2c3d4" into "ann" — somebody else.
  *
- * ⚠ It stays a CLAIM either way — see `authorIsProven`.
+ * ## ⚠⚠ Applied ONCE, where the room's record is adopted — never to a whole log (0.6.6)
+ *
+ * `historyStore.setRemote` puts every room entry's author through this, so **both logs hold a
+ * person and every surface shows `entry.author` whole.** It used to be every SURFACE that cut, on
+ * every entry — but the LOCAL log has always stored the bare identity (the shell's recorder, the
+ * permissions recorder, a comment's author, an automation rule's name), so an identity "ann#site2"
+ * showed as "ann" and a rule called "Pour #2" lost its number. An entry carries no mark of which
+ * log it came from (a file's are this machine's), so the room's are made a person on the way in
+ * rather than every reader guessing. Saved files hold local entries only and read as written.
+ *
+ * ⚠ Stripped HERE rather than server-side, because the format is Sequence's own. ⚠ It stays a
+ * CLAIM either way — see `authorIsProven`.
  */
-export function displayAuthor(author: string | null): string | null {
+export function personOfRoomAuthor(author: string | null): string | null {
   if (author === null) return null;
-  const cut = author.indexOf("#");
+  const cut = author.lastIndexOf("#");
   return cut > 0 ? author.slice(0, cut) : author;
 }
 

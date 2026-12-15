@@ -102,10 +102,45 @@ export interface SpokenSelection {
    * not late, and the timeline's own bar colouring makes the same choice.
    */
   baselineFinishDays: number | null;
+  /**
+   * WHAT `baselineFinishDays` is measured against, as the thin bars under the row are drawn from —
+   * absent for the baseline, `scenario “Fast track”` while Compare scenarios has one on the Gantt.
+   *
+   * ⚠⚠ **The 0.6.5 accessibility re-walk found the timeline SAYING the baseline while the canvas
+   * DREW a scenario.** Show on the Gantt replaces the baseline's thin bars with the scenario's, and
+   * this sentence went on reading "4 days late against baseline" — a number for bars that were no
+   * longer on screen, about a comparison the person had not asked for. Same rule as the calendar
+   * above: what the surface says and what it draws come from one source.
+   */
+  comparedTo?: string;
+  /**
+   * The repeat pattern in words (`describePattern`) for a recurring task's own row, else absent.
+   *
+   * ⚠ The canvas draws a recurring task as a hairline with a mark on each occurrence, not as a bar
+   * (0.6.5), and nothing said so: a reader heard a long span and could not tell a weekly meeting
+   * from a ten-week activity. Stated, not rationed — like the links, it is what the row IS, and
+   * only a recurring row ever says it.
+   */
+  repeats?: string | null;
+  /**
+   * Present ONLY while a levelling proposal is being reviewed (0.6.6) — its ghost bars are then what
+   * the Gantt draws under the rows (`comparisonBars`), so the sentence speaks of the move instead of
+   * a variance: how many days later the proposal would finish this row, `null` (or 0) when it leaves
+   * the row where it is. ⚠ Read as a variance it would say "5 days early against the levelling
+   * proposal" about a row the proposal delays — true arithmetic, backwards meaning.
+   */
+  levellingFinishDays?: number | null;
 }
 
 /** `1 day` / `2 days`, and the same for any other unit. */
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** What the variance is against: "baseline" unless `comparedTo` says otherwise. */
+const against = (s: SpokenSelection) => s.comparedTo ?? "baseline";
+
+/** The repeat clause, or nothing — "repeats weekly on Monday, from …". */
+const repeatClause = (s: SpokenSelection): string[] =>
+  s.repeats ? [`repeats ${s.repeats.charAt(0).toLowerCase()}${s.repeats.slice(1)}`] : [];
 
 /**
  * The sentence, as a screen reader will read it.
@@ -117,6 +152,7 @@ const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
 export function speakSelection(s: SpokenSelection): string {
   const parts: string[] = [
     s.dates ? `${s.name}, ${s.dates.start} to ${s.dates.finish}` : `${s.name}, not scheduled`,
+    ...repeatClause(s),
   ];
 
   // ⚠ Stated whenever non-zero, on an unscheduled row too: "blocked by two things"
@@ -135,12 +171,20 @@ export function speakSelection(s: SpokenSelection): string {
     parts.push(`${plural(Math.abs(d), "day")} ${d < 0 ? "behind" : "ahead of"} the data date`);
   }
 
-  if (s.baselineFinishDays !== null && s.baselineFinishDays !== 0) {
+  if (s.levellingFinishDays !== undefined) {
+    // Silent when the proposal leaves the row be — zero is silence here, as everywhere above.
+    if (s.levellingFinishDays) parts.push(levellingClause(s.levellingFinishDays));
+  } else if (s.baselineFinishDays !== null && s.baselineFinishDays !== 0) {
     const d = s.baselineFinishDays;
-    parts.push(`${plural(Math.abs(d), "day")} ${d > 0 ? "late" : "early"} against baseline`);
+    parts.push(`${plural(Math.abs(d), "day")} ${d > 0 ? "late" : "early"} against ${against(s)}`);
   }
 
   return parts.join(", ");
+}
+
+/** "levelling would finish it 5 days later" — the move, said as the move. */
+function levellingClause(days: number): string {
+  return `levelling would finish it ${plural(Math.abs(days), "day")} ${days > 0 ? "later" : "earlier"}`;
 }
 
 /**
@@ -168,6 +212,7 @@ export function speakSelection(s: SpokenSelection): string {
 export function describeSelection(s: SpokenSelection): string {
   const parts: string[] = [
     s.dates ? `${s.name}, ${s.dates.start} to ${s.dates.finish}` : `${s.name}, not scheduled`,
+    ...repeatClause(s),
   ];
 
   // ⚠ Zero is SPOKEN here. "no predecessors" is the answer to a question the
@@ -182,11 +227,17 @@ export function describeSelection(s: SpokenSelection): string {
     parts.push(`${plural(Math.abs(d), "day")} ${d < 0 ? "behind" : "ahead of"} the data date`);
   }
 
-  if (s.baselineFinishDays === null) parts.push("not baselined");
-  else if (s.baselineFinishDays === 0) parts.push("on plan against baseline");
+  // 0.6.6 — a levelling proposal on the Gantt: the move, stated even when there is none.
+  if (s.levellingFinishDays !== undefined) {
+    parts.push(s.levellingFinishDays ? levellingClause(s.levellingFinishDays) : "levelling leaves it where it is");
+    return parts.join(", ");
+  }
+  // ⚠ Against a scenario, absent is "not in" it — a task the scenario does not have — not "not baselined".
+  if (s.baselineFinishDays === null) parts.push(s.comparedTo ? `not in ${s.comparedTo}` : "not baselined");
+  else if (s.baselineFinishDays === 0) parts.push(`on plan against ${against(s)}`);
   else {
     const d = s.baselineFinishDays;
-    parts.push(`${plural(Math.abs(d), "day")} ${d > 0 ? "late" : "early"} against baseline`);
+    parts.push(`${plural(Math.abs(d), "day")} ${d > 0 ? "late" : "early"} against ${against(s)}`);
   }
 
   return parts.join(", ");

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { COMMENT_INPUT_LABEL } from "../composerFocus";
-import { useSheetStore } from "../../store/sheetStore";
+import { liveSheet, roomScenarioOf, sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
+import { scenarioThreadId } from "../../model/scenarioShare";
 import { conductor } from "../../conductor/actions";
 import { useHistoryStore } from "../../state/historyStore";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { canDelete, canEdit, repliesTo, threadRoots, type Comment } from "../../model/comment";
 import { useCollabStore } from "../../state/collabStore";
-import { authorIsProven, displayAuthor, entriesForRow, newestFirst } from "../../model/history";
+import { authorIsProven, entriesForRow, newestFirst } from "../../model/history";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { SpecRef } from "../specRef";
 import { affirming } from "../buttonWeight";
@@ -163,7 +164,7 @@ export function RowActivity() {
                 everywhere today, and the wording has to be honest about that. */}
             {e.author === null
               ? "· on this machine"
-              : `· ${displayAuthor(e.author)}${authorIsProven(e) ? "" : " (as declared)"}`}
+              : `· ${e.author}${authorIsProven(e) ? "" : " (as declared)"}`}
           </span>{" "}
           {/*
             §13.4's "any row is restorable to a prior state", reachable by a person
@@ -259,9 +260,24 @@ export function RowComments() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
+  /**
+   * A SHARED scenario on screen (0.6.6) — one of this person's they shared, or a colleague's open to
+   * look at: the selected task's comments are that scenario's task's, on its own thread
+   * (`scenarioThreadId`), apart from the live task's. A private scenario keeps the live task's thread,
+   * as it always has — there is nobody to discuss its copy with.
+   * ⚠ `sharedScenarioOnScreen` decides, the same function the grid's comment counts ask, so the count
+   * beside a row is the count of the thread this opens.
+   */
+  const scenarioId = useSheetStore(sharedScenarioOnScreen);
+  const sharedScenario = useSheetStore((s) => {
+    const id = sharedScenarioOnScreen(s);
+    if (!id) return null;
+    return liveSheet(s).scenarios.find((x) => x.id === id)?.name ?? roomScenarioOf(s, id)?.scenario.name ?? "";
+  });
 
   if (!selection.rowId) return null;
-  const rowId = String(selection.rowId);
+  const taskId = String(selection.rowId);
+  const rowId = sharedScenario !== null && scenarioId ? scenarioThreadId(scenarioId, taskId) : taskId;
   // ⚠ `null` is the honest actor for somebody with no identity set — the same
   // "(unidentified, on this machine)" the history uses. Acting as an empty string
   // would make every anonymous person the same author and able to edit each other.
@@ -273,8 +289,9 @@ export function RowComments() {
     store.add({
       rowId,
       // ⚠ Passed rather than reached for — see `commentsStore.add`. This panel
-      // already holds the sheet, so it costs nothing here.
-      sheetId,
+      // already holds the sheet, so it costs nothing here. ⚠ Null on a scenario's thread: a mention
+      // there grants nothing (`commentsStore.add` refuses it too).
+      sheetId: sharedScenario !== null ? null : sheetId,
       parentId: replyTo,
       author: actor,
       body: draft.trim(),
@@ -295,9 +312,12 @@ export function RowComments() {
   const line = (c: Comment, depth: number) => (
     <div key={c.id} style={{ padding: "3px 10px", paddingLeft: 10 + depth * 16, fontSize: 12, lineHeight: 1.5 }}>
       <span style={{ color: "var(--text-dim)" }}>
-        {displayAuthor(c.author)} · {new Date(c.at).toLocaleTimeString()}
+        {/* ⚠ WHOLE, as the Comments panel shows it: a comment's author is an identity, never an
+            `identity#session` author, so there is no session to drop — and the room author's cut
+            would shorten an identity that holds a `#` ("ann#site2") to somebody else's ("ann"). */}
+        {c.author} · {new Date(c.at).toLocaleTimeString()}
         {c.editedAt ? " · edited" : ""}
-        {c.resolvedAt ? ` · resolved by ${displayAuthor(c.resolvedBy)}` : ""}
+        {c.resolvedAt ? ` · resolved by ${c.resolvedBy ?? "someone"}` : ""}
       </span>
       {editingId === c.id && !c.deletedAt ? (
         <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
@@ -372,13 +392,24 @@ export function RowComments() {
   return (
     <>
       <div style={sectionTitle}>Comments<SpecRef style="dot">§13.1</SpecRef></div>
-      <div style={{ padding: "0 10px 6px", fontSize: 11, color: "var(--text-dim)" }}>
-        Saved with the schedule and shared with the whole room, including people who
-        join later. ⚠ Names are <strong>as declared</strong>, not verified.
+      <div style={{ padding: "0 10px 6px", fontSize: 11, color: "var(--text-dim)" }} data-scenario-task-comments={sharedScenario !== null ? scenarioId ?? "" : undefined}>
+        {sharedScenario !== null ? (
+          <>
+            This task in shared scenario “{sharedScenario}” — its own conversation, apart from the live
+            task&rsquo;s. Everyone the scenario is shared with sees it. ⚠ Names are <strong>as declared</strong>, not verified.
+          </>
+        ) : (
+          <>
+            Saved with the schedule and shared with the whole room, including people who
+            join later. ⚠ Names are <strong>as declared</strong>, not verified.
+          </>
+        )}
         {!actor && " Set an identity in Settings ▸ Collaboration to post."}
       </div>
       {roots.length === 0 && (
-        <div style={{ padding: "0 10px 8px", fontSize: 12, color: "var(--text-dim)" }}>No comments on this row.</div>
+        <div style={{ padding: "0 10px 8px", fontSize: 12, color: "var(--text-dim)" }}>
+          {sharedScenario !== null ? "No comments on this task in the scenario." : "No comments on this row."}
+        </div>
       )}
       {roots.map((c) => line(c, 0))}
       {actor && (

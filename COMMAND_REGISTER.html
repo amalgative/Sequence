@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.8.2 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.1 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,18 +210,18 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">360</span><span class="l">actions</span></div>
-  <div><span class="n">59</span><span class="l">shipped chords</span></div>
+  <div><span class="n">424</span><span class="l">actions</span></div>
+  <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">21</span><span class="l">panels shipped</span></div>
   <div><span class="n">50</span><span class="l">settings</span></div>
-  <div><span class="n">16</span><span class="l">specified, unwired</span></div>
+  <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
   <div><span class="n">5</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>141 read</strong> / <strong>219 mutate</strong>. Consent guards: 353 none, 5 proposal,
-2 confirm. Wire schema v1.0.0.
+<p class="meta">Actions split <strong>160 read</strong> / <strong>264 mutate</strong>. Consent guards: 412 none, 10 proposal,
+2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
 <h2>Why an action name is an API</h2>
@@ -254,45 +254,45 @@ must be absent, and a keyword that must match against one that must not.</p>
 <div class="scroll"><table>
 <thead><tr><th>Expected capability</th><th>Actions</th><th>Matched</th></tr></thead>
 <tbody>
-<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.setFormula</code> <code>cost.currencies</code> <code>file.exportScheduleXml</code> <code>output.copyImage</code> <span class="none">+19 more</span></td></tr>
-<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+15 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>column.insert</code> <code>file.exportIcs</code> <code>map.connect</code> <code>map.save</code> <code>project.renameSheet</code> <code>publish.link</code> <span class="none">+24 more</span></td></tr>
-<tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">15</span></td><td class="desc"><code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <span class="none">+9 more</span></td></tr>
-<tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.scenario.new</code> <code>schedule.setAutoCalculate</code> <code>view.board</code> <span class="none">+2 more</span></td></tr>
-<tr><td>Critical path</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.read</code> <code>schedule.setCriticalThreshold</code> <code>schedule.windows</code> <span class="none">+5 more</span></td></tr>
-<tr><td>Total float</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>edit.replace</code> <code>report.run</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.constraint</code> <span class="none">+8 more</span></td></tr>
-<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">27</span></td><td class="desc"><code>automation.save</code> <code>calendar.applyFromLibrary</code> <code>calendar.listLibrary</code> <code>calendar.removeFromLibrary</code> <code>calendar.saveToLibrary</code> <code>file.exportIcs</code> <span class="none">+21 more</span></td></tr>
-<tr><td>Constraints</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>row.nudge</code> <code>rows.move</code> <span class="none">+11 more</span></td></tr>
-<tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>schedule.deadline</code> <code>template.save</code></td></tr>
-<tr><td>Milestones</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>file.exportIcs</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <code>map.disconnect</code> <code>map.exportPdf</code> <span class="none">+23 more</span></td></tr>
+<tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">59</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.setFormula</code> <span class="none">+53 more</span></td></tr>
+<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">28</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+22 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">44</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.insert</code> <code>file.exportIcs</code> <code>interop.checkLinks</code> <code>interop.linkDocument</code> <span class="none">+38 more</span></td></tr>
+<tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+11 more</span></td></tr>
+<tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">10</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.scenario.compare</code> <code>schedule.scenario.exportComparison</code> <code>schedule.scenario.new</code> <span class="none">+4 more</span></td></tr>
+<tr><td>Critical path</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>board.setLanes</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.read</code> <code>schedule.scenario.compare</code> <span class="none">+8 more</span></td></tr>
+<tr><td>Total float</td><td class="chord"><span class="tag tag-read">18</span></td><td class="desc"><code>automation.describe</code> <code>edit.replace</code> <code>report.run</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.constraint</code> <span class="none">+12 more</span></td></tr>
+<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">40</span></td><td class="desc"><code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.applyFromLibrary</code> <code>calendar.listLibrary</code> <code>calendar.removeFromLibrary</code> <code>calendar.saveToLibrary</code> <span class="none">+34 more</span></td></tr>
+<tr><td>Constraints</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>board.setLanes</code> <code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>recurrence.create</code> <span class="none">+17 more</span></td></tr>
+<tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">4</span></td><td class="desc"><code>schedule.deadline</code> <code>taskTemplate.insert</code> <code>taskTemplate.save</code> <code>template.save</code></td></tr>
+<tr><td>Milestones</td><td class="chord"><span class="tag tag-read">31</span></td><td class="desc"><code>file.exportIcs</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <code>map.disconnect</code> <code>map.exportPdf</code> <span class="none">+25 more</span></td></tr>
 <tr><td>Outline hierarchy / WBS</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>cost.byCode</code> <code>file.exportCsv</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importScheduleXml</code> <span class="none">+10 more</span></td></tr>
-<tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>panel.baselines</code> <code>rows.duplicate</code> <code>schedule.listBaselines</code> <span class="none">+7 more</span></td></tr>
-<tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>help.tour</code> <span class="none">+8 more</span></td></tr>
-<tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>row.markComplete</code> <code>row.nudge</code> <span class="none">+11 more</span></td></tr>
-<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">27</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.insert</code> <code>column.setFormula</code> <code>cost.currencies</code> <span class="none">+21 more</span></td></tr>
-<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <code>file.exportXlsx</code> <span class="none">+14 more</span></td></tr>
-<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+13 more</span></td></tr>
+<tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>panel.baselines</code> <code>rows.duplicate</code> <code>schedule.listBaselines</code> <span class="none">+10 more</span></td></tr>
+<tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>help.tour</code> <span class="none">+16 more</span></td></tr>
+<tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>row.markComplete</code> <code>row.nudge</code> <span class="none">+13 more</span></td></tr>
+<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">41</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+35 more</span></td></tr>
+<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <span class="none">+18 more</span></td></tr>
+<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+20 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
-<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">37</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.setValues</code> <code>file.exportXlsx</code> <code>history.export</code> <span class="none">+31 more</span></td></tr>
-<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">67</span></td><td class="desc"><code>media.pdfPages</code> <code>notifications.follow</code> <code>output.copyImage</code> <code>output.exportImage</code> <code>panel.views</code> <code>permission.assign</code> <span class="none">+61 more</span></td></tr>
-<tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">34</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+28 more</span></td></tr>
-<tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">1</span></td><td class="desc"><code>view.calendar</code></td></tr>
+<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">40</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.setValues</code> <span class="none">+34 more</span></td></tr>
+<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">74</span></td><td class="desc"><code>board.setLanes</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <code>notifications.follow</code> <code>output.copyImage</code> <span class="none">+68 more</span></td></tr>
+<tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">41</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+35 more</span></td></tr>
+<tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
-<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">9</span></td><td class="desc"><code>cost.exportChangeSummaryCsv</code> <code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <span class="none">+3 more</span></td></tr>
+<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>cost.exportChangeSummaryCsv</code> <code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <span class="none">+5 more</span></td></tr>
 <tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+20 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">63</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.run</code> <span class="none">+57 more</span></td></tr>
-<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">58</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>column.choices</code> <code>column.convertType</code> <code>column.insert</code> <code>column.setFormula</code> <span class="none">+52 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">77</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+71 more</span></td></tr>
+<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">70</span></td><td class="desc"><code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <code>board.setSwimlanes</code> <span class="none">+64 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
-<tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">12</span></td><td class="desc"><code>automation.describe</code> <code>format.copy</code> <code>format.paste</code> <code>format.stop</code> <code>panel.rules</code> <code>rows.duplicate</code> <span class="none">+6 more</span></td></tr>
-<tr><td>Comments</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.list</code> <code>comment.resolve</code> <span class="none">+8 more</span></td></tr>
-<tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">10</span></td><td class="desc"><code>collab.connect</code> <code>collab.createRoom</code> <code>collab.disconnect</code> <code>collab.setRoom</code> <code>collab.status</code> <code>permission.list</code> <span class="none">+4 more</span></td></tr>
-<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">28</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <code>file.openRecent</code> <span class="none">+22 more</span></td></tr>
-<tr><td>Revision history</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+11 more</span></td></tr>
-<tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>panel.scenarios</code> <code>schedule.fragnet.insert</code> <code>schedule.scenario.diff</code> <code>schedule.scenario.merge</code> <code>schedule.scenario.new</code> <code>schedule.scenario.remove</code> <span class="none">+1 more</span></td></tr>
+<tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>format.copy</code> <code>format.paste</code> <code>format.stop</code> <code>panel.rules</code> <code>rows.duplicate</code> <span class="none">+8 more</span></td></tr>
+<tr><td>Comments</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.list</code> <code>comment.resolve</code> <span class="none">+14 more</span></td></tr>
+<tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>collab.connect</code> <code>collab.createRoom</code> <code>collab.disconnect</code> <code>collab.dismissRefused</code> <code>collab.keepMine</code> <code>collab.keepTheirs</code> <span class="none">+14 more</span></td></tr>
+<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">36</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>comment.list</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <span class="none">+30 more</span></td></tr>
+<tr><td>Revision history</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+14 more</span></td></tr>
+<tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>comment.add</code> <code>comment.list</code> <code>interop.importChangeFragnet</code> <code>panel.scenarios</code> <code>schedule.fragnet.insert</code> <code>schedule.levelApply</code> <span class="none">+18 more</span></td></tr>
 <tr><td>Notifications</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>notifications.follow</code> <code>notifications.following</code> <code>notifications.list</code> <code>notifications.open</code> <code>notifications.read</code> <code>notifications.unfollow</code> <span class="none">+1 more</span></td></tr>
 <tr><td>Schedule quality check</td><td class="chord"><span class="tag tag-read">9</span></td><td class="desc"><code>automation.describe</code> <code>automation.run</code> <code>automation.save</code> <code>dashboard.save</code> <code>pack.save</code> <code>panel.quality</code> <span class="none">+3 more</span></td></tr>
-<tr><td>Impact and recovery</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>history.recoverRow</code> <code>panel.recovery</code> <code>schedule.fragnet.insert</code> <code>schedule.setCriticalThreshold</code> <code>template.save</code></td></tr>
+<tr><td>Impact and recovery</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>history.recoverRow</code> <code>interop.importChangeFragnet</code> <code>panel.recovery</code> <code>schedule.fragnet.insert</code> <code>schedule.levelPropose</code> <code>schedule.setCriticalThreshold</code> <span class="none">+1 more</span></td></tr>
 </tbody></table></div>
 
 <h2>Capabilities that need explaining</h2>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 360, grouped by namespace, with the chord that reaches each one where there is
-one. <strong>32 have a chord;
-328 are reached by menu, panel or agent only.</strong></p>
+<p>All 424, grouped by namespace, with the chord that reaches each one where there is
+one. <strong>35 have a chord;
+389 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -497,7 +497,7 @@ one. <strong>32 have a chord;
 <td class="desc">Which surface this is (desktop or web) and what it can do. An agent should call this first &#8212; several operations are withheld from the web surface, and they are refused by capability rather than hidden.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-automation"><code>automation</code> <span class="count">12</span></h3>
+<h3 id="ns-automation"><code>automation</code> <span class="count">15</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -534,7 +534,7 @@ one. <strong>32 have a chord;
 <td>What automation can do</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">The automation vocabulary. Triggers: rowAdded, rowChanged, valueChanged, dateReached, recurring, qualityCheck, datesMoved. Actions: alert, setCell, assignOwner, assignResource, lockRow, comment, baseline, snapshot, producePack. Conditions are groups of filter conditions ({columnId, op, value}) combined AND/OR, read through the same value reader as conditional formatting, so derived values (Start, Finish, Total float, Critical, variance) are conditions like any column. Messages, comments and baseline names interpolate {Column name}, {row}, {rule} and {today}. Also returns what is NOT available (email, update and approval requests, cross-sheet rows, form triggers) with the reason, and the row count above which a run pauses to ask.</td>
+<td class="desc">The automation vocabulary. Triggers: rowAdded, rowChanged, valueChanged, dateReached, recurring, qualityCheck, datesMoved. Actions: alert, setCell, assignOwner, assignResource, lockRow, comment, baseline, snapshot, producePack, moveRow, copyRow, createLinkedRow, requestUpdate, requestApproval. Conditions are groups of filter conditions ({columnId, op, value}) combined AND/OR, read through the same value reader as conditional formatting, so derived values (Start, Finish, Total float, Critical, variance) are conditions like any column. Messages, comments and baseline names interpolate {Column name}, {row}, {rule} and {today}. Also returns what is not available in local builds (email and external form triggers) with the reason, and the row count above which a run pauses to ask.</td>
 </tr>
 <tr>
 <td><code>automation.enable</code></td>
@@ -558,6 +558,13 @@ one. <strong>32 have a chord;
 <td class="desc">The rules on this sheet, in their stated order, each with its sentence, whether it is on, and its last run.</td>
 </tr>
 <tr>
+<td><code>automation.listRequests</code></td>
+<td>List update and approval requests</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Lists pending and completed update and approval requests on this sheet, newest first, optionally filtered by status.</td>
+</tr>
+<tr>
 <td><code>automation.pending</code></td>
 <td>Automation waiting for you</td>
 <td><span class="tag tag-read">read</span></td>
@@ -572,6 +579,20 @@ one. <strong>32 have a chord;
 <td class="desc">Rules run in a stated order. Move one rule to `position` (1 is first). One undo step.</td>
 </tr>
 <tr>
+<td><code>automation.respondApproval</code></td>
+<td>Approve or reject a workflow request</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Records an approval or rejection for a pending workflow approval request. When decided, writes the configured outcome value and optionally locks the row.</td>
+</tr>
+<tr>
+<td><code>automation.respondUpdate</code></td>
+<td>Submit an update request response</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Submits values for the editable columns named in an in-app update request, validating each through the column type, applying them in one undo step, and marking the request completed.</td>
+</tr>
+<tr>
 <td><code>automation.run</code></td>
 <td>Run an automation rule now</td>
 <td><span class="tag tag-mutate">mutate</span></td>
@@ -583,7 +604,7 @@ one. <strong>32 have a chord;
 <td>Save an automation rule&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Create or replace a rule. `trigger` is one of: {kind:'rowAdded'}; {kind:'rowChanged', columnIds?}; {kind:'valueChanged', columnId, from?, to?}; {kind:'dateReached', columnId, offsetDays?, time?}; {kind:'recurring', every:'day'|'week'|'month', weekday?, dayOfMonth?, time?, workingDaysOnly?}; {kind:'qualityCheck', check?, onlyWhenFailing?}; {kind:'datesMoved', days, measure?}. `conditions` is {combinator, groups:[{combinator, conditions:[{columnId, op, value}]}]}. `actions`, in order: alert {to:{owner, me, people}, message}; setCell {columnId, value &#8212; text, or '=formula' for its result}; assignOwner {owner}; assignResource {resourceId, units}; lockRow {locked}; comment {body}; baseline {name}; snapshot {source, sourceId}; producePack {packId}. &#9888; Refused at SAVE &#8212; with the loop shown &#8212; when the rule would trigger itself, directly or through other rules, and when it names columns, reports or resources this sheet does not have. New rules go last; one undo step.</td>
+<td class="desc">Create or replace a rule. `trigger` is one of: {kind:'rowAdded'}; {kind:'rowChanged', columnIds?}; {kind:'valueChanged', columnId, from?, to?}; {kind:'dateReached', columnId, offsetDays?, time?}; {kind:'recurring', every:'day'|'week'|'month', weekday?, dayOfMonth?, time?, workingDaysOnly?}; {kind:'qualityCheck', check?, onlyWhenFailing?}; {kind:'datesMoved', days, measure?}. `conditions` is {combinator, groups:[{combinator, conditions:[{columnId, op, value}]}]}. `actions`, in order: alert {to:{owner, me, people}, message}; setCell {columnId, value &#8212; text, or '=formula' for its result}; assignOwner {owner}; assignResource {resourceId, units}; lockRow {locked}; comment {body}; baseline {name}; snapshot {source, sourceId}; producePack {packId}; moveRow {targetSheetId}; copyRow {targetSheetId}; createLinkedRow {targetSheetId, linkType?, lagDays?}; requestUpdate {to:{owner, me, people}, columnIds, message}; requestApproval {approvers, mode?, outcomeColumnId?, approvedValue?, rejectedValue?, lockOnApprove?, message}. Refused at save &#8212; with the loop shown &#8212; when the rule would trigger itself, directly or through other rules, or names columns, target sheets, reports or resources that do not exist. New rules go last; one undo step.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-backup"><code>backup</code> <span class="count">3</span></h3>
@@ -612,7 +633,33 @@ one. <strong>32 have a chord;
 <td class="desc">Open one of backup.list's backups as a NEW, UNSAVED document named &quot;&lt;name&gt; (restored &lt;when&gt;)&quot;: it has no file, so Save asks where and autosave leaves it alone, and the schedule's own file is never overwritten. &#9888; It REPLACES what is on screen, so a schedule with unsaved changes is refused unless `replaceUnsaved: true` &#8212; save first, or say so. Pass `key` for another schedule's backup (from backup.list all: true); it defaults to the open schedule.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-calendar"><code>calendar</code> <span class="count">4</span></h3>
+<h3 id="ns-board"><code>board</code> <span class="count">3</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>board.moveCard</code></td>
+<td>Move a card to another lane&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><kbd>Alt+Shift+&#8592;</kbd> <kbd>Alt+Shift+&#8594;</kbd></td>
+<td class="desc">Move a task's card on the board &#8212; what dragging it between lanes does: write the board's lane column for that task, ONE cell, and never a date. `step` moves it that many lanes to the right (negative is left), in the order the board shows them; `lane` names the lane instead (its heading, or &quot;Uncategorized&quot; to clear the cell). `rowId` defaults to the selected row. Refused, with the reason, at the first or last lane, for a summary (not on the board), and for a locked row. One undo step, with a notice and Undo. The board's Alt+Shift+&#8592; / &#8594; run this.</td>
+</tr>
+<tr>
+<td><code>board.setLanes</code></td>
+<td>Board lanes by&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Make the board's lanes the values of `column` (its id or its name) &#8212; a dropdown, contact, symbol or checkbox column of your own. Columns the schedule owns (Constraint, Critical and the like) cannot be lanes: a drag between lanes writes the lane column, and a board drag must never change a date. Changes how the board looks, not the sheet, so it is not an undo step; a view saved from View &#9656; Saved views&#8230; remembers it.</td>
+</tr>
+<tr>
+<td><code>board.setSwimlanes</code></td>
+<td>Board swimlanes by&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Give the board a second axis: `by` is &quot;people&quot; (one swimlane per person assigned to the tasks, plus &quot;Nobody assigned&quot;; a task with several people appears in each of their swimlanes and its card names the others), &quot;none&quot;, or a column's id or name (a dropdown, contact, symbol or checkbox column other than the lanes). &#9888; Swimlanes by person are for reading: moving a card into another person's swimlane does NOT reassign it, because reassigning can move dates (a person's own calendar, a fixed-work task's length) and a board drag never changes a date. Changes how the board looks, not the sheet; a view saved from View &#9656; Saved views&#8230; remembers it.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-calendar"><code>calendar</code> <span class="count">5</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -644,8 +691,15 @@ one. <strong>32 have a chord;
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Save a working calendar from the active sheet into the shared workspace calendar library so other programmes can reuse it. Defaults to the sheet's project calendar; pass `calendarId` to save a per-row calendar instead.</td>
 </tr>
+<tr>
+<td><code>calendar.showPerson</code></td>
+<td>Calendar: show one person's tasks&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Filter the Calendar view by person: `person` is a person's name or resource id (only the tasks they are assigned to show), &quot;nobody&quot; (only tasks nobody is assigned to), or &quot;everyone&quot; to show every task again. The Calendar's header says whose tasks are showing. A way of looking, not an edit; a view saved from View &#9656; Saved views&#8230; remembers it.</td>
+</tr>
 </tbody></table></div>
-<h3 id="ns-collab"><code>collab</code> <span class="count">5</span></h3>
+<h3 id="ns-collab"><code>collab</code> <span class="count">10</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -669,6 +723,41 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Stop syncing. &#9888; Edits made after this are local until you rejoin, and any conflicts already raised stay on screen &#8212; leaving is not an answer to them.</td>
+</tr>
+<tr>
+<td><code>collab.dismissRefused</code></td>
+<td>Clear refused changes</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Clear the list of changes the room refused. &#9888; Those changes never reached anyone; the list is the only record of what was in them, so copy anything you still need first (`collab.pendingChanges` lists them with their values).</td>
+</tr>
+<tr>
+<td><code>collab.keepMine</code></td>
+<td>Keep my value</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Keep the change you made offline, which replaced a value a colleague wrote meanwhile, and stop showing it. Writes nothing &#8212; your value is already what everyone has. `number` is the one from `collab.pendingChanges`; without it, every notice is cleared.</td>
+</tr>
+<tr>
+<td><code>collab.keepTheirs</code></td>
+<td>Keep their value</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">For a change you made offline that replaced a value a colleague wrote while you were away: put their value back. It is an ordinary new edit &#8212; it shows here, reaches the room and goes on your undo history. `number` is the one from `collab.pendingChanges`; without it, every listed cell gets their value back.</td>
+</tr>
+<tr>
+<td><code>collab.pendingChanges</code></td>
+<td>Changes not yet sent</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Lists, in plain words: every change of yours the room has not yet received (waiting, or sent and not yet confirmed), kept on this computer so a restart or a crash does not lose them; every change the room REFUSED, with why and the value in full so it can be copied back; and every change you made offline that replaced a value a colleague wrote meanwhile, with who wrote it. Numbers in `overwritten` are what `collab.keepTheirs` and `collab.keepMine` take.</td>
+</tr>
+<tr>
+<td><code>collab.retrySend</code></td>
+<td>Send now</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Reconnects to the room straight away rather than at the next backoff step, or &#8212; when already connected &#8212; sends a waiting backlog without waiting for its next batch. Changes are never lost by waiting: they are kept on this computer until the room confirms it has them.</td>
 </tr>
 <tr>
 <td><code>collab.setRoom</code></td>
@@ -739,6 +828,39 @@ one. <strong>32 have a chord;
 <td class="desc">What a dropdown column OFFERS, in the order it offers them. Drives the cell picker, the board's lanes and the grid's group order, and is what `restrictToListValues` refuses against. &#9888; An empty list CLEARS the authored one, after which a SYSTEM dropdown falls back to its own vocabulary (constraints, scheduling, duration types, accruals) and a user column offers nothing. &#9888; Offering values and REFUSING everything else are separate: this offers, `column.setValidation`'s `restrictToListValues` refuses.</td>
 </tr>
 </tbody></table></div>
+<h3 id="ns-columnSet"><code>columnSet</code> <span class="count">4</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>columnSet.apply</code></td>
+<td>Apply a column set&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Adds every column in the named workspace column set that does not yet exist on the sheet, in one undo step. Matching columns of the same type are skipped, and name collisions with a different type are reported without overwriting data.</td>
+</tr>
+<tr>
+<td><code>columnSet.delete</code></td>
+<td>Delete a column set</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Removes a saved column set from workspace storage. Columns already applied to sheets are not removed.</td>
+</tr>
+<tr>
+<td><code>columnSet.list</code></td>
+<td>Column sets</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Lists every named column set stored at the workspace level, including its description and column definitions.</td>
+</tr>
+<tr>
+<td><code>columnSet.save</code></td>
+<td>Save a column set&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Captures custom non-system columns from the active sheet under a workspace-wide name so they can be applied to sibling schedules or new sheets. Pass columns explicitly to define a custom set without reading the sheet.</td>
+</tr>
+</tbody></table></div>
 <h3 id="ns-comment"><code>comment</code> <span class="count">3</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -748,14 +870,14 @@ one. <strong>32 have a chord;
 <td>Post a comment</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Add a comment. Give `rowId` to comment on a row, or omit it for the sheet-level conversation. `parentId` makes it a reply. &#9888;&#9888; An @mention GRANTS the mentioned person sight of that row &#8212; recorded, attributed and revocable, and it appears wherever permissions are listed. &#9888; A commenter cannot mention somebody into a row they cannot see themselves. &#9888; `at` is supplied, never read from a clock, so the model stays reproducible.</td>
+<td class="desc">Add a comment. Give `rowId` to comment on a row, or omit it for the sheet-level conversation. Give `scenarioId` to comment on a SHARED scenario &#8212; on the scenario as a whole, or with `rowId` on one of its tasks; everyone the scenario is shared with sees it, and an @mention there notifies without granting anything. `parentId` makes it a reply. &#9888;&#9888; On a row of the schedule, an @mention GRANTS the mentioned person sight of that row &#8212; recorded, attributed and revocable, and it appears wherever permissions are listed. &#9888; A commenter cannot mention somebody into a row they cannot see themselves. &#9888; `at` is supplied, never read from a clock, so the model stays reproducible.</td>
 </tr>
 <tr>
 <td><code>comment.list</code></td>
 <td>Read comments</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">The comment threads. Give `rowId` for one row's conversation; omit it for the SHEET-level conversation, which is a distinct thread rather than 'all comments'. &#9888; Pass `all: true` for every thread on the schedule. &#9888; Resolved threads are returned and marked, never hidden &#8212; they are kept, collapsed.</td>
+<td class="desc">The comment threads. Give `rowId` for one row's conversation; omit it for the SHEET-level conversation, which is a distinct thread rather than 'all comments'. Give `scenarioId` for a shared scenario's conversation &#8212; with `rowId`, one of its tasks' (a scenario task's thread is its own, apart from the live task's). &#9888; Pass `all: true` for every thread on the schedule. &#9888; Resolved threads are returned and marked, never hidden &#8212; they are kept, collapsed.</td>
 </tr>
 <tr>
 <td><code>comment.resolve</code></td>
@@ -900,14 +1022,14 @@ one. <strong>32 have a chord;
 <td><code>edit.findReplace</code></td>
 <td>Find and replace&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+H</kbd> <kbd>Mod+Alt+F</kbd></td>
 <td class="desc">Open the Find and replace dialog over the grid, optionally with its fields already filled in. The dialog counts matches as you type, highlights them in the grid, steps through them with Find next, and replaces one cell or all of them. To replace without the dialog, use edit.replace.</td>
 </tr>
 <tr>
 <td><code>edit.redo</code></td>
 <td>Redo</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+Z</kbd> <kbd>Mod+Y</kbd></td>
 <td class="desc">Step forward one change.</td>
 </tr>
 <tr>
@@ -921,7 +1043,7 @@ one. <strong>32 have a chord;
 <td><code>edit.undo</code></td>
 <td>Undo</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Z</kbd></td>
 <td class="desc">Step back one change.</td>
 </tr>
 </tbody></table></div>
@@ -955,7 +1077,7 @@ one. <strong>32 have a chord;
 <td>Export XER&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">The programme as an XER export, the last unbuilt direction of the interchange promise. WBS from the row hierarchy, leaf rows as activities, all four relationship types with lag, and progress. &#9888;&#9888; Durations and lag are written in HOURS, which is what the format means. &#9888; A summary row becomes a WBS NODE, not an activity, because that is how the format models containment. &#9888;&#9888; NOT YET OPENED IN A SCHEDULER THAT READS XER: this is written from the format's published description and validated against no real file, and the report says so. No calendar working-time, no constraints, no resources &#8212; each is named in the report. Returns the text; it is the caller's to write.</td>
+<td class="desc">The programme as an XER export, the last unbuilt direction of the interchange promise. WBS from the row hierarchy, leaf rows as activities, all four relationship types with lag, and progress. &#9888;&#9888; Durations and lag are written in HOURS, which is what the format means. &#9888; A summary row becomes a WBS NODE, not an activity, because that is how the format models containment. &#9888;&#9888; NOT YET OPENED IN A SCHEDULER THAT READS XER: this is written from the format's published description and validated against no real file, and the report says so. No project working-time calendar and no constraints &#8212; each is named in the report. The people the schedule assigns are written as resources with their assignments, and anyone with a calendar of their own gets it as a resource calendar, leave included. Returns the text; it is the caller's to write.</td>
 </tr>
 <tr>
 <td><code>file.exportXlsx</code></td>
@@ -983,7 +1105,7 @@ one. <strong>32 have a chord;
 <td>Import schedule XML&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Import a schedule-interchange XML export: hierarchy, logic with lag, constraints and progress. Returns the fidelity report; resources, assignments and calendars are reported as not carried.</td>
+<td class="desc">Import a schedule-interchange XML export: hierarchy, logic with lag, constraints and progress, and its resources with their assignments and their own calendars and leave. People join the resource pool &#8212; someone already in it with the same name and kind is taken to be the same person. Returns the fidelity report; the project's own calendar is reported as not carried.</td>
 </tr>
 <tr>
 <td><code>file.importXer</code></td>
@@ -1010,7 +1132,7 @@ one. <strong>32 have a chord;
 <td><code>file.new</code></td>
 <td>New schedule</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+N</kbd></td>
 <td class="desc">Discard the current sheet and start an empty schedule-enabled one.</td>
 </tr>
 <tr>
@@ -1024,7 +1146,7 @@ one. <strong>32 have a chord;
 <td><code>file.open</code></td>
 <td>Open&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+O</kbd></td>
 <td class="desc">Open a schedule. Opens .amsq, and .ammg written before the 2026-08-26 rename. Prompts for a file; does nothing if cancelled.</td>
 </tr>
 <tr>
@@ -1045,14 +1167,14 @@ one. <strong>32 have a chord;
 <td><code>file.save</code></td>
 <td>Save</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+S</kbd></td>
 <td class="desc">Save to the current path, or prompt for one if this has never been saved.</td>
 </tr>
 <tr>
 <td><code>file.saveAs</code></td>
 <td>Save as&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+S</kbd></td>
 <td class="desc">Save to a new path, which becomes the current one.</td>
 </tr>
 </tbody></table></div>
@@ -1064,14 +1186,14 @@ one. <strong>32 have a chord;
 <td><code>format.copy</code></td>
 <td>Copy formatting</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Alt+C</kbd> <kbd>Mod+Alt+C</kbd></td>
 <td class="desc">Pick up the OWN formatting of a cell or a row &#8212; its manual override, never a conditional formatting rule &#8212; so the next rows clicked (or format.paste) take it. A cell gives what a cell shows: fill, text colour, bold and italic. A row gives all of that and the bar's style too. Give `row` and `column` for a cell, `row` alone for a whole row; with neither, the selection decides &#8212; whole rows if rows are selected whole or the range spans every column shown, otherwise the active cell. `wholeRow: true` takes the active cell's whole row. Single-use: the first paste spends it. `sticky: true` keeps it until format.stop (Esc on screen). Nothing on the sheet changes until a paste.</td>
 </tr>
 <tr>
 <td><code>format.paste</code></td>
 <td>Paste formatting</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Alt+V</kbd></td>
 <td class="desc">Apply the formatting format.copy picked up to `rows` (the selected rows if omitted), as ONE undo step. The target's own formatting in scope is REPLACED, not merged: a property the source did not set is removed from the target, so copying from a plain row clears. A cell's formatting replaces the target row's fill, text colour, bold and italic and leaves its bar alone; a row's replaces everything, bar included. Conditional formatting rules are never changed &#8212; a rule still colours whatever the pasted formatting leaves unset. Locked rows are skipped and counted. Unless the copy was sticky, the first paste that reaches an unlocked row ends it.</td>
 </tr>
 <tr>
@@ -1195,6 +1317,53 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Put a row's cells back as they stood at a moment in its history. &#9888; It REFUSES when the log does not reach back that far &#8212; restoring to a state that was never real would write a fiction into the schedule and record it as an edit somebody made. &#9888; Only cells are restored: a deleted row is not resurrected and a move is not undone. &#9888; The restore is itself an edit &#8212; it is recorded, it syncs, and one undo takes it back.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-interop"><code>interop</code> <span class="count">6</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>interop.checkLinks</code></td>
+<td>Check cross-app links and days of cover</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Checks all cross-app links on the active sheet: counts out-of-date model quantities without altering accepted values, summarizes document links (including plain URL fallbacks and at-risk or late days of cover), and reports schedule status export readiness.</td>
+</tr>
+<tr>
+<td><code>interop.exportSovHandoff</code></td>
+<td>Export payment certification handoff</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Builds a validated JSON payment application handoff containing line progress, stored materials, retainage, and status capped at draft, submitted, or certified.</td>
+</tr>
+<tr>
+<td><code>interop.importChangeFragnet</code></td>
+<td>Import a change fragnet into a scenario</td>
+<td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Validates a change-order fragnet payload, creates a scenario fork without changing the live schedule, inserts and splices the fragnet at the attachment row, and reports the before and after project finish impact.</td>
+</tr>
+<tr>
+<td><code>interop.importRecordTime</code></td>
+<td>Import approved hours</td>
+<td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Reads an approved hours payload from a paired time-capture app. In suggest mode, returns the proposed Units % complete and remaining duration changes without writing cells unless apply is true. In automatic mode, writes Units % complete and remaining duration directly and never alters physical % complete.</td>
+</tr>
+<tr>
+<td><code>interop.linkDocument</code></td>
+<td>Link a document to a row</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Links an external drawing or submittal reference to a row so days-of-cover can be checked against its scheduled start date. Links without a register document id work as plain URLs.</td>
+</tr>
+<tr>
+<td><code>interop.setTimeFeedMode</code></td>
+<td>Set approved hours feed mode</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Controls how approved hours imported from a paired time-capture app feed the schedule: off (cost only), suggest (returns a diff without editing cells), or automatic (writes Units % complete and remaining duration without touching physical progress).</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-keys"><code>keys</code> <span class="count">5</span></h3>
@@ -1526,7 +1695,7 @@ one. <strong>32 have a chord;
 <td><code>output.preview</code></td>
 <td>Preview output&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+P</kbd></td>
 <td class="desc">Plot the current schedule through a template and open the preview. Returns the page count and what the template's own filter removed, so an agent can see the shape of the artifact without rendering it.</td>
 </tr>
 <tr>
@@ -1634,7 +1803,7 @@ one. <strong>32 have a chord;
 <td><code>panel.detail</code></td>
 <td>Row detail</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+Space</kbd></td>
 <td class="desc">Open the Row detail panel &#8212; the same as clicking its icon on the activity rail.</td>
 </tr>
 <tr>
@@ -1818,7 +1987,7 @@ one. <strong>32 have a chord;
 <td class="desc">Set a dynamic view's exposed columns, editable columns or name, and report what it would then expose. &#9888; An editable column that is NOT exposed is reported back as `editableButHidden` rather than silently accepted &#8212; it reads as 'they can edit it' while the field is not on their screen.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-project"><code>project</code> <span class="count">12</span></h3>
+<h3 id="ns-project"><code>project</code> <span class="count">13</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1835,6 +2004,13 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Add a new sheet inside the active project. Sibling sheets share the project calendar, data date, and project-scope settings, and tasks on one sheet can depend on tasks on another as Sheetname:12.</td>
+</tr>
+<tr>
+<td><code>project.addSovSheet</code></td>
+<td>Add Schedule of Values sheet</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Add an unscheduled Schedule of Values (SOV) sibling sheet configured with item, description, cost code, optional schedule row links, scheduled value, approved changes, previous applications, this period, materials stored, retention rate override, certified amount, and disallowance reason.</td>
 </tr>
 <tr>
 <td><code>project.clearSetting</code></td>
@@ -1992,6 +2168,46 @@ one. <strong>32 have a chord;
 <td class="desc">Show a hidden panel's icon on the activity rail again, in the place it held &#8212; hiding never forgot its position. Same effect as `workspace.railPanel` with `hidden: false`.</td>
 </tr>
 </tbody></table></div>
+<h3 id="ns-recurrence"><code>recurrence</code> <span class="count">5</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>recurrence.create</code></td>
+<td>Recurring task</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Inserts a recurring task: one summary row named as given, with a row under it for every occurrence of the pattern. Each occurrence is an ordinary task held on its date by a Start No Earlier Than constraint, so it can be linked, progressed, commented on and slipped by its predecessors one at a time. A daily pattern skips non-working days; a weekly or monthly one that falls on a non-working day moves to the next working day. The task goes below the selected row (or the row given), folded so it shows as one line. One undo step takes it all away.</td>
+</tr>
+<tr>
+<td><code>recurrence.edit</code></td>
+<td>Change how a task repeats</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Changes how a recurring task repeats. Give only what changes &#8212; the rest of the pattern stays. Occurrences that have started or finished are kept exactly as they are and count toward an end-after total; the not-started ones are moved to the new pattern's dates after the last started one, keeping their links, comments and notes; any left over are removed and extra dates get new occurrences. One undo step reverses it.</td>
+</tr>
+<tr>
+<td><code>recurrence.preview</code></td>
+<td>Preview a repeating pattern</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Works out the dates a repeating pattern falls on, on this schedule's working calendar, without changing anything. A daily pattern skips non-working days; a weekly or monthly one that falls on a non-working day moves to the next working day. Returns the dates and the pattern in words, or what is wrong with it.</td>
+</tr>
+<tr>
+<td><code>recurrence.read</code></td>
+<td>How a task repeats</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Describes a recurring task: its pattern in words and as fields, and each occurrence with its date and whether it has not started, started or finished. Pass the task's row or one of its occurrences; the selected row is used when none is given.</td>
+</tr>
+<tr>
+<td><code>recurrence.stop</code></td>
+<td>Stop a task repeating</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Stops a task repeating: its pattern is forgotten and every occurrence stays where it is as an ordinary task under the same summary row. Nothing moves. To remove occurrences, delete those rows.</td>
+</tr>
+</tbody></table></div>
 <h3 id="ns-report"><code>report</code> <span class="count">5</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -2022,20 +2238,27 @@ one. <strong>32 have a chord;
 <td>Run a report</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Run a saved report against the schedule as it stands &#8212; calculated dates and floats included &#8212; and return its rows, group subtotals, summary rows, and every column name that did not resolve. &#9888; Always carries `scope`: this schedule only.</td>
+<td class="desc">Run a saved report across its configured project sheet sources (rows or sheet summary) &#8212; calculated dates and floats included &#8212; and return its lines, group subtotals, summary rows, scope, and every column name that did not resolve.</td>
 </tr>
 <tr>
 <td><code>report.save</code></td>
 <td>Save a report&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Create or replace a report &#8212; a saved query presented as rows: chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. &#9888; It covers this schedule only; reporting across schedules waits on what a Project is. A filter naming a column this schedule lacks makes the report refuse to run rather than widen.</td>
+<td class="desc">Create or replace a report &#8212; a saved query as rows across one or more project sheets, or a sheet summary (one row per sheet): chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. A filter naming a column missing from every source sheet refuses to run rather than widen.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-resource"><code>resource</code> <span class="count">7</span></h3>
+<h3 id="ns-resource"><code>resource</code> <span class="count">11</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
+<tr>
+<td><code>resource.addLeave</code></td>
+<td>Add leave for a person</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Records dates a person is away (leave, training, a site visit elsewhere) on their own calendar, from one date to another inclusive. Tasks they drive then stop for those days and finish later; a task whose row names its own calendar keeps working, and the load chart shows the person booked on leave. Pass working: true instead to record extra days they DO work, such as a Saturday. A person with no calendar yet gets one based on the project calendar. A later entry for the same date replaces the earlier one.</td>
+</tr>
 <tr>
 <td><code>resource.assign</code></td>
 <td>Assign a resource</td>
@@ -2051,11 +2274,18 @@ one. <strong>32 have a chord;
 <td class="desc">The assignments on a row, or on every row when none is given. Each carries its units, unit kind, rate selection, whether it drives duration, and its optional date sub-range. &#9888; A resource this workspace cannot name is reported as unknown rather than dropped.</td>
 </tr>
 <tr>
+<td><code>resource.calendar</code></td>
+<td>A person's own calendar</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">A person's own working calendar on this schedule: which calendar it starts from, their working weekdays and hours, and their dated leave and extra working days, with how many rows currently work to it. Tasks they drive follow it, so their leave moves those tasks. A person with no calendar of their own works to the project calendar.</td>
+</tr>
+<tr>
 <td><code>resource.load</code></td>
 <td>Resource load over time</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Each resource's load on this schedule over time, in periods of a day, a week or a month: the busiest day's load in each period (percent of one full-time unit) beside the lowest capacity in it, the person-days demanded, every task contributing, and whether any day in the period is over capacity. &#9888; A period is over-allocated exactly when it holds one of the days levelling would resolve &#8212; the same reading, not a second calculation. &#9888; Load counts working days only, and not summary rows or finished rows. &#9888; This schedule only: load from other projects sharing the same people is not included. When there is nothing to show, `blocked` says why and how to fix it.</td>
+<td class="desc">Each resource's load over time, in periods of a day, a week or a month: the busiest day's load in each period (percent of one full-time unit) beside the lowest capacity in it, the person-days demanded, every task contributing, and whether any day in the period is over capacity. A period is over-allocated when it holds an over-capacity day. Load counts working days only, excluding summary and finished rows. Pass scope='allProjectSheets' to aggregate demand across every scheduled sheet in this project, or omit for the active schedule only. When there is nothing to show, `blocked` says why and how to fix it.</td>
 </tr>
 <tr>
 <td><code>resource.pool</code></td>
@@ -2063,6 +2293,20 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">The workspace-level pool &#8212; every resource with its kind, rates and capacity profile. &#9888; The pool is shared across the workspace and is NOT in the .ammg, so a schedule opened from somebody else may name resources absent here.</td>
+</tr>
+<tr>
+<td><code>resource.removeLeave</code></td>
+<td>Remove a person's leave</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Removes the leave (or extra working days) recorded on a person's own calendar from one date to another inclusive, so those days follow their working week again. Dates with nothing recorded are ignored, and the answer says how many were removed.</td>
+</tr>
+<tr>
+<td><code>resource.setCalendar</code></td>
+<td>Set a person's working week</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Gives a person their own working calendar on this schedule, or changes it. Choose the calendar it starts from (one of this schedule's calendars, or null for the project calendar), and optionally their own working weekdays and hours a day. Leave a field out to keep it as it is. Tasks this person drives then follow their calendar: a task with only them on it works their days, and a task several people drive works only the days they all work. A row with its own calendar keeps it. Pass clear: true to remove their calendar and return them to the project calendar.</td>
 </tr>
 <tr>
 <td><code>resource.setDetails</code></td>
@@ -2086,7 +2330,7 @@ one. <strong>32 have a chord;
 <td class="desc">The units, unit kind, rate selection and driving flag on an existing assignment. &#9888;&#9888; Units and `driving` both feed the triangle, so changing either on a Fixed Work row MOVES THE DURATION &#8212; the reply says if it did. &#9888; A non-driving assignment still costs and still loads; it only stops influencing duration. &#9888; The rate is chosen by NAME because rates are effective-dated: &quot;standard&quot; is a series over time, and `rateAt` resolves it per date.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-row"><code>row</code> <span class="count">19</span></h3>
+<h3 id="ns-row"><code>row</code> <span class="count">20</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2101,21 +2345,21 @@ one. <strong>32 have a chord;
 <td><code>row.delete</code></td>
 <td>Delete row</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+-</kbd></td>
 <td class="desc">Delete rows and their whole subtrees. A child never survives its parent.</td>
 </tr>
 <tr>
 <td><code>row.indent</code></td>
 <td>Indent</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+]</kbd> <kbd>Alt+Shift+&#8594;</kbd></td>
 <td class="desc">Make the row a child of the one above it. Its parent becomes a summary.</td>
 </tr>
 <tr>
 <td><code>row.insert</code></td>
 <td>Row</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Enter</kbd> <kbd>Mod+Shift+=</kbd></td>
 <td class="desc">Add a row beside the selection, as a sibling of it. &#9888; `position` is 'below' by default, which is what Ctrl/Cmd+Enter does. 'above' inserts before the row AND before its children &#8212; the sibling position a person means when they point at a summary row and say 'above this'.</td>
 </tr>
 <tr>
@@ -2157,29 +2401,36 @@ one. <strong>32 have a chord;
 <td><code>row.moveDown</code></td>
 <td>Move row down</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Alt+Shift+&#8595;</kbd></td>
 <td class="desc">Move the row one position down, taking its subtree with it. &#9888; One STEP &#8212; see `row.move` for a destination.</td>
 </tr>
 <tr>
 <td><code>row.moveUp</code></td>
 <td>Move row up</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Alt+Shift+&#8593;</kbd></td>
 <td class="desc">Move the row one position up, taking its subtree with it. &#9888; One STEP, expressed against the flat array &#8212; for a move to a known destination use `row.move`, which is one edit rather than a run of them.</td>
 </tr>
 <tr>
 <td><code>row.nudge</code></td>
 <td>Move a bar by days&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Alt+Shift+&#8592;</kbd> <kbd>Alt+Shift+&#8594;</kbd> <kbd>Alt+Shift+&#8593;</kbd> <kbd>Alt+Shift+&#8595;</kbd></td>
 <td class="desc">Move a row's bar by `days` (negative is earlier) through the SAME rules as dragging it on the Gantt: an unstarted auto-scheduled row gains a start-no-earlier-than constraint (or the drag constraint the settings choose) and what follows it moves by logic; a manual row's start moves; a started row moves its actual start and a finished row both actuals; a move earlier stops at the earliest date its logic allows, and an actual date stops at the data date (today without one) &#8212; the result says which. A summary is refused. One undo step, and the app shows a notice with Undo. `rowId` defaults to the selected row; with no `rowId` and several rows selected, every selected row moves together, as `rows.move` does.</td>
 </tr>
 <tr>
 <td><code>row.outdent</code></td>
 <td>Outdent</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+[</kbd> <kbd>Alt+Shift+&#8592;</kbd></td>
 <td class="desc">Move the row up one level in the hierarchy.</td>
+</tr>
+<tr>
+<td><code>row.resize</code></td>
+<td>Lengthen or shorten a task by days&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><kbd>Alt+Shift+-</kbd> <kbd>Alt+Shift+=</kbd></td>
+<td class="desc">Change a task's length by `days` working days (negative is shorter) through the SAME rules as dragging the end of its bar on the Gantt or its span on the Calendar: an unstarted or started task's duration changes (an elapsed duration stays elapsed, a duration in hours keeps its hours, and nothing goes below one day), and what follows it moves by logic; a finished task's actual finish moves instead, never before its actual start or past the data date (today without one). A summary is refused (its dates come from its children), and so is a milestone (it has no length). One undo step, and the app shows a notice with Undo. `rowId` defaults to the selected row. The Calendar's Alt+Shift+= / - (Option on a Mac) run this.</td>
 </tr>
 <tr>
 <td><code>row.setHammock</code></td>
@@ -2232,14 +2483,14 @@ one. <strong>32 have a chord;
 <td><code>rows.duplicate</code></td>
 <td>Duplicate</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Copy rows as one block placed directly below the last of them, at its level; a summary brings every row beneath it. The copies keep their names, values, formatting, resources and cost codes, and are selected afterwards. Links between copied rows are recreated between the copies; links to rows that were not copied are left off, so nothing outside is driven twice, and the notice says how many. Progress starts again on the copies: actual dates, remaining duration, percent complete and actual cost are cleared. Baselines, comments, attachments and Build quantity links stay with the originals. A locked row can be duplicated, and its copy is not locked. Give rows, or the selected rows are copied. One undo step.</td>
+<td class="chord"><kbd>Mod+Shift+D</kbd></td>
+<td class="desc">Copy rows as one block placed directly below the last of them, at its level; a summary brings every row beneath it. The copies keep their names, values, formatting, resources and cost codes, and are selected afterwards. Links between copied rows are recreated between the copies; links to rows that were not copied are left off, so nothing outside is driven twice, and the notice says how many. Progress starts again on the copies: actual dates, remaining duration, percent complete and actual cost are cleared. Baselines, comments, attachments and Build quantity links stay with the originals. A locked row can be duplicated, and its copy is not locked. A recurring task copied with all of its occurrences (select the task) repeats on the same pattern; occurrences copied without it are ordinary tasks, and the notice says so. Give rows, or the selected rows are copied. One undo step.</td>
 </tr>
 <tr>
 <td><code>rows.link</code></td>
 <td>Link selected tasks</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+L</kbd></td>
 <td class="desc">Link the selected tasks into a chain in the order the schedule shows them, top to bottom &#8212; not the order they were clicked: each task becomes the predecessor of the next (A then B then C). Type defaults to FS (finish-to-start) and lag to 0 working days. Summary rows are left out of the chain, because a summary's dates come from its tasks and the schedule ignores links on one. A neighbouring pair that is already linked, by any type, is left as it is and counted. A locked task is skipped and named. If any new link would make a loop, nothing is linked and the reason names the two tasks. Refused when fewer than two tasks are selected. One undo step for every link, and one notice saying how many were linked. `rows` (row ids, in the order to chain them) defaults to the selected rows as shown. `Mod+L`.</td>
 </tr>
 <tr>
@@ -2253,7 +2504,7 @@ one. <strong>32 have a chord;
 <td><code>rows.unlink</code></td>
 <td>Unlink selected tasks</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+U</kbd></td>
 <td class="desc">Remove every link BETWEEN the selected tasks, in either direction and of any type or lag &#8212; whether or not the two are next to each other. Links from a selected task to a task outside the selection, or from outside into it, are kept. A link into a locked task is kept and named. Refused when fewer than two tasks are selected, or when none of them are linked to each other. One undo step, and one notice saying how many links were removed. `rows` (row ids) defaults to the selected rows as shown. `Mod+Shift+U`.</td>
 </tr>
 </tbody></table></div>
@@ -2374,7 +2625,7 @@ one. <strong>32 have a chord;
 <td class="desc">Restrict a conditional formatting rule to specific saved views by view name or id, or pass an empty array to apply the rule across all views.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-schedule"><code>schedule</code> <span class="count">33</span></h3>
+<h3 id="ns-schedule"><code>schedule</code> <span class="count">45</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2431,8 +2682,8 @@ one. <strong>32 have a chord;
 <td><code>schedule.explain</code></td>
 <td>Why is this date?</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
-<td class="desc">For one row: the driving predecessor, the binding constraint, the calendar in force, float, and the non-working days inside its span. It is the answer to 'why did this move?', which is what a schedule review consists of.</td>
+<td class="chord"><kbd>Mod+Shift+Y</kbd></td>
+<td class="desc">For one row: the driving predecessor, the binding constraint, the calendar in force, float, the non-working days inside its span, and &#8212; where its work is paused &#8212; each pause that moved its finish, as a sentence with the dates either side. It is the answer to 'why did this move?', which is what a schedule review consists of.</td>
 </tr>
 <tr>
 <td><code>schedule.exportLookAheadPdf</code></td>
@@ -2467,7 +2718,28 @@ one. <strong>32 have a chord;
 <td>Level resources&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Resolve resource over-allocation by delaying rows. Called normally it applies NOTHING and returns the suggested moves &#8212; each with the row, its current and proposed dates, the over-allocation being resolved, and whether the move fits inside the row's float &#8212; plus the knock-on to the project finish and any conflict it could NOT fix. Pass `accept` with the row ids you want to carry out. Levelling only ever delays; it never splits, stretches or re-rates anything.</td>
+<td class="desc">Resolve resource over-allocation by delaying rows. Called normally it applies NOTHING and returns the suggested moves &#8212; each with the row, its current and proposed dates, the over-allocation being resolved, and whether the move fits inside the row's float &#8212; plus the knock-on to the project finish and any conflict it could NOT fix, with the reason. Pass `accept` with the row ids you want to carry out. Levelling only ever delays; it never splits, stretches or re-rates anything. &#9888; The combined form of schedule.levelPropose and schedule.levelApply, kept for callers that already use it; those two add the working-day figures, a preview of a subset, and a check that the moves applied are the ones reviewed.</td>
+</tr>
+<tr>
+<td><code>schedule.levelApply</code></td>
+<td>Apply levelling</td>
+<td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Carry out the accepted moves of a levelling proposal (see schedule.levelPropose), as ONE undo step. Give the same options the proposal was made with, `accept` (row ids from its moves) and the proposal's `basis`: the proposal is made again and, if the schedule has changed so that its moves differ from the ones reviewed, nothing is applied and you are asked to propose again. Each accepted task gets a start-no-earlier-than constraint on its proposed start. Returns the moves applied, the project finish before and after them, and the over-allocated days they leave, each with its reason. On the live schedule this is an ordinary edit, shared with everyone working on it; while a scenario is open it changes only the scenario.</td>
+</tr>
+<tr>
+<td><code>schedule.levelPropose</code></td>
+<td>Propose levelling</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Resolve resource over-allocation by delaying tasks &#8212; as a PROPOSAL that changes nothing. Returns each suggested move: the task, its current and proposed dates, how many working days later it starts (`delayWorkingDays`, on the task's own calendar), the over-allocation it resolves (person, day, load against capacity), its float before (`floatBefore`) and whether the move fits inside it, and how far the project finish moves if that move alone were applied (`finishImpactDays`, working days). Also the project finish before and after the whole proposal, and every over-allocated day it could NOT resolve, each with its reason in words. Levelling only ever delays; it never splits, stretches or re-rates anything. It never moves a task that has started, an occurrence of a recurring task (each keeps the date its pattern gave it &#8212; the other tasks move around it), or a task with a constraint somebody set other than start-no-earlier-than; a resource's own working calendar and leave are its capacity. Pass `accept` (row ids from the moves) to also get `selection`: the finish, the rows that would move and the conflicts left if exactly those were applied. Pass the returned `basis` to schedule.levelApply so it applies exactly what was reviewed. While a scenario is open the proposal is about the scenario.</td>
+</tr>
+<tr>
+<td><code>schedule.levelReview</code></td>
+<td>Level resources&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open the levelling review for the schedule on screen (the scenario, while one is open). It proposes moves that clear over-allocation and shows them as ghost bars on the Gantt; the person accepts or rejects each, sees the project finish change as they do, and applies the accepted set as one undo step. Nothing changes until they apply. `resource` (id or name) levels just that person &#8212; Level this person; `selected: true` lets only the selected tasks move &#8212; Level selected tasks. `withinFloatOnly: false` starts with the finish allowed to move. Opening it changes nothing.</td>
 </tr>
 <tr>
 <td><code>schedule.listBaselines</code></td>
@@ -2494,7 +2766,7 @@ one. <strong>32 have a chord;
 <td><code>schedule.recalculate</code></td>
 <td>Recalculate the schedule</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>F9</kbd></td>
 <td class="desc">The explicit Recalculate. Runs the forward and backward passes now and clears the out-of-date flag. &#9888; In AUTOMATIC mode (the default) the schedule is already current and this changes nothing &#8212; it exists for MANUAL mode, where calculation is held back for bulk editing. &#9888; Not an edit: it touches no row, so it does not enter the undo stack, mark the file dirty, or replicate.</td>
 </tr>
 <tr>
@@ -2505,6 +2777,20 @@ one. <strong>32 have a chord;
 <td class="desc">Open the row detail panel for the selected row &#8212; every column INCLUDING the hidden ones (the constraint block, the progress columns and the variances all ship hidden, so this is the only surface that shows them), plus the explanation of the row's dates. &#9888; Read-only: the grid is the editing surface, and a derived column cannot be written back at all. &#9888; Comments, attachments, the activity log and linked records are named in and are NOT built &#8212; the panel says which section describes each and what blocks it.</td>
 </tr>
 <tr>
+<td><code>schedule.scenario.adopt</code></td>
+<td>Adopt a scenario&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Adopt a scenario: its tasks replace the current schedule's &#8212; changed tasks take the scenario's values, tasks it added are added, tasks it does not have are deleted &#8212; and its schedule settings (the data date included) come across. Columns the scenario has and the current schedule does not are added, with the scenario's values, after the column that precedes them in the scenario; existing columns are never renamed, retyped, moved or removed. This is the scenario merged back whole, so it lands as ONE undo step and the scenario is kept. Without apply:true it only reports what would change, and addsColumns names the columns it would add. &#9888; Refused when the scenario does not schedule.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.compare</code></td>
+<td>Compare scenarios</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Compare two to four versions of the schedule side by side &#8212; &quot;current&quot; for the current schedule, or scenario ids or names. Returns a summary per version (finish date, the least total float on the critical path, the number of critical tasks, tasks that joined or left the critical path, the cost total and by cost code, the number of tasks that differ) and a per-task list of differences (start, finish, duration and float changes, tasks added or removed, links added or removed, cost). Everything is measured against the FIRST version. Pass onlyChanged to drop tasks that are the same in every version. A version that does not schedule says so rather than reporting nothing changed.</td>
+</tr>
+<tr>
 <td><code>schedule.scenario.diff</code></td>
 <td>Compare with live</td>
 <td><span class="tag tag-read">read</span></td>
@@ -2512,18 +2798,32 @@ one. <strong>32 have a chord;
 <td class="desc">The scenario diff: rows added, rows removed, and every date AND COST movement between a scenario and the live schedule, plus the knock-on to the project finish. Reports what it could not compute rather than returning an empty diff.</td>
 </tr>
 <tr>
+<td><code>schedule.scenario.edit</code></td>
+<td>Edit a scenario&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open a scenario for editing: its tasks come onto the grid and the Gantt, and every edit &#8212; durations, dates and constraints, links, added and deleted tasks, recurring tasks &#8212; goes to the scenario until schedule.scenario.stopEditing. The live schedule is set aside untouched; saving still saves it, with the scenario's edits kept in the file. Undo works inside the scenario on its own history. A private scenario's edits reach nobody; one you have shared with the room (schedule.scenario.share) sends each edit to your colleagues' copies. Compare and Adopt see each edit as it is made. A baseline cannot be taken while a scenario is open. A scenario a colleague shared is theirs to edit &#8212; open it to look at with schedule.scenario.view.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.exportComparison</code></td>
+<td>Export a scenario comparison&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">The Compare scenarios table written out &#8212; the summary per version (finish, critical-path float, critical tasks, cost and cost by code, tasks changed), then one row per task with each version's start, finish, duration and float and what changed, in words. As XLSX (returned base64-encoded) or CSV. Versions as for schedule.scenario.compare; onlyChanged leaves out tasks that are the same everywhere.</td>
+</tr>
+<tr>
 <td><code>schedule.scenario.merge</code></td>
 <td>Merge back&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Merge a scenario back into the live schedule, whole or row by row. Pass `accept` with the row ids to take; the whole accepted set lands as ONE undo step. &#9888; Accepting a row the scenario ADDED inserts it, and one it REMOVED deletes it. Columns are never merged. The scenario is kept afterwards, so it can be re-diffed.</td>
+<td class="desc">Merge a scenario back into the live schedule, whole or row by row. Pass `accept` with the row ids to take; the whole accepted set lands as ONE undo step. &#9888; Accepting a row the scenario ADDED inserts it, and one it REMOVED deletes it. Columns are never merged, even when every row is accepted &#8212; only schedule.scenario.adopt adds the columns a scenario made. The scenario is kept afterwards, so it can be re-diffed.</td>
 </tr>
 <tr>
 <td><code>schedule.scenario.new</code></td>
 <td>New scenario&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Fork this schedule into a named, sandboxed copy that reschedules independently and notifies nobody. It carries rows, columns and schedule settings &#8212; not baselines, comments or history, each for a stated reason. The live sheet is untouched.</td>
+<td class="desc">Fork this schedule into a named, sandboxed copy that reschedules independently and notifies nobody. It carries rows, columns, schedule settings and recurring tasks' patterns &#8212; not baselines, comments or history, each for a stated reason. The live sheet is untouched. While a scenario is open for editing, the fork is of that scenario as it stands.</td>
 </tr>
 <tr>
 <td><code>schedule.scenario.remove</code></td>
@@ -2531,6 +2831,41 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Delete a scenario and everything in it. &#9888; The LIVE schedule is untouched; a scenario is a fork, so discarding one throws away only the what-if. &#9888; Irreversible except by undo, and it is not merged first: anything you wanted keeping should be merged before this.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.share</code></td>
+<td>Share a scenario with the room&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Share one of this schedule's scenarios with the room. Everyone in the shared schedule who can see all of it gets it in their Scenarios panel: they can compare it with the current schedule, draw it as ghost bars on the Gantt, open it to look at (not to change), comment on it, and &#8212; if they may change the live schedule &#8212; adopt it. Every edit you make to it afterwards reaches them. Only you can change or unshare it. Not sent to anyone whose access is limited to some rows or columns, because a scenario is a copy of every row and column. Works offline: the share waits and is sent when the connection is back. Refused when this schedule is not shared, or when one task is too large to send.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.shared</code></td>
+<td>Shared scenarios</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">List the scenarios shared with the room: each colleague's (with who shared it and when), and which of this schedule's own you have shared. Each carries its number of tasks and of comments in its conversation. Empty when this schedule is not shared, or when your access is limited to some rows or columns (shared scenarios are sent only to people who see the whole schedule).</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.stopEditing</code></td>
+<td>Return to the live schedule</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Stop editing the open scenario and put the live schedule back on the grid and the Gantt. The scenario keeps every edit made in it. If anything changed, the visit becomes ONE step in the live schedule's undo history, so Undo there takes the scenario's edits back and Redo restores them; nothing in the live schedule itself was changed. Refused when no scenario is open.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.unshare</code></td>
+<td>Stop sharing a scenario</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Stop sharing a scenario you shared. It disappears from every colleague's Scenarios panel (and closes for anyone looking at it); your own copy is untouched, and so is its conversation. Only the person who shared a scenario can unshare it. Works offline: the unshare waits and is sent when the connection is back.</td>
+</tr>
+<tr>
+<td><code>schedule.scenario.view</code></td>
+<td>Look at a shared scenario</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open a scenario a colleague shared with the room: its tasks come onto the grid and the Gantt, with its own dates, until schedule.scenario.stopEditing. Nothing in it can be changed &#8212; it is the colleague's; every edit is refused and said. Comment on it instead, or adopt it. If they change it meanwhile, what is on screen follows; if they unshare it, it closes and the live schedule comes back. One of this schedule's own scenarios opens for editing instead (schedule.scenario.edit).</td>
 </tr>
 <tr>
 <td><code>schedule.setAutoCalculate</code></td>
@@ -2658,7 +2993,7 @@ one. <strong>32 have a chord;
 <td><code>search.open</code></td>
 <td>Search everything&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+F</kbd></td>
 <td class="desc">Open the search box over the open schedule, optionally with a query and facets already in it. Everything it finds is one keystroke away: Enter jumps to the selected result. For the results themselves, use search.run.</td>
 </tr>
 <tr>
@@ -2691,7 +3026,7 @@ one. <strong>32 have a chord;
 <td><code>settings.open</code></td>
 <td>Settings</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+,</kbd></td>
 <td class="desc">Open the settings &#8212; one place, searchable, every setting showing its scope and whether it is the shipped default or has been changed. &#9888; The tree lists only what EXISTS: of the eight planned groups this build has the ones whose contents are real, with the rest named as planned-not-built rather than shown as empty tabs. &#9888; A group may hold a SURFACE rather than settings &#8212; General &#9656; Profiles manages the saved profiles, which are records rather than preferences and so have no setting paths.</td>
 </tr>
 <tr>
@@ -2770,6 +3105,114 @@ one. <strong>32 have a chord;
 <td class="desc">Freeze a report or dashboard as a snapshot &#8212; dated (the schedule's data date), numbered per source (#1, #2 &#8230;), named (default: &quot;&lt;name&gt; #N, data date D&quot;) and immutable. It keeps what the report or dashboard SHOWED; opening it later never recalculates. Snapshots feed dashboards' trend arrows and the S-curve's earned/actual history. A `pack` source PRODUCES the pack and freezes its finished pages (the same as pack.produce).</td>
 </tr>
 </tbody></table></div>
+<h3 id="ns-sov"><code>sov</code> <span class="count">7</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>sov.certifyApplication</code></td>
+<td>Certify payment application</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Record certification or dispute for a payment application (including assessor, payment notice date, pay-less notice date &amp; reason, and optional per-line certified overrides). Optionally advance `Previous applications` and reset `This period` for the next billing cycle.</td>
+</tr>
+<tr>
+<td><code>sov.configure</code></td>
+<td>Configure Schedule of Values settings</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Update contract metadata and retention percentages on a Schedule of Values sheet.</td>
+</tr>
+<tr>
+<td><code>sov.export</code></td>
+<td>Export Schedule of Values / Pay App</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Export a Schedule of Values or a selected payment application in US continuation (G702/G703-style), UK interim valuation &amp; payment notice, or neutral layout as CSV, XLSX workbook, or finance-boundary JSON.</td>
+</tr>
+<tr>
+<td><code>sov.proposeFromProgress</code></td>
+<td>Propose claim from physical progress</td>
+<td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Computes `This period` claimed values from `% Complete (Physical)` on linked schedule rows or cost codes without mutating the sheet until `apply: true` is accepted by a human. Stored materials are excluded from physical progress derivation.</td>
+</tr>
+<tr>
+<td><code>sov.releaseRetention</code></td>
+<td>Release retention milestone</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Mark an existing stepped retention milestone (e.g. Practical completion 50%, Final completion 100%) as released, or record a custom retention release.</td>
+</tr>
+<tr>
+<td><code>sov.submitApplication</code></td>
+<td>Create or submit payment application</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Create a numbered periodic payment application snapshot from the current SOV sheet figures (status `draft` or `submitted`). Pending Change Control items remain separate exposure and are never included.</td>
+</tr>
+<tr>
+<td><code>sov.summary</code></td>
+<td>Summarize Schedules of Values</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluate Schedules of Values across the project (both outgoing Owner Claims Out and incoming Subcontract Claims In), surfacing retention held/released, pending change exposure from Change Control, cost-code disagreements, and physical % complete variance.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-taskTemplate"><code>taskTemplate</code> <span class="count">7</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>taskTemplate.delete</code></td>
+<td>Delete a task template</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Delete a saved task template, found by name or id. Rows already inserted from it are ordinary rows of their schedules and are not touched.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.export</code></td>
+<td>Export a task template&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">One saved task template as a file (.amtask) &#8212; to keep, or to hand to someone who imports it with taskTemplate.import. The file holds the rows, links, values, formatting and resource names; resources are found again by name in the pool of whoever imports it.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.import</code></td>
+<td>Import a task template&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Add a task template from an exported .amtask file to your saved task templates. If you already have one of the same name, the imported one is called &#8220;&lt;name&gt; (2)&#8221; and nothing is overwritten. A file made by a newer version, or one that is not a task template, is refused with the reason.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.insert</code></td>
+<td>Insert from task template&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Insert a saved task template's rows as one block directly below the selected row (after everything under it, at its level), or at the end of the schedule when nothing is selected or atEnd is true. The links between them are recreated, so their dates follow from their own logic; progress starts empty. Give start (YYYY-MM-DD) to make each first task &#8212; one with no link into it from inside the template &#8212; start no earlier than that date; dated values the template carries, such as a deadline, move with it. Resources are assigned by name from your resource pool; any the pool does not have are not assigned and are named in the notice, as are values for columns this schedule does not have. A recurring task in the template repeats on its saved pattern from its moved first date, its occurrences re-dated to fit the pattern on this schedule's working days. The new rows are selected. One undo step.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.list</code></td>
+<td>List task templates</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Every saved task template, with how many rows and links it holds and which resources it names. Task templates are kept with your schedule templates (the app's settings folder on desktop, the browser's storage on the web), not in any schedule file, so every schedule you open can use them.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.rename</code></td>
+<td>Rename a task template</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Rename a saved task template, found by name or id. An empty name, or one another task template already has, is refused.</td>
+</tr>
+<tr>
+<td><code>taskTemplate.save</code></td>
+<td>Save as task template&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Save rows as a named task template that can be dropped into any schedule. A selected summary brings every row beneath it. Kept: the selected rows, and every row under a selected summary; names, durations, notes and every other value typed into a row; links between the saved rows, with their types and lags; constraints, deadlines and manual dates (moved with the start); row and bar formatting; resources, found again by name when the template is used; how a recurring task repeats, when all of its occurrences are saved with it. Left out: links to rows that were not saved; progress: actual starts and finishes, remaining durations, every % complete, actual cost; baselines, comments and attachments; cost-code splits, Build quantity links and locks; the pattern of occurrences saved without their recurring task &#8212; they are saved as ordinary tasks. It is a copy taken now: later edits to the rows do not change it. Give rows, or the selected rows are saved. A name already used by a task template is refused unless replace is true. The schedule itself is not changed.</td>
+</tr>
+</tbody></table></div>
 <h3 id="ns-template"><code>template</code> <span class="count">4</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -2815,7 +3258,7 @@ one. <strong>32 have a chord;
 <td class="desc">Show or hide the app toolbar. Omit `shown` to toggle. &#9888; Recorded in the workspace layout, so a workspace profile captures it beside the rail and the menus &#8212; and like them it HIDES rather than removes: every toolbar button is a registered action, reachable from the menus, the palette and its chord whatever this says.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-view"><code>view</code> <span class="count">43</span></h3>
+<h3 id="ns-view"><code>view</code> <span class="count">45</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2844,21 +3287,21 @@ one. <strong>32 have a chord;
 <td><code>view.board</code></td>
 <td>Board</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+3</kbd></td>
 <td class="desc">Toggle the board view &#8212; kanban over any dropdown, contact, symbol or checkbox column, with an optional second axis as swimlanes. &#9888; Dragging a card writes the grouping column's value and NEVER changes dates, because drag-to-reschedule would let anyone move a critical path from a phone.</td>
 </tr>
 <tr>
 <td><code>view.calendar</code></td>
 <td>Calendar</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+4</kbd></td>
 <td class="desc">Toggle the calendar view &#8212; month or week, tasks as spans and milestones as points, non-working days shaded. Opens beside the schedule rather than replacing it: a calendar and a Gantt answer different questions about the same week.</td>
 </tr>
 <tr>
 <td><code>view.clearFilter</code></td>
 <td>Clear all filters</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+X</kbd></td>
 <td class="desc">Show every row again. Clears EVERY thing that hides a row: the free-text search, the saved filter's conditions and Show only critical. &#9888; They are separate and they compose, so clearing one is not 'show every row again' &#8212; which is what this action promised while doing exactly that. &#9888; With nothing to clear it changes nothing and says so: `changed: false` and a `note`.</td>
 </tr>
 <tr>
@@ -2879,7 +3322,7 @@ one. <strong>32 have a chord;
 <td><code>view.collapseToLevel</code></td>
 <td>Collapse to outline level</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Alt+1</kbd> <kbd>Mod+Alt+2</kbd> <kbd>Mod+Alt+3</kbd> <kbd>Mod+Alt+4</kbd> <kbd>Mod+Alt+5</kbd> <kbd>Mod+Alt+6</kbd> <kbd>Mod+Alt+7</kbd> <kbd>Mod+Alt+8</kbd> <kbd>Mod+Alt+9</kbd></td>
 <td class="desc">Show outline depths 0 &#8230; N&#8722;1 and collapse everything at or below N&#8722;1, so a 400-row programme reads as its summary bars. &#9888; The SAME definition applies when plotting (`model/row.ts`), so the view and the page cannot disagree about what &quot;level 2&quot; means. &#9888; Not undoable: it changes how the sheet is LOOKED at and touches no cell, so it does not belong on the same stack as a data edit. Pass level 0 or omit to expand everything. &#9888; A level that would fold or unfold nothing (already there, or no row nested that deep) says so: `changed: false` and a `note`.</td>
 </tr>
 <tr>
@@ -2897,6 +3340,20 @@ one. <strong>32 have a chord;
 <td class="desc">Read the variance columns and the Gantt's baseline bars against ANOTHER baseline, without changing the primary. &#9888; The primary is the contractual baseline and is untouched; pass null to go back to it. &#9888; A baseline named here that does not exist leaves the primary in place rather than blanking every variance column.</td>
 </tr>
 <tr>
+<td><code>view.compareScenario</code></td>
+<td>Show a scenario on the Gantt</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Draw a scenario's dates on the Gantt as ghost bars under the current schedule's bars &#8212; the same thin bars a baseline comparison draws, and in their place while it is on. Pass null to go back to the baseline bars. Changes no task.</td>
+</tr>
+<tr>
+<td><code>view.compareScenarios</code></td>
+<td>Compare scenarios&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open the Compare scenarios view. With no versions it shows the current schedule beside up to three of this schedule's scenarios (and scenarios colleagues shared with the room); pass versions (&quot;current&quot;, scenario ids or names, two to four) to choose. Opening it changes nothing.</td>
+</tr>
+<tr>
 <td><code>view.criticalOnly</code></td>
 <td>Show only critical</td>
 <td><span class="tag tag-mutate">mutate</span></td>
@@ -2907,7 +3364,7 @@ one. <strong>32 have a chord;
 <td><code>view.dashboard</code></td>
 <td>Dashboard</td>
 <td><span class="tag tag-read">read</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+5</kbd></td>
 <td class="desc">Toggle the dashboard view (`Mod+5`): closes the open dashboard, otherwise opens the first one saved on this schedule &#8212; or, when there is none yet, the Dashboards panel to write one.</td>
 </tr>
 <tr>
@@ -2998,7 +3455,7 @@ one. <strong>32 have a chord;
 <td><code>view.milestoneMap</code></td>
 <td>Milestone map</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+6</kbd></td>
 <td class="desc">Toggle the Milestone Map (`Mod+6`) &#8212; a dock panel beside the schedule, like Board and Calendar. Milestones (as the engine decides them) and phases (summaries, drawn as spans) are placed ACROSS by their live dates and DOWN wherever the map says; connectors, notes, pictures and underlays sit on it. It shows the printed page itself, so what it shows is what map.exportPdf prints.</td>
 </tr>
 <tr>
@@ -3013,7 +3470,7 @@ one. <strong>32 have a chord;
 <td>Show resource load under the Gantt</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Show or hide the chart of resource load under the Gantt &#8212; lined up with the Gantt's own zoom and scroll, over-allocated periods in red. Omit `shown` to toggle. `resource` (id or name) chooses whose load is drawn, `unit` the period (auto follows the zoom), `mode` stacks each bar by task or draws one bar per period. &#9888; A view setting only: it changes nothing in the schedule and is not saved. resource.load returns the same figures as data.</td>
+<td class="desc">Show or hide the chart of resource load under the Gantt &#8212; lined up with the Gantt's own zoom and scroll, over-allocated periods in red. Omit `shown` to toggle. `resource` (id or name) chooses whose load is drawn, `unit` the period (auto follows the zoom), `mode` stacks each bar by task or draws one bar per period, `scope` picks activeSheet or allProjectSheets. A view setting only: it changes nothing in the schedule and is not saved. resource.load returns the same figures as data.</td>
 </tr>
 <tr>
 <td><code>view.rowHeight</code></td>
@@ -3027,7 +3484,7 @@ one. <strong>32 have a chord;
 <td>Save this view&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Save the current way of looking at the sheet as a named view &#8212; filter, search, sort, flatten, grouping, frozen count, link mode, timescale, bar labels, row height, split ratio, the Gantt's underlays and the visible COLUMN SELECTION. Views are objects saved WITH the sheet, not per-user layouts &#8212; the deliberate break from the established desktop schedulers. &#9888; `shared` records intent only: permission is server-side per reader and there is no server until Phase 4.</td>
+<td class="desc">Save the current way of looking at the sheet as a named view &#8212; filter, search, sort, flatten, grouping, frozen count, link mode, timescale, bar labels, row height, split ratio, the Gantt's underlays, the visible COLUMN SELECTION, the Board's lanes and swimlanes and the Calendar's person filter. Views are objects saved WITH the sheet, not per-user layouts &#8212; the deliberate break from the established desktop schedulers. &#9888; `shared` records intent only: permission is server-side per reader and there is no server until Phase 4.</td>
 </tr>
 <tr>
 <td><code>view.setBoardFields</code></td>
@@ -3068,7 +3525,7 @@ one. <strong>32 have a chord;
 <td><code>view.splitRatio</code></td>
 <td>Split the schedule pane</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd> <kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+1</kbd> <kbd>Mod+2</kbd></td>
 <td class="desc">The divider, as the fraction of the width the GRID takes &#8212; 1 is grid only, 0 is the standalone Gantt, and omitting the ratio restores the default. &#9888; Deliberately NOT clamped away from the extremes: the divider can be taken to either end, and that is how the one-pane layouts are made. Captured by a saved view.</td>
 </tr>
 <tr>
@@ -3089,7 +3546,7 @@ one. <strong>32 have a chord;
 <td><code>view.toggleFilter</code></td>
 <td>Toggle filter</td>
 <td><span class="tag tag-mutate">mutate</span></td>
-<td class="chord"><kbd>undefined</kbd></td>
+<td class="chord"><kbd>Mod+Shift+L</kbd></td>
 <td class="desc">Set the saved filter aside without losing it, or put it back. &#9888; Distinct from `view.clearFilter`, which discards BOTH the filter and the search: this one is reversible and touches neither the search nor the conditions. &#9888; Reports `suspended`, `restored` or `nothing`, so a caller can tell an unfiltered sheet from a call that did not land.</td>
 </tr>
 <tr>
@@ -3119,6 +3576,32 @@ one. <strong>32 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Zoom the Gantt's timescale and scroll it so the selected tasks' span &#8212; the earliest start to the latest finish among them, one row or many &#8212; fills the timeline's visible width, with a small margin either side, its start near the left edge. Pass `rows` to fit those rows instead of the selection. Clamped to the zoom range the buttons reach, so a single milestone zooms in as far as the timeline goes and sits at the left. `Mod+Shift+0` with the timeline focused; double-clicking a summary bar zooms to that summary. &#9888; Refuses with a reason when nothing is selected, when the selected rows have no dates, or when no timeline is showing.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-work"><code>work</code> <span class="count">3</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>work.myWork</code></td>
+<td>My Work summary</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Collect leaf rows across every sheet in the open project where a person is named as Owner or assigned as a Resource, classify them into overdue, due this week, due next week, upcoming, unscheduled, or completed buckets relative to `asOf`, and compute per-person cross-sheet workload totals.</td>
+</tr>
+<tr>
+<td><code>work.openMyWork</code></td>
+<td>Open My Work&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open the interactive My Work overlay listing owned and assigned work across all sheets in the project, grouped by due window with inline progress updates.</td>
+</tr>
+<tr>
+<td><code>work.updateItem</code></td>
+<td>Update My Work item</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Apply an inline progress, status, or completion update to a task row on either the active sheet or a sibling project sheet.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-workspace"><code>workspace</code> <span class="count">11</span></h3>
@@ -3208,129 +3691,143 @@ one. <strong>32 have a chord;
 <p>Three registers, and the second and third exist so that a planned chord
 with no binding is never silently missing.</p>
 
-<h3>Shipped defaults <span class="count">59</span></h3>
+<h3>Shipped defaults <span class="count">66</span></h3>
 <p class="meta">A <code>when</code> clause narrows a binding; it does not rank it. The last binding
 for a chord wins.</p>
 <div class="scroll"><table>
 <thead><tr><th>Chord</th><th>Command</th><th>Title</th><th>When</th></tr></thead>
 <tbody>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>app.commandPalette</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+P</kbd></td><td><code>app.commandPalette</code></td>
 <td>Command palette</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>comment.compose</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8592;</kbd></td><td><code>board.moveCard</code></td>
+<td>Move the card a lane left</td><td><code class="when">board &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Alt+Shift+&#8594;</kbd></td><td><code>board.moveCard</code></td>
+<td>Move the card a lane right</td><td><code class="when">board &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Mod+Alt+M</kbd></td><td><code>comment.compose</code></td>
 <td>Add a comment on the row</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>edit.findReplace</code></td>
+<tr><td class="chord"><kbd>Mod+H</kbd></td><td><code>edit.findReplace</code></td>
 <td>Find and replace</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>edit.findReplace</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+F</kbd></td><td><code>edit.findReplace</code></td>
 <td>Find and replace</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>edit.redo</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+Z</kbd></td><td><code>edit.redo</code></td>
 <td>Redo</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>edit.redo</code></td>
+<tr><td class="chord"><kbd>Mod+Y</kbd></td><td><code>edit.redo</code></td>
 <td>Redo</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>edit.undo</code></td>
+<tr><td class="chord"><kbd>Mod+Z</kbd></td><td><code>edit.undo</code></td>
 <td>Undo</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>file.new</code></td>
+<tr><td class="chord"><kbd>Mod+N</kbd></td><td><code>file.new</code></td>
 <td>New sheet</td><td><code class="when">app &amp;&amp; desktop</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>file.open</code></td>
+<tr><td class="chord"><kbd>Mod+O</kbd></td><td><code>file.open</code></td>
 <td>Open&#8230;</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>file.save</code></td>
+<tr><td class="chord"><kbd>Mod+S</kbd></td><td><code>file.save</code></td>
 <td>Save</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>file.saveAs</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+S</kbd></td><td><code>file.saveAs</code></td>
 <td>Save as&#8230;</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>format.copy</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+C</kbd></td><td><code>format.copy</code></td>
 <td>Copy formatting</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>format.copy</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+C</kbd></td><td><code>format.copy</code></td>
 <td>Copy the row's formatting</td><td><code class="when">timeline &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>format.paste</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+V</kbd></td><td><code>format.paste</code></td>
 <td>Paste formatting onto the selected rows</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>grid.copy</code></td>
+<tr><td class="chord"><kbd>Mod+C</kbd></td><td><code>grid.copy</code></td>
 <td>Copy</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>grid.cut</code></td>
+<tr><td class="chord"><kbd>Mod+X</kbd></td><td><code>grid.cut</code></td>
 <td>Cut</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>grid.fillDown</code></td>
+<tr><td class="chord"><kbd>Mod+D</kbd></td><td><code>grid.fillDown</code></td>
 <td>Fill down</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>grid.fillRight</code></td>
+<tr><td class="chord"><kbd>Mod+R</kbd></td><td><code>grid.fillRight</code></td>
 <td>Fill right</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>grid.paste</code></td>
+<tr><td class="chord"><kbd>Mod+V</kbd></td><td><code>grid.paste</code></td>
 <td>Paste</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>output.preview</code></td>
+<tr><td class="chord"><kbd>Mod+P</kbd></td><td><code>output.preview</code></td>
 <td>Print / plot&#8230;</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>panel.detail</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+Space</kbd></td><td><code>panel.detail</code></td>
 <td>Row detail panel</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.collapse</code></td>
+<tr><td class="chord"><kbd>Alt+&#8592;</kbd></td><td><code>row.collapse</code></td>
 <td>Collapse row</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.collapseAll</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+[</kbd></td><td><code>row.collapseAll</code></td>
 <td>Collapse all</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.delete</code></td>
+<tr><td class="chord"><kbd>Mod+-</kbd></td><td><code>row.delete</code></td>
 <td>Delete row</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.expand</code></td>
+<tr><td class="chord"><kbd>Alt+&#8594;</kbd></td><td><code>row.expand</code></td>
 <td>Expand row</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.expandAll</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+]</kbd></td><td><code>row.expandAll</code></td>
 <td>Expand all</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.indent</code></td>
+<tr><td class="chord"><kbd>Mod+]</kbd></td><td><code>row.indent</code></td>
 <td>Indent</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.indent</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8594;</kbd></td><td><code>row.indent</code></td>
 <td>Indent</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.insert</code></td>
+<tr><td class="chord"><kbd>Mod+Enter</kbd></td><td><code>row.insert</code></td>
 <td>Insert row below</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.insert</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+=</kbd></td><td><code>row.insert</code></td>
 <td>Insert row above</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.moveDown</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8595;</kbd></td><td><code>row.moveDown</code></td>
 <td>Move row down</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.moveUp</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8593;</kbd></td><td><code>row.moveUp</code></td>
 <td>Move row up</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.nudge</code></td>
-<td>Move the bar a day earlier</td><td><code class="when">timeline &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.nudge</code></td>
-<td>Move the bar a day later</td><td><code class="when">timeline &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.outdent</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8592;</kbd></td><td><code>row.nudge</code></td>
+<td>Move the bar a day earlier</td><td><code class="when">(timeline || calendar) &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Alt+Shift+&#8594;</kbd></td><td><code>row.nudge</code></td>
+<td>Move the bar a day later</td><td><code class="when">(timeline || calendar) &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Alt+Shift+&#8593;</kbd></td><td><code>row.nudge</code></td>
+<td>Move the task a week earlier</td><td><code class="when">calendar &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Alt+Shift+&#8595;</kbd></td><td><code>row.nudge</code></td>
+<td>Move the task a week later</td><td><code class="when">calendar &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Mod+[</kbd></td><td><code>row.outdent</code></td>
 <td>Outdent</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>row.outdent</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+&#8592;</kbd></td><td><code>row.outdent</code></td>
 <td>Outdent</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>rows.link</code></td>
+<tr><td class="chord"><kbd>Alt+Shift+-</kbd></td><td><code>row.resize</code></td>
+<td>Shorten the task by a working day</td><td><code class="when">calendar &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Alt+Shift+=</kbd></td><td><code>row.resize</code></td>
+<td>Lengthen the task by a working day</td><td><code class="when">calendar &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Mod+Shift+D</kbd></td><td><code>rows.duplicate</code></td>
+<td>Duplicate rows</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
+<tr><td class="chord"><kbd>Mod+L</kbd></td><td><code>rows.link</code></td>
 <td>Link selected tasks</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>rows.unlink</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+U</kbd></td><td><code>rows.unlink</code></td>
 <td>Unlink selected tasks</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>schedule.explain</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+Y</kbd></td><td><code>schedule.explain</code></td>
 <td>Why is this date?</td><td><code class="when">grid</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>schedule.recalculate</code></td>
+<tr><td class="chord"><kbd>F9</kbd></td><td><code>schedule.recalculate</code></td>
 <td>Recalculate</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>search.open</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+F</kbd></td><td><code>search.open</code></td>
 <td>Search everything</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>settings.open</code></td>
+<tr><td class="chord"><kbd>Mod+,</kbd></td><td><code>settings.open</code></td>
 <td>Settings</td><td><code class="when">app</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.board</code></td>
+<tr><td class="chord"><kbd>Mod+3</kbd></td><td><code>view.board</code></td>
 <td>Board</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.calendar</code></td>
+<tr><td class="chord"><kbd>Mod+4</kbd></td><td><code>view.calendar</code></td>
 <td>Calendar</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.clearFilter</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+X</kbd></td><td><code>view.clearFilter</code></td>
 <td>Clear all filters</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+1</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 1</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+2</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 2</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+3</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 3</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+4</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 4</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+5</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 5</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+6</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 6</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+7</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 7</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+8</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 8</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.collapseToLevel</code></td>
+<tr><td class="chord"><kbd>Mod+Alt+9</kbd></td><td><code>view.collapseToLevel</code></td>
 <td>Collapse to level 9</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.dashboard</code></td>
+<tr><td class="chord"><kbd>Mod+5</kbd></td><td><code>view.dashboard</code></td>
 <td>Dashboard</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.milestoneMap</code></td>
+<tr><td class="chord"><kbd>Mod+6</kbd></td><td><code>view.milestoneMap</code></td>
 <td>Milestone map</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.splitRatio</code></td>
+<tr><td class="chord"><kbd>Mod+1</kbd></td><td><code>view.splitRatio</code></td>
 <td>Grid</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.splitRatio</code></td>
+<tr><td class="chord"><kbd>Mod+2</kbd></td><td><code>view.splitRatio</code></td>
 <td>Gantt</td><td><code class="when">app &amp;&amp; !editing</code></td></tr>
-<tr><td class="chord"><kbd>undefined</kbd></td><td><code>view.toggleFilter</code></td>
+<tr><td class="chord"><kbd>Mod+Shift+L</kbd></td><td><code>view.toggleFilter</code></td>
 <td>Toggle filter</td><td><code class="when">grid &amp;&amp; !editing</code></td></tr>
 </tbody></table></div>
 
@@ -3369,7 +3866,7 @@ owned by the surface that has the context to run them, not by the conductor.</p>
 <tr><td class="chord"><kbd>Mod+Space</kbd></td><td>Select column</td><td class="desc">Grid.tsx onKeyDown</td></tr>
 </tbody></table></div>
 
-<h3>Specified, not wired <span class="count">16</span></h3>
+<h3>Specified, not wired <span class="count">15</span></h3>
 <p class="meta">Each carries the reason a person can read. Written down rather than dropped, because
 a chord that vanishes tells you nothing about what the product will be.</p>
 <div class="scroll"><table>
@@ -3380,7 +3877,6 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 <tr><td class="chord"><kbd>Mod+G</kbd></td><td>Go to row number</td><td class="desc">There is nowhere to type a row number yet.</td></tr>
 <tr><td class="chord"><kbd>Mod+F</kbd></td><td>Find in sheet</td><td class="desc">Not built yet. Edit &#9656; Find and replace&#8230; steps through matches in the grid, Edit &#9656; Search everything&#8230; finds text anywhere in the schedule, and the filter box narrows the rows.</td></tr>
 <tr><td class="chord"><kbd>Mod+Shift+V</kbd></td><td>Paste values only</td><td class="desc">Paste has no values-only mode yet.</td></tr>
-<tr><td class="chord"><kbd>Mod+Shift+D</kbd></td><td>Duplicate rows</td><td class="desc">Duplicate is built &#8212; use Edit &#9656; Duplicate, or right-click a row or a bar &#8212; but this shortcut is not bound yet.</td></tr>
 <tr><td class="chord"><kbd>Mod+B</kbd></td><td>Bold</td><td class="desc">Cell appearance comes from conditional formatting rules. There is no way to style one cell directly.</td></tr>
 <tr><td class="chord"><kbd>Mod+PgDn</kbd></td><td>Next saved view</td><td class="desc">Views are applied by name, so there is no next or previous to step through.</td></tr>
 <tr><td class="chord"><kbd>Mod+PgUp</kbd></td><td>Previous saved view</td><td class="desc">Views are applied by name, so there is no next or previous to step through.</td></tr>

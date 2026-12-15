@@ -11,6 +11,8 @@ import { ViewSchema } from "../model/view";
 import { FormatRuleSchema } from "../model/formatting";
 import { newId } from "../model/ids";
 import { findSystemColumn } from "../model/column";
+import { forkScenario } from "../model/scenario";
+import { scenarioThreadId } from "../model/scenarioShare";
 import type { Sheet } from "../model";
 import type { TaskResult } from "./schedule/types";
 
@@ -220,6 +222,18 @@ test("⚠ a field match at a word start scores above one mid-word — whichever 
   assert.equal(hit.score, 2, "the later field's word start is found, not just the first mid-word match");
   assert.equal(hit.field, "Site note", "two fields matching as many terms: the FIRST is shown");
   assert.equal(hit.where, "Row 1", "rows count from one, as the grid does");
+});
+
+test("⛔ a comment on a shared scenario is found as the SCENARIO's — never as one on a deleted row (0.6.6)", () => {
+  const base = createScheduleSheet("Scores");
+  const scn = forkScenario({ ...base, rows: [] }, { id: "scn_recovery000000000000001", name: "Recovery", createdAt: "2026-10-21" });
+  const sources: SearchSources = { sheet: { ...base, rows: [], scenarios: [scn] }, settings: false };
+  const known = new SearchIndex().update({ ...sources, comments: [comment("Crane arrives", scenarioThreadId(scn.id))] }).query("crane").hits[0];
+  assert.equal(known.where, "Comment on scenario “Recovery”");
+  const other = new SearchIndex().update({ ...sources, comments: [comment("Crane arrives", scenarioThreadId("scn_colleagues00000000000001", "row_x"))] }).query("crane").hits[0];
+  assert.equal(other.where, "Comment on a shared scenario");
+  const row = new SearchIndex().update({ ...sources, comments: [comment("Crane arrives", "row_gone0000000000000001")] }).query("crane").hits[0];
+  assert.equal(row.where, "Comment on a deleted row", "the control: an ordinary row id is still a row");
 });
 
 test("⚠ the snippet: no ellipsis on a short field, and a mark at index 0", () => {

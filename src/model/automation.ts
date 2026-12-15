@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "./ids";
 import { FilterSchema } from "./view";
+import { APPROVAL_MODES } from "./workflowRequest";
 
 /**
  * §11 — **automation**: per-sheet rules, each *trigger → conditions → actions*, read back as a
@@ -130,6 +131,9 @@ export const AlertRecipientsSchema = z
   })
   .strict();
 
+export const AUTOMATION_LINK_TYPES = ["FS", "SS", "FF", "SF"] as const;
+export type AutomationLinkType = (typeof AUTOMATION_LINK_TYPES)[number];
+
 export const AutomationActionSchema = z.discriminatedUnion("kind", [
   /** In-app alert. `message` interpolates `{Column name}`, `{row}`, `{rule}` and `{today}`. */
   z.object({ kind: z.literal("alert"), to: AlertRecipientsSchema.default({}), message: z.string().min(1) }).strict(),
@@ -153,25 +157,80 @@ export const AutomationActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("snapshot"), source: z.enum(["report", "dashboard"]), sourceId: z.string().min(1) }).strict(),
   /** §12.10 — produce a pack (which freezes it). */
   z.object({ kind: z.literal("producePack"), packId: z.string().min(1) }).strict(),
+  /** §11.4 — move matching row(s) to a sibling sheet in this project, matching columns by name. */
+  z.object({ kind: z.literal("moveRow"), targetSheetId: z.string().min(1) }).strict(),
+  /** §11.4 — copy matching row(s) to a sibling sheet in this project, matching columns by name. */
+  z.object({ kind: z.literal("copyRow"), targetSheetId: z.string().min(1) }).strict(),
+  /** §11.4 — create a row on a sibling sheet linked via a cross-sheet predecessor to the source row. */
+  z
+    .object({
+      kind: z.literal("createLinkedRow"),
+      targetSheetId: z.string().min(1),
+      linkType: z.enum(AUTOMATION_LINK_TYPES).default("FS"),
+      lagDays: z.number().int().default(0),
+    })
+    .strict(),
+  /** §11.4 — request a structured update for selected editable columns. */
+  z
+    .object({
+      kind: z.literal("requestUpdate"),
+      to: AlertRecipientsSchema.default({}),
+      columnIds: z.array(z.string().min(1)).default([]),
+      message: z.string().min(1),
+    })
+    .strict(),
+  /** §11.4 — request sequential or parallel approval, optionally writing the outcome and locking the row. */
+  z
+    .object({
+      kind: z.literal("requestApproval"),
+      approvers: z.array(z.string().min(1)).min(1),
+      mode: z.enum(APPROVAL_MODES).default("parallel"),
+      outcomeColumnId: z.string().min(1).optional(),
+      approvedValue: z.string().default("Approved"),
+      rejectedValue: z.string().default("Rejected"),
+      lockOnApprove: z.boolean().default(true),
+      message: z.string().min(1),
+    })
+    .strict(),
 ]);
 export type AutomationAction = z.infer<typeof AutomationActionSchema>;
 export type ActionKind = AutomationAction["kind"];
-export const ACTION_KINDS = ["alert", "setCell", "assignOwner", "assignResource", "lockRow", "comment", "baseline", "snapshot", "producePack"] as const satisfies readonly ActionKind[];
+export const ACTION_KINDS = [
+  "alert",
+  "setCell",
+  "assignOwner",
+  "assignResource",
+  "lockRow",
+  "comment",
+  "baseline",
+  "snapshot",
+  "producePack",
+  "moveRow",
+  "copyRow",
+  "createLinkedRow",
+  "requestUpdate",
+  "requestApproval",
+] as const satisfies readonly ActionKind[];
 
 /** Actions that act on each ROW a run covers; the rest act once per run. */
-export const ROW_ACTIONS: ReadonlySet<ActionKind> = new Set<ActionKind>(["setCell", "assignOwner", "assignResource", "lockRow"]);
+export const ROW_ACTIONS: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  "setCell",
+  "assignOwner",
+  "assignResource",
+  "lockRow",
+  "moveRow",
+  "copyRow",
+  "createLinkedRow",
+  "requestUpdate",
+  "requestApproval",
+]);
 
 /**
  * ⛔ §11.4's actions this build does NOT offer, each with its reason (owner's ruling: shown as
  * unavailable, never silently absent). The editor lists them greyed; `automation.describe` returns them.
  */
 export const UNAVAILABLE_ACTIONS: readonly { kind: string; label: string; reason: string }[] = [
-  { kind: "email", label: "Send an email", reason: "Email needs the server, which sends on the workspace's behalf. In-app alerts work now." },
-  { kind: "requestUpdate", label: "Request an update", reason: "Update forms are Amalgative Record's — they are filled without an account or access to this sheet." },
-  { kind: "requestApproval", label: "Request an approval", reason: "Approvals are Amalgative Record's — approvers act on a form, and the outcome is written back here." },
-  { kind: "moveRow", label: "Move the row to another sheet", reason: "This build holds one sheet at a time; moving between sheets waits for multi-sheet projects." },
-  { kind: "copyRow", label: "Copy the row to another sheet", reason: "This build holds one sheet at a time; copying between sheets waits for multi-sheet projects." },
-  { kind: "createLinkedRow", label: "Create a linked row on another sheet", reason: "This build holds one sheet at a time; linked rows on other sheets wait for multi-sheet projects." },
+  { kind: "email", label: "Send an email", reason: "Email needs the server, which sends on the workspace's behalf. In-app alerts and requests work now." },
 ];
 
 /** ⛔ The one §11.2 trigger this build does not offer, and why. */

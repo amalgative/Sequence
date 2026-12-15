@@ -152,6 +152,18 @@ export function warningColor(bg: string): string {
 }
 
 /**
+ * The "all is well" green for TEXT on `bg` — `--ok`, set by `applyTheme` (0.6.6 accessibility walk).
+ *
+ * ⚠⚠ The same story as `--warning`, one colour over: read as `var(--ok, #3aa76d)` and defined by no
+ * theme, so every preset got the bright green — 5.9:1 on dark, **3.0:1 on light's white** and 2.7:1 on
+ * its grey, where 0.6.6's status bar says "All changes sent" in it. A light surface gets a dark green
+ * (6.1:1 on white, 5.1:1 on the elevated grey); a dark one keeps the green it had.
+ */
+export function okColor(bg: string): string {
+  return contrastColor(bg) === "#0a0a0a" ? "#18703f" : "#3aa76d";
+}
+
+/**
  * `"r, g, b"` for a hex colour — the form `rgba(var(--wash-rgb), 0.035)` needs.
  *
  * A triplet rather than a finished colour because the two wash sites use
@@ -181,6 +193,8 @@ export function applyTheme(colors: ThemeColors): void {
   root.style.setProperty("--danger-fg", contrastColor(colors.danger));
   // Warning TEXT, readable on the panels it is painted on — see `warningColor`.
   root.style.setProperty("--warning", warningColor(colors.bgPanel));
+  // …and the "all is well" green, the same way — see `okColor`.
+  root.style.setProperty("--ok", okColor(colors.bgPanel));
   /**
    * ⚠⚠ The wash used to say "nothing happens here" — weekends in the Gantt and
    * the calendar, and the selected row band.

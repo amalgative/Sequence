@@ -15,7 +15,7 @@ import {
   authorIsProven,
   cellsAt,
   deletedRow,
-  displayAuthor,
+  personOfRoomAuthor,
   entriesFor,
   entriesForCell,
   entriesForRow,
@@ -280,16 +280,24 @@ test("⚠ restore points are distinct TIMESTAMPS, not entries", () => {
   assert.deepEqual(restorePoints(entries, "row_1"), [200, 100]);
 });
 
-test("⚠ an author is shown as a PERSON, not as a session", () => {
+test("⚠ the room's author is made a PERSON, not a session", () => {
   // The room records `op.author`, which is `identity#session` — the suffix exists
   // because two tabs sharing one author id tie and the second write vanishes.
-  assert.equal(displayAuthor("ann@example.test#a1b2c3"), "ann@example.test");
+  assert.equal(personOfRoomAuthor("ann@example.test#a1b2c3"), "ann@example.test");
   // A bare identity is untouched, and null stays null — "nobody was identified" is
   // not a person and must not become one.
-  assert.equal(displayAuthor("ann@example.test"), "ann@example.test");
-  assert.equal(displayAuthor(null), null);
+  assert.equal(personOfRoomAuthor("ann@example.test"), "ann@example.test");
+  assert.equal(personOfRoomAuthor(null), null);
   // ⚠ A leading `#` is not a session suffix — that would render as an empty name.
-  assert.equal(displayAuthor("#odd"), "#odd");
+  assert.equal(personOfRoomAuthor("#odd"), "#odd");
+});
+
+test("⚠ an identity that holds a `#` keeps it — only the LAST `#` is the session's, as the room reads an author", () => {
+  // The author `collab.connect` makes for "ann#site2" is "ann#site2#a1b2c3d4"; cutting at the first
+  // `#` named somebody else, "ann" — and put two people under one name in the activity log's picker.
+  assert.equal(personOfRoomAuthor("ann#site2#a1b2c3d4"), "ann#site2");
+  assert.equal(personOfRoomAuthor("ann@example.test#team#2#0f0f0f0f"), "ann@example.test#team#2");
+  assert.equal(personOfRoomAuthor("#ann#a1b2c3d4"), "#ann");
 });
 
 // ── §13.4's retention — "a deleted row is recoverable" ──────────────────────

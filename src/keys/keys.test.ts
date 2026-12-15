@@ -720,6 +720,12 @@ test("⚠⚠ every file that reads the key registry is listed — a count in pro
     // Find and replace resolves its own chord (Ctrl+H, or Cmd+Option+F on a Mac), as the search box does.
     "ui/FindReplacePanel.tsx",
     "ui/ShortcutsSettings.tsx",
+    // The chords that act on the selected rows — Link, Unlink, Duplicate — for `App.tsx`'s listener.
+    "ui/selectionChords.ts",
+    // Undo and Redo from any surface but the grid's own, for `App.tsx`'s listener.
+    "ui/undoChords.ts",
+    // The Calendar's and the Board's drags by keyboard (0.6.6), resolved with their own surface's context.
+    "render/calendar/calendarKeys.ts",
   ];
   /** Read it to label, format or manage — never to match a keystroke. */
   const READERS = [
@@ -731,6 +737,9 @@ test("⚠⚠ every file that reads the key registry is listed — a count in pro
     "ui/MenuItem.tsx",
     "ui/ShortcutsTable.tsx",
     "ui/WelcomeTour.tsx",
+    // Name their own keys on screen — the Board's hint line and the Calendar's spans (0.6.6).
+    "render/board/BoardView.tsx",
+    "render/calendar/CalendarView.tsx",
   ];
 
   const found: string[] = [];

@@ -1,13 +1,13 @@
 import { ancestorsOf, childrenOf, descendantsOf, newId, orderAfter, orderAtEnd, orderBefore, type Row, type RowId } from "../../model";
 import { applyDuplicate, planDuplicate } from "../../model/duplicateRows";
 import { snapshotBrokenHammocks } from "../../model/hammockCell";
-import { isDescendant } from "../sheetHelpers";
+import { foldNewRecurring, isDescendant } from "../sheetHelpers";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet, type SheetSet } from "./artifactsSlice";
 
 type RowOpsSlice = Pick<
   SheetState,
-  "deleteRows" | "duplicateRows" | "indent" | "outdent" | "moveRow" | "moveRowTo"
+  "deleteRows" | "duplicateRows" | "insertTaskTemplate" | "indent" | "outdent" | "moveRow" | "moveRowTo"
 >;
 
 /** Structural row operations (delete, duplicate, indent, outdent, up/down nudge, drag-to-reorder). */
@@ -25,7 +25,13 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
         if (doomed.size === 0) return sheet;
         // §4.11: preserve the last computed span on any surviving hammock whose endpoint was deleted.
         const snapshotted = snapshotBrokenHammocks(sheet, get().derived, doomed);
-        return { ...sheet, rows: snapshotted.filter((r) => !doomed.has(r.id)) };
+        const rows = snapshotted.filter((r) => !doomed.has(r.id));
+        // A deleted recurring task takes its pattern with it — nothing is left repeating a row that is gone.
+        const gone = Object.keys(sheet.recurrences ?? {}).filter((id) => doomed.has(id as RowId));
+        if (gone.length === 0) return { ...sheet, rows };
+        const recurrences = { ...sheet.recurrences };
+        for (const id of gone) delete recurrences[id];
+        return { ...sheet, rows, recurrences };
       }),
 
     duplicateRows: (rowIds) => {
@@ -38,6 +44,7 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
       // ⚠ The copies as a SET of rows, anchored on the first — not an anchor-to-active range, which a
       // sorted or filtered view would stretch over whatever rows it shows between them.
       set({
+        view: foldNewRecurring(get().view, plan.recurrences),
         selection: {
           rowId: copies[0]!,
           columnId,
@@ -48,6 +55,24 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
         editing: false,
       });
       return plan;
+    },
+
+    insertTaskTemplate: (plan) => {
+      if (plan.rows.length === 0) return;
+      commit((sheet) => applyDuplicate(sheet, plan));
+      const added = plan.rows.map((r) => r.id);
+      const columnId = get().selection.columnId ?? get().sheet.columns[0]?.id ?? null;
+      set({
+        view: foldNewRecurring(get().view, plan.recurrences),
+        selection: {
+          rowId: added[0]!,
+          columnId,
+          anchorRowId: added[0]!,
+          anchorColumnId: columnId,
+          ...(added.length > 1 ? { rows: added } : {}),
+        },
+        editing: false,
+      });
     },
 
     indent: (rowId) =>

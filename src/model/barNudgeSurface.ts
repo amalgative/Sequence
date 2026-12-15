@@ -62,3 +62,21 @@ export function setBarsMover(fn: BarsMover | null): void {
 export function moveBars(rowIds: readonly string[], days: number): NudgeOutcome {
   return mover ? mover(rowIds, days) : { moved: false, text: NO_NUDGER, tone: "refusal", shown: false };
 }
+
+/**
+ * Lengthening or shortening a bar by whole working days — the `row.resize` action and the
+ * Calendar's `Alt`+`Shift`+`=`/`-` (0.6.6). Published by the same module for the same reason: it IS
+ * the finish-edge drag (`render/gantt/nudge.ts`'s `planResize`), and the edge's rules live in `render/`.
+ */
+export type BarResizer = (rowId: string, days: number) => NudgeOutcome;
+
+let resizer: BarResizer | null = null;
+
+/** Published by `render/gantt/nudge.ts` as it loads. `null` withdraws it (tests). */
+export function setBarResizer(fn: BarResizer | null): void {
+  resizer = fn;
+}
+
+export function resizeBar(rowId: string, days: number): NudgeOutcome {
+  return resizer ? resizer(rowId, days) : { moved: false, text: NO_NUDGER, tone: "refusal", shown: false };
+}

@@ -141,3 +141,64 @@ test("⛔⛔ a column is named by ITS OWN id, not by a neighbour's", async () =>
   const cells = dataCells(r.csv)[0];
   assert.equal(cells[3], "Owner", `the edit was attributed to the ${cells[3]} column`);
 });
+
+// ---------------------------------------------------------------------------
+// 0.6.6 — an identity holding a `#` is exported whole, from either log.
+// ---------------------------------------------------------------------------
+
+test("⛔⛔ this machine's log names ann#site2 WHOLE — not ann, who is somebody else", async () => {
+  // Recorded while not connected, this log stores the identity as set (the shell's recorder).
+  const { rowId, ownerId } = fixture();
+  useHistoryStore.setState({
+    entries: [{ id: "h3", at: AT, author: "ann#site2", kind: "cell", rowId, columnId: ownerId, before: "A", after: "B" }],
+  });
+  const r = ok<{ csv: string }>(await conductor.dispatch("history.export", {}));
+  assert.equal(dataCells(r.csv)[0][6], "ann#site2", "the Who column cut the identity at its #");
+  const asAnn = ok<{ entries: number }>(await conductor.dispatch("history.export", { author: "ann" }));
+  assert.equal(asAnn.entries, 0, "ann#site2's change was filed under ann");
+  const asSite2 = ok<{ entries: number }>(await conductor.dispatch("history.export", { author: "ann#site2" }));
+  assert.equal(asSite2.entries, 1);
+});
+
+test("⛔ a recoverable row says WHO deleted it whole — ann#site2, not ann", async () => {
+  fixture();
+  useHistoryStore.setState({
+    entries: [{ id: "h_del", at: AT, author: "ann#site2", kind: "rowDelete", rowId: "row_gone_site2", before: { c: 1 } as never }],
+  });
+  const r = ok<{ rows: { rowId: string; deletedBy: string | null }[] }>(await conductor.dispatch("history.recoverable", {}));
+  assert.deepEqual(r.rows.map((x) => [x.rowId, x.deletedBy]), [["row_gone_site2", "ann#site2"]]);
+});
+
+test("⛔ an OLDER saved entry reads as it was written — the file's log is this machine's", async () => {
+  const { rowId, ownerId } = fixture();
+  // What a file saved before 0.6.6 hands back: the same shape, the identity as set.
+  useHistoryStore.getState().load(
+    [{ id: "h_old", at: AT, author: "ann#site2", kind: "cell", rowId, columnId: ownerId, before: "A", after: "B" }],
+    1,
+    AT,
+  );
+  const r = ok<{ csv: string }>(await conductor.dispatch("history.export", {}));
+  assert.equal(dataCells(r.csv)[0][6], "ann#site2");
+});
+
+test("⛔⛔ the ROOM's ann#site2#<session> is exported as ann#site2 — the session dropped, the identity whole", async () => {
+  const { rowId, ownerId } = fixture();
+  useCollabStore.setState({ status: "live" });
+  // Through `setRemote`, the way the room's reply arrives (`collabStore`'s `onHistory`).
+  useHistoryStore.getState().setRemote(
+    "s1",
+    [
+      { id: "r2", at: AT, author: "ann#site2#a1b2c3d4", kind: "cell", rowId, columnId: ownerId, before: "X", after: "Y" },
+      { id: "r3", at: AT + 1, author: "ann#site2#0f0f0f0f", kind: "cell", rowId, columnId: ownerId, before: "Y", after: "Z" },
+    ],
+    2,
+  );
+  try {
+    const r = ok<{ source: string; csv: string }>(await conductor.dispatch("history.export", { author: "ann#site2" }));
+    assert.equal(r.source, "room", "control: the room's record was exported");
+    assert.deepEqual(dataCells(r.csv).map((c) => c[6]), ["ann#site2", "ann#site2"], "both sessions, one person");
+  } finally {
+    useHistoryStore.getState().clearRemote();
+    useCollabStore.setState({ status: "idle" });
+  }
+});

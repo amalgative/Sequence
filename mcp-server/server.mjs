@@ -22,13 +22,18 @@
  * approval. An agent may propose; only a person accepts.
  *
  * Run:  cd mcp-server && npm install && node server.mjs
- * Env:  AMSQ_MCP_PORT (default 8787) — must match settings.ai.mcpBridge.url.
+ * Env:  AMSQ_MCP_PORT      (default 8787) — must match settings.ai.mcpBridge.url.
+ *       AMSQ_MCP_HTTP_PORT (optional)     — expose Streamable HTTP + Bearer auth at /mcp & /health.
+ *       AMSQ_MCP_HTTP_HOST (default 127.0.0.1)
+ *       AMSQ_MCP_TOKEN     (required when AMSQ_MCP_HTTP_HOST is non-loopback)
+ *       AMSQ_MCP_NO_STDIO  ("1" to disable stdio transport, e.g. HTTP-only daemon mode)
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
+import { startMcpHttpServer } from "./httpServer.mjs";
 
 const PORT = Number(process.env.AMSQ_MCP_PORT || 8787);
 
@@ -81,34 +86,65 @@ function dispatch(name, params) {
   });
 }
 
-// ── MCP server (stdio) ──────────────────────────────────────────────────────
-const server = new Server(
-  { name: "amalgative-sequence", version: "0.1.0" },
-  { capabilities: { tools: {} } },
-);
-
+// ── MCP server factory (shared by stdio and Streamable HTTP transports) ────────
 // MCP requires each tool's inputSchema to be an object schema; degrade any
 // non-object (or missing) schema to a permissive object so tools/list never
 // fails validation.
 const asObjectSchema = (s) =>
   s && typeof s === "object" && s.type === "object" ? s : { type: "object" };
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: tools.map((t) => ({
-    name: t.name.replace(/\./g, "_"), // MCP tool names avoid dots
-    description: `${t.title} — ${t.description}`,
-    inputSchema: asObjectSchema(t.inputSchema),
-  })),
-}));
+function createMcpServer() {
+  const server = new Server(
+    { name: "amalgative-sequence", version: "0.1.0" },
+    { capabilities: { tools: {} } },
+  );
 
-server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const name = String(req.params.name).replace(/_/g, "."); // back to conductor id
-  const result = await dispatch(name, req.params.arguments ?? {});
-  return {
-    content: [{ type: "text", text: JSON.stringify(result.ok ? result.result : { error: result.error }) }],
-    isError: !result.ok,
-  };
-});
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: tools.map((t) => ({
+      name: t.name.replace(/\./g, "_"), // MCP tool names avoid dots
+      description: `${t.title} — ${t.description}`,
+      inputSchema: asObjectSchema(t.inputSchema),
+    })),
+  }));
 
-await server.connect(new StdioServerTransport());
-console.error("[amsq-mcp] MCP stdio server ready");
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const name = String(req.params.name).replace(/_/g, "."); // back to conductor id
+    const result = await dispatch(name, req.params.arguments ?? {});
+    return {
+      content: [{ type: "text", text: JSON.stringify(result.ok ? result.result : { error: result.error }) }],
+      isError: !result.ok,
+    };
+  });
+
+  return server;
+}
+
+const httpPortRaw = process.env.AMSQ_MCP_HTTP_PORT;
+if (httpPortRaw !== undefined && httpPortRaw !== "") {
+  const host = process.env.AMSQ_MCP_HTTP_HOST || "127.0.0.1";
+  const port = Number(httpPortRaw);
+  const token = process.env.AMSQ_MCP_TOKEN || "";
+  try {
+    const started = await startMcpHttpServer({
+      host,
+      port,
+      token,
+      createMcpServer,
+      status: () => ({
+        connected: Boolean(appSocket && appSocket.readyState === appSocket.OPEN),
+        tools: tools.length,
+      }),
+    });
+    console.error(`[amsq-mcp] MCP Streamable HTTP ready on http://${host}:${started.port}/mcp`);
+  } catch (err) {
+    console.error(`[amsq-mcp] HTTP start refused: ${err instanceof Error ? err.message : String(err)}`);
+    wss.close();
+    process.exit(1);
+  }
+}
+
+if (process.env.AMSQ_MCP_NO_STDIO !== "1") {
+  const stdioServer = createMcpServer();
+  await stdioServer.connect(new StdioServerTransport());
+  console.error("[amsq-mcp] MCP stdio server ready");
+}

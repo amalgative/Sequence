@@ -206,9 +206,16 @@ test("the calendar's move is the same proposal — proposeMove itself moves the 
 });
 
 test("⚠ the calendar plans its drag through the Gantt's planner — one wording, one tone, one limit", () => {
-  const src = readFileSync(join(here, "calendar", "CalendarView.tsx"), "utf8");
-  assert.match(src, /planBarDrag\(\{/, "the calendar must plan through planBarDrag");
-  assert.doesNotMatch(src, /\bproposeMove\(|\bmoveNoticeText\(/, "a second, hand-built plan is how the two surfaces drift");
+  // ⚠ 0.6.6: the calendar's planning moved out of the component into `calendar/calendarDrag.ts`
+  // (pure, and tested by `calendarDrag.test.ts` against `planBarDrag` itself). The view plans
+  // through that module only, and neither file builds a plan by hand.
+  const planner = readFileSync(join(here, "calendar", "calendarDrag.ts"), "utf8");
+  const view = readFileSync(join(here, "calendar", "CalendarView.tsx"), "utf8");
+  assert.match(planner, /planBarDrag\(\{/, "the calendar must plan through planBarDrag");
+  assert.match(view, /previewCalendarDrag\(/, "the view must plan through calendarDrag");
+  for (const src of [planner, view]) {
+    assert.doesNotMatch(src, /\bproposeMove\(|\bmoveNoticeText\(/, "a second, hand-built plan is how the two surfaces drift");
+  }
 });
 
 /** The real store, with the sheet installed and the notice cleared. */

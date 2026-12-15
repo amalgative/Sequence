@@ -7,8 +7,8 @@ import { useSheetStore } from "../../store/sheetStore";
 import { useCollabStore } from "../../state/collabStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { HISTORY_LIMIT, useHistoryStore } from "../../state/historyStore";
-import { cellsAt, deletedRow, displayAuthor, recoverableRows, restorePoints, retentionCutoff } from "../../model/history";
-import { filterHistory, toCsv } from "../../model/historyExport";
+import { cellsAt, deletedRow, recoverableRows, restorePoints, retentionCutoff } from "../../model/history";
+import { HISTORY_EXPORT_FORMATS, filterHistory, toAuditJson, toCsv } from "../../model/historyExport";
 import { clearDiagnostics, getDiagnostics } from "../../state/diagnosticsStore";
 import { CALENDAR_APPLY_TARGETS, type ProjectCalendar } from "../../model/scheduleSettings";
 import { useCalendarLibraryStore } from "../../state/calendarLibraryStore";
@@ -106,9 +106,11 @@ register({
         .describe("Which kinds of change. `structure` is sheet and permission changes."),
       from: z.number().int().positive().optional().describe("Epoch ms, inclusive"),
       to: z.number().int().positive().optional(),
+      format: z.enum(HISTORY_EXPORT_FORMATS).optional().describe("Export format: csv (default) or json"),
+      includeAutomation: z.boolean().optional().describe("Include automation runs and workflow requests in JSON export (default true)"),
     })
     .strict(),
-  handler: (filter) => {
+  handler: ({ format, includeAutomation, ...filter }) => {
     const sheet = useSheetStore.getState().sheet;
     /**
      * ⚠⚠ §13.4's retention window is re-applied AT THE EXPORT'S OWN MOMENT, before
@@ -138,36 +140,52 @@ register({
       droppedByCap: h.droppedByCap,
       ceiling: HISTORY_LIMIT,
     };
-    const csv = toCsv(filterHistory(source, filter), {
-      source: useRoom ? "room" : "local",
+    const filtered = filterHistory(source, filter);
+    const ctx = {
+      source: (useRoom ? "room" : "local") as "room" | "local",
       total,
       sheetName: sheet.name,
       exportedAt,
       retention,
-      // ⚠ §1.4's row NUMBER, and `null` when the row is gone — a deleted row has no
-      // number, and inventing one points an auditor at whatever sits there now.
-      rowNumber: (rowId) => {
+      rowNumber: (rowId: string) => {
         const i = rows.findIndex((r) => r.id === rowId);
         return i === -1 ? null : i + 1;
       },
-      columnName: (columnId) => sheet.columns.find((c) => c.id === columnId)?.name ?? columnId,
-      // ⚠ The filter travels with the file — see `ExportContext.filter`.
+      columnName: (columnId: string) => sheet.columns.find((c) => c.id === columnId)?.name ?? columnId,
       filter,
-    });
+    };
+    const retentionOut = useRoom
+      ? null
+      : {
+          days: retention.days,
+          since: retention.cutoff === null ? null : new Date(retention.cutoff).toISOString(),
+          droppedByAge: retention.droppedByAge,
+          droppedByCap: retention.droppedByCap,
+        };
+    if (format === "json") {
+      const include = includeAutomation !== false;
+      const automationRuns = include ? (sheet.automationRuns ?? []) : [];
+      const workflowRequests = include ? (sheet.workflowRequests ?? []) : [];
+      const json = toAuditJson(filtered, ctx, { automationRuns, workflowRequests });
+      return {
+        format: "json",
+        source: ctx.source,
+        entries: filtered.length,
+        of: total,
+        automationRuns: automationRuns.length,
+        workflowRequests: workflowRequests.length,
+        retention: retentionOut,
+        json,
+      };
+    }
+    const csv = toCsv(filtered, ctx);
     return {
-      source: useRoom ? "room" : "local",
-      entries: filterHistory(source, filter).length,
+      source: ctx.source,
+      entries: filtered.length,
       of: total,
       // ⚠ The window as data, for an agent — the CSV states it in prose. `null`
       // for the room's record, which this machine's window never touched.
-      retention: useRoom
-        ? null
-        : {
-            days: retention.days,
-            since: retention.cutoff === null ? null : new Date(retention.cutoff).toISOString(),
-            droppedByAge: retention.droppedByAge,
-            droppedByCap: retention.droppedByCap,
-          },
+      retention: retentionOut,
       csv,
     };
   },
@@ -188,7 +206,7 @@ register({
       rows: recoverableRows(useHistoryStore.getState().entries, (id) => onSheet.has(id)).map((r) => ({
         rowId: r.rowId,
         deletedAt: new Date(r.at).toISOString(),
-        deletedBy: displayAuthor(r.author),
+        deletedBy: r.author,
       })),
     };
   },

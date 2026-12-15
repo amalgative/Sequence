@@ -34,7 +34,7 @@ import type { Column } from "./index";
  * ⚠ Bump the MAJOR when the meaning of an op changes incompatibly — not when a
  * cell VALUE gains a shape, which is passthrough by design.
  */
-export const WIRE_SCHEMA_VERSION = "1.0.0";
+export const WIRE_SCHEMA_VERSION = "1.4.0";
 export const WIRE_SCHEMA_MAJOR = 1;
 
 /**
@@ -122,10 +122,143 @@ export const RowDeleteOpSchema = z
   .strict();
 export type RowDeleteOp = z.infer<typeof RowDeleteOpSchema>;
 
+/**
+ * Set or clear one person's own calendar on this sheet — §4.1's resource calendar (0.6.5, wire
+ * 1.1.0). The LWW entity is `(sheetId, "resourceCalendar", resourceId)`: a person's calendar is ONE
+ * value, written whole, for `setProjectCalendar`'s reason — a week, hours and leave set at different
+ * moments by different people could otherwise combine into a calendar nobody wrote.
+ *
+ * ⚠ `value` is PASSED THROUGH, like a cell's: the receiving client parses it through
+ * `ResourceCalendarSchema` and drops (and reports) what does not parse. `null` removes the calendar.
+ *
+ * ⚠⚠ **A minor bump, and the servers repo must vendor this kind before it relays one.** A server
+ * that predates it refuses a frame holding it as a bad message, so the transport sends these in a
+ * frame of their OWN (`transport.ts`) — an older server then loses the calendar change and nothing
+ * else, and every cell and row in the same session still lands.
+ */
+export const ResourceCalendarOpSchema = z
+  .object({
+    kind: z.literal("resourceCalendar"),
+    sheetId: z.string().min(1),
+    resourceId: z.string().min(1),
+    value: z.record(z.unknown()).nullable(),
+    ...StampSchema.shape,
+  })
+  .strict();
+export type ResourceCalendarOp = z.infer<typeof ResourceCalendarOpSchema>;
+
+/**
+ * Set or clear a recurring task's pattern — 0.6.5's recurring tasks, wire 1.2.0. The LWW entity is
+ * `(sheetId, "recurrence", rowId)`, `rowId` being the recurring task's SUMMARY row: the pattern and
+ * its list of occurrence rows are ONE value, written whole, so two people editing the pattern at once
+ * cannot combine into a rhythm neither chose.
+ *
+ * ⚠ The occurrence ROWS are not in here. They are ordinary rows and cells and travel as `row` and
+ * `cell` ops in the same commit, before this one — so a peer that cannot read this kind still gets
+ * every occurrence on its date and loses only the ability to edit the pattern.
+ *
+ * ⚠ `value` is PASSED THROUGH, parsed by the receiver through `RecurrenceSchema`; `null` means the
+ * task stopped repeating (or was deleted). ⚠⚠ A minor bump, and like `resourceCalendar` the servers
+ * repo must vendor the kind before it relays one; the transport sends it in a frame of its OWN.
+ */
+export const RecurrenceOpSchema = z
+  .object({
+    kind: z.literal("recurrence"),
+    sheetId: z.string().min(1),
+    rowId: z.string().min(1),
+    value: z.record(z.unknown()).nullable(),
+    ...StampSchema.shape,
+  })
+  .strict();
+export type RecurrenceOp = z.infer<typeof RecurrenceOpSchema>;
+
+/**
+ * Add, change, move or delete one column — 0.6.5's live column sync, wire 1.3.0. The LWW entity is
+ * `(sheetId, "column", columnId)`: a column's definition is ONE value, written whole, for
+ * `resourceCalendar`'s reason — a rename and a retype made at once by two people could otherwise
+ * combine into a column neither of them described.
+ *
+ * ⚠ `value` is the column's SHARED definition, PASSED THROUGH: everything `ColumnSchema` holds except
+ * `id` (it is `columnId`) and the two fields that are each person's own way of looking — `width` and
+ * `hidden` (`model/columnSync.ts` says why). The receiver parses it through `ColumnSchema` and drops
+ * (and reports) what does not parse. `null` means the column was DELETED, and the room keeps the
+ * `null` as the winner so a late, older add cannot bring the column back.
+ *
+ * ⚠ `after` is where the column sits: the id of the column before it, `null` for first, ABSENT for
+ * "no position" — what the room sends when the column before it is one this reader may not know
+ * about. It is part of the whole value, so a rename carries the column's place as well: under
+ * last-writer-wins a newer rename and an older move must resolve to ONE column on every screen, not
+ * to the rename's name in the move's place on some and the old place on others.
+ *
+ * ⚠⚠ **A column must arrive BEFORE the cells written to it**, so the transport sends these in a frame
+ * of their own AHEAD of the commit's rows and cells (`transport.ts`). A cell that does arrive first is
+ * not lost — `applyRemoteCells` stores a value by column id whether or not the column is known, and it
+ * shows the moment the column lands — but the order is the contract.
+ *
+ * ⚠⚠ A minor bump, and like `resourceCalendar` the servers repo must vendor the kind before it relays
+ * one: a server or a peer that predates it refuses the WHOLE frame holding it, which is why that frame
+ * holds nothing else.
+ *
+ * ⚠ **Engine columns are not created or deleted from the room** (`validateColumnOp`) — A5's rule,
+ * carried from values to definitions.
+ */
+export const ColumnOpSchema = z
+  .object({
+    kind: z.literal("column"),
+    sheetId: z.string().min(1),
+    columnId: z.string().min(1),
+    value: z.record(z.unknown()).nullable(),
+    after: z.string().min(1).nullable().optional(),
+    ...StampSchema.shape,
+  })
+  .strict();
+export type ColumnOp = z.infer<typeof ColumnOpSchema>;
+
+/**
+ * Share, update or stop sharing one PART of a scenario — 0.6.6's shared scenarios, wire 1.4.0. The LWW
+ * entity is `(sheetId, "scenario", scenarioId:part)`.
+ *
+ * ⚠⚠ **A scenario travels in parts** (`model/scenarioShare.ts` says why at length): part 0 is the
+ * header — name, note, columns, settings, patterns, who shared it and the `rev` of every row part —
+ * and parts 1…n carry the rows. Each part is ONE value written whole, raced by last-writer-wins, and a
+ * receiver shows a version only when the header and every part it names have arrived at the revs it
+ * names. A part is never larger than `SCENARIO_OP_MAX_BYTES`, so no frame holding one can reach the
+ * room's 512 KiB limit — which the room enforces by CLOSING the connection.
+ *
+ * ⚠ `value` is PASSED THROUGH, like a column's: the receiver parses the header and the parts and
+ * drops (and reports) what does not parse. A `null` header means the scenario is NO LONGER SHARED, and
+ * the room keeps it as the winner so a joiner learns it and an older share arriving late cannot bring
+ * it back; `null` parts are the rows of an unshared or shortened scenario, cleared so the room does
+ * not keep them.
+ *
+ * ⚠⚠ **Who may write it.** Only the person who shared it (the room checks the connection's identity
+ * against the header's `sharedBy`, refusing `not-sharer`), only someone who may write the live
+ * schedule (`role`), and only a FULL member — rows and columns both unrestricted. A scenario is a copy
+ * of every row and column, so a reader narrowed by either is never sent one, by any path (§14.2).
+ *
+ * ⚠⚠ A minor bump, and like `column` the servers repo must vendor the kind before it relays one; the
+ * transport sends each in a frame of its OWN, after everything else in the batch.
+ */
+export const ScenarioOpSchema = z
+  .object({
+    kind: z.literal("scenario"),
+    sheetId: z.string().min(1),
+    scenarioId: z.string().min(1),
+    part: z.number().int().nonnegative(),
+    value: z.record(z.unknown()).nullable(),
+    ...StampSchema.shape,
+  })
+  .strict();
+export type ScenarioOp = z.infer<typeof ScenarioOpSchema>;
+
 export const SheetOpSchema = z.discriminatedUnion("kind", [
   CellOpSchema,
   RowOpSchema,
   RowDeleteOpSchema,
+  ResourceCalendarOpSchema,
+  RecurrenceOpSchema,
+  ColumnOpSchema,
+  ScenarioOpSchema,
 ]);
 export type SheetOp = z.infer<typeof SheetOpSchema>;
 
@@ -193,6 +326,10 @@ export type SheetPresence = z.infer<typeof SheetPresenceSchema>;
 
 /** The LWW entity key for an op — what `LwwCollection` is keyed by. */
 export function entityKey(op: SheetOp): { scope: string; id: string } {
+  if (op.kind === "resourceCalendar") return { scope: op.sheetId, id: `resourceCalendar:${op.resourceId}` };
+  if (op.kind === "recurrence") return { scope: op.sheetId, id: `recurrence:${op.rowId}` };
+  if (op.kind === "column") return { scope: op.sheetId, id: `column:${op.columnId}` };
+  if (op.kind === "scenario") return { scope: op.sheetId, id: `scenario:${op.scenarioId}:${op.part}` };
   return op.kind === "cell"
     ? { scope: op.sheetId, id: `${op.rowId}:${op.columnId}` }
     : { scope: op.sheetId, id: op.rowId };
@@ -200,7 +337,7 @@ export function entityKey(op: SheetOp): { scope: string; id: string } {
 
 export type OpRefusal =
   | { ok: true }
-  | { ok: false; reason: "unknown-column" | "derived-column" | "unknown-row" };
+  | { ok: false; reason: "unknown-column" | "derived-column" | "unknown-row" | "system-column" };
 
 /**
  * A5, enforced rather than assumed — `docs/hosting.md` §2.3.
@@ -223,6 +360,39 @@ export function validateCellOp(op: CellOp, columns: Column[]): OpRefusal {
 }
 
 /**
+ * A5 for column DEFINITIONS (wire 1.3.0): the engine's columns are not the room's to make or unmake.
+ *
+ * ⚠ **Refused: deleting a column that is a system column here, creating one, turning a column into
+ * one (or one into an ordinary column), and retyping one.** A system column is put on a sheet by the
+ * engine — `reconcileSystemColumns` mints it, with a FRESH id, on every client that opens a file
+ * missing it — so two clients can hold the same role under different ids. A remote "create" would give
+ * this sheet two Start columns; a remote delete would take away a column the engine reads. The role
+ * is decided where the schedule is, never by whoever wrote last.
+ *
+ * ⚠ **Allowed: moving or renaming an existing system column**, with the same role and type on both
+ * sides. Where a column sits is an authored decision about the sheet even when the engine fills it,
+ * and §2.3 lets system columns be "hidden and reordered". Its VALUES stay A5's (`validateCellOp`).
+ *
+ * ⚠ It reads `value.system` without parsing the rest: the gate must answer for a value the receiver
+ * would then fail to parse, or an op naming a system role would be reported as unreadable when what
+ * it is, is refused.
+ */
+export function validateColumnOp(
+  op: Pick<ColumnOp, "columnId" | "value">,
+  columns: readonly Pick<Column, "id" | "system" | "type">[],
+): OpRefusal {
+  const local = columns.find((c) => c.id === op.columnId);
+  if (op.value === null) {
+    return local?.system ? { ok: false, reason: "system-column" } : { ok: true };
+  }
+  const role = typeof op.value.system === "string" ? op.value.system : undefined;
+  if (!local) return role ? { ok: false, reason: "system-column" } : { ok: true };
+  if ((local.system ?? undefined) !== role) return { ok: false, reason: "system-column" };
+  if (role && op.value.type !== local.type) return { ok: false, reason: "system-column" };
+  return { ok: true };
+}
+
+/**
  * Every op in a batch that may be applied, and every one that may not.
  *
  * ⚠ Reported in both directions rather than silently filtered (invariant 8).
@@ -239,11 +409,11 @@ export function partitionOps(
   const accepted: SheetOp[] = [];
   const refused: { op: SheetOp; reason: string }[] = [];
   for (const op of ops) {
-    if (op.kind !== "cell") {
+    if (op.kind !== "cell" && op.kind !== "column") {
       accepted.push(op);
       continue;
     }
-    const v = validateCellOp(op, columns);
+    const v = op.kind === "cell" ? validateCellOp(op, columns) : validateColumnOp(op, columns);
     if (v.ok) accepted.push(op);
     else refused.push({ op, reason: v.reason });
   }

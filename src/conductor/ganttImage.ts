@@ -15,6 +15,7 @@ import type { ViewportSnapshot } from "../model/timelineSurface";
 import type { ThemeSettingsLike } from "../theme/themes";
 import type { MeasureText, PlottedPage } from "../output/draw";
 import { plot, type PlotInput } from "../output/plot";
+import { plotCalendarsFor } from "../output/plotCalendars";
 import type { OutputTemplate } from "../output/template";
 import {
   canvasSize,
@@ -114,6 +115,16 @@ export function planGanttImage(req: GanttImageRequest, ctx: GanttImageContext): 
     result: rangedResult(ctx.result, range.from, range.to),
     baseline: ctx.baseline ?? null,
     dataDate: ctx.dataDate,
+    /**
+     * The project calendar for the shading and each row's for the progress line — the screen's
+     * (`output/plotCalendars.ts`). ⚠ Neither was set until 0.6.5. From the WHOLE sheet and result (a
+     * person's calendar is built from every row they drive), compiled over the programme AND the
+     * picture's range, since a visible range can run past the programme either side.
+     */
+    ...plotCalendarsFor(ctx.sheet, ctx.result, {
+      from: range.from < ctx.result.projectStart ? range.from : ctx.result.projectStart,
+      to: range.to > ctx.result.projectFinish ? range.to : ctx.result.projectFinish,
+    }),
     measure: ctx.measure,
     underlays,
     fitHeight: true,

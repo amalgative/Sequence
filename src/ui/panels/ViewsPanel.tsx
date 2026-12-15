@@ -16,6 +16,8 @@
 
 import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { savedViewWords } from "../../state/savedViewSettings";
 import { Toggle } from "../../common/Toggle";
 import { Select } from "../../common/Select";
 import { COLUMN_TYPES, type ColumnId, type ColumnType } from "../../model";
@@ -25,6 +27,8 @@ import { BAR_LABEL_SLOTS, NAME_COLUMN, ROW_HEIGHT_MAX, ROW_HEIGHT_MIN, describeV
 import { describeConversion, previewConversion } from "../../model/convert";
 import { specRef } from "../../specRef";
 import { affirming } from "../buttonWeight";
+import { conductor } from "../../conductor/actions";
+import { useColumnSetsStore } from "../../state/columnSetsStore";
 
 const field: React.CSSProperties = {
   background: "var(--bg-input, transparent)",
@@ -57,6 +61,8 @@ export function ViewsPanel() {
   const duplicateView = useSheetStore((s) => s.duplicateView);
   const setDefaultView = useSheetStore((s) => s.setDefaultView);
   const setSearch = useSheetStore((s) => s.setSearch);
+  /** For a saved Calendar person's name (`savedViewWords`). */
+  const pool = useResourcePoolStore((s) => s.pool);
 
   const [name, setName] = useState("");
 
@@ -168,6 +174,8 @@ export function ViewsPanel() {
                 columns: sheet.columns,
                 emptyText: "no filter",
               })}
+              {/* The Board's axes and the Calendar's person (0.6.6) — only those the view carries. */}
+              {savedViewWords(sheet, pool, v).map((w) => ` · ${w}`).join("")}
             </div>
             <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
               <button
@@ -204,6 +212,7 @@ export function ViewsPanel() {
       <BarLabelPicker />
       <RowHeightPicker />
       <ColumnVisibility />
+      <ColumnSetsSection />
     </div>
   );
 }
@@ -802,6 +811,96 @@ function ColumnVisibility() {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ColumnSetsSection() {
+  const columnSets = useColumnSetsStore((s) => s.sets);
+  const [colSetName, setColSetName] = useState("");
+  const [colSetNote, setColSetNote] = useState<{ text: string; error?: boolean } | null>(null);
+
+  return (
+    <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--border)" }} data-column-sets>
+      <div style={{ color: "var(--text)", fontSize: 13, marginBottom: 2 }}>Column sets</div>
+      <p style={{ color: "var(--text-dim)", lineHeight: 1.45, margin: "0 0 8px", fontSize: 11 }}>
+        Save custom columns from this sheet so other schedules and reports align by column name and type.
+      </p>
+      <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>
+        <input
+          aria-label="Column set name"
+          value={colSetName}
+          placeholder="Save custom columns as…"
+          onChange={(e) => setColSetName(e.target.value)}
+          style={{ ...field, flex: 1, padding: "2px 6px" }}
+        />
+        <button
+          className="tool"
+          disabled={!colSetName.trim()}
+          onClick={async () => {
+            const r = await conductor.dispatch("columnSet.save", { name: colSetName.trim(), replace: true });
+            const res = (r.ok ? r.result : { error: r.error }) as { error?: string; name?: string; columns?: number };
+            if (res.error) setColSetNote({ text: res.error, error: true });
+            else {
+              setColSetNote({ text: `Saved “${res.name}” (${res.columns ?? 0} columns).` });
+              setColSetName("");
+            }
+          }}
+        >
+          Save set
+        </button>
+      </div>
+      {colSetNote && (
+        <div role={colSetNote.error ? "alert" : "status"} style={{ color: colSetNote.error ? "var(--danger)" : "var(--text-dim)", fontSize: 11, marginBottom: 6 }}>
+          {colSetNote.text}
+        </div>
+      )}
+      {columnSets.length === 0 ? (
+        <div style={{ color: "var(--text-dim)", fontSize: 11 }}>No column sets saved yet.</div>
+      ) : (
+        <div style={{ display: "grid", gap: 4 }}>
+          {columnSets.map((cs) => (
+            <div
+              key={cs.id}
+              data-column-set={cs.name}
+              style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--border)", borderRadius: 4, padding: "4px 6px" }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cs.name}</div>
+                <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
+                  {cs.columns.length} column{cs.columns.length === 1 ? "" : "s"}
+                </div>
+              </div>
+              <button
+                className="tool"
+                onClick={async () => {
+                  const r = await conductor.dispatch("columnSet.apply", { setId: cs.id });
+                  const res = (r.ok ? r.result : { error: r.error }) as { error?: string; added?: string[]; skipped?: string[]; conflicts?: { name: string }[] };
+                  if (res.error) setColSetNote({ text: res.error, error: true });
+                  else {
+                    const added = res.added?.length ?? 0;
+                    const conflicts = res.conflicts?.length ?? 0;
+                    setColSetNote({
+                      text: added > 0
+                        ? `Added ${res.added!.join(", ")}.${conflicts ? ` ${conflicts} type conflict(s) skipped.` : ""}`
+                        : `Already matches (${res.skipped?.length ?? 0} skipped).`,
+                    });
+                  }
+                }}
+              >
+                Apply
+              </button>
+              <button
+                className="tool"
+                aria-label={`Delete column set ${cs.name}`}
+                onClick={() => void conductor.dispatch("columnSet.delete", { setId: cs.id })}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
         </div>
       )}
     </div>

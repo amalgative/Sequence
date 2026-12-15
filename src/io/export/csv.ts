@@ -23,7 +23,9 @@ import { rowDetailFields } from "../../model/rowDetail";
 import { sheetBackedReader } from "../../model/sheetBacked";
 import type { Resource } from "../../model/resource";
 import { wbsCodes } from "../../model/row";
+import { recurringTaskIds } from "../../model/recurrence";
 import type { ReportBuilder } from "../fidelity";
+import { defaultExportColumns, reportPauses } from "./exportColumns";
 
 export interface ScheduleCsvInput {
   /**
@@ -44,7 +46,7 @@ export interface ScheduleCsvInput {
    * indentation silently dropped is a different document from the one on screen.
    */
   wbs?: boolean;
-  /** Column ids in order. Omit for every column not hidden. */
+  /** Column ids in order. Omit for every column not hidden — and Splits when a task is paused (`exportColumns.ts`). */
   columnIds?: string[];
   /**
    * §8.2's computed cost per row.
@@ -79,15 +81,29 @@ export function toScheduleCsv(input: ScheduleCsvInput): string {
 
   const columns = columnIds
     ? columnIds.map((id) => sheet.columns.find((c) => c.id === id)).filter((c) => c !== undefined)
-    : sheet.columns.filter((c) => !c.hidden);
+    : defaultExportColumns(sheet);
 
   if (report) {
     report.carried("Columns", columns.length);
+    reportPauses(report, sheet, columns);
     // ⚠ Hierarchy is APPROXIMATED, not carried: the indentation becomes a code in
     // a column, which is a different document from the one on screen even though
     // no information is lost. Saying "carried" would be the comfortable lie.
     if (wbs) report.approximated("Row hierarchy", "Flattened to a WBS code column — CSV has nowhere else to put it.");
     else report.dropped("Row hierarchy", "The WBS column was turned off, so nothing in this file carries the indentation.");
+    /**
+     * Recurring tasks (0.6.5) — the occurrences are real rows and go out as rows; the PATTERN has no
+     * place in a delimited file. Said, in the Schedule XML and XER lines' words, because a reader
+     * opening the file sees a run of dated rows and nothing that says they repeat.
+     */
+    const recurring = recurringTaskIds(sheet).length;
+    if (recurring) {
+      report.approximated(
+        "recurring task",
+        "Each recurring task is written as its own row followed by every occurrence as an ordinary row on its scheduled dates. CSV has no place for the pattern itself, so the file shows the occurrences but not how they repeat; opened again, here or anywhere else, they are ordinary tasks that do not repeat.",
+        recurring,
+      );
+    }
     const hidden = sheet.columns.length - columns.length;
     if (hidden > 0) {
       report.dropped("Hidden columns", "Hidden columns are left out of the file. Show them in the sheet first if you need them.", hidden);

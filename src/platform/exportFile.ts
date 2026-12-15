@@ -70,6 +70,8 @@ export const ARTIFACT_FORMATS = {
   zip: { label: "ZIP archive", extensions: ["zip"] },
   // §19's "Back up now" — a whole schedule file, to keep wherever the person likes.
   amsq: { label: "Amalgative Sequence schedule", extensions: ["amsq"] },
+  // A task template, exported to keep or to hand on — Insert ▸ From task template… imports it.
+  amtask: { label: "Task template", extensions: ["amtask"] },
 } as const satisfies Record<string, FileFormat>;
 
 export interface ArtifactToSave {

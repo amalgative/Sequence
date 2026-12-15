@@ -6,6 +6,15 @@ import { compressionCandidates } from "../../engine/compression";
 import { compareBaselines } from "../../engine/windows";
 import { delayWindowsForSheet } from "../../engine/delayWindows";
 import { diffScenario } from "../../engine/scenarioDiff";
+import { adoptionSentence, compareScenarios, CURRENT_SCHEDULE, describeTaskDiff, resolveSides } from "../../engine/scenarioCompare";
+import { comparisonCsv, comparisonXlsx } from "../../io/export/scenarioCompareExport";
+import { useScenarioCompareStore } from "../../state/scenarioCompareStore";
+import { adoptionColumns } from "../../model/scenario";
+import { liveSheet, roomScenarioOf, scenariosSheet } from "../../store/sheetStore";
+import { scenarioThreadId } from "../../model/scenarioShare";
+import { useCommentsStore } from "../../state/commentsStore";
+import { useCollabStore } from "../../state/collabStore";
+import { bytesToBase64 } from "../../sync/publish";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import { useCostCodeStore } from "../../state/costCodeStore";
 import { projectEarnedValue } from "../../engine/earnedValue";
@@ -275,7 +284,7 @@ register({
   title: "New scenario…",
   summary: "Fork this schedule into a named sandbox that reschedules on its own and notifies nobody",
   description:
-    "Fork this schedule into a named, sandboxed copy that reschedules independently and notifies nobody. It carries rows, columns and schedule settings — not baselines, comments or history, each for a stated reason. The live sheet is untouched.",
+    "Fork this schedule into a named, sandboxed copy that reschedules independently and notifies nobody. It carries rows, columns, schedule settings and recurring tasks' patterns — not baselines, comments or history, each for a stated reason. The live sheet is untouched. While a scenario is open for editing, the fork is of that scenario as it stands.",
   kind: "mutate",
   params: z.object({
     name: z.string().min(1).describe("`Recovery — 6 week pull`, not `Scenario 2`."),
@@ -301,8 +310,10 @@ register({
   kind: "read",
   params: z.object({ scenarioId: z.string().min(1) }),
   handler: ({ scenarioId }) => {
-    const { sheet } = store();
-    const scenario = sheet.scenarios.find((s2) => s2.id === scenarioId);
+    // ⚠ Against the LIVE schedule, whichever version is on screen — a scenario open for editing
+    // is diffed with the programme, not with itself. A colleague's shared scenario too (0.6.6).
+    const sheet = liveSheet(store());
+    const scenario = scenariosSheet(store()).scenarios.find((s2) => s2.id === scenarioId);
     if (!scenario) return { error: `No scenario with id ${scenarioId}.` };
     return diffScenario(sheet, scenario, useResourcePoolStore.getState().pool);
   },
@@ -390,7 +401,7 @@ register({
   title: "Merge back…",
   summary: "Merge a scenario back into the live schedule, whole or row by row, as a single undo step",
   description:
-    "Merge a scenario back into the live schedule, whole or row by row. Pass `accept` with the row ids to take; the whole accepted set lands as ONE undo step. ⚠ Accepting a row the scenario ADDED inserts it, and one it REMOVED deletes it. Columns are never merged. The scenario is kept afterwards, so it can be re-diffed.",
+    "Merge a scenario back into the live schedule, whole or row by row. Pass `accept` with the row ids to take; the whole accepted set lands as ONE undo step. ⚠ Accepting a row the scenario ADDED inserts it, and one it REMOVED deletes it. Columns are never merged, even when every row is accepted — only schedule.scenario.adopt adds the columns a scenario made. The scenario is kept afterwards, so it can be re-diffed.",
   kind: "mutate",
   /**
    * ⚠ Guarded, because this is bulk date movement by any reading — `plan.md`
@@ -407,10 +418,11 @@ register({
   }),
   handler: ({ scenarioId, accept }) => {
     const s = store();
-    const scenario = s.sheet.scenarios.find((s2) => s2.id === scenarioId);
+    const live = liveSheet(s);
+    const scenario = scenariosSheet(s).scenarios.find((s2) => s2.id === scenarioId);
     if (!scenario) return { error: `No scenario with id ${scenarioId}.` };
 
-    const diff = diffScenario(s.sheet, scenario, useResourcePoolStore.getState().pool);
+    const diff = diffScenario(live, scenario, useResourcePoolStore.getState().pool);
     // ⚠ A blocked diff is never merged, even with `accept` — accepting a
     // comparison that could not be computed would move dates nobody was shown.
     // The rule `schedule.setDataDate` and `schedule.level` both record.
@@ -435,6 +447,334 @@ register({
 
     s.mergeScenario(scenarioId, accept);
     return { applied: true, merged: accept.length, ...diff };
+  },
+});
+
+const COMPARE_VERSIONS = z
+  .array(z.string().min(1))
+  .min(2)
+  .max(4)
+  .describe('Two to four versions: "current" for the current schedule, otherwise scenario ids or names. The first is the one the others are measured against.');
+
+const compareNow = (versions: string[]) => {
+  const sheet = scenariosSheet(store());
+  return compareScenarios(sheet, versions, {
+    pool: useResourcePoolStore.getState().pool,
+    codes: useCostCodeStore.getState().codes,
+    allocations: sheet.costAllocations,
+  });
+};
+
+register({
+  name: "schedule.scenario.compare",
+  title: "Compare scenarios",
+  summary: "Two to four versions side by side: finish, critical path, cost, and every task that differs",
+  description:
+    'Compare two to four versions of the schedule side by side — "current" for the current schedule, or scenario ids or names. Returns a summary per version (finish date, the least total float on the critical path, the number of critical tasks, tasks that joined or left the critical path, the cost total and by cost code, the number of tasks that differ) and a per-task list of differences (start, finish, duration and float changes, tasks added or removed, links added or removed, cost). Everything is measured against the FIRST version. Pass onlyChanged to drop tasks that are the same in every version. A version that does not schedule says so rather than reporting nothing changed.',
+  kind: "read",
+  params: z.object({
+    versions: COMPARE_VERSIONS,
+    onlyChanged: z.boolean().optional().describe("Leave out tasks that are the same in every version."),
+  }),
+  handler: ({ versions, onlyChanged }) => {
+    if (!store().sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled, so there is nothing to compare." };
+    const cmp = compareNow(versions);
+    if ("error" in cmp) return cmp;
+    return {
+      ...cmp,
+      tasks: onlyChanged ? cmp.tasks.filter((t) => t.changed) : cmp.tasks,
+      unchangedCount: cmp.tasks.filter((t) => !t.changed).length,
+    };
+  },
+});
+
+register({
+  name: "view.compareScenarios",
+  title: "Compare scenarios…",
+  summary: "Open the Compare scenarios view: what-if versions side by side, with Adopt",
+  description:
+    'Open the Compare scenarios view. With no versions it shows the current schedule beside up to three of this schedule\'s scenarios (and scenarios colleagues shared with the room); pass versions ("current", scenario ids or names, two to four) to choose. Opening it changes nothing.',
+  kind: "read",
+  params: z.object({ versions: COMPARE_VERSIONS.optional() }),
+  handler: ({ versions }) => {
+    const sheet = scenariosSheet(store());
+    if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled, so there is nothing to compare." };
+    if (sheet.scenarios.length === 0) {
+      return { error: "This schedule has no scenarios yet. Fork one in the Scenarios panel, then compare it with the current schedule." };
+    }
+    const chosen = versions ?? [CURRENT_SCHEDULE, ...sheet.scenarios.slice(0, 3).map((s) => s.id)];
+    const sides = resolveSides(sheet, chosen);
+    if (typeof sides === "string") return { error: sides };
+    useScenarioCompareStore.getState().show(sides.map((s) => s.id));
+    return { opened: "compare scenarios", versions: sides.map((s) => s.name) };
+  },
+});
+
+register({
+  name: "schedule.scenario.adopt",
+  title: "Adopt a scenario…",
+  summary: "Make a scenario the current schedule — its tasks and schedule settings replace these, as one undo step",
+  description:
+    "Adopt a scenario: its tasks replace the current schedule's — changed tasks take the scenario's values, tasks it added are added, tasks it does not have are deleted — and its schedule settings (the data date included) come across. Columns the scenario has and the current schedule does not are added, with the scenario's values, after the column that precedes them in the scenario; existing columns are never renamed, retyped, moved or removed. This is the scenario merged back whole, so it lands as ONE undo step and the scenario is kept. Without apply:true it only reports what would change, and addsColumns names the columns it would add. ⚠ Refused when the scenario does not schedule.",
+  kind: "mutate",
+  guard: "proposal",
+  params: z.object({
+    scenarioId: z.string().min(1).describe("A scenario id or name."),
+    apply: z.boolean().optional().describe("true to adopt it; omitted, the action reports what would change and changes nothing."),
+  }),
+  handler: ({ scenarioId, apply }) => {
+    const s = store();
+    const live = liveSheet(s);
+    const all = scenariosSheet(s).scenarios;
+    const scenario = all.find((x) => x.id === scenarioId) ?? all.find((x) => x.name === scenarioId);
+    if (!scenario) return { applied: false, error: `No scenario called "${scenarioId}" on this schedule.` };
+    if (scenario.rows.length === 0) return { applied: false, error: `"${scenario.name}" has no tasks, so adopting it would empty the schedule.` };
+    const cmp = compareNow([CURRENT_SCHEDULE, scenario.id]);
+    if ("error" in cmp) return { applied: false, error: cmp.error };
+    const blocked = cmp.blocked ?? cmp.sides[1].blocked;
+    if (blocked) return { applied: false, error: blocked };
+    const counts = { changed: 0, added: 0, removed: 0 };
+    for (const t of cmp.tasks) {
+      const st = t.diffs[1].status;
+      if (st === "changed" || st === "added" || st === "removed") counts[st]++;
+    }
+    const adds = adoptionColumns(live, scenario).map((c) => c.name);
+    const report = {
+      scenario: scenario.name,
+      ...counts,
+      ...(adds.length > 0 ? { addsColumns: adds } : {}),
+      finish: { before: cmp.sides[0].finish, after: cmp.sides[1].finish, deltaDays: cmp.sides[1].finishDeltaDays },
+      cost: { before: cmp.sides[0].cost, after: cmp.sides[1].cost, delta: cmp.sides[1].costDelta },
+      sentence: adoptionSentence(cmp, scenario, live),
+    };
+    if (!apply) return { applied: false, ...report };
+    s.adoptScenario(scenario.id);
+    return { applied: true, ...report };
+  },
+});
+
+const findRoomScenario = (idOrName: string) => {
+  const s = store();
+  const r = s.sharedScenarios.find((x) => x.scenario.id === idOrName) ?? s.sharedScenarios.find((x) => x.scenario.name === idOrName);
+  return r ? roomScenarioOf(s, r.scenario.id) : null;
+};
+
+const findAnyScenario = (idOrName: string) => {
+  const all = scenariosSheet(store()).scenarios;
+  return all.find((x) => x.id === idOrName) ?? all.find((x) => x.name === idOrName) ?? null;
+};
+
+const notInARoom = (): string | null =>
+  useCollabStore.getState().room
+    ? null
+    : "This schedule is not shared — there is no room to share the scenario with. Join or start a shared session first (Collaborate).";
+
+register({
+  name: "schedule.scenario.edit",
+  title: "Edit a scenario…",
+  summary: "Open a scenario's tasks for editing — every change goes to the scenario, never the live schedule",
+  description:
+    "Open a scenario for editing: its tasks come onto the grid and the Gantt, and every edit — durations, dates and constraints, links, added and deleted tasks, recurring tasks — goes to the scenario until schedule.scenario.stopEditing. The live schedule is set aside untouched; saving still saves it, with the scenario's edits kept in the file. Undo works inside the scenario on its own history. A private scenario's edits reach nobody; one you have shared with the room (schedule.scenario.share) sends each edit to your colleagues' copies. Compare and Adopt see each edit as it is made. A baseline cannot be taken while a scenario is open. A scenario a colleague shared is theirs to edit — open it to look at with schedule.scenario.view.",
+  kind: "mutate",
+  params: z.object({ scenarioId: z.string().min(1).describe("A scenario id or name.") }),
+  handler: ({ scenarioId }) => {
+    const s = store();
+    const live = liveSheet(s);
+    const found = live.scenarios.find((x) => x.id === scenarioId) ?? live.scenarios.find((x) => x.name === scenarioId);
+    if (!found) {
+      const room = findRoomScenario(scenarioId);
+      if (room) {
+        return { error: `“${room.scenario.name}” was shared by ${room.sharedByName || room.sharedBy}, and only they can edit it. Open it to look at with schedule.scenario.view, or comment on it.` };
+      }
+      return { error: `No scenario called "${scenarioId}" on this schedule.` };
+    }
+    const refused = s.editScenario(found.id);
+    if (refused) return { error: refused };
+    return { editing: { id: found.id, name: found.name }, rows: store().sheet.rows.length };
+  },
+});
+
+register({
+  name: "schedule.scenario.stopEditing",
+  title: "Return to the live schedule",
+  summary: "Stop editing the scenario and put the live schedule back; the scenario keeps its edits",
+  description:
+    "Stop editing the open scenario and put the live schedule back on the grid and the Gantt. The scenario keeps every edit made in it. If anything changed, the visit becomes ONE step in the live schedule's undo history, so Undo there takes the scenario's edits back and Redo restores them; nothing in the live schedule itself was changed. Refused when no scenario is open.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const left = store().stopEditingScenario();
+    if (!left) return { error: "No scenario is open for editing — the live schedule is already on screen." };
+    return { returned: true, scenario: left.name, changed: left.changed };
+  },
+});
+
+register({
+  name: "schedule.scenario.share",
+  title: "Share a scenario with the room…",
+  summary: "Share one of your scenarios with everyone in the shared schedule — they can compare it, look at it and comment on it",
+  description:
+    "Share one of this schedule's scenarios with the room. Everyone in the shared schedule who can see all of it gets it in their Scenarios panel: they can compare it with the current schedule, draw it as ghost bars on the Gantt, open it to look at (not to change), comment on it, and — if they may change the live schedule — adopt it. Every edit you make to it afterwards reaches them. Only you can change or unshare it. Not sent to anyone whose access is limited to some rows or columns, because a scenario is a copy of every row and column. Works offline: the share waits and is sent when the connection is back. Refused when this schedule is not shared, or when one task is too large to send.",
+  kind: "mutate",
+  params: z.object({
+    scenarioId: z.string().min(1).describe("A scenario id or name."),
+    at: z.number().int().nonnegative().optional().describe("When, epoch ms. Defaults to now."),
+    asCopy: z
+      .boolean()
+      .optional()
+      .describe(
+        "Share a copy of it under a new id, named “… (copy)”, and leave the original unshared — for when a colleague already shares a scenario with the same id (two copies of one schedule carry the same scenario ids).",
+      ),
+  }),
+  handler: ({ scenarioId, at, asCopy }) => {
+    const away = notInARoom();
+    if (away) return { shared: false, error: away };
+    const s = store();
+    const own = liveSheet(s).scenarios;
+    const found = own.find((x) => x.id === scenarioId) ?? own.find((x) => x.name === scenarioId);
+    if (!found) {
+      const room = findRoomScenario(scenarioId);
+      if (room) return { shared: false, error: `“${room.scenario.name}” is already shared — by ${room.sharedByName || room.sharedBy}. Only they can share or unshare it.` };
+      return { shared: false, error: `No scenario called "${scenarioId}" on this schedule.` };
+    }
+    if (asCopy) {
+      const made = s.shareScenarioAsCopy(found.id, at ?? Date.now());
+      if ("error" in made) return { shared: false, error: made.error };
+      return {
+        shared: true,
+        scenario: { id: made.copy.id, name: made.copy.name },
+        copyOf: { id: found.id, name: found.name },
+        sentence: `“${made.copy.name}” — a copy of “${found.name}” under a new id — is shared with the room. The original stays here, unshared.`,
+      };
+    }
+    const refused = s.shareScenario(found.id, at ?? Date.now());
+    if (refused) return { shared: false, error: refused };
+    return {
+      shared: true,
+      scenario: { id: found.id, name: found.name },
+      sentence: `“${found.name}” is shared with the room. Everyone who sees the whole schedule can compare it, look at it and comment on it; only you can change or unshare it.`,
+    };
+  },
+});
+
+register({
+  name: "schedule.scenario.unshare",
+  title: "Stop sharing a scenario",
+  summary: "Stop sharing one of your scenarios — it goes from your colleagues' Scenarios panels; your copy stays",
+  description:
+    "Stop sharing a scenario you shared. It disappears from every colleague's Scenarios panel (and closes for anyone looking at it); your own copy is untouched, and so is its conversation. Only the person who shared a scenario can unshare it. Works offline: the unshare waits and is sent when the connection is back.",
+  kind: "mutate",
+  params: z.object({ scenarioId: z.string().min(1).describe("A scenario id or name.") }),
+  handler: ({ scenarioId }) => {
+    const s = store();
+    const found = findAnyScenario(scenarioId);
+    if (!found) return { unshared: false, error: `No scenario called "${scenarioId}".` };
+    const refused = s.unshareScenario(found.id);
+    if (refused) return { unshared: false, error: refused };
+    return { unshared: true, scenario: { id: found.id, name: found.name }, sentence: `“${found.name}” is no longer shared. Your copy is kept.` };
+  },
+});
+
+register({
+  name: "schedule.scenario.view",
+  title: "Look at a shared scenario",
+  summary: "Open a colleague's shared scenario on the grid and the Gantt to look at — nothing in it can be changed",
+  description:
+    "Open a scenario a colleague shared with the room: its tasks come onto the grid and the Gantt, with its own dates, until schedule.scenario.stopEditing. Nothing in it can be changed — it is the colleague's; every edit is refused and said. Comment on it instead, or adopt it. If they change it meanwhile, what is on screen follows; if they unshare it, it closes and the live schedule comes back. One of this schedule's own scenarios opens for editing instead (schedule.scenario.edit).",
+  kind: "mutate",
+  params: z.object({ scenarioId: z.string().min(1).describe("A scenario id or name.") }),
+  handler: ({ scenarioId }) => {
+    const found = findAnyScenario(scenarioId);
+    if (!found) return { error: `No scenario called "${scenarioId}".` };
+    const refused = store().viewScenario(found.id);
+    if (refused) return { error: refused };
+    return { open: { id: found.id, name: found.name }, readOnly: store().scenarioEdit?.readOnly === true, rows: store().sheet.rows.length };
+  },
+});
+
+register({
+  name: "schedule.scenario.shared",
+  title: "Shared scenarios",
+  summary: "Which scenarios are shared with the room — yours and your colleagues' — who shared each, and its comment count",
+  description:
+    "List the scenarios shared with the room: each colleague's (with who shared it and when), and which of this schedule's own you have shared. Each carries its number of tasks and of comments in its conversation. Empty when this schedule is not shared, or when your access is limited to some rows or columns (shared scenarios are sent only to people who see the whole schedule).",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const s = store();
+    const comments = useCommentsStore.getState().comments;
+    const count = (id: string) => comments.filter((c) => c.rowId === scenarioThreadId(id) && c.deletedAt === null).length;
+    const problems = useCollabStore.getState().shareProblems;
+    return {
+      inRoom: useCollabStore.getState().room !== null,
+      mine: liveSheet(s)
+        .scenarios.filter((x) => x.id in s.scenarioShares)
+        .map((x) => ({ id: x.id, name: x.name, tasks: x.rows.length, sharedAt: s.scenarioShares[x.id], comments: count(x.id), ...(problems[x.id] ? { problem: problems[x.id] } : {}) })),
+      colleagues: s.sharedScenarios
+        .filter((r) => roomScenarioOf(s, r.scenario.id) !== null)
+        .map((r) => ({ id: r.scenario.id, name: r.scenario.name, sharedBy: r.sharedByName || r.sharedBy, identity: r.sharedBy, sharedAt: r.sharedAt, tasks: r.scenario.rows.length, comments: count(r.scenario.id), yours: r.mine })),
+    };
+  },
+});
+
+register({
+  name: "view.compareScenario",
+  title: "Show a scenario on the Gantt",
+  summary: "Draw a scenario's dates as ghost bars under the current schedule's, in place of the baseline bars",
+  description:
+    "Draw a scenario's dates on the Gantt as ghost bars under the current schedule's bars — the same thin bars a baseline comparison draws, and in their place while it is on. Pass null to go back to the baseline bars. Changes no task.",
+  kind: "mutate",
+  params: z.object({
+    scenario: z.string().nullable().describe("A scenario id or name, or null to stop."),
+  }),
+  handler: ({ scenario }) => {
+    const s = store();
+    if (scenario === null) {
+      s.setCompareScenario(null);
+      return { showing: null };
+    }
+    const all = scenariosSheet(s).scenarios;
+    const found = all.find((x) => x.id === scenario) ?? all.find((x) => x.name === scenario);
+    if (!found) return { error: `No scenario called "${scenario}" on this schedule.` };
+    s.setCompareScenario(found.id);
+    return { showing: { id: found.id, name: found.name } };
+  },
+});
+
+register({
+  name: "schedule.scenario.exportComparison",
+  title: "Export a scenario comparison…",
+  summary: "The scenario comparison as a spreadsheet (XLSX) or CSV: the summary, then every task that differs",
+  description:
+    "The Compare scenarios table written out — the summary per version (finish, critical-path float, critical tasks, cost and cost by code, tasks changed), then one row per task with each version's start, finish, duration and float and what changed, in words. As XLSX (returned base64-encoded) or CSV. Versions as for schedule.scenario.compare; onlyChanged leaves out tasks that are the same everywhere.",
+  kind: "read",
+  params: z.object({
+    versions: COMPARE_VERSIONS,
+    format: z.enum(["xlsx", "csv"]).optional().describe("xlsx (the default) or csv."),
+    onlyChanged: z.boolean().optional(),
+  }),
+  handler: ({ versions, format, onlyChanged }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled, so there is nothing to compare." };
+    const cmp = compareNow(versions);
+    if ("error" in cmp) return cmp;
+    if (cmp.blocked) return { error: cmp.blocked };
+    const stem = `${sheet.name || "schedule"} scenario comparison`;
+    const rows = onlyChanged ? cmp.tasks.filter((t) => t.changed).length : cmp.tasks.length;
+    const summary = `${cmp.sides.length} versions, ${rows} task${rows === 1 ? "" : "s"}`;
+    if (format === "csv") {
+      return { filename: `${stem}.csv`, mime: "text/csv", artifact: "csv" as const, rows, summary, text: comparisonCsv(cmp, { onlyChanged, describe: describeTaskDiff }) };
+    }
+    const bytes = comparisonXlsx(cmp, Date.now(), { onlyChanged, describe: describeTaskDiff });
+    return {
+      filename: `${stem}.xlsx`,
+      mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      artifact: "xlsx" as const,
+      rows,
+      bytes: bytes.length,
+      summary,
+      base64: bytesToBase64(bytes),
+    };
   },
 });
 

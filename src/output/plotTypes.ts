@@ -36,6 +36,8 @@ export interface PlotInput {
   revisedBudgetNote?: string;
   /** Drives non-working shading. Absent falls back to Sat/Sun. */
   calendar?: WorkingCalendar | null;
+  /** Each row's calendar for §4.7's progress line (0.6.5 resource calendars). */
+  calendarFor?: (rowId: string) => WorkingCalendar | undefined;
   dataDate?: DateStr;
   /** Injected, never `Date.now()` — see the module note. */
   today?: DateStr;

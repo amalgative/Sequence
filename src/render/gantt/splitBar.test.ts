@@ -48,6 +48,15 @@ test("what the pointer is on: the first piece, a later piece (with its pause), o
   assert.deepEqual(splitHitAt(pieces, 60), { kind: "piece", index: 1, splitIndex: 0 });
   assert.equal(splitHitAt(pieces, 200), null);
   assert.equal(splitHitAt(null, 5), null, "an unsplit bar is never a split hit");
+  // Pinned by the 0.6.5 mutation sweep: a piece's own EDGES are the piece, both ends.
+  assert.deepEqual(splitHitAt(pieces, 20), { kind: "piece", index: 0 }, "the first piece's right edge");
+  assert.deepEqual(splitHitAt(pieces, 40), { kind: "piece", index: 1, splitIndex: 0 }, "the later piece's left edge");
+});
+
+test("a drag that crosses NO working day changes nothing — not a refusal (0.6.5 mutation sweep)", () => {
+  // "3d after 2d": the later piece starts Mon 01-12; one column left is Sunday — no working day crossed.
+  const { sheet, id, result, nameOf } = demo({ Excavate: "3d after 2d" });
+  assert.equal(planSplitDrag({ sheet, result, rowId: id("Excavate"), splitIndex: 0, dxDays: -1, nameOf }), null);
 });
 
 test("dragging the later piece 2 days LATER lengthens the pause by 2 working days — one write, Strip follows", () => {
@@ -87,6 +96,9 @@ test("the bar menu: Split task here on a piece (the day clicked), Remove split o
   assert.equal(entries(id("Substructure"), { date: "2026-01-07" }).find((e) => e.id === "splitHere")!.title, SUMMARY_SPLIT_REFUSAL);
   assert.equal(entries(id("Substructure complete"), { date: "2026-02-03" }).find((e) => e.id === "splitHere")!.title, MILESTONE_SPLIT_REFUSAL);
   assert.ok(!entries(id("Blinding")).some((e) => /split/i.test(e.label)), "no point on the timeline, no split items");
+  // Pinned by the 0.6.5 mutation sweep: a sheet with the Splits column but scheduling OFF cannot split.
+  const off = barMenuEntries({ sheet: { ...sheet, scheduleEnabled: false }, result, rowId: id("Blinding"), identity: "Dana", nameOf, splitAt: { date: "2026-01-13" } });
+  assert.equal(off.find((e) => e.id === "splitHere")!.disabled, true);
 });
 
 test("Gantt.tsx draws split bars and drags their later pieces through splitBar.ts, and the menu learns where it was opened", () => {

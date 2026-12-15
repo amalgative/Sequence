@@ -256,6 +256,16 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/*
+ * ⚠ A date field's keyboard focus is on a part INSIDE it — the day, the month, the year — and in
+ * Chromium the field itself then never matches `:focus-visible`: Tab into the levelling review's
+ * "Only between" dates (or a leave line's) and no ring showed at all (0.6.6 accessibility walk).
+ * `:focus-within` is matched by the field while one of its parts has focus.
+ */
+:where(input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"]):focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 
 /* Web build only: the menu bar is flush under the browser toolbar, so give it a
    few px of top padding + extra height for a comfortable, non-cramped hit area.
@@ -1008,4 +1018,21 @@ html[data-format-painter] [role="gridcell"],
 html[data-format-painter] [data-surface="timeline"],
 html[data-format-painter] [data-surface="timeline"] * {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='white' stroke-width='4' fill='none' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='14' height='6' rx='1'/%3E%3Cpath d='M18 6h2v5h-8v3'/%3E%3Cpath d='M10.5 14h3v7h-3z'/%3E%3C/g%3E%3Cg stroke='black' stroke-width='2' fill='none' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='14' height='6' rx='1' fill='%23ffd54a'/%3E%3Cpath d='M18 6h2v5h-8v3'/%3E%3C/g%3E%3Cpath d='M10.5 14h3v7h-3z' fill='black'/%3E%3C/svg%3E") 12 22, copy !important;
+}
+
+/**
+ * Reduced motion (0.6.5 accessibility re-walk). Nothing here moves for long — a toggle's knob and a
+ * button's background ease over 120ms — but someone who has asked their system for less motion has
+ * asked for none, and gets none: every transition and animation finishes at once. The licensing
+ * module's overlay already asks the same question in its own stylesheet (`licensing.css`).
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }

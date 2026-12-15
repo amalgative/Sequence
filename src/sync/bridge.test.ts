@@ -328,7 +328,8 @@ test("⚠ a NEW row contributes both a row op and its cells, in that order", () 
   };
   const diff = diffSheet(a, b);
   assert.deepEqual(diff.rows, [{ rowId: "row_brand_new", parentId: null, order: "z" }]);
-  assert.deepEqual(diff.cells, [{ rowId: "row_brand_new", columnId: a.columns[0]!.id, value: "new" }]);
+  // `previous` is what the cell held before — nothing, for a new row (§15.4 reads it; it never travels).
+  assert.deepEqual(diff.cells, [{ rowId: "row_brand_new", columnId: a.columns[0]!.id, value: "new", previous: null }]);
   assert.deepEqual(diff.deletes, []);
 });
 
@@ -420,9 +421,9 @@ test("⚠ an op that ARRIVED is not echoed back as a local edit", () => {
   // two clients politely returning each other's rows forever.
   const { socket, bridge, detach } = wired();
   bridge.apply({ kind: "row", sheetId: SHEET, rowId: "row_theirs", parentId: null, order: "zz", ts: 9, author: "sam" });
-  assert.equal(socket.ops().filter((o) => o.rowId === "row_theirs").length, 0, "the row was echoed");
+  assert.equal(socket.ops().filter((o) => "rowId" in o && o.rowId === "row_theirs").length, 0, "the row was echoed");
   bridge.apply({ kind: "rowDelete", sheetId: SHEET, rowId: "row_theirs", ts: 10, author: "sam" });
-  assert.equal(socket.ops().filter((o) => o.rowId === "row_theirs").length, 0, "the delete was echoed");
+  assert.equal(socket.ops().filter((o) => "rowId" in o && o.rowId === "row_theirs").length, 0, "the delete was echoed");
   detach();
 });
 

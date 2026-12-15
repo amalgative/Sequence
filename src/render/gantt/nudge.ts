@@ -22,10 +22,11 @@ import { formatDate } from "../../model/displayFormat";
 import type { Sheet } from "../../model";
 import type { DateStr } from "../../model/dates";
 import type { ScheduleResult } from "../../engine/schedule/types";
-import { setBarNudger, setBarsMover, type NudgeOutcome } from "../../model/barNudgeSurface";
+import { setBarNudger, setBarResizer, setBarsMover, type NudgeOutcome } from "../../model/barNudgeSurface";
 import { planGroupMove } from "./groupMove";
-import { logicEarliest, rowNameOf, type MoveLimit } from "../scheduleMove";
-import { commitDragPlan, planBarDrag, type CommitDeps, type DragPlan } from "./dragPreview";
+import { logicEarliest, rowNameOf, SUMMARY_REFUSAL, type MoveLimit } from "../scheduleMove";
+import { commitDragPlan, planBarDrag, previewDrag, type CommitDeps, type DragPlan } from "./dragPreview";
+import { liveSnapSay } from "../dragSnap";
 import { todayLocal } from "./viewport";
 
 export interface NudgeInput {
@@ -83,6 +84,82 @@ export function nudgeRow(rowId: string, days: number, deps?: Partial<CommitDeps>
   if (!st.sheet.rows.some((r) => r.id === rowId)) return refuse("That row no longer exists.");
   const dateFormat = useSettingsStore.getState().settings.grid.dateFormat;
   const plan = planNudge({
+    sheet: st.sheet,
+    result: st.derived,
+    rowId,
+    days,
+    nameOf: rowNameOf(st.sheet),
+    fmt: (d) => formatDate(d, dateFormat),
+    today: todayLocal(),
+  });
+  // ⚠ Through the drag's preview, for its snap sentence (`../dragSnap.ts`): a press that lands the
+  // start on a day the task does not work says so, in the drag's words. One engine run per press.
+  const said0 = previewDrag(st.sheet, st.derived, plan, liveSnapSay(st.sheet)).plan;
+  let said: { text: string; tone: "info" | "refusal" } = { text: said0.text, tone: said0.tone };
+  const moved = commitDragPlan(said0, {
+    getSheet: deps?.getSheet ?? (() => useSheetStore.getState().sheet),
+    setCells: deps?.setCells ?? ((writes) => useSheetStore.getState().setCells(writes as never)),
+    show: (text, opts) => {
+      said = { text, tone: opts.tone };
+      show(text, opts);
+    },
+  });
+  return { moved, text: said.text, tone: said.tone, shown: true };
+}
+
+/** Why a milestone has no finish edge to drag — one wording for the Calendar's handle and the key. */
+export const MILESTONE_RESIZE_REFUSAL = "A milestone has no length to change — give it a duration to make it a task.";
+
+/**
+ * What lengthening (or shortening) a row by `days` WORKING days does — dragging its finish edge
+ * that far on the Gantt, exactly: `planBarDrag`'s `resize-finish`, so an unstarted or started row's
+ * duration changes by `resize.ts`'s arithmetic (an elapsed `3ed` stays elapsed, a sub-day duration
+ * keeps its hours, never below one day), and a FINISHED row's actual finish moves, never before its
+ * actual start or past the as-of date (§4.7). A summary and a milestone are refused in words.
+ */
+export function planResize(input: Omit<NudgeInput, "earliestOf">): DragPlan {
+  const { sheet, result, rowId, days, nameOf } = input;
+  const refuse = (text: string): DragPlan => ({ writes: [], text, tone: "refusal" });
+  if (!Number.isInteger(days) || !days) return refuse("It did not change.");
+  const task = result.tasks.get(rowId);
+  if (!task) return refuse("That row is not scheduled.");
+  if (task.role === "summary") return refuse(SUMMARY_REFUSAL);
+  if (task.role === "milestone") return refuse(MILESTONE_RESIZE_REFUSAL);
+  const plan = planBarDrag({
+    sheet,
+    result,
+    drag: { rowId, zone: "resize-finish", dxDays: days },
+    nameOf,
+    ...(input.fmt ? { fmt: input.fmt } : {}),
+    ...(input.today ? { today: input.today } : {}),
+  });
+  const shortest = "It is already as short as it can be — one day.";
+  if (!plan) return refuse(days < 0 ? shortest : "It did not change.");
+  // ⚠ `resizedDuration` never goes below a day, so shortening a 1d task "writes" 1d again. Writing a
+  // cell to the value it holds would put an Undo on the notice for a press that changed nothing.
+  const row = sheet.rows.find((r) => r.id === rowId);
+  if (plan.writes.length > 0 && plan.writes.every((w) => String(row?.cells[w.columnId as never] ?? "") === w.value)) {
+    return refuse(days < 0 ? shortest : "It did not change.");
+  }
+  return plan;
+}
+
+/**
+ * Lengthen or shorten `rowId` by `days` on the live sheet — `row.resize`, and the Calendar's
+ * `Alt`+`Shift`+`=`/`-`. Planned by `planResize`, committed in ONE batch by the drag's own
+ * `commitDragPlan` (a locked row refused in its words), and said with Undo.
+ */
+export function resizeRow(rowId: string, days: number, deps?: Partial<CommitDeps>): NudgeOutcome {
+  const st = useSheetStore.getState();
+  const show: CommitDeps["show"] = deps?.show ?? ((text, opts) => void useNoticeStore.getState().show(text, opts));
+  const refuse = (text: string): NudgeOutcome => {
+    show(text, { tone: "refusal", undoAfter: null });
+    return { moved: false, text, tone: "refusal", shown: true };
+  };
+  if (!st.derived) return refuse("The schedule has not been calculated yet.");
+  if (!st.sheet.rows.some((r) => r.id === rowId)) return refuse("That row no longer exists.");
+  const dateFormat = useSettingsStore.getState().settings.grid.dateFormat;
+  const plan = planResize({
     sheet: st.sheet,
     result: st.derived,
     rowId,
@@ -151,3 +228,4 @@ export function moveRows(rowIds: readonly string[], days: number, deps?: Partial
 // app it has always loaded before anything can dispatch `row.nudge`.
 setBarNudger(nudgeRow);
 setBarsMover(moveRows);
+setBarResizer(resizeRow);

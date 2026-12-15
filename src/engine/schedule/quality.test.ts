@@ -992,3 +992,23 @@ test("⛔ the four statuses read as four different words", () => {
   assert.equal(new Set(words).size, words.length, `two statuses read the same: ${words.join(", ")}`);
   assert.notEqual(CHECK_STATUS_TEXT.deselected, CHECK_STATUS_TEXT.notApplicable);
 });
+
+/** ⚠ Pinned by the 0.6.5 mutation sweep: a share EXACTLY at the tolerance passes — "≤", as the threshold says. */
+test("open ends and high float: a share exactly AT the tolerance passes", () => {
+  // Two chains, A→B and C→D (D the longer). The excused start is A, the excused finish D; C has no
+  // predecessor and B no successor — 2 open ends of 4 rows, exactly 50%.
+  const input = base([
+    { id: "A", durationDays: 2 },
+    { id: "B", durationDays: 2, predecessors: [{ from: "A", type: "FS", lagDays: 0 }] },
+    { id: "C", durationDays: 2 },
+    { id: "D", durationDays: 6, predecessors: [{ from: "C", type: "FS", lagDays: 0 }] },
+  ]);
+  const checks = checkQuality(input, schedule(input), { tolerance: 0.5, highDays: 0 });
+  const logic = by(checks, "1");
+  assert.equal(logic.value, 50, "control: exactly half are open ends");
+  assert.equal(logic.status, "pass");
+  // High float over 0 days: A and B float (their chain is shorter), C and D do not — exactly half.
+  const float = by(checks, "6");
+  assert.equal(float.value, 50, "control: exactly half have float");
+  assert.equal(float.status, "pass");
+});

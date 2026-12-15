@@ -137,7 +137,7 @@ const SCHEDULE_COLUMNS: SystemColumnSpec[] = [
    * actuals STILL do not read it, so that half of the sentence stands.
    */
   { system: "percentCompleteUnits", name: "% Units", type: "percent", width: 95, hidden: true,
-    description: "Actual units against planned units. Can be chosen as the headline percentage reports show. Intended to drive cost actuals once timesheets feed it." },
+    description: "Actual units against planned units. Fed by approved hours imports and can be chosen as the headline percentage reports show." },
   // §4.7's progress inputs. ⚠ These were MISSING entirely until 2026-07-28 —
   // `engine/bridge.ts` has always read all three (`actualStart`, `actualFinish`,
   // `remainingDurationDays`) and `SCHEDULE_SYSTEM_COLUMNS` has always named

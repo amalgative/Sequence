@@ -30,6 +30,10 @@ export type RuleId = Id<"rule">;
 export type RuleSetId = Id<"ruleset">;
 export type PermissionId = Id<"permission">;
 export type DynamicViewId = Id<"dynamicView">;
+export type SovApplicationId = Id<"sovApplication">;
+export type RetentionStepId = Id<"retentionStep">;
+export type WorkflowRequestId = Id<"workflowRequest">;
+export type ColumnSetId = Id<"columnSet">;
 
 const PREFIX = {
   workspace: "wsp",
@@ -116,6 +120,17 @@ const PREFIX = {
   /** §18.4's schedule templates — a workspace object, not sheet data. ⚠ Its own kind rather than
    *  `sheet`: a template is never opened as a programme, only copied into a new one. */
   scheduleTemplate: "tpl",
+  /** Task templates — a saved group of linked rows, dropped into any schedule. A workspace object
+   *  like `scheduleTemplate`, and its own kind: it is never a whole schedule. */
+  taskTemplate: "ttp",
+  /** §8.8's numbered periodic payment application snapshots. */
+  sovApplication: "app",
+  /** §8.8's retention release milestones. */
+  retentionStep: "rts",
+  /** §11.4's in-app update and approval requests. */
+  workflowRequest: "req",
+  /** §2.4 / §18.4's reusable named column sets. */
+  columnSet: "cst",
 } as const;
 
 export type IdKind = keyof typeof PREFIX;

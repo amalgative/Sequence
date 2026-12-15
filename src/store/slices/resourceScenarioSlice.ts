@@ -1,7 +1,7 @@
 import { newId, orderAtEnd, type RowId, type Sheet } from "../../model";
 import { type Assignment } from "../../model/assignment";
-import { ImpactRecordSchema, insertFragnet as insertFragnetRows } from "../../model/fragnet";
-import { forkScenario as forkScenarioOf, mergeScenario as mergeScenarioInto } from "../../model/scenario";
+import { ImpactRecordSchema, insertFragnet as insertFragnetRows, type Fragnet } from "../../model/fragnet";
+import { forkScenario as forkScenarioOf } from "../../model/scenario";
 import { recompute } from "../sheetHelpers";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet } from "./artifactsSlice";
@@ -11,8 +11,7 @@ type ResourceScenarioSlice = Pick<
   | "setResourcingEnabled"
   | "setCostingEnabled"
   | "forkScenario"
-  | "removeScenario"
-  | "mergeScenario"
+  | "saveFragnet"
   | "insertFragnet"
   | "setCostAllocation"
   | "assign"
@@ -66,24 +65,12 @@ export function createResourceScenarioSlice(
       return created;
     },
 
-    removeScenario: (scenarioId) =>
-      commit((sheet) => {
-        const next = sheet.scenarios.filter((s2) => s2.id !== scenarioId);
-        return next.length === sheet.scenarios.length ? sheet : { ...sheet, scenarios: next };
-      }),
-
-    mergeScenario: (scenarioId, acceptedRowIds) =>
-      commit((sheet) => {
-        const scenario = sheet.scenarios.find((s2) => s2.id === scenarioId);
-        if (!scenario || acceptedRowIds.length === 0) return sheet;
-        /**
-         * ⚠ The scenario is KEPT after a merge, not consumed. §4.10 says one
-         * "may be kept indefinitely and re-diffed as the live sheet moves", and
-         * a partial merge is exactly when re-diffing matters most — deleting it
-         * would throw away the rest of the plan the moment part of it landed.
-         */
-        return { ...sheet, ...mergeScenarioInto(sheet, scenario, acceptedRowIds) };
-      }),
+    saveFragnet: (fragnet: Fragnet) => {
+      commit((sheet) => ({
+        ...sheet,
+        fragnets: [...sheet.fragnets.filter((f) => f.id !== fragnet.id), fragnet],
+      }));
+    },
 
     insertFragnet: (fragnetId, scenarioId, attachToRowId, name, createdAt) => {
       const { sheet } = get();
@@ -153,8 +140,12 @@ export function createResourceScenarioSlice(
         blocked,
       });
 
+      // ⚠ Into the scenario that is OPEN, the rows on screen take the fragnet too — they are that
+      // scenario's content, and its stored copy follows them (`keepEditedScenario`).
+      const open = get().scenarioEdit?.scenarioId === scenarioId;
       commit((s2) => ({
         ...s2,
+        ...(open ? { rows } : {}),
         scenarios: s2.scenarios.map((x) => (x.id === scenarioId ? nextScenario : x)),
         impacts: [...s2.impacts, record],
       }));

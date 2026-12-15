@@ -13,12 +13,16 @@ export function BaselinesPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const setPrimary = useSheetStore((s) => s.setPrimaryBaseline);
   const takeBaseline = useSheetStore((s) => s.takeBaseline);
+  /** A baseline records the LIVE schedule, so none is taken while a scenario is open for editing. */
+  const scenarioOpen = useSheetStore((s) => s.scenarioEdit !== null);
   const rowIds = sheet.rows.map((r) => r.id as string);
 
   return (
     <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <button
+          disabled={scenarioOpen}
+          title={scenarioOpen ? "A scenario is open for editing. Return to the live schedule to take a baseline of it." : undefined}
           onClick={() => {
             const name = window.prompt(
               "Name this baseline — something that will mean something in six months:",
@@ -30,8 +34,8 @@ export function BaselinesPanel() {
             background: "transparent",
             border: "1px solid var(--border)",
             borderRadius: 3,
-            color: "var(--text)",
-            cursor: "pointer",
+            color: scenarioOpen ? "var(--text-dim)" : "var(--text)",
+            cursor: scenarioOpen ? "default" : "pointer",
             font: "inherit",
             fontSize: 11,
             padding: "3px 8px",

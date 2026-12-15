@@ -205,6 +205,17 @@ export const DEFAULT_BINDINGS: Binding[] = [
     args: { position: "above" },
   },
   { key: "Mod+-", command: "row.delete", when: "grid && !editing", title: "Delete row" },
+  /**
+   * *Duplicate* (2026-10-18) — the chord `keymap.md` has specified all along, out of `UNWIRED` now it
+   * is ruled in. The command was built 2026-10-07 (Edit ▸ Duplicate, the grid's and the bar's
+   * right-click menus) and the chord left unbound beside *Fill down*'s `Mod+D`; it does not collide
+   * with it — the registry matches the whole chord, so `Mod+D` without Shift is still Fill down.
+   * ⚠ `app`, not `grid`: a selection made by Ctrl-clicking bars is duplicated with the timeline
+   * focused, as `Mod+L` links one. `App.tsx` dispatches it with `rows.link`'s listener.
+   * ⚠ `preventDefault` matters on the web: `Ctrl`/`Cmd`+`Shift`+`D` is the browser's bookmark-all-
+   * tabs (Chrome, Edge, Firefox) and Safari's Reading List. Not while typing in a text field.
+   */
+  { key: "Mod+Shift+D", command: "rows.duplicate", when: "app && !editing", title: "Duplicate rows" },
   { key: "Mod+]", command: "row.indent", when: "grid && !editing", title: "Indent" },
   { key: "Mod+[", command: "row.outdent", when: "grid && !editing", title: "Outdent" },
   // ⚠ Not a fallback — keymap.md calls the Alt aliases "an equal first-class
@@ -222,8 +233,30 @@ export const DEFAULT_BINDINGS: Binding[] = [
    * it moves the bar in time. `grid` is `!timeline` in the shell's context, so the two pairs can
    * never both match. Resolved and dispatched by `ScheduleView.tsx`'s timeline key handler.
    */
-  { key: "Alt+Shift+←", command: "row.nudge", when: "timeline && !editing", title: "Move the bar a day earlier", args: { days: -1 } },
-  { key: "Alt+Shift+→", command: "row.nudge", when: "timeline && !editing", title: "Move the bar a day later", args: { days: 1 } },
+  { key: "Alt+Shift+←", command: "row.nudge", when: "(timeline || calendar) && !editing", title: "Move the bar a day earlier", args: { days: -1 } },
+  { key: "Alt+Shift+→", command: "row.nudge", when: "(timeline || calendar) && !editing", title: "Move the bar a day later", args: { days: 1 } },
+  /**
+   * The CALENDAR's drags by keyboard (0.6.6; invariant 9 — nothing only by mouse). The two lines
+   * above serve it too (`calendar` in their `when`): the same chord moves the focused task a day,
+   * through the same `row.nudge`. ⚠ ONE binding for both surfaces, not a second line per surface —
+   * a shipped binding's row in Settings ▸ Shortcuts is keyed by chord, command and arguments
+   * (`keys/rebind.ts`), so a twin would be two rows nobody could tell apart.
+   * `↑`/`↓` with it move a WEEK, because on a month grid up and down are the week before and after.
+   * The finish edge's drag is `Alt`+`Shift`+`=` / `-`, a working day longer / shorter
+   * (`row.resize`) — plus and minus for length. ⚠ Not `Mod`+`Shift`+arrow: the grid reads that
+   * family itself and `keys/reserved.ts` refuses it. `CalendarView.tsx` resolves these with `grid`
+   * false, so the grid's `Alt`+`Shift`+`↑`/`↓` (move the row) can never match there.
+   */
+  { key: "Alt+Shift+↑", command: "row.nudge", when: "calendar && !editing", title: "Move the task a week earlier", args: { days: -7 } },
+  { key: "Alt+Shift+↓", command: "row.nudge", when: "calendar && !editing", title: "Move the task a week later", args: { days: 7 } },
+  { key: "Alt+Shift+-", command: "row.resize", when: "calendar && !editing", title: "Shorten the task by a working day", args: { days: -1 } },
+  { key: "Alt+Shift+=", command: "row.resize", when: "calendar && !editing", title: "Lengthen the task by a working day", args: { days: 1 } },
+  /**
+   * The BOARD's drag by keyboard (0.6.6): the focused card one lane left or right — `board.moveCard`,
+   * the same single write a drop makes, never a date. Resolved by `BoardView.tsx` with `board` true.
+   */
+  { key: "Alt+Shift+←", command: "board.moveCard", when: "board && !editing", title: "Move the card a lane left", args: { step: -1 } },
+  { key: "Alt+Shift+→", command: "board.moveCard", when: "board && !editing", title: "Move the card a lane right", args: { step: 1 } },
 
   // ---- Views ----
   { key: "Mod+Shift+P", command: "app.commandPalette", when: "app", title: "Command palette" },
@@ -468,7 +501,7 @@ export const UNWIRED: { key: string; title: string; why: string; note?: string }
   { key: "Mod+F", title: "Find in sheet", why: "Not built yet. Edit ▸ Find and replace… steps through matches in the grid, Edit ▸ Search everything… finds text anywhere in the schedule, and the filter box narrows the rows.", note: "a find-only bar is not built; edit.findReplace (Mod+H, Mod+Alt+F on macOS) finds with next/replace, and §19's search.open is bound to Mod+Shift+F" },
   // ⚠ "Mod+Shift+F — Search everything" was here. §19's search is BUILT (2026-09-24) and bound above.
   { key: "Mod+Shift+V", title: "Paste values only", why: "Paste has no values-only mode yet." },
-  { key: "Mod+Shift+D", title: "Duplicate rows", why: "Duplicate is built — use Edit ▸ Duplicate, or right-click a row or a bar — but this shortcut is not bound yet." },
+  // ⚠ "Mod+Shift+D — Duplicate rows" was here; bound 2026-10-18 (`rows.duplicate`, above).
   { key: "Mod+B", title: "Bold", why: "Cell appearance comes from conditional formatting rules. There is no way to style one cell directly.", note: "cell styling is rule-driven (§3.5); there is no direct format" },
   /**
    * ⚠⚠ **These three were specified by `keymap.md` and were in NEITHER list** —

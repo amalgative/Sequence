@@ -122,6 +122,46 @@ test("⚠⚠ @mentioning somebody GRANTS them sight of that row, recorded as a g
   assert.equal(grants[0]!.grantedBy, "ann@x");
 });
 
+// ── 0.6.6: an identity with a `#` in it (ruled 2026-10-21) ──────────────────
+
+/** Nobody known but what a test puts there: no grants, no assignments, no identity. */
+function freshPeople(identity = "") {
+  fresh();
+  usePermissionsStore.setState({ mentionGrants: [], assignments: [], dynamicViews: [] });
+  useSettingsStore.getState().update((s) => ({ ...s, collab: { ...s.collab, identity } }));
+}
+const granted = () => usePermissionsStore.getState().mentionGrants.map((g) => g.principal.id).sort();
+
+test("⚠⚠ '@ann#site2' GRANTS ann#site2 when §14 names them — not ann, who is somebody else", () => {
+  freshPeople();
+  usePermissionsStore.setState({
+    assignments: [{ id: "perm_a" as never, principal: { kind: "user", id: "ann#site2" }, role: "viewer", scope: "sheet", objectId: "" }],
+  });
+  useCommentsStore.getState().add({ sheetId: "sht_test", rowId: "row_1", author: "kim", body: "@ann#site2 please check", at: AT });
+  assert.deepEqual(granted(), ["ann#site2"]);
+});
+
+test("⚠⚠ ann AND ann#site2 both known: each mention grants the one it names", () => {
+  freshPeople();
+  // Known from the conversation: both have spoken on this schedule.
+  useCommentsStore.getState().add({ sheetId: null, rowId: null, author: "ann", body: "hello", at: AT });
+  useCommentsStore.getState().add({ sheetId: null, rowId: null, author: "ann#site2", body: "hello", at: AT });
+  useCommentsStore.getState().add({ sheetId: "sht_test", rowId: "row_1", author: "kim", body: "@ann#site2 and @ann#urgent", at: AT + 1 });
+  assert.deepEqual(granted(), ["ann", "ann#site2"]);
+});
+
+test("⚠ nobody known: '@ann#site2' grants ann, as it always did", () => {
+  freshPeople();
+  useCommentsStore.getState().add({ sheetId: "sht_test", rowId: "row_1", author: "kim", body: "@ann#site2 please check", at: AT });
+  assert.deepEqual(granted(), ["ann"]);
+});
+
+test("⚠ the person at this keyboard is known: ann#site2 mentioning themselves grants nobody — not ann", () => {
+  freshPeople("ann#site2");
+  useCommentsStore.getState().add({ sheetId: "sht_test", rowId: "row_1", author: "ann#site2", body: "note to self @ann#site2", at: AT });
+  assert.deepEqual(granted(), []);
+});
+
 test("⚠ a SHEET-level comment grants nothing — there is no row, and the sheet is forbidden", () => {
   // §13.1 in the same breath: "that row only, never the sheet".
   fresh();

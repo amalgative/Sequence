@@ -36,6 +36,7 @@ import {
 } from "./capacityStep";
 import { newId } from "../../model/ids";
 import { specRef } from "../../specRef";
+import { ResourceCalendarSection } from "./ResourceCalendarSection";
 
 import { KIND_LABEL, DETAIL_FIELDS, field, detailRow, detailLabel, detailUnit, detailInput, ghost } from "./resourcePanelStyles";
 
@@ -473,6 +474,10 @@ export function ResourceRow({
           )}
         </>
       )}
+
+      {/* §4.1 / §7.1 — their own working week and leave. ⚠ Not for a material: consumable, so
+          it has no availability for a calendar to describe. */}
+      {resource.kind !== "material" && <ResourceCalendarSection resource={resource} />}
 
       {canAssign && (
         <button

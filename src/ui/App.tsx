@@ -10,6 +10,7 @@ import { useNativeMenuBar } from "./nativeMenu";
 import { ShellControls } from "./ShellControls";
 import { StatusBar } from "./StatusBar";
 import { ConflictBanner } from "./ConflictBanner";
+import { ScenarioEditBanner, ScenarioUnsharedSaid } from "./ScenarioEditBanner";
 import { WebUpdateBanner } from "./WebUpdateBanner";
 import { FileErrorBanner } from "./FileErrorBanner";
 import { TransientNotice } from "./TransientNotice";
@@ -25,6 +26,7 @@ import { useOutputStore } from "../state/outputStore";
 import { useCalendarLibraryStore } from "../state/calendarLibraryStore";
 import { useReportViewStore } from "../state/reportViewStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
+import { useMyWorkViewStore } from "../state/myWorkViewStore";
 import { useSnapshotViewStore } from "../state/snapshotViewStore";
 import { usePermissionsStore } from "../state/permissionsStore";
 import { useRuleSetsStore } from "../state/ruleSetsStore";
@@ -35,6 +37,7 @@ import { conductor } from "../conductor/actions";
 import { startHistoryRecorder, startPermissionsRecorder, startRetentionWatch, useHistoryStore } from "../state/historyStore";
 import { entriesForRow } from "../model/history";
 import { useCollabStore } from "../state/collabStore";
+import { closeShouldMentionUnsent } from "../state/offlineChanges";
 import { newId } from "../model/ids";
 import { ScheduleView } from "../render/ScheduleView";
 import { MenuBar, openMenuSurface } from "./MenuBar";
@@ -43,9 +46,11 @@ import { setShellRunner } from "../state/shellActions";
 import { AppToolbar } from "./AppToolbar";
 import { useGanttImageDialogStore } from "./ganttImageForm";
 import { useTemplatesStore } from "../state/templatesStore";
+import { useTaskTemplatesStore } from "../state/taskTemplatesStore";
+import { useColumnSetsStore } from "../state/columnSetsStore";
 import { ActivityBar } from "./panels/ActivityBar";
 import { RailResizer } from "./shell/RailResizer";
-import { escapeBelongsToMenuBar, escapeBelongsToOpenSelect, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
+import { escapeBelongsToLevellingReview, escapeBelongsToMenuBar, escapeBelongsToOpenSelect, escapeClearsTrace, escapeLeavesLookAhead, escapeLeavesPresentation, escapeMayClosePanel } from "./escLadder";
 import { shouldHandleGlobalUndoRedo } from "./globalUndo";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
 import { hydrateLayout } from "../state/layoutPersistence";
@@ -63,6 +68,7 @@ import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
 const ColumnDialogHost = lazy(() => import("./ColumnDialog").then((m) => ({ default: m.ColumnDialogHost })));
 const TemplateDialogHost = lazy(() => import("./TemplateDialogs").then((m) => ({ default: m.TemplateDialogHost })));
+const RecurrenceDialogHost = lazy(() => import("./RecurrenceDialog").then((m) => ({ default: m.RecurrenceDialogHost })));
 const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
 const AutomationQuestions = lazy(() => import("./AutomationQuestions").then((m) => ({ default: m.AutomationQuestions })));
 const SearchPanel = lazy(() => import("./SearchPanel").then((m) => ({ default: m.SearchPanel })));
@@ -78,7 +84,10 @@ const GanttImageDialogHost = lazy(() => import("./GanttImageDialog").then((m) =>
 const OutputPreview = lazy(() => import("./OutputPreview").then((m) => ({ default: m.OutputPreview })));
 const ReportView = lazy(() => import("./ReportView").then((m) => ({ default: m.ReportView })));
 const DashboardView = lazy(() => import("./DashboardView").then((m) => ({ default: m.DashboardView })));
+const MyWorkView = lazy(() => import("./MyWorkView").then((m) => ({ default: m.MyWorkView })));
 const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default: m.SnapshotView })));
+const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) => ({ default: m.ScenarioCompareView })));
+const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const WelcomeTour = lazy(() => import("./WelcomeTour").then((m) => ({ default: m.WelcomeTour })));
 
@@ -123,12 +132,26 @@ const timelineHasFocus = (): boolean => {
   return !!(el && el instanceof Element && el.closest('[data-surface="timeline"]'));
 };
 
+/**
+ * Whether focus is inside the Calendar or the Board view (0.6.6) — each answers its own drags by
+ * keyboard (`keys/defaults.ts`), so the shell must not read those chords as the grid's.
+ */
+const surfaceHasFocus = (surface: "calendar" | "board"): boolean => {
+  const el = typeof document === "undefined" ? null : document.activeElement;
+  return !!(el && el instanceof Element && el.closest(`[data-surface="${surface}"]`));
+};
+
 const shellContext = () => {
   const timeline = timelineHasFocus();
+  const calendar = surfaceHasFocus("calendar");
+  const board = surfaceHasFocus("board");
   return {
     app: true,
     timeline,
-    grid: !timeline,
+    calendar,
+    board,
+    // ⚠ Still "not another surface", never "the grid has focus" — `timelineHasFocus`'s reason.
+    grid: !timeline && !calendar && !board,
     editing: useSheetStore.getState().editing,
     // ⚠ Which SURFACE this is. `keymap.md` §Reserved hands Mod+N/W/Q/T to the
     // browser on the web build, so a binding can ask rather than assume desktop.
@@ -146,6 +169,8 @@ const shellContext = () => {
 const VIEW_CHORD_COMMANDS = ["view.splitRatio", "view.board", "view.calendar", "view.dashboard", "view.milestoneMap"];
 import { openPanel, setDockBridge, setOpenBoard, setOpenCalendar, setOpenMilestoneMap, setOpenPanel, setShowCalendar } from "../model/viewSurfaces";
 import { describe } from "./resultSentence";
+import { selectionChordFor } from "./selectionChords";
+import { undoChordFor } from "./undoChords";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { DOCK_PANELS, type DockPanelId } from "../model/workspace";
 import { hydrateRecentFiles, useRecentFilesStore } from "../state/recentFilesStore";
@@ -196,6 +221,7 @@ export default function App() {
   const outputPreviewOpen = useOutputStore((s) => s.previewOpen);
   const reportViewOpen = useReportViewStore((s) => s.openId !== null);
   const dashboardViewOpen = useDashboardViewStore((s) => s.openId !== null);
+  const myWorkOpen = useMyWorkViewStore((s) => s.open);
   const snapshotViewOpen = useSnapshotViewStore((s) => s.openId !== null || s.compare !== null);
   const mediaModalOpen = useMilestoneMapViewStore((s) => s.mediaId !== null);
   /*
@@ -470,6 +496,10 @@ export default function App() {
     void useRuleSetsStore.getState().hydrate();
     // §18.4's saved schedule templates — the same workspace shelf.
     void useTemplatesStore.getState().hydrate();
+    // Task templates, on the same shelf as the schedule templates.
+    void useTaskTemplatesStore.getState().hydrate();
+    // Saved reusable column sets — the same workspace shelf.
+    void useColumnSetsStore.getState().hydrate();
     // §7.1's resource pool — workspace-level for the same reason (§18.1 lists it
     // beside billing and members) and seeded with nothing, for the same reason
     // as the standards above: there is no house crew anybody could ship.
@@ -697,15 +727,30 @@ export default function App() {
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const command = commandFor(e, shellContext());
-      if (command !== "rows.link" && command !== "rows.unlink") return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) return;
+      const command = selectionChordFor(e, shellContext());
+      if (!command) return;
       e.preventDefault();
       void conductor.dispatch(command, {}).then((r) => {
         const error = r.ok ? (r.result as { error?: string } | null)?.error : r.error;
         if (error) useNoticeStore.getState().show(error, { tone: "refusal", undoAfter: null });
       });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /**
+   * Undo and Redo — `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` — through `conductor.dispatch`
+   * when focus is outside Grid/inputs (`undoChordFor` + `shouldHandleGlobalUndoRedo`).
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const command = undoChordFor(e, shellContext());
+      if (!command) return;
+      if (!shouldHandleGlobalUndoRedo(e.target as HTMLElement | null, useSheetStore.getState().editing)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      void conductor.dispatch(command, {});
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -812,21 +857,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  /** Global Mod+Z / Mod+Shift+Z / Mod+Y when focus is outside Grid/inputs (e.g. Timeline, Board, Calendar). */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const cmd = commandFor(e, shellContext());
-      if (cmd !== "edit.undo" && cmd !== "edit.redo") return;
-      if (!shouldHandleGlobalUndoRedo(e.target as HTMLElement | null, useSheetStore.getState().editing)) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
-      e.preventDefault();
-      if (cmd === "edit.undo") useSheetStore.getState().undo();
-      else useSheetStore.getState().redo();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  /** Global Mod+Z / Mod+Shift+Z / Mod+Y handled above via undoChordFor + shouldHandleGlobalUndoRedo. */
 
   /**
    * Where each dock panel belongs when it has to be recreated.
@@ -953,6 +984,8 @@ export default function App() {
       if (e.key !== "Escape") return;
       // 0: the menu bar has focus — it closes one level of menu itself (`MenuBar.tsx`).
       if (escapeBelongsToMenuBar(e.target as Element | null)) return;
+      // 0, also: focus is in the levelling review (non-modal) — it cancels itself (`LevellingReview.tsx`).
+      if (escapeBelongsToLevellingReview(e.target as Element | null)) return;
       // 0b: an open <Select> popup handles Esc itself — do not close the dock panel beneath it.
       if (escapeBelongsToOpenSelect(e.target as Element | null, Boolean(document.querySelector(".uisel-popup")))) return;
       // 1–2: something inner owns this keystroke. Ask the DOM, not a store.
@@ -1297,10 +1330,18 @@ export default function App() {
      * ⚠ They stay two flags: `dirty` means the DOCUMENT has changes a save would write, and a draft
      * is not one of those. Folding them together would make `save()` claim to have written it.
      */
-    void setUnsaved(hasUnsavedWork(useSheetStore.getState()));
-    return useSheetStore.subscribe((st, prev) => {
-      if (hasUnsavedWork(st) !== hasUnsavedWork(prev)) void setUnsaved(hasUnsavedWork(st));
+    const mustAsk = () => hasUnsavedWork(useSheetStore.getState()) || closeShouldMentionUnsent(useCollabStore.getState());
+    void setUnsaved(mustAsk());
+    const offSheet = useSheetStore.subscribe((st, prev) => {
+      if (hasUnsavedWork(st) !== hasUnsavedWork(prev)) void setUnsaved(mustAsk());
     });
+    const offCollab = useCollabStore.subscribe((c, p) => {
+      if (closeShouldMentionUnsent(c) !== closeShouldMentionUnsent(p)) void setUnsaved(mustAsk());
+    });
+    return () => {
+      offSheet();
+      offCollab();
+    };
   }, []);
 
   /*
@@ -1535,6 +1576,8 @@ export default function App() {
         {/* §18.4's New schedule chooser and Save as template — the File menu and the start screen
             both open them (`templateDialogStore.ts`). */}
         <TemplateDialogHost />
+        {/* Insert ▸ Recurring task… and Change how it repeats… — mounted once, opened through its store. */}
+        <RecurrenceDialogHost />
       </Suspense>
 
       {/* §13.3 — above the workspace, not inside a panel: a lost edit is not
@@ -1542,6 +1585,10 @@ export default function App() {
       <WebUpdateBanner />
       <FileErrorBanner />
       <ConflictBanner />
+      {/* Editing a scenario: every edit goes to it, not the live schedule — said above the grid. */}
+      <ScenarioEditBanner />
+      {/* A colleague unshared a scenario on screen: said politely, focus rescued (always mounted). */}
+      <ScenarioUnsharedSaid />
       {/* What a bar drag just did, with Undo — floating, so it never moves the rows. */}
       <TransientNotice />
       {/* Copy formatting, armed: what the next click does, and how to stop it. */}
@@ -1707,12 +1754,26 @@ export default function App() {
         {reportViewOpen && <ReportView />}
         {/* §12.2 — an open dashboard, at the report view's layer. */}
         {dashboardViewOpen && <DashboardView />}
+        {/* §7.7 — My Work & cross-sheet person workload view, at the report/dashboard layer. */}
+        {myWorkOpen && <MyWorkView />}
         {/* §6.6 — a picture opened full size, from the Milestone Map or the Gantt. */}
         {mediaModalOpen && <MediaModal />}
         {/* §12.3 — a frozen snapshot, or two compared; after the live views so it sits over them. */}
         {snapshotViewOpen && <SnapshotView />}
+        {/* Compare scenarios — what-if versions side by side, with Adopt. */}
+        <ScenarioCompareView />
+        <LevellingReview />
       </Suspense>
 
+      {/*
+        ⚠ The result panel opens BELOW the schedule while focus stays where the person was (the
+        grid, usually), so a screen reader was never told an import or export report had appeared.
+        One polite line, always mounted — a live region speaks when its text changes — says which
+        (0.6.5 accessibility re-walk). Off-screen by the clip-rect idiom `ScheduleView` uses.
+      */}
+      <div data-action-result-said role="status" aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
+        {actionResult ? `${actionResult[0]} — shown below the schedule.` : ""}
+      </div>
       {actionResult && (
         <ActionResult
           title={actionResult[0]}

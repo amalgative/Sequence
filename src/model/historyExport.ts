@@ -17,7 +17,12 @@
  */
 
 import type { HistoryEntry } from "./history";
-import { displayAuthor, entriesForRow, newestFirst } from "./history";
+import { entriesForRow, newestFirst } from "./history";
+import type { AutomationRun } from "./automation";
+import type { WorkflowRequest } from "./workflowRequest";
+
+export const HISTORY_EXPORT_FORMATS = ["csv", "json"] as const;
+export type HistoryExportFormat = (typeof HISTORY_EXPORT_FORMATS)[number];
 
 /** §13.4's "filterable" — every axis a claim is argued along. */
 export interface HistoryFilter {
@@ -42,9 +47,10 @@ export function filterHistory(entries: HistoryEntry[], f: HistoryFilter): Histor
     if (f.rowId !== undefined && e.rowId !== f.rowId) return false;
     if (f.columnId !== undefined && e.columnId !== f.columnId) return false;
     if (f.kind !== undefined && e.kind !== f.kind) return false;
-    // ⚠ Matched on the DISPLAY author, so filtering by a person catches every
-    // session they worked in — the log stores `identity#session`.
-    if (f.author !== undefined && displayAuthor(e.author) !== f.author) return false;
+    // ⚠ Matched WHOLE: both logs hold a person — the room's sessions are dropped where its record
+    // is adopted (`personOfRoomAuthor`), so filtering by a person still catches every session they
+    // worked in, and an identity holding a `#` ("ann#site2") is not filed under "ann".
+    if (f.author !== undefined && e.author !== f.author) return false;
     if (f.from !== undefined && e.at < f.from) return false;
     if (f.to !== undefined && e.at > f.to) return false;
     return true;
@@ -206,7 +212,7 @@ export function toCsv(entries: HistoryEntry[], ctx: ExportContext): string {
         e.kind === "cell" ? e.before : "",
         // ⚠ A structure entry says what happened in prose — see `summary`.
         e.kind === "cell" ? e.after : (e.summary ?? ""),
-        displayAuthor(e.author) ?? "(unidentified, on this machine)",
+        e.author ?? "(unidentified, on this machine)",
       ]
         .map(csvCell)
         .join(","),
@@ -220,4 +226,58 @@ export function toCsv(entries: HistoryEntry[], ctx: ExportContext): string {
 /** §13.4's row history, filtered and ready to export. */
 export function rowAudit(entries: HistoryEntry[], rowId: string): HistoryEntry[] {
   return newestFirst(entriesForRow(entries, rowId));
+}
+
+export interface AuditJsonExtras {
+  automationRuns?: readonly AutomationRun[];
+  workflowRequests?: readonly WorkflowRequest[];
+}
+
+/**
+ * Full structured audit JSON carrying provenance, history entries, automation
+ * runs, and update/approval workflow decisions.
+ */
+export function toAuditJson(
+  entries: HistoryEntry[],
+  ctx: ExportContext,
+  extras: AuditJsonExtras = {},
+): string {
+  const ordered = newestFirst(entries);
+  const runs = [...(extras.automationRuns ?? [])].reverse();
+  const requests = [...(extras.workflowRequests ?? [])].reverse();
+  return (
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        provenance: {
+          product: "Amalgative Sequence",
+          sheetName: ctx.sheetName,
+          exportedAt: new Date(ctx.exportedAt).toISOString(),
+          source: ctx.source,
+          entriesExported: ordered.length,
+          totalHeld: ctx.total,
+          filterDescription: describeFilter(ctx.filter),
+          retention: ctx.retention ?? null,
+          warning: "Author names are client-declared, not verified identities.",
+        },
+        entries: ordered.map((e) => {
+          const rowNum = e.rowId ? (ctx.rowNumber?.(e.rowId) ?? null) : null;
+          return {
+            at: new Date(e.at).toISOString(),
+            kind: e.kind,
+            rowNumber: rowNum,
+            rowId: e.rowId ?? null,
+            column: e.columnId ? (ctx.columnName?.(e.columnId) ?? e.columnId) : null,
+            before: e.kind === "cell" ? e.before : null,
+            after: e.kind === "cell" ? e.after : (e.summary ?? null),
+            author: e.author ?? null,
+          };
+        }),
+        automationRuns: runs,
+        workflowRequests: requests,
+      },
+      null,
+      2,
+    ) + "\n"
+  );
 }
