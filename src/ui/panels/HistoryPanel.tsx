@@ -108,6 +108,28 @@ export function HistoryPanel() {
   const counts = useMemo(() => countsByKind(source), [source]);
   const people = useMemo(() => authorsIn(source), [source]);
 
+  const existingRows = useMemo(() => new Set(sheet.rows.map((r) => String(r.id))), [sheet.rows]);
+
+  const restoreCellPoint = async (rowId: string, at: number) => {
+    const res = (await conductor.dispatch("history.restoreRow", { rowId, at })) as {
+      ok?: boolean;
+      error?: string;
+      result?: { error?: string; note?: string; restored?: boolean; changes?: number };
+    };
+    if (res.ok === false || res.error || res.result?.error) {
+      setNote(res.result?.error ?? res.error ?? "Could not restore this row.");
+      return;
+    }
+    if (res.result?.note) {
+      setNote(res.result.note);
+      return;
+    }
+    const rowNo = names.rowNumber(rowId);
+    setNote(
+      `Restored ${res.result?.changes ?? 1} cell(s)${rowNo ? ` on Row ${rowNo}` : ""} to ${new Date(at).toLocaleString()}.`,
+    );
+  };
+
   const names = useMemo(
     () => ({
       // ⚠ §1.4's row NUMBER, null when the row is gone — `history.export`'s rule.
@@ -169,15 +191,15 @@ export function HistoryPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
-          ACTIVITY LOG{specRef("§13.4", "dot")}
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head">
+          Audit record{specRef("§13.4", "dot")}
         </div>
 
         {/* ⚠ Whose record this is, before the list — the caveat has to reach
             somebody who reads one line and stops. */}
-        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
           {showingRoom ? (
             <>
               From the <strong>room</strong> — everyone&rsquo;s changes, as the server
@@ -197,11 +219,8 @@ export function HistoryPanel() {
             </>
           )}
         </div>
-        {/* §13.4's retention window — this machine's log only. ⚠ The room's
-            record is the server's, under the server's retention, so the window
-            is not stated over it. */}
         {!showingRoom && (
-          <div data-retention style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5, marginTop: 4 }}>
+          <div data-retention style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45 }}>
             {retentionLines(
               {
                 days: retentionDays,
@@ -216,7 +235,7 @@ export function HistoryPanel() {
         )}
       </div>
 
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+      <div className="rail-card" style={{ gap: 6 }}>
         <select
           value={kind}
           onChange={(e) => setKind(e.target.value as KindFilter)}
@@ -291,19 +310,52 @@ export function HistoryPanel() {
             : "Nothing matches this filter."}
         </div>
       ) : (
-        shown.map((e) => (
-          <div
-            key={e.id}
-            style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", lineHeight: 1.5 }}
-          >
-            <div style={{ color: "var(--text)", wordBreak: "break-word", fontSize: 11 }}>
-              {describeEntry(e, names)}
+        shown.map((e) => {
+          const canRestore = e.kind === "cell" && existingRows.has(String(e.rowId));
+          return (
+            <div
+              key={e.id}
+              style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", lineHeight: 1.5 }}
+            >
+              <div style={{ color: "var(--text)", wordBreak: "break-word", fontSize: 11 }}>
+                {describeEntry(e, names)}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  color: "var(--text-dim)",
+                  fontSize: 10,
+                }}
+              >
+                <span>
+                  {new Date(e.at).toLocaleString()} · {describeAuthor(e)}
+                </span>
+                {canRestore && (
+                  <button
+                    type="button"
+                    data-testid="history-restore-btn"
+                    onClick={() => void restoreCellPoint(String(e.rowId), e.at)}
+                    style={{
+                      fontSize: 10,
+                      padding: "1px 6px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      background: "var(--bg-app)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    Restore
+                  </button>
+                )}
+              </div>
             </div>
-            <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
-              {new Date(e.at).toLocaleString()} · {describeAuthor(e)}
-            </div>
-          </div>
-        ))
+          );
+        })
       )}
 
       {showingRoom && remote && (remote.hasMore || remote.total > remote.entries.length) && remote.entries.length > 0 && (
@@ -333,11 +385,13 @@ export function HistoryPanel() {
 
 const field: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };

@@ -34,6 +34,7 @@ export type SovApplicationId = Id<"sovApplication">;
 export type RetentionStepId = Id<"retentionStep">;
 export type WorkflowRequestId = Id<"workflowRequest">;
 export type ColumnSetId = Id<"columnSet">;
+export type AttachmentId = Id<"attachment">;
 
 const PREFIX = {
   workspace: "wsp",
@@ -131,6 +132,8 @@ const PREFIX = {
   workflowRequest: "req",
   /** §2.4 / §18.4's reusable named column sets. */
   columnSet: "cst",
+  /** §13.2 general row file attachments. */
+  attachment: "att",
 } as const;
 
 export type IdKind = keyof typeof PREFIX;

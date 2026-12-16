@@ -58,46 +58,40 @@ export function QualityPanel() {
   const score = qualityScore(checks);
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div
-        style={{
-          padding: "8px 12px",
-          borderBottom: "1px solid var(--border)",
-          color: "var(--text-dim)",
-          fontSize: 11,
-        }}
-      >
-        <strong style={{ color: score.failed ? "var(--danger)" : "var(--text)" }}>
-          {score.passed} of {score.ran} passed
-        </strong>
-        {score.notApplicable > 0 && ` · ${score.notApplicable} could not run`}
-        {/*
-          ⚠ Counted SEPARATELY from "could not run", for the reason the status
-          exists: one of those sentences is about the programme and the other is
-          about a setting, and adding them together would tell a person their
-          schedule could not be graded when they had switched the check off
-          themselves.
-        */}
-        {score.deselected > 0 && ` · ${score.deselected} switched off`}
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>
+        <div>
+          <strong style={{ color: score.failed ? "var(--danger)" : "var(--text)" }}>
+            {score.passed} of {score.ran} passed
+          </strong>
+          {score.notApplicable > 0 && ` · ${score.notApplicable} could not run`}
+          {/*
+            ⚠ Counted SEPARATELY from "could not run", for the reason the status
+            exists: one of those sentences is about the programme and the other is
+            about a setting, and adding them together would tell a person their
+            schedule could not be graded when they had switched the check off
+            themselves.
+          */}
+          {score.deselected > 0 && ` · ${score.deselected} switched off`}
+        </div>
       </div>
       {checks.map((c) => (
-        <div key={c.ref} style={{ padding: "7px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div key={c.ref} className="rail-card" style={{ gap: 4 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-            <span style={{ color: "var(--text-dim)", fontSize: 10, width: 22 }}>{c.ref}</span>
-            <span style={{ color: "var(--text)" }}>{c.name}</span>
-            <span style={{ flex: 1 }} />
-            <span style={{ color: COLOUR[c.status], fontSize: 11 }}>
+            <span style={{ color: "var(--text-dim)", fontSize: 10, width: 22, flex: "0 0 auto" }}>{c.ref}</span>
+            <span style={{ color: "var(--text)", fontWeight: 500, flex: 1, minWidth: 0 }}>{c.name}</span>
+            <span style={{ color: COLOUR[c.status], fontSize: 11, whiteSpace: "nowrap" }}>
               {c.status === "notApplicable" || c.status === "deselected"
                 ? CHECK_STATUS_TEXT[c.status]
                 : `${c.value ?? ""}${typeof c.value === "number" && c.threshold.includes("%") ? "%" : ""} ${CHECK_STATUS_TEXT[c.status]}`}
             </span>
           </div>
-          <div style={{ paddingLeft: 30, color: "var(--text-dim)", fontSize: 10, marginTop: 2 }}>
+          <div style={{ paddingLeft: 30, color: "var(--text-dim)", fontSize: 10, lineHeight: 1.4 }}>
             {c.threshold}
             {c.note ? ` — ${c.note}` : ""}
           </div>
           {c.rows.length > 0 && (
-            <div style={{ paddingLeft: 30, marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}>
+            <div style={{ paddingLeft: 30, marginTop: 2, display: "flex", flexWrap: "wrap", gap: 4 }}>
               {/* Clickable, per §5.4: "a clickable row list", so a failing check
                   is a place to go rather than a number to worry about. */}
               {c.rows.slice(0, 24).map((id) => {
@@ -107,16 +101,8 @@ export function QualityPanel() {
                   <button
                     key={id}
                     onClick={() => select(id as never, sheet.columns[0].id)}
-                    style={{
-                      background: "transparent",
-                      border: "1px solid var(--border)",
-                      borderRadius: 3,
-                      color: "var(--text-dim)",
-                      cursor: "pointer",
-                      font: "inherit",
-                      fontSize: 10,
-                      padding: "0 5px",
-                    }}
+                    className="rail-btn"
+                    style={{ fontSize: 10, padding: "1px 6px", minHeight: 20, color: "var(--text-dim)" }}
                   >
                     {n}
                   </button>

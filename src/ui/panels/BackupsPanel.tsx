@@ -87,57 +87,73 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
 
   return (
     // ⚠ Scrolls itself, like every rail panel.
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }} data-backups-panel>
-      <div style={head}>BACKUPS{specRef("§19")}</div>
-      <p style={note}>
-        {policy.enabled
-          ? `A copy is kept each time you save: the last ${policy.keepLast}, plus one a day for ${policy.keepDaily} days and one a week for ${policy.keepWeekly} weeks.`
-          : "Automatic backups are off, so saving keeps no copy. Back up now still works."}{" "}
-        <button
-          className="tool"
-          onClick={() => {
-            // Settings, opened on the backup rows rather than wherever it last was.
-            useSearchStore.setState({ settingsQuery: "backup" });
-            openPanel("settings");
-          }}
-          title="Settings ▸ General ▸ General"
-        >
-          Change…
-        </button>
-      </p>
-      {where && <p style={note}>Kept in {where}.{where.includes("browser") ? " A browser can clear its storage, so keep a copy of anything you cannot lose." : ""}</p>}
+    <div className="rail-panel-body" data-backups-panel>
+      <div className="rail-card">
+        <div className="rail-card-head">
+          <span>Automatic backups{specRef("§19")}</span>
+          <button
+            className="rail-btn"
+            onClick={() => {
+              // Settings, opened on the backup rows rather than wherever it last was.
+              useSearchStore.setState({ settingsQuery: "backup" });
+              openPanel("settings");
+            }}
+            title="Settings ▸ General ▸ General"
+          >
+            Change…
+          </button>
+        </div>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+          {policy.enabled
+            ? `A copy is kept each time you save: the last ${policy.keepLast}, plus one a day for ${policy.keepDaily} days and one a week for ${policy.keepWeekly} weeks.`
+            : "Automatic backups are off, so saving keeps no copy. Back up now still works."}
+        </div>
+        {where && (
+          <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+            Kept in {where}.{where.includes("browser") ? " A browser can clear its storage, so keep a copy of anything you cannot lose." : ""}
+          </div>
+        )}
+        <div className="rail-row">
+          <button className="rail-btn rail-btn-primary" disabled={!documentOpen || busy} onClick={() => void now()} title="Back up the schedule as it is on screen, and save a copy">
+            {busy ? "Backing up…" : "Back up now"}
+          </button>
+          <label style={{ display: "flex", gap: 4, alignItems: "center", color: "var(--text-dim)", fontSize: 11 }}>
+            <input type="checkbox" aria-label="Every schedule's backups" checked={all || !documentOpen} disabled={!documentOpen} onChange={(e) => setAll(e.target.checked)} /> Every schedule
+          </label>
+        </div>
+      </div>
       {last?.error && (
-        <p role="alert" style={{ ...note, color: "var(--danger)" }}>
+        <div className="rail-card" role="alert" style={{ color: "var(--danger)", fontSize: 11 }}>
           The last automatic backup failed: {last.error}
-        </p>
+        </div>
       )}
       {message && (
-        <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
+        <div className="rail-card" role={message.error ? "alert" : "status"} style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
           {message.text}
-        </p>
+        </div>
       )}
-      <div style={{ padding: "4px 12px", display: "flex", gap: 8, alignItems: "center" }}>
-        <button className="btn" disabled={!documentOpen || busy} onClick={() => void now()} title="Back up the schedule as it is on screen, and save a copy">
-          {busy ? "Backing up…" : "Back up now"}
-        </button>
-        <label style={{ display: "flex", gap: 4, alignItems: "center", color: "var(--text-dim)" }}>
-          <input type="checkbox" aria-label="Every schedule's backups" checked={all || !documentOpen} disabled={!documentOpen} onChange={(e) => setAll(e.target.checked)} /> Every schedule
-        </label>
-      </div>
 
-      {list && list.length === 0 && <p style={note}>{all || !documentOpen ? "No backups yet." : "No backups of this schedule yet. One is taken each time it is saved."}</p>}
+      {list && list.length === 0 && (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>
+          {all || !documentOpen ? "No backups yet." : "No backups of this schedule yet. One is taken each time it is saved."}
+        </div>
+      )}
       {[...groups.entries()].map(([key, rows]) => (
-        <div key={key}>
-          {(all || !documentOpen) && <div style={{ ...head, paddingTop: 10 }}>{(rows[0]?.name ?? "Unnamed schedule").toUpperCase()}</div>}
+        <div key={key} className="rail-card" style={{ gap: 6 }}>
+          {(all || !documentOpen) && (
+            <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+              {(rows[0]?.name ?? "Unnamed schedule")}
+            </div>
+          )}
           {rows.map((b) => (
-            <div key={b.id} data-backup-item style={{ padding: "5px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "center" }}>
+            <div key={b.id} data-backup-item className="rail-row" style={{ paddingTop: 4, borderTop: "1px solid var(--border)" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div>{b.when}</div>
                 <div style={{ color: "var(--text-dim)", fontSize: 11 }}>
                   {b.rows === null ? "could not be read" : `${b.rows} row${b.rows === 1 ? "" : "s"}`} · {formatBytes(b.size)}
                 </div>
               </div>
-              <button className="tool" disabled={b.rows === null} onClick={() => void restore(b)} title="Open this backup as a new, unsaved schedule">
+              <button className="rail-btn" disabled={b.rows === null} onClick={() => void restore(b)} title="Open this backup as a new, unsaved schedule">
                 Restore
               </button>
             </div>
@@ -147,6 +163,3 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
     </div>
   );
 }
-
-const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
-const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };

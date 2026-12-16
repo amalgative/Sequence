@@ -190,22 +190,15 @@ export function ReportsPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+    <div className="rail-panel-body">
       <div
         data-portfolio-rollup="true"
-        style={{
-          margin: "8px 12px",
-          padding: "8px 10px",
-          border: "1px solid var(--border)",
-          borderRadius: 6,
-          background: "var(--bg-elev)",
-          display: "grid",
-          gap: 6,
-        }}
+        className="rail-card"
+        style={{ background: "var(--bg-elev)", gap: 6 }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
-          <strong style={{ color: "var(--text)" }}>Portfolio rollup</strong>
-          <span style={{ color: "var(--text-dim)" }}>
+        <div className="rail-card-head" style={{ fontSize: 11 }}>
+          <span>Portfolio rollup</span>
+          <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>
             {portfolio.sheetCount} sheet{portfolio.sheetCount === 1 ? "" : "s"} · {portfolio.averagePercentComplete}% avg
           </span>
         </div>
@@ -251,50 +244,55 @@ export function ReportsPanel() {
           </div>
         )}
       </div>
-      <div style={head}>REPORTS{specRef("§12.1")}</div>
-      <p style={note}>Query this schedule or across project sheets, as rows or one summary row per sheet.</p>
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head">This project&rsquo;s reports{specRef("§12.1")}</div>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+          Query this schedule or across project sheets, as rows or one summary row per sheet.
+        </div>
+        {!draft && (
+          <div className="rail-row">
+            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
+              New report
+            </button>
+          </div>
+        )}
+      </div>
       {message && (
-        <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
+        <div className="rail-card" role={message.error ? "alert" : "status"} style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
           {message.text}
-        </p>
-      )}
-
-      {!draft && (
-        <div style={{ padding: "4px 12px" }}>
-          <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
-            New report
-          </button>
         </div>
       )}
 
       {!draft &&
         reports.map((r) => (
-          <div key={r.id}>
-            <div data-report-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+          <div key={r.id} className="rail-card" style={{ gap: 6 }}>
+            <div data-report-item className="rail-row">
+              <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {r.name}
                 {r.mode === "sheetSummary" && (
-                  <span style={{ marginLeft: 5, fontSize: 10, color: "var(--text-dim)" }}>(summary)</span>
+                  <span style={{ marginLeft: 5, fontSize: 10, color: "var(--text-dim)", fontWeight: 400 }}>(summary)</span>
                 )}
-              </span>
-              <button className="tool" onClick={() => openReport(r.id)}>
+              </strong>
+              <button className="rail-btn" onClick={() => openReport(r.id)}>
                 Open
               </button>
-              <button className="tool" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
+              <button className="rail-btn" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
                 Edit
               </button>
-              <button className="tool" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
+              <button className="rail-btn" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
                 ✕
               </button>
             </div>
             <SnapshotList sourceId={r.id} />
           </div>
         ))}
-      {!draft && reports.length === 0 && <p style={note}>No reports yet.</p>}
+      {!draft && reports.length === 0 && (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No reports yet.</div>
+      )}
       {!draft && <OrphanSnapshots kind="report" />}
 
       {draft && (
-        <div style={{ padding: "6px 12px", display: "grid", gap: 8 }}>
+        <div className="rail-card" style={{ gap: 8 }}>
           <label style={lab}>
             Name
             <input aria-label="Report name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} style={field} />
@@ -467,8 +465,6 @@ export function ReportsPanel() {
   );
 }
 
-const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
-const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };
 const lab: React.CSSProperties = { display: "grid", gap: 3 };
 const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 4, padding: "4px 8px", margin: 0 };
 const field: React.CSSProperties = {
@@ -478,6 +474,8 @@ const field: React.CSSProperties = {
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "2px 5px",
+  padding: "4px 7px",
   minWidth: 0,
+  width: "100%",
+  boxSizing: "border-box",
 };

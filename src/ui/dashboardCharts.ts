@@ -1,4 +1,5 @@
 import type { ChartConfiguration } from "chart.js";
+import { currencySymbol } from "../model/costSettings";
 import type { SCurveData, WidgetData } from "../engine/dashboard";
 
 /**
@@ -98,5 +99,16 @@ export function sCurveConfig(data: SCurveData, colours: string[]): ChartConfigur
         },
       ],
     },
+    options: data.currency
+      ? {
+          scales: {
+            y: {
+              ticks: {
+                callback: (v) => `${currencySymbol(data.currency!)}${Number(v).toLocaleString()}`,
+              },
+            },
+          },
+        }
+      : undefined,
   };
 }

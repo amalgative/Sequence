@@ -243,4 +243,8 @@ test("output.exportPptx conductor action returns a valid base64 PPTX deck", asyn
   const entries = readZip(decoded);
   assert.ok(entries.has("ppt/presentation.xml"));
   assert.ok(entries.has("ppt/slides/slide1.xml"));
+  const slide1 = dec.decode(entries.get("ppt/slides/slide1.xml")!);
+  assert.ok(slide1.includes('<p:cSld name="Slide 1">'));
+  assert.ok(slide1.includes("<a:ea ") && slide1.includes("<a:cs "));
+  assert.ok(slide1.includes("Bars — ") || slide1.includes("Grid — "), "semantic layer prefix expected in shape names");
 });

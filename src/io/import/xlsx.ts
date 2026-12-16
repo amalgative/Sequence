@@ -84,30 +84,41 @@ function sharedStrings(zip: ZipRead, parse: XmlParser): string[] {
 }
 
 /**
- * Which worksheet part to read.
+ * List worksheet parts in workbook order with their tab names.
  *
- * ⚠ Resolved through the workbook's relationships rather than assuming
- * `xl/worksheets/sheet1.xml`. That name is a convention, not a rule, and a
- * workbook saved by another spreadsheet may order or name its parts
- * differently — the first sheet is whichever `<sheet>` the workbook lists first.
+ * Resolved through `xl/workbook.xml` + `xl/_rels/workbook.xml.rels` rather than
+ * assuming `sheet1.xml`, falling back to worksheet archive paths when absent.
  */
-function firstSheetPart(zip: ZipRead, parse: XmlParser): string | undefined {
+function listWorkbookSheets(zip: ZipRead, parse: XmlParser): { name?: string; part: string }[] {
   const wb = partText(zip, "xl/workbook.xml");
   const rels = partText(zip, "xl/_rels/workbook.xml.rels");
+  const resolved: { name?: string; part: string }[] = [];
   if (wb && rels) {
-    const sheet = tags(parse(wb), "sheet")[0];
-    const id = sheet?.getAttribute("r:id") ?? sheet?.getAttribute("id");
-    if (id) {
-      for (const rel of tags(parse(rels), "Relationship")) {
-        if (rel.getAttribute("Id") !== id) continue;
-        const target = (rel.getAttribute("Target") ?? "").replace(/^\/?(xl\/)?/, "");
-        if (target) return `xl/${target}`;
+    const relTargets = new Map<string, string>();
+    for (const rel of tags(parse(rels), "Relationship")) {
+      const id = rel.getAttribute("Id");
+      const target = (rel.getAttribute("Target") ?? "").replace(/^\/?(xl\/)?/, "");
+      if (id && target) relTargets.set(id, `xl/${target}`);
+    }
+    for (const sheet of tags(parse(wb), "sheet")) {
+      const id = sheet.getAttribute("r:id") ?? sheet.getAttribute("id");
+      const part = id ? relTargets.get(id) : undefined;
+      if (part) {
+        const name = sheet.getAttribute("name")?.trim() || undefined;
+        resolved.push({ name, part });
       }
     }
   }
-  // ⚠ The convention, as a fallback rather than as the assumption.
-  if (zip.files.has("xl/worksheets/sheet1.xml")) return "xl/worksheets/sheet1.xml";
-  return [...zip.files.keys()].find((n) => n.startsWith("xl/worksheets/") && n.endsWith(".xml"));
+  if (resolved.length > 0) return resolved;
+
+  const fallbackParts = [...zip.files.keys()]
+    .filter((n) => n.startsWith("xl/worksheets/") && n.endsWith(".xml"))
+    .sort((a, b) => (a === "xl/worksheets/sheet1.xml" ? -1 : b === "xl/worksheets/sheet1.xml" ? 1 : a.localeCompare(b)));
+  return fallbackParts.map((part) => ({ part }));
+}
+
+function firstSheetPart(zip: ZipRead, parse: XmlParser): string | undefined {
+  return listWorkbookSheets(zip, parse)[0]?.part;
 }
 
 export interface XlsxImportOptions {
@@ -117,32 +128,12 @@ export interface XlsxImportOptions {
   hasHeader?: boolean;
 }
 
-/**
- * A workbook's first sheet as a grid of strings, plus the outline depth each
- * row stated. Exported for its own tests — the grid is the seam worth pinning,
- * because everything after it is `importGrid`'s and already covered.
- */
-export async function xlsxGrid(
-  bytes: Uint8Array,
-  options: XlsxImportOptions = {},
-): Promise<{
-  grid: string[][];
-  depths: (number | null)[];
-  /** Every part name in the package, so the caller can report what it left. */
-  zipNames: string[];
-  /** How many cells carried a formula — reported, never evaluated. */
-  formulas: number;
-}> {
-  const parse = options.parser ?? defaultParser;
-  const zip = await readZip(bytes);
-
-  const part = firstSheetPart(zip, parse);
-  const xml = part ? partText(zip, part) : undefined;
-  if (!xml) throw new Error("That spreadsheet has no worksheet in it.");
-
-  const strings = sharedStrings(zip, parse);
+function parseSheetXml(
+  xml: string,
+  strings: string[],
+  parse: XmlParser,
+): { grid: string[][]; depths: (number | null)[]; formulas: number } {
   const doc = parse(xml);
-
   const grid: string[][] = [];
   const depths: (number | null)[] = [];
   let formulas = 0;
@@ -182,7 +173,35 @@ export async function xlsxGrid(
     depths.push(level === null ? null : Math.max(0, Number(level)));
   }
 
-  return { grid, depths, zipNames: [...zip.files.keys()], formulas };
+  return { grid, depths, formulas };
+}
+
+/**
+ * A workbook's first sheet as a grid of strings, plus the outline depth each
+ * row stated. Exported for its own tests — the grid is the seam worth pinning,
+ * because everything after it is `importGrid`'s and already covered.
+ */
+export async function xlsxGrid(
+  bytes: Uint8Array,
+  options: XlsxImportOptions = {},
+): Promise<{
+  grid: string[][];
+  depths: (number | null)[];
+  /** Every part name in the package, so the caller can report what it left. */
+  zipNames: string[];
+  /** How many cells carried a formula — reported, never evaluated. */
+  formulas: number;
+}> {
+  const parse = options.parser ?? defaultParser;
+  const zip = await readZip(bytes);
+
+  const part = firstSheetPart(zip, parse);
+  const xml = part ? partText(zip, part) : undefined;
+  if (!xml) throw new Error("That spreadsheet has no worksheet in it.");
+
+  const strings = sharedStrings(zip, parse);
+  const parsed = parseSheetXml(xml, strings, parse);
+  return { ...parsed, zipNames: [...zip.files.keys()] };
 }
 
 export async function importXlsx(
@@ -240,4 +259,71 @@ export async function importXlsx(
      */
     depths: hasHeader ? depths.slice(1) : depths,
   });
+}
+
+/** Import every worksheet tab in an `.xlsx` workbook as project sheets. */
+export async function importProjectXlsx(
+  bytes: Uint8Array,
+  options: XlsxImportOptions = {},
+): Promise<{ sheets: Sheet[]; sheetNames: string[]; report: FidelityReport; mappings: Mapping[] }> {
+  const parse = options.parser ?? defaultParser;
+  const zip = await readZip(bytes);
+  const entries = listWorkbookSheets(zip, parse);
+  if (entries.length === 0) throw new Error("That spreadsheet has no worksheet in it.");
+
+  const strings = sharedStrings(zip, parse);
+  const hasHeader = options.hasHeader ?? true;
+  const rb = new ReportBuilder("XLSX");
+  const sheets: Sheet[] = [];
+  const mappings: Mapping[] = [];
+  let totalRows = 0;
+  let totalFormulas = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const xml = partText(zip, entry.part);
+    if (!xml) continue;
+    const { grid, depths, formulas } = parseSheetXml(xml, strings, parse);
+    if (grid.length === 0) continue;
+    totalFormulas += formulas;
+    const sheetLabel = entry.name ?? (i === 0 ? options.sheetName : undefined) ?? `Sheet ${sheets.length + 1}`;
+    const sheetRb = new ReportBuilder("XLSX");
+    const imported = importGrid(grid, {
+      source: "XLSX",
+      sheetName: sheetLabel,
+      mapping: options.mapping,
+      hasHeader,
+      report: sheetRb,
+      depths: hasHeader ? depths.slice(1) : depths,
+    });
+    sheets.push(imported.sheet);
+    mappings.push(imported.mapping);
+    totalRows += imported.sheet.rows.length;
+    const rep = sheetRb.build(imported.sheet.rows.length);
+    for (const item of rep.entries) {
+      const label = entries.length > 1 ? `[${imported.sheet.name}] ${item.what}` : item.what;
+      if (item.level === "carried") rb.carried(label, item.count);
+      else if (item.level === "approximated") rb.approximated(label, item.detail ?? item.what, item.count);
+      else if (item.level === "preserved") rb.preserved(label, item.detail ?? item.what, item.count);
+      else rb.dropped(label, item.detail ?? item.what, item.count);
+    }
+  }
+
+  if (sheets.length === 0) throw new Error("That spreadsheet's worksheets are empty.");
+
+  if (totalFormulas > 0) {
+    rb.approximated(
+      "formula",
+      "Formulas arrive as the value they last produced. Nothing recalculates them here, and the schedule computes its own dates from logic.",
+      totalFormulas,
+    );
+  }
+  rb.carried("Worksheets", sheets.length);
+
+  return {
+    sheets,
+    sheetNames: sheets.map((s) => s.name),
+    report: rb.build(totalRows),
+    mappings,
+  };
 }

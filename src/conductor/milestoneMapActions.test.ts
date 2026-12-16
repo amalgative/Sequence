@@ -285,3 +285,39 @@ test("⛔ the printed programme carries the view's underlay — readyPlotContext
   const bare = await call<{ documents: string[] }>("output.exportSvg", {});
   assert.ok(!bare.documents.some((d) => d.includes('data-from="underlay:')), "control: gone when the view has none");
 });
+
+test("map.exportSvg layered mode and map.exportPptx produce editable vector/slide exports", async () => {
+  reset();
+  const layered = await call<{ document: string }>("map.exportSvg", { layered: true });
+  assert.ok(layered.document.includes('inkscape:groupmode="layer"'));
+  assert.ok(layered.document.includes('data-layer="bars"'));
+  assert.ok(layered.document.includes('data-layer="timescale"'));
+
+  const pptx = await call<{ pages: number; bytes: number; base64: string }>("map.exportPptx", {});
+  assert.equal(pptx.pages, 1);
+  assert.ok(pptx.bytes > 1000);
+  const bytes = Buffer.from(pptx.base64, "base64");
+  assert.equal(bytes[0], 0x50);
+  assert.equal(bytes[1], 0x4b);
+});
+
+test("media.updatePlacement repositions, resizes, and resets Gantt picture overrides with Undo", async () => {
+  reset();
+  const attached = await call<{ attached: string }>("media.attach", { rowId: idOf("Excavate"), src: PNG });
+  const updated = await call<{ updated: string; ganttOffsetX: number; ganttHeight: number }>("media.updatePlacement", {
+    mediaId: attached.attached,
+    ganttOffsetX: 30,
+    ganttOffsetY: -4,
+    ganttHeight: 38,
+  });
+  assert.equal(updated.updated, attached.attached);
+  assert.equal(store().sheet.media[0]!.ganttOffsetX, 30);
+  assert.equal(store().sheet.media[0]!.ganttHeight, 38);
+
+  store().undo();
+  assert.equal(store().sheet.media[0]!.ganttOffsetX, undefined);
+
+  await call("media.updatePlacement", { mediaId: attached.attached, ganttOffsetX: 12 });
+  await call("media.updatePlacement", { mediaId: attached.attached, reset: true });
+  assert.equal(store().sheet.media[0]!.ganttOffsetX, undefined);
+});

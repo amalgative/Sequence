@@ -221,6 +221,10 @@ export const MediaSchema = z
       .nullable()
       .default(null),
     addedAt: z.string().default(""),
+    /** Optional Gantt thumbnail offsets (px relative to default badge) and height override (px). */
+    ganttOffsetX: z.number().optional(),
+    ganttOffsetY: z.number().optional(),
+    ganttHeight: z.number().positive().optional(),
   })
   .strict();
 export type Media = z.infer<typeof MediaSchema>;

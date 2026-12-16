@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PackSchema } from "../model/pack";
-import { computeNextPackDue, dueScheduledPacks } from "./packSchedule";
+import { buildPackDeliveryPayload, computeNextPackDue, deliverPackWebhook, dueScheduledPacks, validateWebhookUrl } from "./packSchedule";
 
 test("computeNextPackDue calculates daily, weekly, fortnightly, and clamped monthly UTC timestamps", () => {
   assert.equal(
@@ -54,4 +54,58 @@ test("dueScheduledPacks filters enabled packs whose nextDueAt is <= nowIso", () 
   });
   const result = dueScheduledPacks([due, future, paused], "2026-06-10T10:00:00.000Z");
   assert.deepEqual(result.map((p) => p.id), ["pck_1"]);
+});
+
+test("validateWebhookUrl requires https:// or loopback http://", () => {
+  assert.deepEqual(validateWebhookUrl("https://hooks.example.com/pack"), {
+    ok: true,
+    url: "https://hooks.example.com/pack",
+  });
+  assert.equal(validateWebhookUrl("http://127.0.0.1:8787/hook").ok, true);
+  assert.equal(validateWebhookUrl("http://localhost:3000/hook").ok, true);
+  assert.equal(validateWebhookUrl("http://hooks.example.com/pack").ok, false);
+  assert.equal(validateWebhookUrl("not a url").ok, false);
+  assert.equal(validateWebhookUrl("   ").ok, false);
+});
+
+test("buildPackDeliveryPayload and deliverPackWebhook POST structured pack metadata", async () => {
+  const pack = PackSchema.parse({
+    id: "pck_wh",
+    name: "Executive Pack",
+    parts: [],
+    schedule: {
+      enabled: true,
+      cadence: "weekly",
+      recipients: ["lead@example.com"],
+      deliveryMode: "webhook",
+      webhookUrl: "https://hooks.example.com/sequence",
+    },
+  });
+  const payload = buildPackDeliveryPayload({
+    sheetId: "sht_1",
+    sheetTitle: "Tower Alpha",
+    pack,
+    producedAt: "2026-06-10T08:00:00.000Z",
+    snapshotId: "snp_1",
+    snapshotName: "Executive Pack #1",
+    pages: 6,
+    dataDate: "2026-06-10",
+    problems: [],
+  });
+  assert.equal(payload.kind, "sequence.reportPack.v1");
+  assert.equal(payload.pages, 6);
+
+  let capturedBody = "";
+  const okRes = await deliverPackWebhook("https://hooks.example.com/sequence", payload, async (_url, init) => {
+    capturedBody = String(init.body ?? "");
+    return new Response(JSON.stringify({ received: true }), { status: 202 });
+  });
+  assert.deepEqual(okRes, { ok: true, status: 202 });
+  assert.equal(JSON.parse(capturedBody).snapshotId, "snp_1");
+
+  const errRes = await deliverPackWebhook("https://hooks.example.com/sequence", payload, async () =>
+    new Response("bad gateway", { status: 502 }),
+  );
+  assert.equal(errRes.ok, false);
+  if (!errRes.ok) assert.match(errRes.error, /HTTP 502/);
 });

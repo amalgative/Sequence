@@ -31,6 +31,7 @@
 
 import { quantityCellText } from "./quantityBinding";
 import { assignmentLabel } from "./assignment";
+import { attachmentCountForRow } from "./attachment";
 import type { Resource } from "./resource";
 import type { Sheet } from "./sheet";
 
@@ -82,7 +83,14 @@ export function sheetBackedReader(
   const assignmentColumns = new Set<string>(
     sheet.columns.filter((c) => c.type === "resourceAssignment").map((c) => String(c.id)),
   );
+  const attachmentColumns = new Set<string>(
+    sheet.columns.filter((c) => c.type === "attachmentCount").map((c) => String(c.id)),
+  );
   return (rowId, columnId) => {
+    if (attachmentColumns.has(columnId)) {
+      const count = attachmentCountForRow(sheet.attachments, sheet.media, rowId);
+      return count > 0 ? String(count) : "";
+    }
     if (assignmentColumns.has(columnId)) {
       // ⚠ `assignmentLabel` renders an unresolved resource as "Unknown
       // resource", never as blank — a cell that empties itself when the file is

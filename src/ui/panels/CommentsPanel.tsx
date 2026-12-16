@@ -24,18 +24,19 @@ import { useRef, useState } from "react";
 import { rescueFocusSoon } from "../focusRescue";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
-import { isResolved, repliesTo, threadRoots } from "../../model/comment";
+import { appendMention, isResolved, repliesTo, threadRoots } from "../../model/comment";
+import { roomMentionTokens } from "../../state/knownIdentities";
 import type { Comment } from "../../model/comment";
 import { specRef } from "../../specRef";
 
 export function CommentsPanel() {
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>
-          THE PROGRAMME{specRef("§13.1", "dot")}
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 4 }}>
+        <div className="rail-card-head">
+          Schedule thread{specRef("§13.1", "dot")}
         </div>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
           {/* ⚠ Says what this thread is NOT, because "comments" beside a grid
               reads as "the selected row's". */}
           The conversation about the schedule as a whole. A row&rsquo;s own comments are
@@ -84,6 +85,7 @@ export function Conversation({
    * each other's comments.
    */
   const actor = identity || null;
+  const mentionSuggestions = roomMentionTokens(comments, actor);
 
   const roots = threadRoots(comments, threadKey);
   const shown = showResolved ? roots : roots.filter((c) => c.resolvedAt === null);
@@ -181,6 +183,23 @@ export function Conversation({
           rows={3}
           style={{ ...field, resize: "vertical" }}
         />
+        {actor && mentionSuggestions.length > 0 && (
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }} aria-label="Mention suggestions">
+            {mentionSuggestions.map((token) => (
+              <button
+                key={token}
+                type="button"
+                style={ghost}
+                onClick={() => {
+                  setDraft((prev) => appendMention(prev, token));
+                  boxRef.current?.focus();
+                }}
+              >
+                {token}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           onClick={post}
           disabled={!actor || !draft.trim()}

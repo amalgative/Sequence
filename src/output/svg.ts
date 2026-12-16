@@ -18,7 +18,23 @@
  * exists to remove.
  */
 
-import { arrowHead, gradientOf, type DrawOp, type Gradient, type PlottedPage, type TextOp } from "./draw";
+import { arrowHead, gradientOf, type DrawLayer, type DrawOp, type Gradient, type PlottedPage, type TextOp } from "./draw";
+
+export interface SvgOptions {
+  /** Emit named vector layers (`<g inkscape:groupmode="layer" id="Layer_...">`) for layout and illustration tools. */
+  layered?: boolean;
+  /** Optional document `<title>` element (primarily used with layered vector exports). */
+  title?: string;
+}
+
+const LAYER_LABELS: Record<DrawLayer, { id: string; label: string }> = {
+  chrome: { id: "Layer_Chrome", label: "Chrome and Frame" },
+  grid: { id: "Layer_Grid", label: "Grid Table" },
+  timescale: { id: "Layer_Timescale", label: "Timescale" },
+  links: { id: "Layer_Links", label: "Links" },
+  bars: { id: "Layer_Bars", label: "Task Bars" },
+  annotations: { id: "Layer_Annotations", label: "Annotations" },
+};
 
 /**
  * XML escaping. Not optional: task names routinely contain `&` (as in "M&E
@@ -265,7 +281,48 @@ function opElement(op: DrawOp): string {
   }
 }
 
-export function pageToSvg(page: PlottedPage): string {
+function layeredOpsMarkup(ops: readonly DrawOp[]): string {
+  if (ops.length === 0) return "";
+  const groups: { layer: DrawLayer; ops: DrawOp[] }[] = [];
+  for (const op of ops) {
+    const layer: DrawLayer = op.layer ?? "chrome";
+    const last = groups[groups.length - 1];
+    if (last && last.layer === layer) {
+      last.ops.push(op);
+    } else {
+      groups.push({ layer, ops: [op] });
+    }
+  }
+  const seen = new Map<DrawLayer, number>();
+  return groups
+    .map((g) => {
+      const count = (seen.get(g.layer) ?? 0) + 1;
+      seen.set(g.layer, count);
+      const meta = LAYER_LABELS[g.layer];
+      const id = count === 1 ? meta.id : `${meta.id}_${count}`;
+      return [
+        `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${escapeXml(meta.label)}" data-layer="${g.layer}">`,
+        ...g.ops.map(opToSvg),
+        "</g>",
+      ].join("\n");
+    })
+    .join("\n");
+}
+
+export function pageToSvg(page: PlottedPage, opts?: SvgOptions): string {
+  if (opts?.layered) {
+    const titleEl = opts.title ? `\n<title>${escapeXml(opts.title)}</title>` : "";
+    const body = gradientDefs(page.ops) + layeredOpsMarkup(page.ops);
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" version="1.1"`,
+      ` width="${n(page.widthMm)}mm" height="${n(page.heightMm)}mm"`,
+      ` viewBox="0 0 ${n(page.widthPx)} ${n(page.heightPx)}">`,
+      titleEl,
+      `\n<g shape-rendering="crispEdges" text-rendering="optimizeLegibility">\n`,
+      body,
+      `\n</g>\n</svg>`,
+    ].join("");
+  }
   const body = gradientDefs(page.ops) + page.ops.map(opToSvg).join("\n");
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" version="1.1"`,
@@ -284,6 +341,6 @@ export function pageToSvg(page: PlottedPage): string {
  * which is also what "one file per component" in §12.11's export table means.
  * Stitching them into one PDF is the PDF emitter's job, not this one's.
  */
-export function pagesToSvg(pages: PlottedPage[]): string[] {
-  return pages.map(pageToSvg);
+export function pagesToSvg(pages: PlottedPage[], opts?: SvgOptions): string[] {
+  return pages.map((p) => pageToSvg(p, opts));
 }

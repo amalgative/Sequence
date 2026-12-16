@@ -17,13 +17,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DOMParser } from "@xmldom/xmldom";
 import { deflateRawSync } from "node:zlib";
-import { colIndex, importXlsx, xlsxGrid } from "./xlsx";
+import { colIndex, importProjectXlsx, importXlsx, xlsxGrid } from "./xlsx";
 import { readZip } from "./zipRead";
-import { toScheduleXlsx } from "../export/xlsx";
+import { exportProjectXlsx, toScheduleXlsx } from "../export/xlsx";
 import { zip, crc32 } from "../export/zip";
 import { demoSheet } from "../../model/factory";
 import { scheduleSheet } from "../../engine/bridge";
 import { childrenOf } from "../../model/row";
+import { conductor } from "../../conductor/actions";
+import { useSheetStore } from "../../store/sheetStore";
 
 const parser = (s: string) => new DOMParser().parseFromString(s, "text/xml") as unknown as Document;
 
@@ -325,4 +327,106 @@ test("⚠⚠ the worksheet is found by CONVENTION only after the relationships f
   return xlsxGrid(bytes, { parser }).then(({ grid }) => {
     assert.deepEqual(grid, [["Task"], ["Excavate"]], "the wrong part was read as the worksheet");
   });
+});
+
+test("multi-sheet XLSX export & import round-trips tabs, outline hierarchy, and deduplicates 31-char names", async () => {
+  const s1 = { ...demoSheet(), name: "Foundation Phase Very Long Tab Alpha" };
+  const s2Base = demoSheet();
+  const s2 = {
+    ...s2Base,
+    id: "sht_second" as typeof s1.id,
+    name: "Foundation Phase Very Long Tab Alpha",
+    rows: s2Base.rows.slice(0, 4),
+  };
+
+  const bytes = exportProjectXlsx(
+    [
+      { sheet: s1, result: scheduleSheet(s1), now: 1_700_000_000_000 },
+      { sheet: s2, result: scheduleSheet(s2), now: 1_700_000_000_000 },
+    ],
+    1_700_000_000_000,
+  );
+
+  const archive = await readZip(bytes);
+  assert.ok(archive.files.has("xl/worksheets/sheet1.xml"));
+  assert.ok(archive.files.has("xl/worksheets/sheet2.xml"));
+
+  const imported = await importProjectXlsx(bytes, { parser });
+  assert.equal(imported.sheets.length, 2);
+  assert.equal(imported.sheets[0]!.rows.length, s1.rows.length);
+  assert.equal(imported.sheets[1]!.rows.length, s2.rows.length);
+  assert.ok(imported.sheetNames[0]!.length <= 31);
+  assert.ok(imported.sheetNames[1]!.length <= 31);
+  assert.notEqual(imported.sheetNames[0], imported.sheetNames[1]);
+  assert.ok(imported.sheetNames[1]!.endsWith("(2)"));
+  // Hierarchy outline survives across tabs
+  assert.ok(childrenOf(imported.sheets[0]!.rows, imported.sheets[0]!.rows[0]!.id).length > 0);
+});
+
+test("importProjectXlsx reads all tabs from a deflated external multi-sheet workbook", async () => {
+  const rels = `<?xml version="1.0"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/alpha.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/beta.xml"/>
+</Relationships>`;
+  const wb = `<?xml version="1.0"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="North Wing" sheetId="1" r:id="rId1"/>
+    <sheet name="South Wing" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>`;
+  const sheetA = `<?xml version="1.0"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Task Name</t></is></c></row>
+    <row r="2"><c r="A2" t="inlineStr"><is><t>Piling</t></is></c></row>
+  </sheetData>
+</worksheet>`;
+  const sheetB = `<?xml version="1.0"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Task Name</t></is></c></row>
+    <row r="2"><c r="A2" t="inlineStr"><is><t>Cladding</t></is></c></row>
+    <row r="3"><c r="A3" t="inlineStr"><is><t>Glazing</t></is></c></row>
+  </sheetData>
+</worksheet>`;
+
+  const bytes = deflatedZip([
+    { name: "xl/workbook.xml", text: wb },
+    { name: "xl/_rels/workbook.xml.rels", text: rels },
+    { name: "xl/worksheets/alpha.xml", text: sheetA },
+    { name: "xl/worksheets/beta.xml", text: sheetB },
+  ]);
+
+  const imported = await importProjectXlsx(bytes, { parser });
+  assert.deepEqual(imported.sheetNames, ["North Wing", "South Wing"]);
+  assert.equal(imported.sheets[0]!.rows.length, 1);
+  assert.equal(imported.sheets[1]!.rows.length, 2);
+});
+
+test("conductor file.exportXlsx(allSheets) and file.importProjectXlsx round-trip multi-sheet project", async () => {
+  const s1 = demoSheet();
+  useSheetStore.getState().openProject([s1], s1.id, {}, null);
+  useSheetStore.getState().addSheet("Fit-out Phase", true, false);
+  assert.equal(useSheetStore.getState().sheets.length, 2);
+
+  const exported = await conductor.dispatch("file.exportXlsx", { allSheets: true });
+  assert.equal(exported.ok, true, exported.ok === false ? exported.error : "");
+  const out = exported.ok ? (exported.result as { base64: string; fidelity?: { direction: string } }) : null;
+  assert.ok(out?.base64);
+  assert.equal(out?.fidelity?.direction, "export");
+
+  const prevDomParser = (globalThis as { DOMParser?: unknown }).DOMParser;
+  (globalThis as { DOMParser?: unknown }).DOMParser = DOMParser;
+  try {
+    const imported = await conductor.dispatch("file.importProjectXlsx", { base64: out!.base64 });
+    assert.equal(imported.ok, true, imported.ok === false ? imported.error : "");
+    const res = imported.ok ? (imported.result as { importedSheets: number; sheetNames: string[]; report: { direction: string } }) : null;
+    assert.equal(res?.importedSheets, 2);
+    assert.equal(res?.report.direction, "import");
+    assert.equal(useSheetStore.getState().sheets.length, 2);
+  } finally {
+    (globalThis as { DOMParser?: unknown }).DOMParser = prevDomParser;
+  }
 });

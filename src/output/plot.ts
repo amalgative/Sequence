@@ -33,7 +33,7 @@ import { indexSheet } from "./indexSheet";
 import { buildOutputScale } from "./scale";
 import { annotationLayer, type AnchorContext } from "./annotation";
 import { sheetBackedReader } from "../model/sheetBacked";
-import { clipOpsToRect, fitText, estimateTextWidth, type MeasureText, type DrawOp, type PlottedPage, type Rect } from "./draw";
+import { clipOpsToRect, fitText, estimateTextWidth, tagLayer, type MeasureText, type DrawOp, type PlottedPage, type Rect } from "./draw";
 import { mediaBadges, type BarPlace } from "./mediaBadges";
 import { ganttUnderlayRect } from "./underlay";
 
@@ -290,8 +290,10 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
     const titleY = titlePos === "top" ? page.bleedPx + page.marginPx : bodyY + bodyH + bottomLegendH;
     ops.push(...titleBlock(ctx, titleY));
   }
+  tagLayer(ops, 0, "chrome");
 
   // ---- 3. period bands, behind everything (§12.8) -------------------------
+  const tsStart = ops.length;
   //
   // ⚠ The SHEET's bands first, then the template's. The sheet owns the shared
   // list (§6.2 draws the same bands on the Gantt); a template's own are
@@ -374,13 +376,17 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
   // ⚠ Kept by name: the date lines' labels (step 11) are placed clear of its labels.
   const header = timescaleHeader(ctx, scale, timelineX, timelineW);
   ops.push(...header);
+  tagLayer(ops, tsStart, "timescale");
 
   // ---- 6. grid columns ----------------------------------------------------
+  const gridStart = ops.length;
   if (timelineX > page.contentX) {
     ops.push(...gridColumns(ctx, pageRows, columns, bodyY, bodyH, boxOf));
   }
+  tagLayer(ops, gridStart, "grid");
 
   // ---- 7. vertical period lines through the body -------------------------
+  const vGridStart = ops.length;
   const coarsest = scale.tiers[0];
   if (coarsest) {
     for (const cell of coarsest.cells) {
@@ -397,6 +403,7 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
       });
     }
   }
+  tagLayer(ops, vGridStart, "timescale");
 
   // ---- 8. bars ------------------------------------------------------------
   // Everything from here down is CLIPPED to the timeline box (§12.6). A bar
@@ -438,20 +445,21 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
   }
 
   // ---- 9. relationship lines, above the bars ------------------------------
+  tagLayer(body, 0, "bars");
   if (template.showLinks) {
+    const linksStart = body.length;
     body.push(...linkOps(ctx, pageRows, barBoxes));
+    tagLayer(body, linksStart, "links");
   }
   ops.push(...clipOpsToRect(body, timelineRect));
 
   // ---- 10. emphasis: curtain / highlight (§12.8) --------------------------
+  const overlayStart = ops.length;
   if (template.curtain) {
     ops.push(...emphasis(ctx, scale, X, bodyY, bodyH, timelineX, timelineW));
   }
 
   // ---- 11. date lines -----------------------------------------------------
-  // ⚠ Their labels share the timescale band with its own labels, and with each other: each is
-  // placed clear of what is already there (`lineLabel.ts`), and then becomes an obstacle itself,
-  // so a Today beside the data date cannot land on it either.
   const taken = textExtents(ctx, header);
   const band = { minX: timelineX, maxX: timelineX + timelineW, taken };
   if (template.showDataDate && input.dataDate) {
@@ -472,12 +480,15 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
       ),
     );
   }
+  tagLayer(ops, overlayStart, "timescale");
 
   // ---- 12. legend (§12.9 — generated, never drawn) ------------------------
+  const legendStart = ops.length;
   if (template.showLegend && m.legendHeight > 0) {
     const legendY = legendPos === "top" ? page.contentY - m.legendHeight : bodyY + bodyH;
     ops.push(...legend(ctx, pageRows, legendY));
   }
+  tagLayer(ops, legendStart, "chrome");
 
   /**
    * §12.9's anchor frame for THIS page.
@@ -519,11 +530,15 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
   // LAST, over the programme: an annotation exists to be read against the bars,
   // and one hidden behind a bar is the failure that sends people to a slide deck.
   if (template.annotations.length) {
+    const annStart = ops.length;
     ops.push(...annotationLayer(template.annotations, anchors, family, m.dpi));
+    tagLayer(ops, annStart, "annotations");
   }
 
   // ---- 14. footer: match line and provenance (§12.6, §12.11) --------------
+  const footerStart = ops.length;
   ops.push(...footer(ctx));
+  tagLayer(ops, footerStart, "chrome");
 
   const size = pageSize(template.page.sizeId) ?? pageSize("a3")!;
   const landscape = template.page.orientation === "landscape";

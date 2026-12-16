@@ -7,6 +7,10 @@ import { SovSheetConfigSchema, findSystemColumn, newId, orderAtEnd, type CellVal
 import { isDerived, isDerivedColumn } from "../../model/column";
 import { coerce, validate } from "../../model/coerce";
 import { encodeLink } from "../../model/predecessorCell";
+import { captureBaseline, type Baseline, type BaselineRowInput } from "../../model/baseline";
+import { costOfFor } from "../../engine/cost";
+import { scheduleProject } from "../../engine/bridge";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { evaluateApprovalOutcome, type WorkflowRequest } from "../../model/workflowRequest";
 import type { DocumentLink, RecordTimeFeedMode } from "../../model/interop";
 import { useHistoryStore } from "../../state/historyStore";
@@ -37,6 +41,8 @@ type ProjectSlice = Pick<
   | "reorderSheet"
   | "setSheetScheduleEnabled"
   | "deleteSheet"
+  | "syncProjectScheduleConventions"
+  | "takeProjectBaseline"
   | "setProjectSetting"
   | "clearProjectSetting"
   | "openProject"
@@ -774,6 +780,102 @@ export function createProjectSlice(
         });
       }
       return true;
+    },
+
+    syncProjectScheduleConventions: () => {
+      const { sheet, sheets } = get();
+      const withActive = sheets.some((s) => s.id === sheet.id)
+        ? sheets.map((s) => (s.id === sheet.id ? sheet : s))
+        : [...sheets, sheet];
+      const src = sheet.schedule;
+      const names: string[] = [];
+      const nextSheets = withActive.map((s) => {
+        if (s.id === sheet.id || !s.scheduleEnabled) return s;
+        names.push(s.name);
+        const existingCals = s.schedule.calendars ?? [];
+        const srcCals = src.calendars ?? [];
+        const mergedCals = [...existingCals];
+        for (const c of srcCals) {
+          if (!mergedCals.some((x) => x.id === c.id)) mergedCals.push(c);
+        }
+        return {
+          ...s,
+          schedule: {
+            ...s.schedule,
+            projectStart: src.projectStart,
+            dataDate: src.dataDate,
+            projectCalendar: src.projectCalendar,
+            ...(mergedCals.length > 0 ? { calendars: mergedCals } : {}),
+            hourPrecision: src.hourPrecision,
+            criticalThresholdDays: src.criticalThresholdDays,
+            outOfSequence: src.outOfSequence,
+            progressBasis: src.progressBasis,
+          },
+        };
+      });
+      set({
+        sheets: nextSheets,
+        ...gated(sheet, get().derived, nextSheets),
+        formulas: recomputeFormulas(sheet, nextSheets),
+        dirty: names.length > 0 || get().dirty,
+      });
+      return { syncedSheets: names.length, names };
+    },
+
+    takeProjectBaseline: (name, takenAt, takenBy) => {
+      const { sheet, sheets, scenarioEdit } = get();
+      const label = name.trim() || "Project baseline";
+      if (scenarioEdit) return { name: label, sheetCount: 0, sheets: [] };
+      const allSheets = syncProjectSheets(sheets, sheet);
+      const pool = useResourcePoolStore.getState().pool;
+      const recordedNames: string[] = [];
+      const nextSheets = allSheets.map((s) => {
+        if (!s.scheduleEnabled || s.rows.length === 0) return s;
+        const shDerived = scheduleProject(allSheets, s.id);
+        if (!shDerived) return s;
+        const costOf = costOfFor(s, shDerived, pool);
+        const rows: Record<string, BaselineRowInput> = {};
+        for (const row of s.rows) {
+          const tr = shDerived.tasks.get(row.id);
+          if (!tr) continue;
+          rows[row.id] = {
+            start: tr.start,
+            finish: tr.finish,
+            durationDays:
+              Math.round(
+                (Date.parse(`${tr.finish}T00:00:00Z`) - Date.parse(`${tr.start}T00:00:00Z`)) /
+                  86_400_000,
+              ) + 1,
+            cost: costOf(String(row.id)),
+          };
+        }
+        const baseline: Baseline = captureBaseline({
+          id: `bsl_${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}`,
+          name: label,
+          takenAt,
+          takenBy,
+          rows,
+          partial: false,
+        });
+        recordedNames.push(s.name);
+        return {
+          ...s,
+          baselines: [...s.baselines, baseline],
+          schedule: {
+            ...s.schedule,
+            primaryBaselineId: s.schedule.primaryBaselineId ?? baseline.id,
+          },
+        };
+      });
+      if (recordedNames.length === 0) return { name: label, sheetCount: 0, sheets: [] };
+      const nextActive = nextSheets.find((s) => s.id === sheet.id) ?? sheet;
+      set({
+        sheet: nextActive,
+        sheets: nextSheets,
+        ...gated(nextActive, get().derived, nextSheets),
+        dirty: true,
+      });
+      return { name: label, sheetCount: recordedNames.length, sheets: recordedNames };
     },
 
     setProjectSetting: (path, value) => {

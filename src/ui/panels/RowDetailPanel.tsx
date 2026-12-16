@@ -28,14 +28,24 @@ import { activeBaseline } from "../../model/baseline";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { PICTURE_ACCEPT, usePictureChooser } from "../../render/milestoneMap/usePictureChooser";
 import { mediaSizeText } from "../../model/milestoneMap";
+import {
+  attachmentsForRow,
+  formatAttachmentBytes,
+  isImageAttachment,
+  MAX_ATTACHMENT_BYTES,
+  validateAttachmentSize,
+  type RowAttachment,
+} from "../../model/attachment";
+import { saveArtifact } from "../../platform/exportFile";
+import { ImageLightbox } from "../../common/ImageLightbox";
 import { attachToRow, removeFromRow, rowPictures, type PictureNote, type RowPicture } from "./rowPictures";
 
 import { sheetBackedReader } from "../../model/sheetBacked";
-import type { Sheet } from "../../model/sheet";
+import type { RelationshipType, Sheet } from "../../model/sheet";
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { findSystemColumn } from "../../model/column";
-import { encodeLink, formatSheetPrefix, parsePredecessorCell, readLinks } from "../../model/predecessorCell";
+import { encodeLink, formatLag, formatSheetPrefix, parsePredecessorCell, readLinks } from "../../model/predecessorCell";
 import { describeSplit, readSplits } from "../../model/splitCell";
 import { readHammock, type HammockEnd } from "../../model/hammockCell";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -152,9 +162,77 @@ export function RowDetailFields() {
           )}
         </div>
       ))}
+      {/* Cross-sheet predecessors authoring & cross-sheet successors view */}
+      <CrossSheetSuccessors rowId={String(row.id)} />
       {/* §6.6 — here, directly under the fields, so it is on BOTH of App's detail branches
           (scheduled and not) without either having to remember it. */}
       <RowPictures rowId={String(row.id)} />
+      <RowAttachments rowId={String(row.id)} />
+    </div>
+  );
+}
+
+function CrossSheetSuccessors({ rowId }: { rowId: string }) {
+  const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
+  const switchSheet = useSheetStore((s) => s.switchSheet);
+  const select = useSheetStore((s) => s.select);
+  if (sheets.length <= 1) return null;
+
+  const successors: {
+    sheetId: Sheet["id"];
+    sheetName: string;
+    rowId: Sheet["rows"][number]["id"];
+    rowNum: number;
+    label: string;
+    linkText: string;
+  }[] = [];
+
+  for (const s of sheets) {
+    if (s.id === sheet.id) continue;
+    const predCol = s.columns.find((c) => c.type === "predecessors");
+    if (!predCol) continue;
+    const nameCol = s.columns[0];
+    s.rows.forEach((r, idx) => {
+      const links = readLinks(r.cells[predCol.id]);
+      for (const l of links) {
+        if (l.fromSheetId === sheet.id && l.from === rowId) {
+          const title = nameCol ? String(r.cells[nameCol.id] ?? "").trim() : "";
+          successors.push({
+            sheetId: s.id,
+            sheetName: s.name,
+            rowId: r.id,
+            rowNum: idx + 1,
+            label: title || `(row ${idx + 1})`,
+            linkText: `${l.type}${formatLag(l.lagDays, l.lagElapsed)}`,
+          });
+        }
+      }
+    });
+  }
+
+  if (successors.length === 0) return null;
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={sectionTitle}>Cross-sheet successors</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        {successors.map((succ, i) => (
+          <button
+            key={`${succ.sheetId}:${succ.rowId}:${i}`}
+            type="button"
+            onClick={() => {
+              switchSheet(succ.sheetId);
+              select(succ.rowId, sheets.find((x) => x.id === succ.sheetId)?.columns[0]?.id ?? sheet.columns[0].id);
+            }}
+            className="rail-btn"
+            style={{ fontSize: 10, padding: "2px 6px", minHeight: 22 }}
+            title={`Jump to ${succ.sheetName}:${succ.rowNum}`}
+          >
+            {`${succ.sheetName}:${succ.rowNum} — ${succ.label} (${succ.linkText})`}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -163,7 +241,13 @@ function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId:
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const setCell = useSheetStore((s) => s.setCell);
+  const switchSheet = useSheetStore((s) => s.switchSheet);
+  const select = useSheetStore((s) => s.select);
+  const [sourceSheetId, setSourceSheetId] = useState<string>(String(sheet.id));
   const [chosen, setChosen] = useState("");
+  const [relType, setRelType] = useState<RelationshipType>("FS");
+  const [lagText, setLagText] = useState("0");
+  const [lagElapsed, setLagElapsed] = useState(false);
 
   const row = sheet.rows.find((r) => String(r.id) === rowId);
   if (!row) return null;
@@ -171,6 +255,11 @@ function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId:
   const otherSheets = sheets
     .filter((s) => s.id !== sheet.id)
     .map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => String(r.id)) }));
+
+  const effectiveSheetId = sheets.some((s) => String(s.id) === sourceSheetId) ? sourceSheetId : String(sheet.id);
+  const sourceSheet = sheets.find((s) => String(s.id) === effectiveSheetId) ?? sheet;
+  const currentRaw = Array.isArray(row.cells[columnId]) ? (row.cells[columnId] as string[]).map(String) : [];
+  const currentLinks = readLinks(currentRaw);
 
   const rowTitle = (sh: Sheet, r: Sheet["rows"][number], idx: number) => {
     const col = sh.columns[0];
@@ -180,65 +269,210 @@ function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId:
 
   const add = () => {
     if (!chosen) return;
-    const parsed = parsePredecessorCell(chosen, rowIds, rowId, otherSheets, sheet.name);
+    const lagNum = Number(lagText.trim() || "0");
+    const lagSuffix =
+      Number.isFinite(lagNum) && lagNum !== 0
+        ? `${lagNum > 0 ? `+${lagNum}` : String(lagNum)}${lagElapsed ? "ed" : "d"}`
+        : "";
+    const expr = `${chosen}${relType}${lagSuffix}`;
+    const parsed = parsePredecessorCell(expr, rowIds, rowId, otherSheets, sheet.name);
     if (parsed.links.length === 0) return;
-    const current = Array.isArray(row.cells[columnId]) ? (row.cells[columnId] as string[]).map(String) : [];
-    const existing = new Set(readLinks(current).map(encodeLink));
+    const existing = new Set(currentLinks.map(encodeLink));
     const additions = parsed.links.map(encodeLink).filter((encoded) => !existing.has(encoded));
     if (additions.length > 0) {
-      setCell(row.id, columnId as never, [...current, ...additions]);
+      setCell(row.id, columnId as never, [...currentRaw, ...additions]);
     }
     setChosen("");
+    setLagText("0");
+  };
+
+  const removeLink = (encodedTarget: string) => {
+    const next = currentRaw.filter((x) => x !== encodedTarget);
+    setCell(row.id, columnId as never, next);
   };
 
   return (
-    <div style={{ display: "flex", gap: 4, alignItems: "center", marginLeft: 6 }}>
-      <select
-        aria-label="Add predecessor"
-        value={chosen}
-        onChange={(e) => setChosen(e.target.value)}
-        style={{
-          fontSize: 11,
-          padding: "2px 4px",
-          background: "var(--bg-app)",
-          color: "var(--text)",
-          border: "1px solid var(--border)",
-          borderRadius: 3,
-          maxWidth: 150,
-        }}
-      >
-        <option value="">+ Link…</option>
-        <optgroup label="This sheet">
-          {sheet.rows.map((r, i) =>
-            String(r.id) === rowId ? null : (
-              <option key={r.id} value={String(i + 1)}>
-                {rowTitle(sheet, r, i)}
-              </option>
-            ),
-          )}
-        </optgroup>
-        {sheets
-          .filter((s) => s.id !== sheet.id)
-          .map((s) => {
-            const prefix = formatSheetPrefix(s.name);
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, marginLeft: 6, minWidth: 0, flex: "1 1 200px" }}>
+      {currentLinks.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {currentLinks.map((l) => {
+            const encoded = encodeLink(l);
+            const targetSheet = l.fromSheetId ? sheets.find((s) => String(s.id) === l.fromSheetId) : sheet;
+            const targetIdx = targetSheet ? targetSheet.rows.findIndex((r) => String(r.id) === l.from) : -1;
+            const targetName =
+              targetSheet && targetIdx >= 0 && targetSheet.columns[0]
+                ? String(targetSheet.rows[targetIdx]!.cells[targetSheet.columns[0].id] ?? "").trim()
+                : "";
+            const badge = targetSheet && l.fromSheetId
+              ? `${targetSheet.name}:${targetIdx >= 0 ? targetIdx + 1 : "?"}`
+              : `${targetIdx >= 0 ? targetIdx + 1 : "?"}`;
+            const labelText = `${badge}${targetName ? ` (${targetName})` : ""} ${l.type}${formatLag(l.lagDays, l.lagElapsed)}`;
             return (
-              <optgroup key={s.id} label={s.name}>
-                {s.rows.map((r, i) => {
-                  const raw = s.columns[0] ? r.cells[s.columns[0].id] : undefined;
-                  const title = typeof raw === "string" ? raw.trim() : "";
-                  return (
-                    <option key={r.id} value={`${prefix}:${i + 1}`}>
-                      {title ? `${prefix}:${i + 1} — ${title}` : `${prefix}:${i + 1}`}
-                    </option>
-                  );
-                })}
-              </optgroup>
+              <span
+                key={encoded}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 10,
+                  padding: "1px 5px",
+                  borderRadius: 3,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-app)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (targetSheet && targetIdx >= 0) {
+                      if (targetSheet.id !== sheet.id) switchSheet(targetSheet.id);
+                      select(l.from as never, targetSheet.columns[0]?.id ?? sheet.columns[0].id);
+                    }
+                  }}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    color: l.fromSheetId ? "var(--accent, #22c55e)" : "var(--text)",
+                    cursor: targetIdx >= 0 ? "pointer" : "default",
+                  }}
+                  title={l.fromSheetId ? `Jump to ${labelText}` : `Select row ${badge}`}
+                >
+                  {labelText}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove predecessor ${labelText}`}
+                  onClick={() => removeLink(encoded)}
+                  style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "var(--text-dim)", cursor: "pointer" }}
+                >
+                  ✕
+                </button>
+              </span>
             );
           })}
-      </select>
-      <button type="button" className="tool" disabled={!chosen} onClick={add} style={{ fontSize: 11, padding: "2px 6px" }}>
-        Add
-      </button>
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
+        {sheets.length > 1 && (
+          <select
+            aria-label="Predecessor source sheet"
+            value={effectiveSheetId}
+            onChange={(e) => {
+              setSourceSheetId(e.target.value);
+              setChosen("");
+            }}
+            style={{
+              fontSize: 11,
+              padding: "2px 4px",
+              background: "var(--bg-app)",
+              color: "var(--text)",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              maxWidth: 115,
+            }}
+          >
+            {sheets.map((s) => (
+              <option key={s.id} value={String(s.id)}>
+                {s.id === sheet.id ? `${s.name} (this sheet)` : s.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          aria-label="Add predecessor"
+          value={chosen}
+          onChange={(e) => setChosen(e.target.value)}
+          style={{
+            fontSize: 11,
+            padding: "2px 4px",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            maxWidth: 145,
+          }}
+        >
+          <option value="">+ Link…</option>
+          {sourceSheet.id === sheet.id ? (
+            <optgroup label="This sheet">
+              {sheet.rows.map((r, i) =>
+                String(r.id) === rowId ? null : (
+                  <option key={r.id} value={String(i + 1)}>
+                    {rowTitle(sheet, r, i)}
+                  </option>
+                ),
+              )}
+            </optgroup>
+          ) : (
+            <optgroup label={sourceSheet.name}>
+              {sourceSheet.rows.map((r, i) => {
+                const prefix = formatSheetPrefix(sourceSheet.name);
+                return (
+                  <option key={r.id} value={`${prefix}:${i + 1}`}>
+                    {`${prefix}:${i + 1} — ${rowTitle(sourceSheet, r, i).replace(/^\d+\s*(?:—\s*)?/, "") || `Row ${i + 1}`}`}
+                  </option>
+                );
+              })}
+            </optgroup>
+          )}
+        </select>
+        <select
+          aria-label="Predecessor link type"
+          value={relType}
+          onChange={(e) => setRelType(e.target.value as RelationshipType)}
+          style={{
+            fontSize: 11,
+            padding: "2px 4px",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+          }}
+        >
+          <option value="FS">FS</option>
+          <option value="SS">SS</option>
+          <option value="FF">FF</option>
+          <option value="SF">SF</option>
+        </select>
+        <input
+          aria-label="Predecessor lag"
+          value={lagText}
+          onChange={(e) => setLagText(e.target.value)}
+          inputMode="numeric"
+          placeholder="0"
+          style={{
+            width: 36,
+            fontSize: 11,
+            padding: "2px 4px",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            boxSizing: "border-box",
+          }}
+        />
+        <select
+          aria-label="Predecessor lag unit"
+          value={lagElapsed ? "ed" : "d"}
+          onChange={(e) => setLagElapsed(e.target.value === "ed")}
+          style={{
+            fontSize: 11,
+            padding: "2px 4px",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+          }}
+        >
+          <option value="d">d</option>
+          <option value="ed">ed</option>
+        </select>
+        <button type="button" className="tool" disabled={!chosen} onClick={add} style={{ fontSize: 11, padding: "2px 6px" }}>
+          Add
+        </button>
+      </div>
     </div>
   );
 }
@@ -334,6 +568,266 @@ export function RowPictures({ rowId }: { rowId: string }) {
         </div>
       )}
       {chooser.dialog}
+    </div>
+  );
+}
+
+async function readFileAsDataUrl(file: File): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function RowAttachments({ rowId }: { rowId: string }) {
+  const attachments = useSheetStore((s) => s.sheet.attachments);
+  const renameRowAttachment = useSheetStore((s) => s.renameRowAttachment);
+  const list = attachmentsForRow(attachments, rowId);
+  const [note, setNote] = useState<PictureNote | null>(null);
+  const [draggingOver, setDraggingOver] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [previewAtt, setPreviewAtt] = useState<RowAttachment | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setNote(null);
+    setRenamingId(null);
+    setPreviewAtt(null);
+  }, [rowId]);
+
+  const attachFiles = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    let added = 0;
+    let firstName = "";
+    for (const file of Array.from(files)) {
+      const check = validateAttachmentSize(file.size);
+      if ("error" in check) {
+        setNote({ text: check.error, error: true });
+        return;
+      }
+      setNote({ text: `Attaching ${file.name}…` });
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        const r = await conductor.dispatch("row.attachFile", {
+          rowId,
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+          bytes: file.size,
+          dataUrl,
+        });
+        const out = (r.ok ? r.result : { error: r.error }) as { error?: string };
+        if (out.error) {
+          setNote({ text: out.error, error: true });
+          return;
+        }
+        added++;
+        if (!firstName) firstName = file.name;
+      } catch (e) {
+        setNote({ text: e instanceof Error ? e.message : String(e), error: true });
+        return;
+      }
+    }
+    if (added > 0) {
+      setNote({
+        text: added === 1 ? `Attached “${firstName}”.` : `Attached ${added} files.`,
+      });
+    }
+  };
+
+  const downloadAttachment = async (att: RowAttachment) => {
+    const ext = att.name.includes(".") ? att.name.split(".").pop()!.toLowerCase() : "";
+    if (att.dataUrl) {
+      const comma = att.dataUrl.indexOf(",");
+      let bytes: Uint8Array;
+      if (comma >= 0 && /;base64$/i.test(att.dataUrl.slice(0, comma))) {
+        const b64 = att.dataUrl.slice(comma + 1);
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } else {
+        const res = await fetch(att.dataUrl);
+        bytes = new Uint8Array(await res.arrayBuffer());
+      }
+      await saveArtifact({
+        defaultName: att.name,
+        data: bytes,
+        mime: att.mime || "application/octet-stream",
+        format: { label: "Attached file", extensions: ext ? [ext] : ["bin"] },
+        title: `Save ${att.name}`,
+      });
+      return;
+    }
+    if (att.blobRef?.url && typeof window !== "undefined") {
+      window.open(att.blobRef.url, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  return (
+    <div
+      data-row-attachments
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+          e.preventDefault();
+          setDraggingOver(true);
+        }
+      }}
+      onDragLeave={() => setDraggingOver(false)}
+      onDrop={(e) => {
+        setDraggingOver(false);
+        if (e.dataTransfer?.files?.length) {
+          e.preventDefault();
+          void attachFiles(e.dataTransfer.files);
+        }
+      }}
+      style={{
+        outline: draggingOver ? "1.5px dashed var(--accent)" : undefined,
+        outlineOffset: 4,
+        borderRadius: 4,
+      }}
+    >
+      <div style={sectionTitle}>
+        Attachments
+        <SpecRef style="dot">§13.2</SpecRef>
+      </div>
+      {list.length === 0 && (
+        <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
+          None on this row. Drop any file here (PDF, drawing, spreadsheet, photo — up to {formatAttachmentBytes(MAX_ATTACHMENT_BYTES)}) or attach below.
+        </div>
+      )}
+      {list.map((att) => {
+        const isImg = isImageAttachment(att) && Boolean(att.dataUrl || att.blobRef?.url);
+        const imgSrc = att.dataUrl || att.blobRef?.url;
+        return (
+          <div
+            key={att.id}
+            data-attachment-item={att.id}
+            style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 12 }}
+          >
+            {isImg && imgSrc ? (
+              <button
+                type="button"
+                className="tool"
+                title="Preview image"
+                onClick={() => setPreviewAtt(att)}
+                style={{ padding: 0, lineHeight: 0, flexShrink: 0 }}
+              >
+                <img src={imgSrc} alt="" style={{ height: 28, width: 36, objectFit: "cover", borderRadius: 2 }} />
+              </button>
+            ) : (
+              <span aria-hidden="true" style={{ fontSize: 13, color: "var(--text-dim)", flexShrink: 0 }}>
+                📎
+              </span>
+            )}
+            {renamingId === att.id ? (
+              <input
+                type="text"
+                autoFocus
+                value={renameDraft}
+                aria-label="Attachment filename"
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={() => {
+                  renameRowAttachment(att.id, renameDraft);
+                  setRenamingId(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    renameRowAttachment(att.id, renameDraft);
+                    setRenamingId(null);
+                  } else if (e.key === "Escape") {
+                    setRenamingId(null);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 11,
+                  padding: "1px 4px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 3,
+                  background: "var(--bg-app)",
+                  color: "var(--text)",
+                }}
+              />
+            ) : (
+              <span
+                title={`${att.name} · ${att.mime}`}
+                onDoubleClick={() => {
+                  setRenamingId(att.id);
+                  setRenameDraft(att.name);
+                }}
+                style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+              >
+                {att.name}
+              </span>
+            )}
+            <span style={{ color: "var(--text-dim)", fontSize: 11, flexShrink: 0 }}>
+              {formatAttachmentBytes(att.bytes)}
+            </span>
+            <button
+              type="button"
+              className="tool"
+              title="Download or open file"
+              onClick={() => void downloadAttachment(att)}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="tool"
+              title="Rename attachment"
+              onClick={() => {
+                setRenamingId(att.id);
+                setRenameDraft(att.name);
+              }}
+            >
+              Rename
+            </button>
+            <button
+              type="button"
+              className="tool"
+              title="Remove attachment (Undo brings it back)"
+              onClick={async () => {
+                const r = await conductor.dispatch("row.removeAttachment", { attachmentId: att.id });
+                const res = (r.ok ? r.result : { error: r.error }) as { error?: string };
+                setNote(res.error ? { text: res.error, error: true } : { text: `Removed “${att.name}”.` });
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        );
+      })}
+      <div style={{ marginTop: 6 }}>
+        <button type="button" className="tool" data-testid="attach-row-file-btn" onClick={() => fileRef.current?.click()}>
+          Attach file…
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          aria-label="Choose files to attach to this row"
+          onChange={(e) => {
+            void attachFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      {note && (
+        <div role="status" style={{ fontSize: 12, marginTop: 4, color: note.error ? "var(--danger, #c0392b)" : "var(--text-dim)" }}>
+          {note.text}
+        </div>
+      )}
+      {previewAtt && (previewAtt.dataUrl || previewAtt.blobRef?.url) && (
+        <ImageLightbox
+          title={previewAtt.name}
+          src={(previewAtt.dataUrl || previewAtt.blobRef?.url)!}
+          onClose={() => setPreviewAtt(null)}
+        />
+      )}
     </div>
   );
 }

@@ -200,20 +200,7 @@ export const DETAIL_SECTIONS: DetailSection[] = [
   // It leaves the "not built" list the moment it renders — that list is data, and a
   // stale entry tells somebody a capability is missing while it sits on the screen.
   { id: "comments", label: "Comments", built: true, spec: "§13.1" },
-  {
-    id: "attachments",
-    label: "Attachments",
-    built: false,
-    spec: "§13.2",
-    // ⚠⚠ `blockedBy` is PRODUCT COPY — `RowDetailPanel` renders it verbatim as
-    // "Not built — {blockedBy}." This read "needs DocStore (A8), which D13 made
-    // its own product": a component name and two plan.md DECISION IDS, shown to
-    // somebody with access to none of the three. Found by driving on 2026-08-30,
-    // in the same sweep as `PLANNED_SECTIONS.waitingOn` and `UNWIRED.why` — and
-    // found LAST, because a decision id is not a `§` and no grep was looking for
-    // one. **Naming a defect family does not tell you every notation it wears.**
-    blockedBy: "attachments need a document store, which is a separate product",
-  },
+  { id: "attachments", label: "Attachments", built: true, spec: "§13.2" },
   // ⚠ Built 2026-07-31 (D16's local half). It moves out of the "not built" list the
   // moment it renders, which is the point of that list being data: leaving it there
   // would tell somebody a capability is missing while it sits on the same screen.

@@ -10,6 +10,7 @@ import {
   logoutAuthSession,
   logoutOtherSessions,
   startEmailAuth,
+  summarizeCloudCapabilities,
   verifyEmailAuth,
 } from "./serverInfo";
 import type { Fetcher } from "./serverAdmin";
@@ -165,4 +166,53 @@ test("getBrowserLoginUrl, listAuthSessions, and logoutOtherSessions support Serv
 
   const revoked = await logoutOtherSessions("ws://127.0.0.1:8787", "ams_sess_1", fetcher);
   assert.equal("ok" in revoked && revoked.revoked, 2);
+});
+
+test("fetchServerInfo preserves optional additive capabilities.cloud metadata (Server v0.2.5+)", async () => {
+  const payload = {
+    name: "Amalgative Server",
+    version: "0.2.5",
+    rooms: 3,
+    capabilities: {
+      cloud: {
+        hubNotifications: true,
+        blobOffload: { enabled: true, maxInlineBytes: 262144 },
+        oidcRoleMapping: ["entra", "google-workspace"],
+      },
+      customExtension: "enabled",
+    },
+  };
+  const res = await fetchServerInfo("wss://cloud.amalgative.example", async () =>
+    new Response(JSON.stringify(payload), { status: 200 }),
+  );
+  assert.equal("ok" in res && res.ok, true);
+  if ("ok" in res) {
+    assert.equal(res.info.version, "0.2.5");
+    assert.equal(res.info.capabilities?.cloud?.hubNotifications, true);
+    assert.equal(res.info.capabilities?.customExtension, "enabled");
+  }
+});
+
+test("summarizeCloudCapabilities handles absent, disabled, and active cloud flags safely", () => {
+  assert.deepEqual(summarizeCloudCapabilities(undefined), { enabled: false, features: [] });
+  assert.deepEqual(summarizeCloudCapabilities({ cloud: {} }), { enabled: false, features: [] });
+  assert.deepEqual(
+    summarizeCloudCapabilities({
+      cloud: { hubNotifications: false, blobOffload: { enabled: false }, emptyList: [] },
+    }),
+    { enabled: false, features: [] },
+  );
+  const summary = summarizeCloudCapabilities({
+    cloud: {
+      hubNotifications: true,
+      blobOffload: { enabled: true, maxInlineBytes: 262144 },
+      oidcRoleMapping: ["entra", "google-workspace"],
+    },
+  });
+  assert.equal(summary.enabled, true);
+  assert.deepEqual(summary.features, [
+    "Hub notifications",
+    "Blob offload",
+    "Oidc role mapping (entra, google-workspace)",
+  ]);
 });

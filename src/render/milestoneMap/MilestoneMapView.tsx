@@ -66,7 +66,7 @@ function fromBase64(b64: string): Uint8Array {
  * ⚠ INJECTED by `App` rather than imported: `render/` may not reach `platform/`
  * (`architecture.test.ts`), and the save path is `platform/exportFile.ts`'s, shared by every export.
  */
-export type SaveExport = (kind: "pdf" | "svg" | "png", defaultName: string, data: Uint8Array | string, mime: string) => Promise<string | null>;
+export type SaveExport = (kind: "pdf" | "svg" | "pptx" | "png", defaultName: string, data: Uint8Array | string, mime: string) => Promise<string | null>;
 
 export function MilestoneMapView({ save }: { save: SaveExport }) {
   const sheet = useSheetStore((s) => s.sheet);
@@ -209,14 +209,37 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
     }
   };
 
-  const exportAs = async (kind: "pdf" | "svg" | "png") => {
-    const r = await run(kind === "pdf" ? "map.exportPdf" : kind === "svg" ? "map.exportSvg" : "map.exportPng", mapParam, setNote);
+  const exportAs = async (kind: "pdf" | "svg" | "layeredSvg" | "pptx" | "png") => {
+    const action =
+      kind === "pdf"
+        ? "map.exportPdf"
+        : kind === "svg" || kind === "layeredSvg"
+          ? "map.exportSvg"
+          : kind === "pptx"
+            ? "map.exportPptx"
+            : "map.exportPng";
+    const params = kind === "layeredSvg" ? { ...mapParam, layered: true } : mapParam;
+    const r = await run(action, params, setNote);
     if (!r) return;
     const stem = map.name.replace(/[^\w-]+/g, "_") || "milestone-map";
-    const data = kind === "pdf" ? fromBase64(String(r.base64)) : kind === "svg" ? String(r.document) : fromBase64(String(r.dataUrl).split(",")[1] ?? "");
-    const mime = kind === "pdf" ? "application/pdf" : kind === "svg" ? "image/svg+xml" : "image/png";
+    const data =
+      kind === "pdf" || kind === "pptx"
+        ? fromBase64(String(r.base64))
+        : kind === "svg" || kind === "layeredSvg"
+          ? String(r.document)
+          : fromBase64(String(r.dataUrl).split(",")[1] ?? "");
+    const mime =
+      kind === "pdf"
+        ? "application/pdf"
+        : kind === "pptx"
+          ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          : kind === "svg" || kind === "layeredSvg"
+            ? "image/svg+xml"
+            : "image/png";
+    const ext = kind === "layeredSvg" ? "svg" : kind;
+    const filename = kind === "layeredSvg" ? `${stem}_layered.svg` : `${stem}.${ext}`;
     try {
-      const written = await save(kind, `${stem}.${kind}`, data, mime);
+      const written = await save(ext, filename, data, mime);
       setNote(written ? { text: `Exported to ${written}` } : { text: "Export cancelled." });
     } catch (err) {
       setNote({ text: `Could not write the file: ${err instanceof Error ? err.message : String(err)}`, error: true });
@@ -312,8 +335,14 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
         <button className="tool" onClick={() => void exportAs("pdf")}>
           Export PDF…
         </button>
+        <button className="tool" onClick={() => void exportAs("pptx")} title="Editable presentation slide deck (.pptx)">
+          PPTX…
+        </button>
         <button className="tool" onClick={() => void exportAs("svg")}>
           SVG…
+        </button>
+        <button className="tool" onClick={() => void exportAs("layeredSvg")} title="SVG grouped into semantic vector layers for illustration and page-layout tools">
+          Layered SVG…
         </button>
         <button className="tool" onClick={() => void exportAs("png")}>
           PNG…

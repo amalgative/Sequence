@@ -39,6 +39,7 @@ const HANDLED_ELSEWHERE: Record<string, string> = {
   "file.importDelimited": "ImportResult — the §17.3 fidelity report",
   "file.importScheduleXml": "ImportResult",
   "file.importXlsx": "ImportResult",
+  "file.importProjectXlsx": "ImportResult — multi-sheet workbook fidelity report",
   "file.importXer": "ImportResult",
   "schedule.setDataDate": "DataDateProposal — a guarded action whose consent copy promises an acceptable proposal",
   "sov.proposeFromProgress": "SovProgressProposal — Invariant 4 accept/reject diff of progress-derived claims",

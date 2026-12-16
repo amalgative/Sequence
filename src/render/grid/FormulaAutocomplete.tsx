@@ -2,29 +2,59 @@ import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Column } from "../../model/column";
 import { FORMULA_FUNCTIONS, type FormulaFnSpec } from "../../engine/formula/catalog";
+import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
+
+export interface AutocompleteSheet {
+  readonly id: string;
+  readonly name: string;
+  readonly columns: readonly Column[];
+}
 
 export type FormulaAssist =
-  | { mode: "col"; prefix: string; items: Column[] }
+  | { mode: "col"; prefix: string; items: Column[]; sheetName?: string }
+  | { mode: "sheet"; prefix: string; items: AutocompleteSheet[] }
   | { mode: "fn"; prefix: string; items: FormulaFnSpec[]; activeFn?: FormulaFnSpec }
   | { mode: "hint"; activeFn: FormulaFnSpec };
 
 /**
- * Inspect the tail of a formula draft to suggest `[Column]` references, `FUNCTION(` names,
- * or live signature hints for the innermost open call.
+ * Inspect the tail of a formula draft to suggest `[Column]` references (on this sheet or after
+ * `Sheet![` / `'Sheet Name'![`), sibling sheet names, `FUNCTION(` names, or active signature hints.
  */
-export function analyzeFormulaDraft(draft: string, columns: readonly Column[]): FormulaAssist | null {
+export function analyzeFormulaDraft(
+  draft: string,
+  columns: readonly Column[],
+  otherSheets: readonly AutocompleteSheet[] = [],
+): FormulaAssist | null {
   if (!draft.startsWith("=")) return null;
 
-  // Innermost unclosed `[col` token
+  // Innermost unclosed `[col` token (either local `[Col` or cross-sheet `Sheet![Col` / `'Sheet'![Col`)
   const openBracket = draft.lastIndexOf("[");
   const closeBracket = draft.lastIndexOf("]");
   if (openBracket > closeBracket && openBracket >= 1) {
     const prefix = draft.slice(openBracket + 1);
     const needle = prefix.toLowerCase();
+    const crossMatch = /(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_.]*))!\s*$/.exec(draft.slice(0, openBracket));
+    if (crossMatch) {
+      const sheetName = (crossMatch[1] ?? crossMatch[2] ?? "").trim();
+      const target = otherSheets.find((s) => s.name.trim().toLowerCase() === sheetName.toLowerCase());
+      if (!target) return null;
+      const items = target.columns.filter((c) => c.name.toLowerCase().includes(needle)).slice(0, 10);
+      return items.length > 0 ? { mode: "col", prefix, items, sheetName: target.name } : null;
+    }
     const items = columns
       .filter((c) => c.name.toLowerCase().includes(needle))
       .slice(0, 10);
     return items.length > 0 ? { mode: "col", prefix, items } : null;
+  }
+
+  // Quoted cross-sheet start: e.g. `=SUM('Cha`
+  const quotedSheetMatch = /(?:^|[^A-Za-z0-9_\].'])'([^'\[\]!]*)$/.exec(draft.slice(1));
+  if (quotedSheetMatch && otherSheets.length > 0) {
+    const query = quotedSheetMatch[1]!.toLowerCase();
+    const items = otherSheets.filter((s) => s.name.toLowerCase().includes(query)).slice(0, 8);
+    if (items.length > 0) {
+      return { mode: "sheet", prefix: `'${quotedSheetMatch[1]!}`, items };
+    }
   }
 
   // Active call hint (find nearest unclosed `FUNC(` before cursor/end)
@@ -46,14 +76,20 @@ export function analyzeFormulaDraft(draft: string, columns: readonly Column[]): 
     }
   }
 
-  // Trailing identifier for function completion
-  const fnMatch = /(?:^|[^A-Za-z0-9_\])])([A-Za-z][A-Za-z0-9_]*)$/.exec(draft.slice(1));
+  // Trailing identifier for function or sibling sheet completion
+  const fnMatch = /(?:^|[^A-Za-z0-9_\].'])([A-Za-z][A-Za-z0-9_]*)$/.exec(draft.slice(1));
   if (fnMatch) {
     const prefix = fnMatch[1]!;
     const upper = prefix.toUpperCase();
-    const items = FORMULA_FUNCTIONS.filter((f) => f.name.startsWith(upper) || f.name.includes(upper)).slice(0, 8);
-    if (items.length > 0) {
-      return { mode: "fn", prefix, items, activeFn };
+    const fnItems = FORMULA_FUNCTIONS.filter((f) => f.name.startsWith(upper) || f.name.includes(upper)).slice(0, 8);
+    if (fnItems.length > 0) {
+      return { mode: "fn", prefix, items: fnItems, activeFn };
+    }
+    if (otherSheets.length > 0) {
+      const sheetItems = otherSheets.filter((s) => s.name.toLowerCase().includes(prefix.toLowerCase())).slice(0, 8);
+      if (sheetItems.length > 0) {
+        return { mode: "sheet", prefix, items: sheetItems };
+      }
     }
   }
 
@@ -63,27 +99,31 @@ export function analyzeFormulaDraft(draft: string, columns: readonly Column[]): 
 
 export function applyFormulaCompletion(
   draft: string,
-  kind: "fn" | "col",
+  kind: "fn" | "col" | "sheet",
   prefix: string,
   completion: string,
 ): string {
   const cut = draft.length - prefix.length;
   const base = cut >= 0 ? draft.slice(0, cut) : draft;
-  return kind === "col" ? `${base}${completion}]` : `${base}${completion}(`;
+  if (kind === "col") return `${base}${completion}]`;
+  if (kind === "sheet") return `${base}${formatCrossSheetFormulaRef(completion, "").replace(/\]$/, "")}`;
+  return `${base}${completion}(`;
 }
 
 export function FormulaAutocomplete({
   anchor,
   draft,
   columns,
+  otherSheets = [],
   onInsert,
 }: {
   anchor: HTMLElement | null;
   draft: string;
   columns: readonly Column[];
+  otherSheets?: readonly AutocompleteSheet[];
   onInsert: (nextDraft: string) => void;
 }) {
-  const assist = analyzeFormulaDraft(draft, columns);
+  const assist = analyzeFormulaDraft(draft, columns, otherSheets);
   const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -165,7 +205,9 @@ export function FormulaAutocomplete({
       )}
       {assist.mode === "col" && (
         <>
-          <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>Columns</div>
+          <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>
+            {assist.sheetName ? `${assist.sheetName} · Columns` : "Columns"}
+          </div>
           {assist.items.map((col) => (
             <button
               key={col.id}
@@ -186,6 +228,33 @@ export function FormulaAutocomplete({
             >
               <span>[{col.name}]</span>
               <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{col.type}</span>
+            </button>
+          ))}
+        </>
+      )}
+      {assist.mode === "sheet" && (
+        <>
+          <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>Sibling sheets</div>
+          {assist.items.map((sh) => (
+            <button
+              key={sh.id}
+              type="button"
+              onClick={() => onInsert(applyFormulaCompletion(draft, "sheet", assist.prefix, sh.name))}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                width: "100%",
+                textAlign: "left",
+                background: "transparent",
+                border: "none",
+                borderRadius: 4,
+                padding: "4px 6px",
+                cursor: "pointer",
+                color: "var(--text)",
+              }}
+            >
+              <span>{sh.name}</span>
+              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{sh.columns.length} cols</span>
             </button>
           ))}
         </>

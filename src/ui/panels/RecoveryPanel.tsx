@@ -125,15 +125,15 @@ export function RecoveryPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+    <div className="rail-panel-body">
       {/* ── §5.6's compression assistant ───────────────────────────────── */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
-          WHERE TIME CAN BE TAKEN OUT · CRITICAL PATH ONLY
+      <div className="rail-card" style={{ gap: 4 }}>
+        <div className="rail-card-head" style={{ fontSize: 11 }}>
+          Compression · critical path only
         </div>
         {/* ⚠ Says WHY the list is short. A compression list that silently omitted
             everything with float would read as "nothing can be shortened". */}
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 3, lineHeight: 1.5 }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45 }}>
           Rows with float are not listed — shortening one moves nothing.
         </div>
       </div>
@@ -606,13 +606,15 @@ export function RecoveryPanel() {
 
 const field: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };
 
 function Note({ children }: { children: React.ReactNode }) {

@@ -32,6 +32,7 @@ import { FormatRuleSchema, RowFormatSchema } from "./formatting";
 import { NamedStyleSchema } from "./namedStyle";
 import { PeriodBandSchema } from "./periodBand";
 import { MediaSchema, MilestoneMapSchema } from "./milestoneMap";
+import { RowAttachmentSchema } from "./attachment";
 import { idSchema } from "./ids";
 import { LookaheadSettingsSchema } from "./lookAheadSettings";
 
@@ -335,6 +336,8 @@ export const SheetSchema = z
           .strict(),
       )
       .optional(),
+    /** §13.2 general file attachments anchored to rows. */
+    attachments: z.array(RowAttachmentSchema).optional(),
   })
   .strict();
 

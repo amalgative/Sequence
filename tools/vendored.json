@@ -15,17 +15,17 @@
     },
     {
       "name": "Rust standard library",
-      "version": "1.97.1",
+      "version": "1.100.1",
       "license": "MIT OR Apache-2.0",
       "licenseFiles": [
-        "tools/notices-texts/rust-std@1.97.1/COPYRIGHT",
-        "tools/notices-texts/rust-std@1.97.1/COPYRIGHT-library.html",
-        "tools/notices-texts/rust-std@1.97.1/LICENSE-APACHE",
-        "tools/notices-texts/rust-std@1.97.1/LICENSE-MIT",
-        "tools/notices-texts/rust-std@1.97.1/Unicode-3.0.txt"
+        "tools/notices-texts/rust-std@1.100.1/COPYRIGHT",
+        "tools/notices-texts/rust-std@1.100.1/COPYRIGHT-library.html",
+        "tools/notices-texts/rust-std@1.100.1/LICENSE-APACHE",
+        "tools/notices-texts/rust-std@1.100.1/LICENSE-MIT",
+        "tools/notices-texts/rust-std@1.100.1/Unicode-3.0.txt"
       ],
-      "source": "The Rust standard library (std, core, alloc) is compiled into the application binary. These files are taken verbatim from the Rust toolchain in the sequence-build container — Fedora rust-1.97.1-1.fc44 (/usr/share/licenses/rust/COPYRIGHT, LICENSE-APACHE, LICENSE-MIT) and rust-std-static-1.97.1-1.fc44 (/usr/share/doc/rust/COPYRIGHT-library.html, licenses/Unicode-3.0.txt, the license of core's Unicode tables)",
-      "read": "2026-10-07",
+      "source": "The Rust standard library (std, core, alloc) is compiled into the application binary. Upstream COPYRIGHT, LICENSE-APACHE, LICENSE-MIT, LICENSES/Unicode-3.0.txt, and license-metadata.json (library tree) verified at github.com/rust-lang/rust tag 1.100.1 against the Fedora rust-std-static COPYRIGHT-library.html notice",
+      "read": "2026-12-16",
       "note": "Not in npm ls or cargo metadata: the standard library is part of the toolchain, not a dependency. Its terms do not change between releases; the version is the toolchain the texts were read from. ⚠ Fedora's COPYRIGHT-library.html lists no out-of-tree crates (rustup's does) — the crates std itself links (hashbrown, libc, miniz_oxide, adler2, addr2line, gimli, object, rustc-demangle, cfg-if, memchr) are MIT OR Apache-2.0 and are not separately listed here.",
       "files": []
     }

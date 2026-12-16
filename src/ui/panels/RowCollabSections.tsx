@@ -7,7 +7,8 @@ import { conductor } from "../../conductor/actions";
 import { useHistoryStore } from "../../state/historyStore";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
-import { canDelete, canEdit, repliesTo, threadRoots, type Comment } from "../../model/comment";
+import { appendMention, canDelete, canEdit, repliesTo, threadRoots, type Comment } from "../../model/comment";
+import { roomMentionTokens } from "../../state/knownIdentities";
 import { useCollabStore } from "../../state/collabStore";
 import { authorIsProven, entriesForRow, newestFirst } from "../../model/history";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
@@ -283,6 +284,7 @@ export function RowComments() {
   // "(unidentified, on this machine)" the history uses. Acting as an empty string
   // would make every anonymous person the same author and able to edit each other.
   const actor = identity || null;
+  const mentionSuggestions = roomMentionTokens(comments, actor);
   const roots = threadRoots(comments, rowId);
   const workflowRequests = useSheetStore((s) => s.sheet.workflowRequests);
   const pendingReqs = useMemo(
@@ -443,29 +445,45 @@ export function RowComments() {
       )}
       {roots.map((c) => line(c, 0))}
       {actor && (
-        <div style={{ display: "flex", gap: 6, padding: "6px 10px" }}>
-          <input
-            aria-label={COMMENT_INPUT_LABEL}
-            value={draft}
-            placeholder={replyTo ? "Reply…" : "Comment, @mention somebody…"}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && post()}
-            // ⚠ No inline theming needed: `tokens.css`'s base rule for native
-            // controls covers a bare input, which is exactly why that rule was
-            // added as a class fix rather than a per-panel constant.
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          {/*
-            ⚠ Both of these were BARE buttons, so `tokens.css`'s base rule for
-            native controls drew them identically — Post and the Cancel that
-            discards what was typed, the same neutral box. The base rule is
-            right for Cancel and is the neutral weight; Post is the affirming
-            action and now says so. Geometry is still the base rule's.
-          */}
-          <button type="button" style={affirming} onClick={post}>
-            {replyTo ? "Reply" : "Post"}
-          </button>
-          {replyTo && <button type="button" onClick={() => setReplyTo(null)}>Cancel</button>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 10px" }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input
+              aria-label={COMMENT_INPUT_LABEL}
+              value={draft}
+              placeholder={replyTo ? "Reply…" : "Comment, @mention somebody…"}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && post()}
+              // ⚠ No inline theming needed: `tokens.css`'s base rule for native
+              // controls covers a bare input, which is exactly why that rule was
+              // added as a class fix rather than a per-panel constant.
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            {/*
+              ⚠ Both of these were BARE buttons, so `tokens.css`'s base rule for
+              native controls drew them identically — Post and the Cancel that
+              discards what was typed, the same neutral box. The base rule is
+              right for Cancel and is the neutral weight; Post is the affirming
+              action and now says so. Geometry is still the base rule's.
+            */}
+            <button type="button" style={affirming} onClick={post}>
+              {replyTo ? "Reply" : "Post"}
+            </button>
+            {replyTo && <button type="button" onClick={() => setReplyTo(null)}>Cancel</button>}
+          </div>
+          {mentionSuggestions.length > 0 && (
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} aria-label="Row mention suggestions">
+              {mentionSuggestions.map((token) => (
+                <button
+                  key={token}
+                  type="button"
+                  style={{ fontSize: 10, padding: "1px 5px" }}
+                  onClick={() => setDraft((prev) => appendMention(prev, token))}
+                >
+                  {token}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>

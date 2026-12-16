@@ -75,7 +75,7 @@ test("⚠ every unbuilt section names the spec section AND what blocks it", () =
   // telling somebody a capability is missing while it renders on the same screen.
   // Pinning the number turns that into a failing test instead of stale copy.
   const unbuilt = DETAIL_SECTIONS.filter((s) => !s.built);
-  assert.equal(unbuilt.length, 2, "§3.7 lists six parts; four are built");
+  assert.equal(unbuilt.length, 1, "§3.7 lists six parts; five are built");
   for (const s of unbuilt) {
     assert.match(s.spec, /^§/, `${s.id} must point at a spec section`);
     assert.ok(s.blockedBy && s.blockedBy.length > 8, `${s.id} must say what blocks it`);

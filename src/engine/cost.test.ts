@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accrue, assignmentCost, costMapFor, costOfFor, costReadersFor, costWeightedPercent, rowCosts, type RowCost } from "./cost";
+import { accrue, assignmentCost, costMapFor, costOfFor, costReadersFor, costWeightedPercent, currencyExposureSummary, rowCosts, type RowCost } from "./cost";
 import { ResourceSchema, type Resource } from "../model/resource";
 import { AssignmentSchema, type Assignment } from "../model/assignment";
 import { newId } from "../model/ids";
@@ -618,4 +618,52 @@ test("⚠⚠ a non-working day ON the sub-range's LAST day is still excluded", (
   );
   // Mon 2nd to Sat 7th is six calendar days; the Saturday is not worked, so five.
   assert.equal(costs[0]!.resource, 500, "the non-working day on the sub-range's last day was charged");
+});
+
+test("currencyExposureSummary reports per-currency native totals, converted base totals, and missing FX counts", () => {
+  const eurPerson = person({
+    id: "res_eur" as Resource["id"],
+    rates: [{ ...rate("standard", 200, "day"), currency: "EUR" }],
+  });
+  const jpyPerson = person({
+    id: "res_jpy" as Resource["id"],
+    rates: [{ ...rate("standard", 10000, "day"), currency: "JPY" }],
+  });
+  const t1 = task({ id: "t1", start: "2026-03-02", finish: "2026-03-06" }); // 5 days
+  const t2 = task({ id: "t2", start: "2026-03-02", finish: "2026-03-03" }); // 2 days
+  const sheet = {
+    costingEnabled: true,
+    cost: {
+      baseCurrency: "USD",
+      exchangeRates: [{ currency: "EUR", rateToBase: 1.1, effectiveFrom: null }],
+    },
+    assignments: {
+      t1: [assign({ resourceId: "res_eur", units: 100 })],
+      t2: [assign({ resourceId: "res_jpy", units: 100 })],
+    },
+    columns: [
+      { id: "c_fix", system: "fixedCost", options: { currency: "USD" } },
+    ],
+    rows: [
+      { id: "t1", parentId: null, cells: { c_fix: 500 } },
+      { id: "t2", parentId: null, cells: {} },
+    ],
+  };
+
+  const exposure = currencyExposureSummary(sheet, result(t1, t2), [eurPerson, jpyPerson]);
+  assert.deepEqual(
+    exposure.map((e) => e.currency),
+    ["USD", "EUR", "JPY"],
+  );
+  // Base currency USD comes first
+  assert.equal(exposure[0]!.fixedNative, 500);
+  assert.equal(exposure[0]!.convertedToBase, 500);
+  assert.equal(exposure[0]!.missingRateCount, 0);
+  // EUR converts at 1.1 -> 1000 * 1.1 = 1100
+  assert.equal(exposure[1]!.resourceNative, 1000);
+  assert.ok(Math.abs((exposure[1]!.convertedToBase ?? 0) - 1100) < 1e-6);
+  // JPY has no rate -> convertedToBase null and missingRateCount 1
+  assert.equal(exposure[2]!.resourceNative, 20000);
+  assert.equal(exposure[2]!.convertedToBase, null);
+  assert.equal(exposure[2]!.missingRateCount, 1);
 });

@@ -18,23 +18,15 @@ export const KIND_LABEL: Record<ResourceKind, string> = {
 
 export const field: React.CSSProperties = {
   width: "100%",
-  /**
-   * ⚠⚠ **`backgroundColor`, NOT the `background` shorthand.** This style is
-   * applied to a native `<select>`, and `theme/tokens.css` draws that control's
-   * caret with a `background-image` — which the SHORTHAND silently resets to
-   * `none`. ✅ Driven: with `background:` here the select themed correctly and
-   * had no arrow at all, so it was indistinguishable from a text input.
-   *
-   * ⚠ Every panel with a native select carries the same constant and the same
-   * correction. The colour is identical either way; only the reset differs.
-   */
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };
 
 /**

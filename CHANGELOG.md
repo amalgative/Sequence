@@ -21,6 +21,23 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.6 — 2026-12-16
+### Added
+
+- **Board View Overhaul:** Fixed the dead-end empty state with a one-click **Create Status Board** button, added **+ Add lane** and inline lane renaming/recolouring, collapsible lanes and collapsible swimlanes, live drag-and-drop highlight feedback across lanes and swimlanes without altering schedule dates, cover image previews with full-size lightbox view, `% Complete` progress bars, due/overdue/critical badges, assignee initial pills, attachment and comment count badges, file drag-and-drop onto cards, and **Search**, **Sort**, **Density**, and **Covers** toolbar controls.
+- **Row File Attachments (`§13.2`):** Attach arbitrary files (PDFs, drawings, photos, specs, up to 10 MiB inline plus optional Cloud blob offload) directly to rows from **Row Detail ▸ Attachments**, by dropping files onto grid rows, board cards, calendar tasks, or Gantt rows, or via `row.attachFile` / `row.listAttachments` / `row.removeAttachment`. View attachment counts in Grid paperclip gutter badges and `attachmentCount` columns, and Save, Rename, preview in a lightbox, or Remove attachments anytime.
+- **Images on Gantt & Calendar Views:** Toggle task thumbnails cleanly on **Calendar** (**Month**, **Week**, and **Agenda**) and **Gantt** (`Images` button + `S`/`M`/`L` size selector + `+ Image…`), click any thumbnail for a full-size lightbox, drag files onto tasks or days to attach pictures, right-click any Gantt bar for **Attach image…**, and drag or corner-resize Gantt task images directly on the chart.
+- **Grid Ergonomics & Column Presets:** See colour-coded initials pills on `contact` and `resourceAssignment` cells, open **Row Detail** in one click from the `↗` trigger on selected primary task cells, and create ready-to-use **Status**, **Priority**, **Flag**, or **Owner** columns from one-click **Quick presets** inside the Insert/Edit Column dialog.
+- **Cloud Blob Offload & Multi-Device Sync Polish:** Optional `capabilities.cloud.blobOffload` client helper for offloaded binary attachments on Amalgative Cloud v0.2.5+ servers, **All** / **Unread** / **Mentions** filter pills in **Notifications**, and clickable `Live` / `Share & Sync` status controls in the status bar to jump directly to the Permissions & Room panel.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.5 — 2026-12-16
 ### Added
 

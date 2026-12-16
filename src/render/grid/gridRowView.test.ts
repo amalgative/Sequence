@@ -78,6 +78,7 @@ const row = (over: Partial<GridRowView> = {}): GridRowView => ({
   reorderable: true,
   gripActive: false,
   code: "1.2.3",
+  attachmentCount: 0,
   commentCount: 0,
   pendingRequestCount: 0,
   manualConflict: null,

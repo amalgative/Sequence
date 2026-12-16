@@ -77,26 +77,13 @@ export function ViewsPanel() {
     });
 
   return (
-    <div style={{ padding: "10px 12px", overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ color: "var(--text)", fontSize: 13, marginBottom: 2 }}>Views</div>
-      <p style={{ color: "var(--text-dim)", lineHeight: 1.45, margin: "0 0 10px" }}>
-        Saved with the sheet, so they travel with the file rather than living on
-        one machine.
-      </p>
-
-      {/* ---- save the current way of looking at it ---- */}
-      <div
-        style={{
-          border: "1px solid var(--border)",
-          borderRadius: 4,
-          padding: "7px 8px",
-          marginBottom: 12,
-        }}
-      >
-        <div style={{ color: "var(--text-dim)", marginBottom: 5 }}>
-          Current: {describeCurrent()}
+    <div className="rail-panel-body">
+      <div className="rail-card">
+        <div className="rail-card-head">Save current view</div>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
+          {describeCurrent()}
         </div>
-        <div style={{ display: "flex", gap: 5 }}>
+        <div className="rail-row">
           <input
             aria-label="New view name"
             value={name}
@@ -108,17 +95,8 @@ export function ViewsPanel() {
                 setName("");
               }
             }}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              background: "var(--bg-input, transparent)",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              color: "var(--text)",
-              font: "inherit",
-              fontSize: 11,
-              padding: "2px 6px",
-            }}
+            className="rail-input"
+            style={{ flex: 1 }}
           />
           <button
             disabled={!name.trim()}
@@ -126,7 +104,7 @@ export function ViewsPanel() {
               saveView(name.trim());
               setName("");
             }}
-            style={{ ...btn, opacity: name.trim() ? 1 : 0.5 }}
+            className={name.trim() ? "rail-btn rail-btn-primary" : "rail-btn"}
           >
             Save
           </button>
@@ -134,37 +112,41 @@ export function ViewsPanel() {
       </div>
 
       {sheet.views.length === 0 && (
-        <p style={{ color: "var(--text-dim)", lineHeight: 1.45 }}>
-          No views yet. Filter or sort the sheet, then save it as one.
-        </p>
+        <div className="rail-card">
+          <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+            No views yet. Filter or sort the sheet, then save it as one so it travels with the file.
+          </div>
+        </div>
       )}
 
       {sheet.views.map((v) => {
         const isDefault = sheet.defaultViewId === v.id;
         return (
-          <div
-            key={v.id}
-            style={{
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              padding: "6px 8px",
-              marginBottom: 6,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <strong style={{ color: "var(--text)", fontSize: 12 }}>{v.name}</strong>
-              {isDefault && (
-                <span style={{ color: "var(--accent, #22c55e)", fontSize: 10 }}>default</span>
-              )}
-              {/* Intent, not protection — see the file header. */}
-              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>
-                {v.shared ? "shared" : "personal"}
-              </span>
+          <div key={v.id} className="rail-card" style={{ gap: 5 }}>
+            <div className="rail-card-head">
+              <div className="rail-row" style={{ gap: 6 }}>
+                <strong style={{ color: "var(--text)", fontSize: 12 }}>{v.name}</strong>
+                {isDefault && (
+                  <span style={{ color: "var(--accent, #22c55e)", fontSize: 10 }}>default</span>
+                )}
+                {/* Intent, not protection — see the file header. */}
+                <span style={{ color: "var(--text-dim)", fontSize: 10, fontWeight: 400 }}>
+                  {v.shared ? "shared" : "personal"}
+                </span>
+              </div>
+              <button
+                aria-label={`Delete view ${v.name}`}
+                onClick={() => deleteView(v.id)}
+                className="rail-btn"
+                style={{ color: "var(--text-dim)", padding: "2px 6px", minHeight: 22 }}
+              >
+                ✕
+              </button>
             </div>
             {v.description && (
-              <div style={{ color: "var(--text-dim)", marginTop: 2 }}>{v.description}</div>
+              <div style={{ color: "var(--text-dim)", fontSize: 11 }}>{v.description}</div>
             )}
-            <div style={{ color: "var(--text-dim)", marginTop: 2, fontSize: 11 }}>
+            <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
               {describeViewSummary({
                 search: v.search,
                 filter: v.filter,
@@ -177,7 +159,7 @@ export function ViewsPanel() {
               {/* The Board's axes and the Calendar's person (0.6.6) — only those the view carries. */}
               {savedViewWords(sheet, pool, v).map((w) => ` · ${w}`).join("")}
             </div>
-            <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
+            <div className="rail-row">
               <button
                 onClick={() => {
                   applyView(v.id);
@@ -185,22 +167,15 @@ export function ViewsPanel() {
                   // filter box in step so the two never disagree on screen.
                   setSearch(v.search);
                 }}
-                style={btn}
+                className="rail-btn"
               >
                 Apply
               </button>
-              <button onClick={() => duplicateView(v.id, `${v.name} (copy)`)} style={btn}>
+              <button onClick={() => duplicateView(v.id, `${v.name} (copy)`)} className="rail-btn">
                 Duplicate
               </button>
-              <button onClick={() => setDefaultView(isDefault ? null : v.id)} style={btn}>
+              <button onClick={() => setDefaultView(isDefault ? null : v.id)} className="rail-btn">
                 {isDefault ? "Unset default" : "Make default"}
-              </button>
-              <button
-                aria-label={`Delete view ${v.name}`}
-                onClick={() => deleteView(v.id)}
-                style={{ ...btn, color: "var(--text-dim)" }}
-              >
-                ✕
               </button>
             </div>
           </div>

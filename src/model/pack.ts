@@ -65,6 +65,9 @@ export const PACK_PART_KINDS = ["narrative", "programme", "milestones", "milesto
 export const PACK_CADENCES = ["daily", "weekly", "fortnightly", "monthly"] as const;
 export type PackCadence = (typeof PACK_CADENCES)[number];
 
+export const PACK_DELIVERY_MODES = ["local", "webhook"] as const;
+export type PackDeliveryMode = (typeof PACK_DELIVERY_MODES)[number];
+
 export const PackScheduleSchema = z
   .object({
     enabled: z.boolean().default(false),
@@ -76,6 +79,8 @@ export const PackScheduleSchema = z
     /** UTC HH:MM. */
     timeUtc: z.string().regex(/^\d{2}:\d{2}$/).default("08:00"),
     recipients: z.array(z.string().min(1)).default([]),
+    deliveryMode: z.enum(PACK_DELIVERY_MODES).default("local"),
+    webhookUrl: z.string().optional(),
     lastDeliveredAt: z.string().optional(),
     nextDueAt: z.string().optional(),
   })

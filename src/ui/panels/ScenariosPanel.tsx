@@ -143,10 +143,10 @@ export function ScenariosPanel() {
   });
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
-          SCENARIOS · SANDBOXED, AND NOBODY IS NOTIFIED
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          Sandboxed forks · nobody is notified
         </div>
         {!sheet.scheduleEnabled ? (
           <Note>
@@ -161,9 +161,9 @@ export function ScenariosPanel() {
               onKeyDown={(e) => {
                 if (e.key === "Enter") fork();
               }}
-              style={{ ...field, marginBottom: 4 }}
+              className="rail-input"
             />
-            <button onClick={fork} style={{ ...field, cursor: "pointer" }}>
+            <button onClick={fork} className="rail-btn rail-btn-primary">
               {editingId ? "Fork this scenario" : "Fork this schedule"}
             </button>
           </>
@@ -514,13 +514,15 @@ export function shareButtonLabel(name: string, kind: "share" | "unshare" | "copy
 
 const field: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   background: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };
 
 const ghost: React.CSSProperties = {

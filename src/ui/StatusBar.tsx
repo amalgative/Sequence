@@ -17,6 +17,7 @@ import { ShellControls } from "./ShellControls";
 import { useScenarioCompareStore } from "../state/scenarioCompareStore";
 import { returnToLive } from "./ScenarioEditBanner";
 import { rescueFocusSoon } from "./focusRescue";
+import { openPanel } from "../model/viewSurfaces";
 
 /**
  * Phase 2 status bar. Shows what document is open and whether it is saved —
@@ -62,7 +63,20 @@ function PresenceStrip() {
         </div>
       }
     >
-      <span style={{ display: "flex", alignItems: "center", gap: 6, cursor: "help" }}>
+      <button
+        type="button"
+        className="tool"
+        data-collab-status-pill
+        onClick={() => openPanel("permissions")}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "0 6px",
+          fontSize: 11,
+          color: live ? "var(--ok, #3aa76d)" : "var(--text-dim)",
+        }}
+      >
         <span
           aria-hidden
           style={{
@@ -72,6 +86,7 @@ function PresenceStrip() {
             background: live ? "var(--ok, #3aa76d)" : "var(--text-dim)",
           }}
         />
+        <span>{live ? (peers.length > 0 ? `Live · ${peers.length}` : "Live") : status}</span>
         {peers.slice(0, 4).map((p) => (
           <span
             key={p.clientId}
@@ -91,7 +106,7 @@ function PresenceStrip() {
           </span>
         ))}
         {peers.length > 4 && <span>+{peers.length - 4}</span>}
-      </span>
+      </button>
     </Tooltip>
   );
 }
@@ -193,6 +208,17 @@ function SyncStatus() {
           onClick={() => void conductor.dispatch("collab.retrySend", {})}
         >
           Send now
+        </button>
+      )}
+      {words && (
+        <button
+          type="button"
+          className="tool"
+          data-sync-permissions
+          style={{ fontSize: 10, padding: "0 5px" }}
+          onClick={() => openPanel("permissions")}
+        >
+          Share &amp; Sync
         </button>
       )}
     </span>

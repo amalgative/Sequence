@@ -53,36 +53,28 @@ export function PermissionsPanel() {
   );
 
   return (
-    <div style={{ height: "100%", overflow: "auto" }}>
+    <div className="rail-panel-body">
       {/*
         ⚠ Not a dismissible toast, not a tooltip. The one claim this panel must
         never let an author make by accident is "I have restricted this", and the
         sentence has to be visible at the moment they write a rule.
       */}
       <div
+        className="rail-card"
         style={{
-          margin: 10,
-          padding: "8px 10px",
           border: "1px solid var(--warning, #f5b301)",
-          borderRadius: 4,
-          fontSize: 12,
+          fontSize: 11,
           lineHeight: 1.5,
           color: "var(--text)",
         }}
       >
-        {/*
-          ⚠ **This banner said "nothing here is enforced yet" until 2026-07-30, and
-          it was true when written.** The server now resolves these rules into a
-          grant on every join. What has NOT changed is the other half of the
-          sentence, and it is the half people act on: a programme that is not in a
-          room has nothing evaluating anything, so the file is the whole file.
-          Saying "enforced" flatly would be the more dangerous inaccuracy of the two.
-        */}
-        <strong>These rules are enforced by the SERVER, not by this app.</strong>{" "}
-        Permission is evaluated per reader, per row, per column, when somebody joins
-        this schedule's room — so they apply to people who connect, and to nobody
-        else. <strong>A schedule with no room, or a copy of the file, carries no
-        restrictions at all:</strong> anyone holding it has the whole thing.
+        <div>
+          <strong>These rules are enforced by the SERVER, not by this app.</strong>{" "}
+          Permission is evaluated per reader, per row, per column, when somebody joins
+          this schedule&rsquo;s room — so they apply to people who connect, and to nobody
+          else. <strong>A schedule with no room, or a copy of the file, carries no
+          restrictions at all:</strong> anyone holding it has the whole thing.
+        </div>
       </div>
 
       <RoomSection />

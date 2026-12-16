@@ -11,12 +11,25 @@
  */
 
 import { IMAGE_DATA_URI, base64ToBytes } from "./image";
-import type { CircleOp, DrawOp, Gradient, LineCap, PlottedPage, PolygonOp, PolylineOp, RectOp, TextOp } from "./draw";
+import type { CircleOp, DrawLayer, DrawOp, Gradient, LineCap, PlottedPage, PolygonOp, PolylineOp, RectOp, TextOp } from "./draw";
 import { zipFiles } from "./zip";
 
 const EMU_PER_MM = 36000;
 const MM_PER_INCH = 25.4;
 const PT_PER_INCH = 72;
+
+const LAYER_PREFIX: Record<DrawLayer, string> = {
+  chrome: "Chrome",
+  grid: "Grid",
+  timescale: "Timescale",
+  links: "Links",
+  bars: "Bars",
+  annotations: "Annotations",
+};
+
+function shapeName(op: DrawOp, base: string, id: number): string {
+  return op.layer ? `${LAYER_PREFIX[op.layer]} — ${base} ${id}` : `${base} ${id}`;
+}
 
 export interface PptxOptions {
   title?: string;
@@ -165,6 +178,7 @@ function posEmu(val: number): number {
 
 function customPathShape(
   id: number,
+  name: string,
   points: [number, number][],
   sx: number,
   sy: number,
@@ -209,7 +223,7 @@ function customPathShape(
 
   return [
     "<p:sp>",
-    `<p:nvSpPr><p:cNvPr id="${id}" name="Path ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
+    `<p:nvSpPr><p:cNvPr id="${id}" name="${xmlEsc(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
     "<p:spPr>",
     `<a:xfrm><a:off x="${offX}" y="${offY}"/><a:ext cx="${extCx}" cy="${extCy}"/></a:xfrm>`,
     `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="${extCx}" b="${extCy}"/><a:pathLst><a:path w="${extCx}" h="${extCy}">${cmds.join("")}</a:path></a:pathLst></a:custGeom>`,
@@ -233,7 +247,7 @@ function renderRect(op: RectOp, id: number, sx: number, sy: number, avgScale: nu
 
   return [
     "<p:sp>",
-    `<p:nvSpPr><p:cNvPr id="${id}" name="Rect ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
+    `<p:nvSpPr><p:cNvPr id="${id}" name="${xmlEsc(shapeName(op, "Rect", id))}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
     "<p:spPr>",
     `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`,
     prst,
@@ -251,7 +265,7 @@ function renderCircle(op: CircleOp, id: number, sx: number, sy: number, avgScale
   const cy = posEmu(op.r * 2 * sy);
   return [
     "<p:sp>",
-    `<p:nvSpPr><p:cNvPr id="${id}" name="Circle ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
+    `<p:nvSpPr><p:cNvPr id="${id}" name="${xmlEsc(shapeName(op, "Circle", id))}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
     "<p:spPr>",
     `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`,
     '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>',
@@ -272,7 +286,7 @@ function renderLine(op: Extract<DrawOp, { op: "line" }>, id: number, sx: number,
 
   return [
     "<p:cxnSp>",
-    `<p:nvCxnSpPr><p:cNvPr id="${id}" name="Line ${id}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>`,
+    `<p:nvCxnSpPr><p:cNvPr id="${id}" name="${xmlEsc(shapeName(op, "Line", id))}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>`,
     "<p:spPr>",
     `<a:xfrm${flipH}${flipV}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`,
     '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>',
@@ -320,7 +334,7 @@ function renderText(op: TextOp, id: number, sx: number, sy: number, ptPerPx: num
 
   return [
     "<p:sp>",
-    `<p:nvSpPr><p:cNvPr id="${id}" name="Text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`,
+    `<p:nvSpPr><p:cNvPr id="${id}" name="${xmlEsc(shapeName(op, "Text", id))}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`,
     "<p:spPr>",
     `<a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`,
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>',
@@ -330,7 +344,7 @@ function renderText(op: TextOp, id: number, sx: number, sy: number, ptPerPx: num
     "<p:txBody>",
     `<a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${anchor}"/>`,
     "<a:lstStyle/>",
-    `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}"${boldAttr}${italicAttr} dirty="0"><a:solidFill>${colorXml(color)}</a:solidFill><a:latin typeface="${xmlEsc(op.family)}"/></a:rPr><a:t>${xmlEsc(op.text)}</a:t></a:r></a:p>`,
+    `<a:p><a:pPr algn="${algn}"/><a:r><a:rPr lang="en-US" sz="${sz}"${boldAttr}${italicAttr} dirty="0"><a:solidFill>${colorXml(color)}</a:solidFill><a:latin typeface="${xmlEsc(op.family)}"/><a:ea typeface="${xmlEsc(op.family)}"/><a:cs typeface="${xmlEsc(op.family)}"/></a:rPr><a:t>${xmlEsc(op.text)}</a:t></a:r></a:p>`,
     "</p:txBody>",
     "</p:sp>",
   ].join("");
@@ -339,6 +353,7 @@ function renderText(op: TextOp, id: number, sx: number, sy: number, ptPerPx: num
 function buildSlideXml(
   page: PlottedPage,
   mediaStartIndex: number,
+  slideNumber: number,
 ): { slideXml: string; relsXml: string; media: MediaAsset[]; nextMediaIndex: number } {
   const sx = (page.widthMm * EMU_PER_MM) / Math.max(1, page.widthPx);
   const sy = (page.heightMm * EMU_PER_MM) / Math.max(1, page.heightPx);
@@ -364,6 +379,7 @@ function buildSlideXml(
         shapes.push(
           customPathShape(
             id,
+            shapeName(p, "Path", id),
             p.points,
             sx,
             sy,
@@ -386,6 +402,7 @@ function buildSlideXml(
         shapes.push(
           customPathShape(
             id,
+            shapeName(pl, "Path", id),
             pl.points,
             sx,
             sy,
@@ -423,7 +440,7 @@ function buildSlideXml(
         shapes.push(
           [
             "<p:pic>",
-            `<p:nvPicPr><p:cNvPr id="${id}" name="Image ${id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+            `<p:nvPicPr><p:cNvPr id="${id}" name="${xmlEsc(shapeName(op, "Image", id))}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
             `<p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
             `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`,
             "</p:pic>",
@@ -439,7 +456,7 @@ function buildSlideXml(
     '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
     'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">' +
-    "<p:cSld><p:spTree>" +
+    `<p:cSld name="Slide ${slideNumber}"><p:spTree>` +
     '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
     '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
     shapes.join("") +
@@ -481,9 +498,9 @@ export function pagesToPptx(pages: readonly PlottedPage[], options: PptxOptions 
   let mediaIndex = 1;
 
   for (let i = 0; i < effectivePages.length; i++) {
-    const built = buildSlideXml(effectivePages[i], mediaIndex);
-    mediaIndex = built.nextMediaIndex;
     const sNum = i + 1;
+    const built = buildSlideXml(effectivePages[i], mediaIndex, sNum);
+    mediaIndex = built.nextMediaIndex;
     entries.push({ name: `ppt/slides/slide${sNum}.xml`, data: enc.encode(built.slideXml) });
     entries.push({ name: `ppt/slides/_rels/slide${sNum}.xml.rels`, data: enc.encode(built.relsXml) });
     for (const m of built.media) {

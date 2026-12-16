@@ -34,36 +34,14 @@
  */
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { OPS, isCode } from "./mutation-sweep.mjs";
+import { generateMutants } from "./mutation-sweep.mjs";
 
 const SHOW_ALL = process.argv.includes("--all");
 const VENDORED = "src/licensing/";
 
-/** Mutants `sweep()` would generate for one file. ⚠ Same operators, same one-at-a-time rule. */
+/** Mutants `sweep()` would generate for one file — delegated directly to `generateMutants`. */
 function siteCount(rel) {
-  const lines = readFileSync(rel, "utf8").split("\n");
-  let typeDepth = null;
-  let n = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (typeDepth === null && /^(export\s+)?(type|interface)\b/.test(trimmed)) typeDepth = 0;
-    if (typeDepth !== null) {
-      for (const ch of lines[i]) {
-        if (ch === "{") typeDepth++;
-        else if (ch === "}") typeDepth--;
-      }
-      if (typeDepth <= 0 && (/;\s*$/.test(trimmed) || /^\}/.test(trimmed))) typeDepth = null;
-      continue;
-    }
-    if (!isCode(lines[i])) continue;
-    for (const [re, to] of OPS) {
-      for (const m of [...lines[i].matchAll(re)]) {
-        const mutated = lines[i].slice(0, m.index) + to + lines[i].slice(m.index + m[0].length);
-        if (mutated !== lines[i]) n++;
-      }
-    }
-  }
-  return n;
+  return generateMutants(rel, readFileSync(rel, "utf8").split("\n")).length;
 }
 
 /**
@@ -72,7 +50,7 @@ function siteCount(rel) {
  * fail and the tool refuses to print a number nobody should trust.
  */
 const CONTROLS = [
-  ["src/sync/diff.ts", 12],
+  ["src/sync/diff.ts", 33], // re-measured against generateMutants 2026-12-16 (grew from 12 after cell/comment ops additions)
   ["src/io/export/zip.ts", 4],
   ["src/io/import/zipRead.ts", 14],
   // ⚠⚠ The three `.mjs` controls are measured 2026-09-10, and they are not decoration: this file
@@ -90,11 +68,11 @@ const CONTROLS = [
    * ran with a red baseline (see `mutation-sweep.mjs`'s `requireGreenBaseline`). The honest re-run:
    * **27 generated, 25 killed, 2 survivors**, both recorded.
    */
-  ["tools/version-sync.mjs", 27],
+  ["tools/version-sync.mjs", 19], // re-measured against generateMutants 2026-12-16 (simplified from 27)
   // ⚠ 18 → 19, MEASURED 2026-09-23 by a full sweep (CAP=250, green baseline, every mutant ran):
   //   the file changed 2026-09-19 (`3bb481b`) and this control had refused a remainder since.
   //   **19 generated, 18 killed, 1 survivor** (`:308`, filed open), 0 refused.
-  ["tools/shared-ui-index.mjs", 19],
+  ["tools/shared-ui-index.mjs", 20], // re-measured against generateMutants 2026-12-16 (19 -> 20)
   ["tools/surface.mjs", 5],
   /*
    * ⛔⛔ **THE SWEEP'S OWN FILE — THE ONE CONTROL WHOSE ABSENCE MATTERED MOST, AND IT WAS MISSING

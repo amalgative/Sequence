@@ -79,6 +79,7 @@ export interface GridRowView {
   readonly reorderable: boolean;
   readonly gripActive: boolean;
   readonly code: string | null;
+  readonly attachmentCount: number;
   readonly commentCount: number;
   readonly pendingRequestCount: number;
   readonly manualConflict: string | null;

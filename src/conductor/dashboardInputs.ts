@@ -93,6 +93,7 @@ function sCurveFor(sheet: Sheet, derived: ScheduleResult | null): (unit: "week" 
       actual: c.actual,
       earnedHistory: history.earned,
       actualHistory: history.actual,
+      currency: sheet.cost?.baseCurrency ?? "USD",
       notes: had
         ? [...c.notes.filter((n) => n !== CASHFLOW_NOTES.noHistory), `Earned and actual before the data date come from ${history.earned.length || history.actual.length} snapshot${(history.earned.length || history.actual.length) === 1 ? "" : "s"}.`]
         : c.notes,

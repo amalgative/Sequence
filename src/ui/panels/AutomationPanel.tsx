@@ -150,49 +150,50 @@ export function AutomationPanel() {
   const setGroups = (groups: Draft["conditions"]["groups"]) => draft && setDraft({ ...draft, conditions: { ...draft.conditions, groups } });
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={head}>AUTOMATION{specRef("§11")}</div>
-      <p style={note}>
-        Each rule is a trigger, conditions and actions, read back as a sentence. Rules run top to bottom; what a rule does is an ordinary edit — one undo step, in the history — and a rule that would act on many rows at once asks first.
-      </p>
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head">Workflow rules{specRef("§11")}</div>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+          Each rule is a trigger, conditions and actions, read back as a sentence. Rules run top to bottom; what a rule does is an ordinary edit — one undo step, in the history — and a rule that would act on many rows at once asks first.
+        </div>
+        {!draft && historyOf === null && !showRequests && (
+          <div className="rail-row">
+            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
+              New rule
+            </button>
+            <button className="rail-btn" onClick={() => setHistoryOf("all")}>
+              History
+            </button>
+            <button className="rail-btn" data-automation-requests-tab onClick={() => setShowRequests(true)}>
+              Requests{pendingCount > 0 ? ` (${pendingCount})` : ""}
+            </button>
+          </div>
+        )}
+      </div>
       {message && (
-        <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
+        <div className="rail-card" role={message.error ? "alert" : "status"} style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
           {message.text}
-        </p>
-      )}
-
-      {!draft && historyOf === null && !showRequests && (
-        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
-            New rule
-          </button>
-          <button className="tool" onClick={() => setHistoryOf("all")}>
-            History
-          </button>
-          <button className="tool" data-automation-requests-tab onClick={() => setShowRequests(true)}>
-            Requests{pendingCount > 0 ? ` (${pendingCount})` : ""}
-          </button>
         </div>
       )}
 
       {!draft && historyOf === null && !showRequests &&
         rules.map((rule, i) => (
-          <div key={rule.id} data-automation-rule={rule.name} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "grid", gap: 4 }}>
+          <div key={rule.id} data-automation-rule={rule.name} className="rail-card" style={{ gap: 6 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <span style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
               <input type="checkbox" aria-label={`${rule.name} on`} checked={rule.enabled} onChange={(e) => void dispatch("automation.enable", { ruleId: rule.id, enabled: e.target.checked })} />
               <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{rule.name}</strong>
-              <button className="tool" aria-label={`Move ${rule.name} up`} disabled={i === 0} onClick={() => void dispatch("automation.reorder", { ruleId: rule.id, position: i })}>
+              <button className="rail-btn" style={{ padding: "2px 6px", minHeight: 22 }} aria-label={`Move ${rule.name} up`} disabled={i === 0} onClick={() => void dispatch("automation.reorder", { ruleId: rule.id, position: i })}>
                 ↑
               </button>
-              <button className="tool" aria-label={`Move ${rule.name} down`} disabled={i === rules.length - 1} onClick={() => void dispatch("automation.reorder", { ruleId: rule.id, position: i + 2 })}>
+              <button className="rail-btn" style={{ padding: "2px 6px", minHeight: 22 }} aria-label={`Move ${rule.name} down`} disabled={i === rules.length - 1} onClick={() => void dispatch("automation.reorder", { ruleId: rule.id, position: i + 2 })}>
                 ↓
               </button>
             </div>
             <div data-rule-sentence style={{ lineHeight: 1.45, opacity: rule.enabled ? 1 : 0.6 }}>{ruleSentence(rule, names)}</div>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="rail-row">
               <button
-                className="btn"
+                className="rail-btn"
                 onClick={async () => {
                   const res = await dispatch("automation.run", { ruleId: rule.id });
                   if (!res.error) setMessage({ text: `“${rule.name}” ${res.outcome === "paused" ? "is waiting for you — it would act on many rows" : `ran on ${res.rows} row${res.rows === 1 ? "" : "s"}`}. Undo takes it back.` });
@@ -200,14 +201,14 @@ export function AutomationPanel() {
               >
                 Run now
               </button>
-              <button className="tool" onClick={() => (setDraft({ ...(rule as unknown as Draft), id: rule.id }), setMessage(null))}>
+              <button className="rail-btn" onClick={() => (setDraft({ ...(rule as unknown as Draft), id: rule.id }), setMessage(null))}>
                 Edit
               </button>
-              <button className="tool" onClick={() => setHistoryOf(rule.id)}>
+              <button className="rail-btn" onClick={() => setHistoryOf(rule.id)}>
                 History
               </button>
               <button
-                className="tool"
+                className="rail-btn"
                 aria-label={`Delete ${rule.name}`}
                 onClick={async () => {
                   const res = await dispatch("automation.delete", { ruleId: rule.id });
@@ -219,7 +220,9 @@ export function AutomationPanel() {
             </div>
           </div>
         ))}
-      {!draft && historyOf === null && !showRequests && rules.length === 0 && <p style={note}>No rules on this sheet yet.</p>}
+      {!draft && historyOf === null && !showRequests && rules.length === 0 && (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No rules on this sheet yet.</div>
+      )}
 
       {!draft && showRequests && (
         <WorkflowRequestsView
@@ -923,7 +926,6 @@ function RunHistory({ runs, title, onBack }: { runs: AutomationRun[]; title: str
   );
 }
 
-const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
 const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };
 const lab: React.CSSProperties = { display: "grid", gap: 3 };
 const check: React.CSSProperties = { display: "flex", gap: 6, alignItems: "center" };
@@ -935,6 +937,8 @@ const field: React.CSSProperties = {
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "2px 5px",
+  padding: "4px 7px",
   minWidth: 0,
+  width: "100%",
+  boxSizing: "border-box",
 };

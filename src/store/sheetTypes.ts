@@ -8,6 +8,7 @@ import type { Pack } from "../model/pack";
 import type { AutomationRule, AutomationRun } from "../model/automation";
 import type { WorkflowRequest } from "../model/workflowRequest";
 import type { DocumentLink, RecordTimeFeedMode } from "../model/interop";
+import type { RowAttachment } from "../model/attachment";
 import type { Media, MilestoneMap } from "../model/milestoneMap";
 import type { Underlay } from "../model/underlay";
 import type { DockLayout } from "../model/workspace";
@@ -1024,6 +1025,14 @@ export interface SheetState {
   /** §6.6 — media anchored to a row: added and removed, one undo step each. */
   addMedia: (media: Media) => void;
   removeMedia: (mediaId: string) => void;
+  updateMediaPlacement: (
+    mediaId: string,
+    patch: { ganttOffsetX?: number | null; ganttOffsetY?: number | null; ganttHeight?: number | null },
+  ) => void;
+  /** §13.2 — general file attachments bound to rows, one undo step each. */
+  attachRowFile: (attachment: RowAttachment) => void;
+  removeRowAttachment: (attachmentId: string) => void;
+  renameRowAttachment: (attachmentId: string, name: string) => void;
   /**
    * §12.3 — snapshots are ADDED and DELETED, never edited: there is deliberately no update. A
    * snapshot that could be amended would be last month's report restated, the failure §12.3 names.
@@ -1294,6 +1303,10 @@ export interface SheetState {
   reorderSheet: (sheetId: SheetId, toIndex: number) => boolean;
   setSheetScheduleEnabled: (sheetId: SheetId, enabled: boolean) => boolean;
   deleteSheet: (sheetId: SheetId) => boolean;
+  /** Align calendar, data date, start date, precision, critical threshold, and progress basis across scheduled project sheets. */
+  syncProjectScheduleConventions: () => { syncedSheets: number; names: string[] };
+  /** Capture a synchronized named baseline across all scheduled sheets in the active project. */
+  takeProjectBaseline: (name: string, takenAt: string, takenBy?: string) => { name: string; sheetCount: number; sheets: string[] };
   setProjectSetting: (path: string, value: unknown) => void;
   clearProjectSetting: (path: string) => void;
   openProject: (

@@ -6,6 +6,7 @@ import { useSecretsStore } from "../../state/secretsStore";
 import { askConsent } from "../consent";
 import { conductor } from "../../conductor/actions";
 import { SpecRef } from "../specRef";
+import { summarizeCloudCapabilities, type CloudCapabilitiesMap } from "../../model/cloudCapabilities";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
 
@@ -18,6 +19,7 @@ interface ServerDiscoverySummary {
   oidcStartUrl: string | null;
   loginUrl?: string | null;
   auth?: { mode: string; emailEnabled: boolean; oidcEnabled: boolean };
+  capabilities?: CloudCapabilitiesMap;
 }
 
 interface SessionSummary {
@@ -176,9 +178,21 @@ export function RoomSection() {
 
         {serverInfo && (
           <div style={{ fontSize: 11, color: "var(--text-dim)", padding: "4px 6px", border: "1px solid var(--border)", borderRadius: 3 }}>
-            Server v{serverInfo.version} ({serverInfo.license ?? "Apache-2.0"}) · Sequence schema{" "}
-            {serverInfo.serverSchema ?? "legacy"}
-            {!serverInfo.schemaCompatible ? " ⚠ major mismatch" : ""} · Auth: {serverInfo.auth?.mode ?? "off"}
+            <div>
+              Server v{serverInfo.version} ({serverInfo.license ?? "Apache-2.0"}) · Sequence schema{" "}
+              {serverInfo.serverSchema ?? "legacy"}
+              {!serverInfo.schemaCompatible ? " ⚠ major mismatch" : ""} · Auth: {serverInfo.auth?.mode ?? "off"}
+            </div>
+            {(() => {
+              const cloud = summarizeCloudCapabilities(serverInfo.capabilities);
+              return (
+                <div data-testid="server-cloud-capabilities" style={{ marginTop: 2 }}>
+                  {cloud.enabled
+                    ? `Cloud capabilities: ${cloud.features.join(" · ")}`
+                    : "Self-hosted core · no cloud extensions reported"}
+                </div>
+              );
+            })()}
           </div>
         )}
 

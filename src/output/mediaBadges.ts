@@ -54,22 +54,40 @@ const GAP = 4;
  *   picture sat left of that, and `clipOpsToRect` (which keeps an image whole or drops it) dropped
  *   it from the page without a word.
  */
-export function mediaBadges(media: readonly Media[] | undefined, bars: ReadonlyMap<string, BarPlace>, pxPerDay: number, minX = -Infinity): MediaBadge[] {
+export function mediaBadges(
+  media: readonly Media[] | undefined,
+  bars: ReadonlyMap<string, BarPlace>,
+  pxPerDay: number,
+  minX = -Infinity,
+  scale = 1,
+): MediaBadge[] {
   const out: MediaBadge[] = [];
   const nextRight = new Map<string, number>();
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
   for (const m of media ?? []) {
     const bar = bars.get(m.rowId);
     if (!bar) continue;
-    const h = Math.max(8, bar.h - 6);
+    const baseH = Math.max(8, bar.h - 6) * s;
+    const h = m.ganttHeight && Number.isFinite(m.ganttHeight) ? Math.max(10, Math.min(180, m.ganttHeight)) : baseH;
     const w = Math.min(h * MAX_ASPECT, (h * m.width) / m.height);
     // A milestone's diamond is centred on its day and ~6px wide; a bar starts at its x.
     const barLeft = bar.role === "milestone" ? bar.x + pxPerDay / 2 - (bar.half ?? 6) - 1 : bar.x;
     const right = nextRight.get(m.rowId) ?? barLeft - GAP;
-    const x = Math.max(minX, right - w);
-    out.push({ id: m.id, rowId: m.rowId, x, y: bar.y + (bar.h - h) / 2, w, h, src: m.thumb || m.src });
-    nextRight.set(m.rowId, x - GAP);
+    const baseX = Math.max(minX, right - w);
+    const x = baseX + (m.ganttOffsetX ?? 0);
+    const y = bar.y + (bar.h - h) / 2 + (m.ganttOffsetY ?? 0);
+    out.push({ id: m.id, rowId: m.rowId, x, y, w, h, src: m.thumb || m.src });
+    if (m.ganttOffsetX === undefined) {
+      nextRight.set(m.rowId, baseX - GAP);
+    }
   }
   return out;
+}
+
+/** Corner resize handle (8x8 px) at the bottom-right of a media badge. */
+export function mediaResizeHandle(b: Pick<MediaBadge, "x" | "y" | "w" | "h">): { x: number; y: number; size: number } {
+  const size = 8;
+  return { x: b.x + b.w - size, y: b.y + b.h - size, size };
 }
 
 /** The badge under a point, if any — what a click on the timeline opens. */

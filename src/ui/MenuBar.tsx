@@ -239,6 +239,11 @@ export const MENUS: Menu[] = [
             label: "Spreadsheet…",
             file: { accept: ".xlsx", param: "base64", binary: true },
           },
+          {
+            action: "file.importProjectXlsx",
+            label: "Workbook (all sheets)…",
+            file: { accept: ".xlsx", param: "base64", binary: true },
+          },
           // ⚠ §17.1's schedule interchange. Unbuilt, so `withBuiltOnly` drops
           // these outside a dev build — a tester never sees them. They were
           // briefly DELETED on 2026-08-18 on the reading that the direction was
@@ -283,6 +288,7 @@ export const MENUS: Menu[] = [
           { action: "output.exportPdf", label: "PDF…" },
           { action: "output.exportPptx", label: "PPTX…" },
           { action: "file.exportXlsx", label: "Spreadsheet…" },
+          { action: "file.exportXlsx", params: { allSheets: true }, label: "Workbook (all sheets)…" },
           // \u26a0 Labelled by the FORMAT and matching the IMPORT entry above word for
           // word, per the 2026-08-18 ruling. The row below it is the still-unbuilt
           // \u00a717 interchange and is a DIFFERENT feature \u2014 see the naming trap in
@@ -701,6 +707,16 @@ export const MENUS: Menu[] = [
               initial: "Contract baseline",
             },
           },
+          {
+            action: "project.takeBaseline",
+            label: "Take project baseline (all sheets)…",
+            prompt: {
+              message: "Name this synchronized baseline across every scheduled sheet:",
+              param: "name",
+              initial: "Project baseline",
+            },
+          },
+          { action: "project.syncConventions", label: "Align calendar & data date across sheets" },
           { action: "schedule.listBaselines", label: "List baselines" },
           /**
            * ⚠⚠ **This named `schedule.compareBaseline` and rendered permanently

@@ -19,12 +19,16 @@ export const NOBODY_ASSIGNED = "@nobody";
 interface CalendarViewState {
   /** A resource id, `NOBODY_ASSIGNED`, or null for everyone. */
   person: string | null;
+  showImages: boolean;
   setPerson: (person: string | null) => void;
+  setShowImages: (show: boolean) => void;
 }
 
 export const useCalendarViewStore = create<CalendarViewState>((set) => ({
   person: null,
+  showImages: true,
   setPerson: (person) => set({ person }),
+  setShowImages: (showImages) => set({ showImages }),
 }));
 
 // ⚠ A probe handle, dev builds only, like `__sqResourceLoad`.

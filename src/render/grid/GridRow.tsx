@@ -7,6 +7,7 @@ import { sameGridRowProps, type GridRowView } from "./gridRowView";
 import { SymbolMark } from "./CellPicker";
 import { dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../../model/dropdownValues";
 import { contrastColor } from "../../theme/themes";
+import { contactBadgeColor, contactInitials } from "./contactBadge";
 
 /**
  * The row gutter, which is TWO lanes: the grip lane and the WBS-number lane.
@@ -50,6 +51,7 @@ export interface GridRowHandlers {
   cellMouseDown: (e: React.MouseEvent, rowId: RowId, columnId: ColumnId) => void;
   cellDoubleClick: () => void;
   openCellPicker: (rowId: RowId, columnId: ColumnId) => void;
+  openAttachments: (rowId: RowId) => void;
   openComments: (rowId: RowId) => void;
   openWorkflowRequests: (rowId: RowId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
@@ -228,6 +230,36 @@ export const GridRow = memo(function GridRow({
          * row of a four-hundred-row programme is noise that trains people to
          * stop seeing the badge that matters.
          */}
+        {view.attachmentCount > 0 && (
+          <button
+            type="button"
+            data-attachment-badge
+            aria-label={`${view.attachmentCount} attachment${view.attachmentCount === 1 ? "" : "s"} — open attachments`}
+            title={`${view.attachmentCount} attachment${
+              view.attachmentCount === 1 ? "" : "s"
+            } on this row — click to open${specRef("§13.2")}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              on().openAttachments(view.rowId);
+            }}
+            style={{
+              marginLeft: 3,
+              padding: "0 4px",
+              border: "1px solid var(--border)",
+              borderRadius: 7,
+              background: "var(--bg-elev)",
+              color: "var(--text)",
+              fontSize: 9,
+              lineHeight: "12px",
+              fontWeight: 600,
+              flex: "0 0 auto",
+              cursor: "pointer",
+            }}
+          >
+            📎{view.attachmentCount}
+          </button>
+        )}
         {view.commentCount > 0 && (
           <button
             type="button"
@@ -582,10 +614,70 @@ export const GridRow = memo(function GridRow({
                       );
                     })}
                   </span>
+                ) : (col.type === "contact" || col.type === "resourceAssignment") && text !== "" ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, overflow: "hidden", minWidth: 0 }}>
+                    {String(text)
+                      .split(/[,;]+/)
+                      .map((p) => p.replace(/\s*\d+%\s*$/, "").trim())
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((person) => {
+                        const bg = contactBadgeColor(person);
+                        return (
+                          <span
+                            key={person}
+                            data-contact-badge={person}
+                            style={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: "50%",
+                              background: bg,
+                              color: contrastColor(bg),
+                              fontSize: 8.5,
+                              fontWeight: 700,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {contactInitials(person)}
+                          </span>
+                        );
+                      })}
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{text}</span>
+                  </span>
                 ) : (
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
                     {text}
                   </span>
+                )}
+                {isName && view.selected && (
+                  <button
+                    type="button"
+                    data-open-detail
+                    aria-label="Open row details"
+                    title="Open row details panel"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      on().openAttachments(view.rowId);
+                    }}
+                    style={{
+                      marginLeft: "auto",
+                      padding: "0 4px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      background: "var(--bg-panel)",
+                      color: "var(--text-dim)",
+                      fontSize: 10,
+                      lineHeight: "15px",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    ↗
+                  </button>
                 )}
                 {col.type === "dropdown" && !engine && (
                   <button

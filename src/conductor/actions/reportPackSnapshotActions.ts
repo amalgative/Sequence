@@ -10,8 +10,8 @@ import { DashboardSchema } from "../../model/dashboard";
 import { dashboardData, type DashboardData } from "../../engine/dashboard";
 import { dashboardInputsFor } from "../dashboardInputs";
 import { SNAPSHOT_KINDS, SnapshotSchema, type Snapshot } from "../../model/snapshot";
-import { PACK_CADENCES, PACK_PAGE_SIZES, PackScheduleSchema, PackSchema, type Pack } from "../../model/pack";
-import { computeNextPackDue, dueScheduledPacks } from "../../engine/packSchedule";
+import { PACK_CADENCES, PACK_DELIVERY_MODES, PACK_PAGE_SIZES, PackScheduleSchema, PackSchema, type Pack } from "../../model/pack";
+import { buildPackDeliveryPayload, computeNextPackDue, deliverPackWebhook, dueScheduledPacks, validateWebhookUrl } from "../../engine/packSchedule";
 import type { PackDeps, PackRowState } from "../pack";
 import { compareDashboards, compareReports, defaultName, nextNumber, reportCsv, snapshotsOf } from "../../engine/snapshot";
 import { useSnapshotViewStore } from "../../state/snapshotViewStore";
@@ -533,11 +533,19 @@ register({
       dayOfMonth: z.number().int().min(1).max(28).optional(),
       timeUtc: z.string().regex(/^\d{2}:\d{2}$/).optional(),
       recipients: z.array(z.string().min(1)).optional(),
+      deliveryMode: z.enum(PACK_DELIVERY_MODES).optional(),
+      webhookUrl: z.string().optional(),
     })
     .strict(),
   handler: (p) => {
     const pack = (store().sheet.packs ?? []).find((x) => x.id === p.packId);
     if (!pack) return { error: `No pack ${p.packId} on this schedule.` };
+    const deliveryMode = p.deliveryMode ?? pack.schedule?.deliveryMode ?? "local";
+    const nextWebhookRaw = p.webhookUrl !== undefined ? p.webhookUrl.trim() : pack.schedule?.webhookUrl;
+    if (deliveryMode === "webhook" || (nextWebhookRaw && nextWebhookRaw.length > 0)) {
+      const checked = validateWebhookUrl(nextWebhookRaw ?? "");
+      if (!checked.ok) return { error: checked.reason };
+    }
     const nowIso = new Date().toISOString();
     const base = {
       enabled: p.enabled,
@@ -546,6 +554,8 @@ register({
       dayOfMonth: p.dayOfMonth ?? pack.schedule?.dayOfMonth ?? 1,
       timeUtc: p.timeUtc ?? pack.schedule?.timeUtc ?? "08:00",
       recipients: p.recipients ?? pack.schedule?.recipients ?? [],
+      deliveryMode,
+      ...(nextWebhookRaw ? { webhookUrl: nextWebhookRaw } : {}),
       ...(pack.schedule?.lastDeliveredAt ? { lastDeliveredAt: pack.schedule.lastDeliveredAt } : {}),
     };
     const nextDueAt = base.enabled ? computeNextPackDue(base, nowIso) ?? undefined : undefined;
@@ -560,6 +570,8 @@ register({
       name: pack.name,
       enabled: schedule.enabled,
       cadence: schedule.cadence,
+      deliveryMode: schedule.deliveryMode,
+      webhookUrl: schedule.webhookUrl ?? null,
       nextDueAt: schedule.nextDueAt ?? null,
     };
   },
@@ -570,7 +582,7 @@ register({
   title: "Run due scheduled report packs",
   summary: "Produce frozen snapshots for all enabled report packs that are due now",
   description:
-    "Checks all report packs whose schedule is enabled and due at the current UTC time (or forces a named packId), produces each frozen pack snapshot, and advances lastDeliveredAt and nextDueAt.",
+    "Checks all report packs whose schedule is enabled and due at the current UTC time (or forces a named packId), produces each frozen pack snapshot, optionally POSTs webhook metadata, and advances lastDeliveredAt and nextDueAt.",
   kind: "mutate",
   params: z
     .object({
@@ -580,10 +592,19 @@ register({
     .strict(),
   handler: async ({ nowIso, packId }) => {
     const now = nowIso ?? new Date().toISOString();
-    const packs = store().sheet.packs ?? [];
+    const { sheet } = store();
+    const packs = sheet.packs ?? [];
     const targets = packId ? packs.filter((x) => x.id === packId) : dueScheduledPacks(packs, now);
     if (packId && targets.length === 0) return { error: `No pack ${packId} on this schedule.` };
-    const ran: { packId: string; name: string; taken?: unknown; nextDueAt: string | null; error?: string }[] = [];
+    const ran: {
+      packId: string;
+      name: string;
+      taken?: unknown;
+      nextDueAt: string | null;
+      webhookStatus?: number;
+      webhookError?: string;
+      error?: string;
+    }[] = [];
     for (const pack of targets) {
       const produced = await takePackSnapshot(pack.id);
       if (typeof produced.error === "string") {
@@ -593,6 +614,24 @@ register({
       const nextDueAt = pack.schedule
         ? computeNextPackDue(pack.schedule, now)
         : null;
+      let webhookStatus: number | undefined;
+      let webhookError: string | undefined;
+      if (pack.schedule?.deliveryMode === "webhook" && pack.schedule.webhookUrl && typeof produced.taken === "string") {
+        const payload = buildPackDeliveryPayload({
+          sheetId: String(sheet.id),
+          sheetTitle: sheet.name,
+          pack,
+          producedAt: now,
+          snapshotId: produced.taken,
+          snapshotName: String(produced.name ?? pack.name),
+          pages: typeof produced.pages === "number" ? produced.pages : 0,
+          dataDate: typeof produced.dataDate === "string" ? produced.dataDate : null,
+          problems: Array.isArray(produced.problems) ? (produced.problems as string[]) : [],
+        });
+        const delivery = await deliverPackWebhook(pack.schedule.webhookUrl, payload);
+        if (delivery.ok) webhookStatus = delivery.status;
+        else webhookError = delivery.error;
+      }
       if (pack.schedule) {
         store().savePack({
           ...pack,
@@ -603,7 +642,14 @@ register({
           },
         });
       }
-      ran.push({ packId: pack.id, name: pack.name, taken: produced.taken, nextDueAt });
+      ran.push({
+        packId: pack.id,
+        name: pack.name,
+        taken: produced.taken,
+        nextDueAt,
+        ...(webhookStatus !== undefined ? { webhookStatus } : {}),
+        ...(webhookError !== undefined ? { webhookError } : {}),
+      });
     }
     return { checked: packs.length, count: ran.length, ran };
   },

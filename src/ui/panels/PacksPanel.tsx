@@ -5,8 +5,8 @@ import { useSnapshotViewStore } from "../../state/snapshotViewStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
 import { PERIOD_UNITS } from "../../model/dashboard";
-import { PACK_CADENCES, PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart, type PackSchedule } from "../../model/pack";
-import { computeNextPackDue, dueScheduledPacks } from "../../engine/packSchedule";
+import { PACK_CADENCES, PACK_DELIVERY_MODES, PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart, type PackSchedule } from "../../model/pack";
+import { computeNextPackDue, dueScheduledPacks, validateWebhookUrl } from "../../engine/packSchedule";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
@@ -66,6 +66,7 @@ const DEFAULT_SCHEDULE: PackSchedule = {
   dayOfMonth: 1,
   timeUtc: "08:00",
   recipients: [],
+  deliveryMode: "local",
 };
 
 const WEEKDAYS = [
@@ -398,10 +399,41 @@ export function PacksPanel() {
                       style={field}
                     />
                   </label>
+                  <label style={lab}>
+                    Delivery mode
+                    <Select
+                      ariaLabel="Schedule delivery mode"
+                      value={sched.deliveryMode ?? "local"}
+                      options={PACK_DELIVERY_MODES.map((m) => ({
+                        value: m,
+                        label: m === "webhook" ? "Local snapshot + HTTPS webhook POST" : "Local snapshot only",
+                      }))}
+                      onChange={(v) => setSched({ deliveryMode: v as PackSchedule["deliveryMode"] })}
+                    />
+                  </label>
+                  {sched.deliveryMode === "webhook" && (() => {
+                    const urlCheck = sched.webhookUrl ? validateWebhookUrl(sched.webhookUrl) : null;
+                    return (
+                      <label style={lab}>
+                        Webhook URL
+                        <input
+                          aria-label="Schedule webhook URL"
+                          value={sched.webhookUrl ?? ""}
+                          placeholder="https://hooks.example.com/sequence-pack"
+                          onChange={(e) => setSched({ webhookUrl: e.target.value })}
+                          style={field}
+                        />
+                        {urlCheck && !urlCheck.ok && (
+                          <span style={{ fontSize: 10, color: "var(--danger)" }}>{urlCheck.reason}</span>
+                        )}
+                      </label>
+                    );
+                  })()}
                   {sched.enabled && (
                     <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
                       Next due:{" "}
                       {computeNextPackDue(sched, new Date().toISOString()) ?? "Check HH:MM format"}
+                      {sched.lastDeliveredAt ? ` · Last delivered: ${sched.lastDeliveredAt.slice(0, 16).replace("T", " ")} UTC` : ""}
                     </div>
                   )}
                 </div>

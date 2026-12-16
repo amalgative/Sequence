@@ -6,11 +6,14 @@ import {
   BOARD_VIRTUAL_THRESHOLD,
   buildBoard,
   canGroupBy,
+  filterBoardCards,
   laneKeysFor,
   resolveBoardColumnSelection,
   shouldVirtualizeLane,
+  sortBoardCards,
   UNCATEGORIZED,
   valueForLane,
+  type BoardCard,
 } from "./layout";
 import type { Row, Sheet } from "../../model";
 
@@ -394,4 +397,38 @@ test("buildBoard groups 6,000 rows cleanly and marks populated lanes for virtual
     assert.equal(lane.cards.length, 1500);
     assert.equal(shouldVirtualizeLane(lane.cards.length), true);
   }
+});
+
+test("filterBoardCards and sortBoardCards filter by text and sort cleanly", () => {
+  const cards: BoardCard[] = [
+    { rowId: "r1", title: "Pour Slab", fields: [], percentComplete: 25, startDate: "2026-04-10", finishDate: "2026-04-15", assignees: ["Sam"] },
+    { rowId: "r2", title: "Excavate", fields: [{ label: "Trade", value: "Earthworks" }], percentComplete: 90, startDate: "2026-04-01", finishDate: "2026-04-05", assignees: ["Alex"] },
+  ];
+  assert.deepEqual(filterBoardCards(cards, "earth").map((c) => c.rowId), ["r2"]);
+  assert.deepEqual(filterBoardCards(cards, "sam").map((c) => c.rowId), ["r1"]);
+  assert.deepEqual(sortBoardCards(cards, "start").map((c) => c.rowId), ["r2", "r1"]);
+  assert.deepEqual(sortBoardCards(cards, "percent").map((c) => c.rowId), ["r2", "r1"]);
+  assert.deepEqual(sortBoardCards(cards, "title").map((c) => c.rowId), ["r2", "r1"]);
+});
+
+test("buildBoard populates rich cover thumbnails, progress, overdue flags, and attachment/comment counts", () => {
+  const excRow = sheet.rows[1]!;
+  const s: Sheet = {
+    ...sheet,
+    attachments: [
+      { id: "att_1" as never, rowId: excRow.id, name: "site.png", mime: "image/png", bytes: 120, dataUrl: "data:image/png;base64,aQ==", caption: "", addedAt: "", addedBy: "" },
+    ],
+  };
+  const b = buildBoard({
+    sheet: s,
+    groupByColumnId: statusCol.id,
+    derived: scheduleSheet(s),
+    todayIso: "2030-01-01",
+    commentCountOf: (id) => (id === String(excRow.id) ? 3 : 0),
+  })!;
+  const exc = b.swimlanes[0]!.lanes.flatMap((l) => l.cards).find((c) => c.rowId === String(excRow.id))!;
+  assert.equal(exc.coverSrc, "data:image/png;base64,aQ==");
+  assert.equal(exc.attachmentCount, 1);
+  assert.equal(exc.commentCount, 3);
+  assert.equal(exc.isOverdue, true);
 });

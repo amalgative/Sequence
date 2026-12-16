@@ -513,13 +513,14 @@ register({
   title: "Export as SVG…",
   summary: "Plot to vector SVG, one document per page",
   description:
-    "Plot to vector SVG, one document per page. Returns the documents themselves, so an agent gets the artifact rather than a path it cannot read.",
+    "Plot to vector SVG, one document per page (optionally with semantic named vector layers for illustration and page-layout editors). Returns the documents themselves, so an agent gets the artifact rather than a path it cannot read.",
   kind: "read",
   params: z.object({
     templateId: z.string().optional(),
     page: z.number().optional().describe("1-based. Omit for every page."),
+    layered: z.boolean().optional().describe("Emit named semantic <g> layers (Chrome, Grid, Timescale, Links, Task Bars, Annotations) for vector and layout editors."),
   }),
-  handler: async ({ templateId, page }) => {
+  handler: async ({ templateId, page, layered }) => {
     const ctx = await readyPlotContext(templateId);
     if ("error" in ctx) return ctx;
     const [{ plot }, { pagesToSvg }] = await Promise.all([
@@ -532,7 +533,47 @@ register({
     return {
       template: ctx.template.name,
       pageCount: out.pageCount,
-      documents: pagesToSvg(pages),
+      documents: pagesToSvg(pages, layered ? { layered: true, title: ctx.template.name } : undefined),
+      ...fontNoteOf(ctx.template),
+    };
+  },
+});
+
+register({
+  name: "output.exportSvgZip",
+  title: "Export as SVG ZIP…",
+  summary: "Bundle every plotted SVG page into one layered ZIP archive",
+  description:
+    "Plot every page of the selected output template to vector SVG (with semantic named vector layers by default) and bundle all pages into one ZIP archive, returned base64-encoded.",
+  kind: "read",
+  params: z.object({
+    templateId: z.string().optional(),
+    layered: z.boolean().optional().describe("Emit named semantic <g> layers per SVG page (defaults to true)."),
+  }),
+  handler: async ({ templateId, layered }) => {
+    const ctx = await readyPlotContext(templateId);
+    if ("error" in ctx) return ctx;
+    const [{ plot }, { pagesToSvg }, { zipFiles }] = await Promise.all([
+      import("../../output/plot"),
+      import("../../output/svg"),
+      import("../../output/zip"),
+    ]);
+    const out = plot(ctx.input);
+    const isLayered = layered ?? true;
+    const docs = pagesToSvg(out.pages, isLayered ? { layered: true, title: ctx.template.name } : undefined);
+    const stem = (ctx.template.name || "plot").replace(/[^\w-]+/g, "_");
+    const enc = new TextEncoder();
+    const entries = docs.map((svg, i) => ({
+      name: docs.length === 1 ? `${stem}.svg` : `${stem}-page${i + 1}.svg`,
+      data: enc.encode(svg),
+    }));
+    const bytes = zipFiles(entries, new Date());
+    return {
+      template: ctx.template.name,
+      pages: out.pageCount,
+      layered: isLayered,
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
       ...fontNoteOf(ctx.template),
     };
   },

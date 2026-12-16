@@ -203,6 +203,22 @@ export function SheetTabs() {
                 enabled: !target.scheduleEnabled,
               }),
           },
+          ...(sheets.length > 1
+            ? [
+                {
+                  label: "Align calendar & data date across sheets",
+                  onClick: () => {
+                    if (target.id !== activeId) {
+                      void conductor.dispatch("project.switchSheet", { sheetId: target.id }).then(() =>
+                        conductor.dispatch("project.syncConventions", {}),
+                      );
+                    } else {
+                      void conductor.dispatch("project.syncConventions", {});
+                    }
+                  },
+                },
+              ]
+            : []),
           {
             label: "Delete",
             separatorBefore: true,

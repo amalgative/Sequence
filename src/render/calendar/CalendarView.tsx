@@ -41,6 +41,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { resolveResource } from "../../model/resource";
 import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
 import { Select } from "../../common/Select";
+import { ImageLightbox } from "../../common/ImageLightbox";
 import { occurrenceRowIds, recurringTaskReader } from "../../model/recurrence";
 import { shortcutLabel } from "../../keys";
 import { activeBaseline } from "../../model/baseline";
@@ -50,6 +51,9 @@ import { openPanel } from "../../model/viewSurfaces";
 import { useTodayIso } from "../../state/useTodayIso";
 import { contrastColor } from "../../theme/themes";
 import type { MilestoneShape } from "../../model/barShape";
+import { isImageAttachment } from "../../model/attachment";
+import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
+import { PICTURE_ACCEPT, usePictureChooser } from "../milestoneMap/usePictureChooser";
 
 const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
   diamond: "◆",
@@ -109,6 +113,71 @@ export function CalendarView() {
   const pool = useResourcePoolStore((s) => s.pool);
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
+  const showImages = useCalendarViewStore((s) => s.showImages);
+  const setShowImages = useCalendarViewStore((s) => s.setShowImages);
+  const [previewImg, setPreviewImg] = useState<{ title: string; src: string } | null>(null);
+  const chooser = usePictureChooser((msg, error) =>
+    useNoticeStore.getState().show(msg, error ? { tone: "refusal", undoAfter: null } : {}),
+  );
+
+  const rowImages = useMemo(() => {
+    const map = new Map<string, { id: string; kind: "media" | "attachment"; src: string; name: string }[]>();
+    const add = (rowId: string, item: { id: string; kind: "media" | "attachment"; src: string; name: string }) => {
+      let arr = map.get(rowId);
+      if (!arr) {
+        arr = [];
+        map.set(rowId, arr);
+      }
+      arr.push(item);
+    };
+    for (const m of sheet.media ?? []) {
+      const src = m.thumb || m.src;
+      if (src) add(m.rowId, { id: m.id, kind: "media", src, name: m.name || "Picture" });
+    }
+    for (const a of sheet.attachments ?? []) {
+      if (!isImageAttachment(a)) continue;
+      const src = a.dataUrl || a.blobRef?.url;
+      if (src) add(a.rowId, { id: a.id, kind: "attachment", src, name: a.name });
+    }
+    return map;
+  }, [sheet.media, sheet.attachments]);
+
+  const attachPictureToRow = async (rowId: string, file: File) => {
+    const pic = await chooser.choose(file);
+    if (!pic) return;
+    const r = await conductor.dispatch("media.attach", {
+      rowId,
+      src: pic.src,
+      name: pic.name,
+      ...(pic.page ? { page: pic.page } : {}),
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { error?: string; note?: string };
+    if (res.error) useNoticeStore.getState().show(res.error, { tone: "refusal", undoAfter: null });
+    else {
+      setShowImages(true);
+      useNoticeStore.getState().show(res.note ?? `Attached “${pic.name}”.`);
+    }
+  };
+
+  const dropImageOnDay = async (dayIndex: DayIndex, file: File) => {
+    const existing = grid?.weeks
+      .flatMap((w) => w.segments.filter((s) => w.days[s.fromCol] <= dayIndex && w.days[s.toCol] >= dayIndex))[0]?.rowId;
+    if (existing) {
+      await attachPictureToRow(existing, file);
+      return;
+    }
+    const iso = fromDayIndex(dayIndex);
+    const createdId = useSheetStore.getState().addRow(undefined, "below");
+    const st = useSheetStore.getState();
+    const titleCol = st.sheet.columns[0];
+    const startCol = st.sheet.columns.find((c) => c.system === "start");
+    const durCol = st.sheet.columns.find((c) => c.system === "duration");
+    if (titleCol) st.setCell(createdId, titleCol.id, file.name.replace(/\.[^.]+$/, "") || "Photo note");
+    if (startCol) st.setCell(createdId, startCol.id, iso);
+    if (durCol) st.setCell(createdId, durCol.id, 1);
+    st.select(createdId, st.selection.columnId);
+    await attachPictureToRow(String(createdId), file);
+  };
   const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
   const fmt = (d: string) => formatDate(d, dateFormat);
   /**
@@ -393,6 +462,15 @@ export function CalendarView() {
             ]}
           />
         )}
+        <button
+          type="button"
+          data-calendar-images-toggle
+          aria-pressed={showImages}
+          onClick={() => setShowImages(!showImages)}
+          style={{ ...btn, opacity: showImages ? 1 : 0.6 }}
+        >
+          Images
+        </button>
         {!lens && (<>
         <button
           type="button"
@@ -454,6 +532,11 @@ export function CalendarView() {
           })}
           nameOf={nameOf}
           onSelect={(id) => select(id as never, selection.columnId)}
+          rowImages={showImages ? rowImages : undefined}
+          onOpenImage={(img) => {
+            if (img.kind === "media") useMilestoneMapViewStore.getState().openMedia(img.id);
+            else setPreviewImg({ title: img.name, src: img.src });
+          }}
         />
       ) : (
         <>
@@ -504,6 +587,18 @@ export function CalendarView() {
                   // nothing to drift out of step with the layout module.
                   data-day={d}
                   title={exc?.note}
+                  onDragOver={(e) => {
+                    if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+                      e.preventDefault();
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file && (PICTURE_ACCEPT.split(",").some((t) => file.type === t) || /\.(png|jpe?g|gif|webp|pdf)$/i.test(file.name))) {
+                      e.preventDefault();
+                      void dropImageOnDay(d, file);
+                    }
+                  }}
                   style={{
                     borderRight: "1px solid var(--border)",
                     // §6.4's overlay. The SAME wash the Gantt uses for a
@@ -608,6 +703,20 @@ export function CalendarView() {
                     if (useSheetStore.getState().selection.rowId !== s.rowId) select(s.rowId as never, selection.columnId);
                   }}
                   onMouseDown={(e) => beginDrag(s.rowId, "move", e)}
+                  onDragOver={(e) => {
+                    if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file && (PICTURE_ACCEPT.split(",").some((t) => file.type === t) || /\.(png|jpe?g|gif|webp|pdf)$/i.test(file.name))) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void attachPictureToRow(s.rowId, file);
+                    }
+                  }}
                   style={{
                     position: "absolute",
                     left: `calc(${(s.fromCol / 7) * 100}% + 3px)`,
@@ -672,6 +781,32 @@ export function CalendarView() {
                     </span>
                   )}
                   {occurrence && <span aria-hidden>↻</span>}
+                  {showImages &&
+                    (rowImages.get(s.rowId) ?? []).slice(0, 2).map((img) => (
+                      <img
+                        key={img.id}
+                        src={img.src}
+                        alt={img.name}
+                        data-cal-thumb={img.id}
+                        title={`${img.name} — click to preview`}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (img.kind === "media") useMilestoneMapViewStore.getState().openMedia(img.id);
+                          else setPreviewImg({ title: img.name, src: img.src });
+                        }}
+                        style={{
+                          height: 14,
+                          width: 18,
+                          objectFit: "cover",
+                          borderRadius: 2,
+                          border: "1px solid rgba(255,255,255,0.4)",
+                          background: "#fff",
+                          flexShrink: 0,
+                          cursor: "pointer",
+                        }}
+                      />
+                    ))}
                   <span
                     style={{
                       position: "relative",
@@ -723,6 +858,14 @@ export function CalendarView() {
       <span id="calendar-keys-hint" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
         {keysHint}
       </span>
+      {previewImg && (
+        <ImageLightbox
+          title={previewImg.title}
+          src={previewImg.src}
+          onClose={() => setPreviewImg(null)}
+        />
+      )}
+      {chooser.dialog}
     </div>
   );
 }
@@ -738,10 +881,14 @@ function AgendaList({
   entries,
   nameOf,
   onSelect,
+  rowImages,
+  onOpenImage,
 }: {
   entries: ReturnType<typeof agenda>;
   nameOf: (id: string) => string;
   onSelect: (rowId: string) => void;
+  rowImages?: Map<string, { id: string; kind: "media" | "attachment"; src: string; name: string }[]>;
+  onOpenImage?: (img: { id: string; kind: "media" | "attachment"; src: string; name: string }) => void;
 }) {
   if (entries.length === 0) {
     return (
@@ -750,6 +897,29 @@ function AgendaList({
       </div>
     );
   }
+  const renderThumbs = (rowId: string) =>
+    (rowImages?.get(rowId) ?? []).slice(0, 3).map((img) => (
+      <img
+        key={img.id}
+        src={img.src}
+        alt={img.name}
+        data-cal-agenda-thumb={img.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenImage?.(img);
+        }}
+        style={{
+          height: 18,
+          width: 24,
+          objectFit: "cover",
+          borderRadius: 2,
+          border: "1px solid var(--border)",
+          verticalAlign: "middle",
+          marginRight: 6,
+          cursor: "pointer",
+        }}
+      />
+    ));
   return (
     <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: "6px 10px" }}>
       {entries.map((e) => (
@@ -759,46 +929,50 @@ function AgendaList({
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             {e.starting.map((s) => (
-              <button
-                key={`s-${s.rowId}`}
-                onClick={() => onSelect(s.rowId)}
-                style={{
-                  display: "block",
-                  background: "transparent",
-                  border: 0,
-                  padding: 0,
-                  font: "inherit",
-                  fontSize: 12,
-                  textAlign: "left",
-                  cursor: "pointer",
-                  color: s.critical ? "var(--danger, #c0392b)" : "var(--text)",
-                }}
-              >
-                {s.milestone ? "◆ " : "▶ "}
-                {nameOf(s.rowId)}
-                <span style={{ color: "var(--text-dim)" }}>{s.milestone ? "" : " starts"}</span>
-              </button>
+              <div key={`s-${s.rowId}`} style={{ display: "flex", alignItems: "center" }}>
+                {renderThumbs(s.rowId)}
+                <button
+                  onClick={() => onSelect(s.rowId)}
+                  style={{
+                    display: "block",
+                    background: "transparent",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    fontSize: 12,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    color: s.critical ? "var(--danger, #c0392b)" : "var(--text)",
+                  }}
+                >
+                  {s.milestone ? "◆ " : "▶ "}
+                  {nameOf(s.rowId)}
+                  <span style={{ color: "var(--text-dim)" }}>{s.milestone ? "" : " starts"}</span>
+                </button>
+              </div>
             ))}
             {e.finishing.map((f) => (
-              <button
-                key={`f-${f.rowId}`}
-                onClick={() => onSelect(f.rowId)}
-                style={{
-                  display: "block",
-                  background: "transparent",
-                  border: 0,
-                  padding: 0,
-                  font: "inherit",
-                  fontSize: 12,
-                  textAlign: "left",
-                  cursor: "pointer",
-                  color: f.critical ? "var(--danger, #c0392b)" : "var(--text-dim)",
-                }}
-              >
-                {"◀ "}
-                {nameOf(f.rowId)}
-                <span style={{ color: "var(--text-dim)" }}> finishes</span>
-              </button>
+              <div key={`f-${f.rowId}`} style={{ display: "flex", alignItems: "center" }}>
+                {renderThumbs(f.rowId)}
+                <button
+                  onClick={() => onSelect(f.rowId)}
+                  style={{
+                    display: "block",
+                    background: "transparent",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    fontSize: 12,
+                    textAlign: "left",
+                    cursor: "pointer",
+                    color: f.critical ? "var(--danger, #c0392b)" : "var(--text-dim)",
+                  }}
+                >
+                  {"◀ "}
+                  {nameOf(f.rowId)}
+                  <span style={{ color: "var(--text-dim)" }}> finishes</span>
+                </button>
+              </div>
             ))}
           </div>
         </div>

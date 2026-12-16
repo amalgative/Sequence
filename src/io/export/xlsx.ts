@@ -123,8 +123,8 @@ export function cellRef(col: number, row: number): string {
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
-export function toScheduleXlsx(input: ScheduleXlsxInput): Uint8Array {
-  const { sheet, result, columnIds, costOf, now, report } = input;
+export function buildScheduleWorkbookSheet(input: ScheduleXlsxInput): WorkbookSheet {
+  const { sheet, result, columnIds, costOf, report } = input;
 
   const columns = columnIds
     ? columnIds.map((id) => sheet.columns.find((c) => c.id === id)).filter((c) => c !== undefined)
@@ -291,17 +291,24 @@ export function toScheduleXlsx(input: ScheduleXlsxInput): Uint8Array {
     rowsXml.push(`<row r="${n}"${level > 0 ? ` outlineLevel="${level}"` : ""}>${cells}</row>`);
   });
 
-  return writeWorkbook(
-    {
-      tabName: sheet.name,
-      fallbackName: "Schedule",
-      rowsXml,
-      lastRef: cellRef(head.length - 1, sheet.rows.length + 1),
-      frozenRows: 1,
-      outlined: true,
-    },
-    now,
-  );
+  return {
+    tabName: sheet.name,
+    fallbackName: "Schedule",
+    rowsXml,
+    lastRef: cellRef(head.length - 1, sheet.rows.length + 1),
+    frozenRows: 1,
+    outlined: true,
+  };
+}
+
+export function toScheduleXlsx(input: ScheduleXlsxInput): Uint8Array {
+  return writeWorkbook(buildScheduleWorkbookSheet(input), input.now);
+}
+
+/** Export multiple schedules into one multi-tab `.xlsx` workbook archive. */
+export function exportProjectXlsx(inputs: readonly ScheduleXlsxInput[], now?: Date | number): Uint8Array {
+  const nowMs = typeof now === "number" ? now : (now?.getTime() ?? inputs[0]?.now ?? Date.now());
+  return writeMultiWorkbook(inputs.map(buildScheduleWorkbookSheet), nowMs);
 }
 
 /** One worksheet's worth of rows, for `writeWorkbook`. */
@@ -348,24 +355,51 @@ export function numberCell(col: number, row: number, v: number, style?: number):
  *
  * Styles: 0 plain, 1 bold (headers), 2 the money format.
  */
+function uniqueTabName(raw: string, fallback: string, used: Set<string>): string {
+  const base = (raw || fallback).replace(/[:\\/?*[\]]/g, " ").slice(0, 31) || fallback;
+  if (!used.has(base.toLowerCase())) {
+    used.add(base.toLowerCase());
+    return base;
+  }
+  for (let i = 2; ; i++) {
+    const suffix = ` (${i})`;
+    const candidate = `${base.slice(0, Math.max(0, 31 - suffix.length))}${suffix}`;
+    if (!used.has(candidate.toLowerCase())) {
+      used.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+}
+
 export function writeWorkbook(ws: WorkbookSheet, now: number): Uint8Array {
-  const { rowsXml, lastRef } = ws;
+  return writeMultiWorkbook([ws], now);
+}
+
+/** Write one or more worksheets into a single OPC `.xlsx` workbook archive. */
+export function writeMultiWorkbook(sheets: readonly WorkbookSheet[], now: number): Uint8Array {
   const NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const DECL = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 
-  /**
-   * ⚠ The desktop spreadsheets' own limits on a sheet NAME: 31 characters, and none of `: \ / ? *
-   * [ ]`. A schedule is very often named past both — "Ground floor — worked
-   * example" is already 30 — and an over-long or illegal name is not a cosmetic
-   * problem, it is a workbook that will not open.
-   */
-  const tabName =
-    (ws.tabName || ws.fallbackName).replace(/[:\\/?*[\]]/g, " ").slice(0, 31) || ws.fallbackName;
-  const top = cellRef(0, ws.frozenRows + 1);
-  const cols = ws.widths?.length
-    ? `<cols>${ws.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
-    : "";
+  const usedNames = new Set<string>();
+  const resolved = sheets.map((ws) => ({
+    ws,
+    tabName: uniqueTabName(ws.tabName, ws.fallbackName, usedNames),
+  }));
+
+  const sheetOverrides = resolved
+    .map(
+      (_, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("");
+  const workbookSheets = resolved
+    .map((entry, i) => `<sheet name="${xmlSafe(entry.tabName)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join("");
+  const sheetRels = resolved
+    .map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
+    .join("");
+  const stylesRelId = `rId${resolved.length + 1}`;
 
   const parts = [
     {
@@ -375,7 +409,7 @@ export function writeWorkbook(ws: WorkbookSheet, now: number): Uint8Array {
           `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
           `<Default Extension="xml" ContentType="application/xml"/>` +
           `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
-          `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+          sheetOverrides +
           `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
           `</Types>`,
       ),
@@ -392,7 +426,7 @@ export function writeWorkbook(ws: WorkbookSheet, now: number): Uint8Array {
       name: "xl/workbook.xml",
       data: utf8(
         `${DECL}<workbook xmlns="${NS}" xmlns:r="${REL}">` +
-          `<sheets><sheet name="${xmlSafe(tabName)}" sheetId="1" r:id="rId1"/></sheets>` +
+          `<sheets>${workbookSheets}</sheets>` +
           `</workbook>`,
       ),
     },
@@ -400,8 +434,8 @@ export function writeWorkbook(ws: WorkbookSheet, now: number): Uint8Array {
       name: "xl/_rels/workbook.xml.rels",
       data: utf8(
         `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-          `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
-          `<Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/>` +
+          sheetRels +
+          `<Relationship Id="${stylesRelId}" Type="${REL}/styles" Target="styles.xml"/>` +
           `</Relationships>`,
       ),
     },
@@ -425,22 +459,28 @@ export function writeWorkbook(ws: WorkbookSheet, now: number): Uint8Array {
           `</styleSheet>`,
       ),
     },
-    {
-      name: "xl/worksheets/sheet1.xml",
-      data: utf8(
-        `${DECL}<worksheet xmlns="${NS}">` +
-          `<dimension ref="A1:${lastRef}"/>` +
-          // §12.6 repeats column headers per page; the spreadsheet analogue is a
-          // frozen header, so a 400-row schedule stays readable when scrolled.
-          `<sheetViews><sheetView workbookViewId="0">` +
-          `<pane ySplit="${ws.frozenRows}" topLeftCell="${top}" activePane="bottomLeft" state="frozen"/>` +
-          `</sheetView></sheetViews>` +
-          `<sheetFormatPr defaultRowHeight="15"${ws.outlined ? ` outlineLevelRow="7"` : ""}/>` +
-          cols +
-          `<sheetData>${rowsXml.join("")}</sheetData>` +
-          `</worksheet>`,
-      ),
-    },
+    ...resolved.map(({ ws }, i) => {
+      const top = cellRef(0, ws.frozenRows + 1);
+      const cols = ws.widths?.length
+        ? `<cols>${ws.widths.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
+        : "";
+      return {
+        name: `xl/worksheets/sheet${i + 1}.xml`,
+        data: utf8(
+          `${DECL}<worksheet xmlns="${NS}">` +
+            `<dimension ref="A1:${ws.lastRef}"/>` +
+            // §12.6 repeats column headers per page; the spreadsheet analogue is a
+            // frozen header, so a 400-row schedule stays readable when scrolled.
+            `<sheetViews><sheetView workbookViewId="0">` +
+            `<pane ySplit="${ws.frozenRows}" topLeftCell="${top}" activePane="bottomLeft" state="frozen"/>` +
+            `</sheetView></sheetViews>` +
+            `<sheetFormatPr defaultRowHeight="15"${ws.outlined ? ` outlineLevelRow="7"` : ""}/>` +
+            cols +
+            `<sheetData>${ws.rowsXml.join("")}</sheetData>` +
+            `</worksheet>`,
+        ),
+      };
+    }),
   ];
 
   return zip(parts, now);

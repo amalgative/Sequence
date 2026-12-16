@@ -92,40 +92,44 @@ export function DashboardsPanel() {
 
   return (
     // ⚠ Scrolls itself, like every rail panel — see the same note in `ReportsPanel`.
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={head}>DASHBOARDS{specRef("§12.2")}</div>
-      <p style={note}>A dashboard covers this schedule only. Dashboards across schedules come with projects.</p>
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head">This schedule&rsquo;s dashboards{specRef("§12.2")}</div>
+        <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+          A dashboard covers this schedule only. Dashboards across schedules come with projects.
+        </div>
+        {!draft && (
+          <div className="rail-row">
+            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
+              New dashboard
+            </button>
+            <button
+              className="rail-btn"
+              onClick={() => (setDraft(costAndChangesStarterDraft(dashboards.map((d) => d.name))), setMessage(null))}
+            >
+              Cost &amp; changes starter
+            </button>
+          </div>
+        )}
+      </div>
       {message && (
-        <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
+        <div className="rail-card" role={message.error ? "alert" : "status"} style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
           {message.text}
-        </p>
-      )}
-      {!draft && (
-        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button className="tool" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
-            New dashboard
-          </button>
-          <button
-            className="tool"
-            onClick={() => (setDraft(costAndChangesStarterDraft(dashboards.map((d) => d.name))), setMessage(null))}
-          >
-            Cost &amp; changes starter
-          </button>
         </div>
       )}
       {!draft &&
         dashboards.map((d: Dashboard) => (
-          <div key={d.id}>
-          <div data-dashboard-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</span>
-            <button className="tool" onClick={() => open(d.id)}>
+          <div key={d.id} className="rail-card" style={{ gap: 6 }}>
+          <div data-dashboard-item className="rail-row">
+            <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</strong>
+            <button className="rail-btn" onClick={() => open(d.id)}>
               Open
             </button>
-            <button className="tool" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
+            <button className="rail-btn" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
               Edit
             </button>
             <button
-              className="tool"
+              className="rail-btn"
               aria-label={`Delete ${d.name}`}
               onClick={async () => {
                 const r = await conductor.dispatch("dashboard.delete", { dashboardId: d.id });
@@ -138,17 +142,19 @@ export function DashboardsPanel() {
           <SnapshotList sourceId={d.id} />
           </div>
         ))}
-      {!draft && dashboards.length === 0 && <p style={note}>No dashboards yet.</p>}
+      {!draft && dashboards.length === 0 && (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No dashboards yet.</div>
+      )}
       {!draft && <OrphanSnapshots kind="dashboard" />}
 
       {draft && (
-        <div style={{ padding: "6px 12px", display: "grid", gap: 8 }}>
-          <label style={lab}>
-            Name
-            <input aria-label="Dashboard name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} style={field} />
+        <div className="rail-card" style={{ gap: 8 }}>
+          <label className="rail-field">
+            <span className="rail-field-label">Name</span>
+            <input aria-label="Dashboard name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="rail-input" />
           </label>
-          <label style={lab}>
-            Columns
+          <label className="rail-field">
+            <span className="rail-field-label">Columns</span>
             <Select ariaLabel="Dashboard columns" value={String(draft.columns)} options={["1", "2", "3", "4"].map((v) => ({ value: v, label: v }))} onChange={(v) => setDraft({ ...draft, columns: Number(v) })} />
           </label>
 
@@ -292,9 +298,6 @@ function ShortcutsEditor({ links, onChange, reports, views }: { links: Link[]; o
   );
 }
 
-const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
-const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };
-const lab: React.CSSProperties = { display: "grid", gap: 3 };
 const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 4, padding: "4px 8px", margin: 0 };
 const field: React.CSSProperties = {
   background: "var(--bg-input, transparent)",

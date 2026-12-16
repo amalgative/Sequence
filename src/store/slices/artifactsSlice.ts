@@ -56,6 +56,10 @@ type ArtifactsSlice = Pick<
   | "deleteMilestoneMap"
   | "addMedia"
   | "removeMedia"
+  | "updateMediaPlacement"
+  | "attachRowFile"
+  | "removeRowAttachment"
+  | "renameRowAttachment"
   | "deleteReport"
   | "setDefaultView"
   | "takeBaseline"
@@ -477,6 +481,43 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
 
     removeMedia: (mediaId) => {
       commit((s2) => ({ ...s2, media: (s2.media ?? []).filter((m) => m.id !== mediaId) }));
+    },
+
+    updateMediaPlacement: (mediaId, patch) => {
+      commit((s2) => ({
+        ...s2,
+        media: (s2.media ?? []).map((m) => {
+          if (m.id !== mediaId) return m;
+          const next = { ...m };
+          if (patch.ganttOffsetX === null) delete next.ganttOffsetX;
+          else if (patch.ganttOffsetX !== undefined) next.ganttOffsetX = Math.round(patch.ganttOffsetX);
+          if (patch.ganttOffsetY === null) delete next.ganttOffsetY;
+          else if (patch.ganttOffsetY !== undefined) next.ganttOffsetY = Math.round(patch.ganttOffsetY);
+          if (patch.ganttHeight === null) delete next.ganttHeight;
+          else if (patch.ganttHeight !== undefined && patch.ganttHeight > 0) next.ganttHeight = Math.round(patch.ganttHeight);
+          return next;
+        }),
+      }));
+    },
+
+    attachRowFile: (attachment) => {
+      commit((s2) => ({ ...s2, attachments: [...(s2.attachments ?? []), attachment] }));
+    },
+
+    removeRowAttachment: (attachmentId) => {
+      commit((s2) => ({
+        ...s2,
+        attachments: (s2.attachments ?? []).filter((a) => a.id !== attachmentId),
+      }));
+    },
+
+    renameRowAttachment: (attachmentId, name) => {
+      const nextName = name.trim();
+      if (!nextName) return;
+      commit((s2) => ({
+        ...s2,
+        attachments: (s2.attachments ?? []).map((a) => (a.id === attachmentId ? { ...a, name: nextName } : a)),
+      }));
     },
 
     deleteReport: (reportId) => {

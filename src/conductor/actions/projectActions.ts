@@ -300,6 +300,48 @@ register({
   },
 });
 
+register({
+  name: "project.syncConventions",
+  title: "Align schedule conventions across project sheets",
+  summary: "Copy active schedule calendar, data date, and rules to scheduled siblings",
+  description:
+    "Synchronize shared schedule conventions (project calendar, data date, project start, hour precision, critical threshold, out-of-sequence mode, and progress basis) from the active sheet onto every scheduled sheet in the project and recalculate.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const s = store();
+    if (s.sheets.length <= 1) {
+      return { syncedSheets: 0, names: [], note: "This project has only one sheet." };
+    }
+    return s.syncProjectScheduleConventions();
+  },
+});
+
+register({
+  name: "project.takeBaseline",
+  title: "Take a synchronized project baseline",
+  summary: "Capture a baseline with the same name and timestamp across every scheduled sheet in the project",
+  description:
+    "Take a baseline snapshot on every scheduled sheet in the open multi-sheet project using cross-sheet CPM dates so variances across sheets share one reference point.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().trim().min(1).describe("Baseline name to apply across all scheduled sheets"),
+    takenAt: z.string().optional().describe("ISO timestamp (defaults to now)"),
+    takenBy: z.string().optional().describe("Author identity"),
+  }),
+  handler: ({ name, takenAt, takenBy }) => {
+    const s = store();
+    if (s.scenarioEdit) {
+      return { error: "Return from scenario editing to take a project baseline." };
+    }
+    if (!s.sheets.some((sh) => sh.scheduleEnabled && sh.rows.length > 0)) {
+      return { error: "No scheduled sheet has tasks to baseline." };
+    }
+    const who = takenBy ?? (useSettingsStore.getState().settings.collab.identity || undefined);
+    return s.takeProjectBaseline(name, takenAt ?? new Date().toISOString(), who);
+  },
+});
+
 function readEffective(path: string): unknown {
   const s = useSettingsStore.getState().settings as unknown as Record<string, unknown>;
   let cur: unknown = s;

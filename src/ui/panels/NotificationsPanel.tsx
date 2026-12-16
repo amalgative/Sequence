@@ -15,11 +15,13 @@
  * delivers, which is what makes deferring safe in the other two.
  */
 
+import { useState } from "react";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { scenariosSheet, useSheetStore } from "../../store/sheetStore";
 import { scenarioThreadOf } from "../../model/scenarioShare";
+import { summarizeHeldDigest } from "../../engine/notificationDigest";
 import {
   DIGEST_CADENCES,
   unreadCount,
@@ -67,7 +69,8 @@ export function NotificationsPanel() {
   const subscribe = useNotificationsStore((s) => s.subscribe);
   const unsubscribe = useNotificationsStore((s) => s.unsubscribe);
   const setCadence = useNotificationsStore((s) => s.setCadence);
-  const digestDefault = useSettingsStore((s) => s.settings.notifications.digest);
+  const notificationsCfg = useSettingsStore((s) => s.settings.notifications);
+  const digestDefault = notificationsCfg.digest;
   /** `null` until a programme with a durable identity has been hydrated. */
   const persistedFor = useNotificationsStore((s) => s.sheetId);
   const identity = useSettingsStore((s) => s.settings.collab.identity);
@@ -75,9 +78,28 @@ export function NotificationsPanel() {
   const scenariosOf = useSheetStore(scenariosSheet);
   const scenarioNames = new Map(scenariosOf.scenarios.map((x) => [x.id, x.name]));
   const comments = useCommentsStore((s) => s.comments);
+  const [copiedDigest, setCopiedDigest] = useState(false);
+  const [kindFilter, setKindFilter] = useState<"all" | "unread" | "mention">("all");
 
   const unread = unreadCount(notifications, identity || "");
+  const mentionCount = notifications.filter((n) => n.kind === "mention").length;
+  const digestSummary = summarizeHeldDigest({
+    notifications,
+    recipient: identity || "",
+    cadence: digestDefault,
+    quietHours: {
+      enabled: notificationsCfg.quietHours,
+      startMinute: notificationsCfg.quietStart,
+      endMinute: notificationsCfg.quietEnd,
+    },
+    hourlyCap: notificationsCfg.hourlyCap,
+  });
   const newestFirst = [...notifications].reverse();
+  const filtered = newestFirst.filter((n) => {
+    if (kindFilter === "unread") return !n.read;
+    if (kindFilter === "mention") return n.kind === "mention";
+    return true;
+  });
   const followingSheet = subscriptions.some((s) => s.target.kind === "sheet");
 
   const rowName = (id: string) => {
@@ -92,60 +114,104 @@ export function NotificationsPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+    <div className="rail-panel-body">
       {/*
         ⚠ Names both gaps, and names them as SERVER obligations rather than as
         things nobody built. §13.5's email is not a missing function in this repo.
       */}
-      <div
-        style={{
-          padding: "8px 12px",
-          borderBottom: "1px solid var(--border)",
-          color: "var(--text-dim)",
-          fontSize: 11,
-          lineHeight: 1.5,
-        }}
-      >
-        This centre is live. <strong>Email and the digest are not</strong> — both need a
-        server to send them, so held notifications wait here rather than arriving
-        anywhere. Nothing is discarded.
+      <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
+        <div>
+          This centre is live. <strong>Email and automated digests are not</strong> — both need a
+          server to send them, so held notifications wait here rather than arriving
+          anywhere. Nothing is discarded.
+        </div>
       </div>
 
-      {/*
-        ⚠⚠ **An unsaved programme has no durable identity to key a centre
-        against.** The demo sheet mints a fresh `sheet.id` on every launch, so
-        hydrating one would match nothing and would add an orphan key to the
-        stored blob each time the app opened. Found by reloading the app, not by
-        the suite — which has no storage and so cannot see this at all.
-
-        The honest answer is to say so. Silently keeping subscriptions for a
-        session and losing them on reload is the worst of the three options: it
-        looks like it works right up until it matters.
-      */}
       {persistedFor === null && (
-        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
-          This schedule has not been opened from a file, so what you follow here
-          lasts for <strong>this session only</strong>. Save it, then reopen it, and
-          your subscriptions and read state are remembered.
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
+          <div>
+            This schedule has not been opened from a file, so what you follow here
+            lasts for <strong>this session only</strong>. Save it, then reopen it, and
+            your subscriptions and read state are remembered.
+          </div>
         </div>
       )}
 
       {!identity && (
-        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
-          You are not identified, so nothing can be addressed to you. Set{" "}
-          <strong>Settings ▸ Collaboration ▸ Server ▸ Your identity</strong> — it is the
-          name an @mention has to match.
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
+          <div>
+            You are not identified, so nothing can be addressed to you. Set{" "}
+            <strong>Settings ▸ Collaboration ▸ Server ▸ Your identity</strong> — it is the
+            name an @mention has to match.
+          </div>
         </div>
       )}
 
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "center" }}>
-        <span style={{ color: "var(--text)" }}>
-          {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
-        </span>
-        <span style={{ flex: 1 }} />
-        <button style={btn} onClick={() => markAllRead()} disabled={unread === 0}>
-          Mark all read
-        </button>
+      <div className="rail-card">
+        <div className="rail-card-head">
+          <span>
+            {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
+          </span>
+          <button className="rail-btn" onClick={() => markAllRead()} disabled={unread === 0}>
+            Mark all read
+          </button>
+        </div>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+          {(
+            [
+              ["all", "All"],
+              ["unread", unread > 0 ? `Unread (${unread})` : "Unread"],
+              ["mention", mentionCount > 0 ? `Mentions (${mentionCount})` : "Mentions"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className="rail-btn"
+              data-notif-filter={key}
+              aria-pressed={kindFilter === key}
+              onClick={() => setKindFilter(key)}
+              style={{
+                borderColor: kindFilter === key ? "var(--accent)" : undefined,
+                color: kindFilter === key ? "var(--accent)" : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rail-card" data-digest-preview>
+        <div className="rail-card-head">
+          <span>Digest &amp; Quiet Hours{specRef("§13.5", "dot")}</span>
+          <button
+            className="rail-btn"
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(digestSummary.plainText).catch(() => {});
+              setCopiedDigest(true);
+              setTimeout(() => setCopiedDigest(false), 1800);
+            }}
+          >
+            {copiedDigest ? "Copied digest" : "Copy digest summary"}
+          </button>
+        </div>
+        <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
+          <div>
+            Cadence: <strong style={{ color: "var(--text)" }}>{digestSummary.cadence}</strong> · Cap:{" "}
+            <strong style={{ color: "var(--text)" }}>{digestSummary.hourlyCap}/hr</strong>
+          </div>
+          <div>
+            Quiet hours: <strong style={{ color: "var(--text)" }}>{digestSummary.quietHoursText}</strong>
+          </div>
+          <div>
+            Held for digest:{" "}
+            <strong style={{ color: "var(--text)" }}>{digestSummary.heldCount}</strong>
+            {digestSummary.heldCount > 0 &&
+              ` (cadence ${digestSummary.byReason.cadence}, quiet ${digestSummary.byReason.quietHours}, cap ${digestSummary.byReason.cap})`}
+          </div>
+        </div>
       </div>
 
       {notifications.length === 0 && (
@@ -166,7 +232,13 @@ export function NotificationsPanel() {
         </div>
       )}
 
-      {newestFirst.map((n) => (
+      {notifications.length > 0 && filtered.length === 0 && (
+        <div style={{ padding: 14, color: "var(--text-dim)", fontSize: 11 }}>
+          No {kindFilter === "mention" ? "@mention" : "unread"} notifications.
+        </div>
+      )}
+
+      {filtered.map((n) => (
         <div
           key={n.id}
           style={{

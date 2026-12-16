@@ -178,10 +178,10 @@ export function LookaheadPanel() {
   const customValid = customText === null || customText.trim() === "" || parseLength(customText, unit) !== null;
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
-          LOOK-AHEAD · WHAT GETS BUILT NEXT
+    <div className="rail-panel-body">
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          Look-ahead · what gets built next
         </div>
 
         {!derived ? (
@@ -579,13 +579,15 @@ function Label({
 
 const field: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };
 
 const chip: React.CSSProperties = {

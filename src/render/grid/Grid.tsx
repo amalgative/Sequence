@@ -17,6 +17,7 @@ import { newId } from "../../model/ids";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useNoticeStore } from "../../state/noticeStore";
 import { commentCount } from "../../model/comment";
+import { attachmentCountForRow, validateAttachmentSize } from "../../model/attachment";
 import { scenarioThreadId } from "../../model/scenarioShare";
 import { describePattern } from "../../model/recurrence";
 import { peerAt } from "../../sync/presence";
@@ -1605,6 +1606,10 @@ export function Grid({
           columns.find((c) => c.id === columnId),
         );
       },
+      openAttachments: (rowId) => {
+        store.select(rowId, columns[0]?.id ?? null);
+        openPanel("detail");
+      },
       openComments: (rowId) => {
         store.select(rowId, columns[0]?.id ?? null);
         openPanel("comments");
@@ -1674,9 +1679,24 @@ export function Grid({
         } else if (files && files.length > 0) {
           for (let i = 0; i < files.length; i++) {
             const f = files[i]!;
-            void conductor.dispatch("interop.linkDocument", { rowId, title: f.name });
+            const check = validateAttachmentSize(f.size);
+            if ("error" in check) {
+              useNoticeStore.getState().show(check.error, { tone: "refusal", undoAfter: null });
+              continue;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+              void conductor.dispatch("row.attachFile", {
+                rowId,
+                name: f.name,
+                mime: f.type || "application/octet-stream",
+                bytes: f.size,
+                dataUrl: String(reader.result ?? ""),
+              });
+            };
+            reader.readAsDataURL(f);
           }
-          useNoticeStore.getState().show(`Linked ${files.length} file${files.length === 1 ? "" : "s"} to row.`);
+          useNoticeStore.getState().show(`Attaching ${files.length} file${files.length === 1 ? "" : "s"} to row…`);
         }
       },
     };
@@ -1799,6 +1819,7 @@ export function Grid({
           anchor={editorEl}
           draft={draft}
           columns={sheet.columns}
+          otherSheets={sheets.filter((s) => s.id !== sheet.id)}
           onInsert={(next) => {
             typeDraft(next);
             requestAnimationFrame(() => inputRef.current?.focus());
@@ -2565,6 +2586,7 @@ export function Grid({
               reorderable,
               gripActive: rowDrag?.rowId === row.id,
               code: codes.get(row.id) ?? null,
+              attachmentCount: attachmentCountForRow(sheet.attachments, sheet.media, row.id),
               commentCount: commentCount(comments, threadOf(row.id)),
               pendingRequestCount: (sheet.workflowRequests ?? []).filter(
                 (r) => r.status === "pending" && r.rowId === String(row.id),

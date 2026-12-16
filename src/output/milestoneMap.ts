@@ -27,7 +27,7 @@ import { readLinks } from "../model/predecessorCell";
 import { MAP_PAGE_MM, clampLaneY, type Media, type MilestoneMap } from "../model/milestoneMap";
 import type { TierUnit } from "../model/view";
 import { annotationLayer, type AnchorContext } from "./annotation";
-import { estimateTextWidth, fitText, type DrawOp, type MeasureText, type PlottedPage, type Rect } from "./draw";
+import { estimateTextWidth, fitText, tagLayer, type DrawOp, type MeasureText, type PlottedPage, type Rect } from "./draw";
 import { buildOutputScale, type OutputTierUnit, type TierSpec } from "./scale";
 
 export const MAP_DPI = 96;
@@ -478,8 +478,10 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
   const dataDate = sheet.schedule.dataDate ?? null;
   const sub = [sheet.name, dataDate ? `Data date ${mapDate(dataDate)}` : "No data date set", input.snapshotName ?? "Dates live from the schedule"].join(" · ");
   text(MARGIN, MARGIN + 38, fitText(sub, 10, lanes.w * 0.75, measure), 10, c.dim);
+  tagLayer(ops, 0, "chrome");
 
   // ---- underlays, BEHIND everything (§6.6) ----
+  const mapTsStart = ops.length;
   for (const u of map.underlays) {
     const w = u.scale * lanes.w;
     const h = (w * u.height) / u.width;
@@ -503,6 +505,7 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
     }
     ops.push({ op: "line", x1: lanes.x, y1: y + tierH, x2: lanes.x + lanes.w, y2: y + tierH, stroke: c.line, strokeWidth: 1 });
   });
+  tagLayer(ops, mapTsStart, "timescale");
 
   // ---- where every marker goes ----
   const nameSize = 11;
@@ -541,12 +544,15 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
   const byRow = new Map(markers.map((m) => [m.rowId, m]));
 
   // ---- date leaders: each milestone's thin line down to its day on the axis ----
+  const mapBarsStart = ops.length;
   for (const m of markers) {
     if (m.kind !== "milestone") continue;
     ops.push({ op: "line", x1: m.x, y1: m.y + DIAMOND, x2: m.x, y2: axisY, stroke: c.axis, strokeWidth: 0.75, opacity: 0.7, from: `marker:${m.rowId}` });
   }
+  tagLayer(ops, mapBarsStart, "bars");
 
   // ---- connectors: the schedule's logic, then the ones a person drew ----
+  const mapLinksStart = ops.length;
   const shownIds = new Set(markers.map((m) => m.rowId));
   for (const l of logicLines(sheet, shownIds, map.logic)) {
     const a = byRow.get(l.from)!;
@@ -578,8 +584,10 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
       text(mx + 4, my - 4, fitText(k.label, 9, 180, measure), 9, c.connector, { from: `connector:${k.id}` });
     }
   }
+  tagLayer(ops, mapLinksStart, "links");
 
   // ---- the markers themselves ----
+  const mapMarkersStart = ops.length;
   let phaseIndex = 0;
   for (const m of markers) {
     const it = items.find((i) => i.rowId === m.rowId)!;
@@ -628,6 +636,7 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
       media.push({ id: item.id, rowId, x, y, w, h });
     }
   }
+  tagLayer(ops, mapMarkersStart, "bars");
 
   // ---- §12.9 annotations, LAST, over everything — the reason they exist is to be read ----
   const ctx: AnchorContext = {
@@ -649,9 +658,12 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
     titleHeightPx: TITLE_H,
     legendHeightPx: 0,
   };
+  const mapAnnStart = ops.length;
   ops.push(...annotationLayer(map.annotations, ctx, family, MAP_DPI));
+  tagLayer(ops, mapAnnStart, "annotations");
 
   // ---- the foot: what was left off, said rather than silent (invariant 8) ----
+  const mapFootStart = ops.length;
   const notes: string[] = [];
   if (!derived) notes.push("This sheet has no schedule, so there are no milestones to place.");
   else if (items.length === 0) notes.push("No milestones or phases to show.");
@@ -660,6 +672,7 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
   if (connectorsOffMap) notes.push(`${connectorsOffMap} connector${connectorsOffMap === 1 ? "" : "s"} to a marker not shown`);
   const footY = frame.heightPx - MARGIN - 4;
   text(MARGIN, footY, fitText(["Positions across the page are the schedule's dates; up and down is this map's layout.", ...notes].join(" · "), 8, lanes.w, measure), 8, c.dim);
+  tagLayer(ops, mapFootStart, "chrome");
 
   const page: PlottedPage = { index: 1, total: 1, widthPx: frame.widthPx, heightPx: frame.heightPx, widthMm: frame.widthMm, heightMm: frame.heightMm, bleedPx: 0, ops };
   return { page, lanes, from, to, pxPerDay, markers, media, omitted: { hidden, mediaOffMap, connectorsOffMap } };

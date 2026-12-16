@@ -28,22 +28,42 @@ import { formulaError, formulaValue } from "../../engine/formula/evaluate";
 import { formulaSource } from "../../engine/formula/parse";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
-import { useSheetStore } from "../../store/sheetStore";
+import { useCommentsStore } from "../../state/commentsStore";
+import { sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
 import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
 import { boardAxes } from "../../state/savedViewSettings";
 import { boardKeyAction } from "../calendar/calendarKeys";
 import { conductor } from "../../conductor/actions";
 import { useNoticeStore } from "../../state/noticeStore";
 import { shortcutLabel } from "../../keys";
-import { buildBoard, canGroupBy, NOBODY, resolveBoardColumnSelection, shouldVirtualizeLane, valueForLane, UNCATEGORIZED, type BoardCard } from "./layout";
+import {
+  buildBoard,
+  canGroupBy,
+  filterBoardCards,
+  NOBODY,
+  resolveBoardColumnSelection,
+  shouldVirtualizeLane,
+  sortBoardCards,
+  UNCATEGORIZED,
+  valueForLane,
+  type BoardCard,
+  type BoardDensity,
+  type BoardSortBy,
+} from "./layout";
 import { Select } from "../../common/Select";
+import { ImageLightbox } from "../../common/ImageLightbox";
 import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill } from "../../model/barFill";
-import { dropdownColorFor } from "../../model/dropdownValues";
+import { DROPDOWN_PILL_PALETTE, dropdownColorFor, dropdownColorsOf, valuesFor } from "../../model/dropdownValues";
+import { commentCount } from "../../model/comment";
+import { scenarioThreadId } from "../../model/scenarioShare";
+import { cellKey } from "../../model/boardLanes";
+import { validateAttachmentSize } from "../../model/attachment";
 import { contrastColor } from "../../theme/themes";
 import { openPanel } from "../../model/viewSurfaces";
 import { useTodayIso } from "../../state/useTodayIso";
+import { contactBadgeColor, contactInitials } from "../grid/contactBadge";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -63,6 +83,19 @@ export function BoardView() {
   const swimlanesBy = useBoardViewStore((s) => s.swimlanesBy);
   const setLanesBy = useBoardViewStore((s) => s.setLanesBy);
   const setSwimlanesBy = useBoardViewStore((s) => s.setSwimlanesBy);
+  const search = useBoardViewStore((s) => s.search);
+  const setSearch = useBoardViewStore((s) => s.setSearch);
+  const sortBy = useBoardViewStore((s) => s.sortBy);
+  const setSortBy = useBoardViewStore((s) => s.setSortBy);
+  const density = useBoardViewStore((s) => s.density);
+  const setDensity = useBoardViewStore((s) => s.setDensity);
+  const showCovers = useBoardViewStore((s) => s.showCovers);
+  const setShowCovers = useBoardViewStore((s) => s.setShowCovers);
+  const collapsedLanes = useBoardViewStore((s) => s.collapsedLanes);
+  const toggleCollapsedLane = useBoardViewStore((s) => s.toggleCollapsedLane);
+  const collapsedSwimlanes = useBoardViewStore((s) => s.collapsedSwimlanes);
+  const toggleCollapsedSwimlane = useBoardViewStore((s) => s.toggleCollapsedSwimlane);
+  const comments = useCommentsStore((s) => s.comments);
 
   const groupable = sheet.columns.filter(canGroupBy);
   const axes = boardAxes(sheet, { lanesBy, swimlanesBy });
@@ -72,11 +105,21 @@ export function BoardView() {
     axes.laneColumnId,
     byPeople ? "" : axes.swimlanes,
   );
-  const [dragging, setDragging] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<{ rowId: string; swimKey: string; laneKey: string } | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<{ swimKey: string; laneKey: string } | null>(null);
+  const [fileDropCardId, setFileDropCardId] = useState<string | null>(null);
   const [editingWipLane, setEditingWipLane] = useState<string | null>(null);
   const [wipDraft, setWipDraft] = useState<string>("");
   const [addingLane, setAddingLane] = useState<{ swimKey: string; laneKey: string } | null>(null);
   const [addTitle, setAddTitle] = useState<string>("");
+  const [addingColumnLane, setAddingColumnLane] = useState(false);
+  const [newLaneName, setNewLaneName] = useState("");
+  const [newLaneColor, setNewLaneColor] = useState<string>(DROPDOWN_PILL_PALETTE[0]);
+  const [editingLaneKey, setEditingLaneKey] = useState<string | null>(null);
+  const [laneRenameDraft, setLaneRenameDraft] = useState("");
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [cardTitleDraft, setCardTitleDraft] = useState("");
+  const [previewCover, setPreviewCover] = useState<{ title: string; src: string } | null>(null);
   const refocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const keysHintId = useId();
@@ -134,6 +177,19 @@ export function BoardView() {
     [backedText, derived, displayFormat, primaryBaseline, costOf, rowIds, otherSheets, formulas],
   );
 
+  const assigneeNameOf = useCallback(
+    (id: string) => resolveResource(pool, id)?.name ?? "Unknown resource",
+    [pool],
+  );
+  const sharedScen = useSheetStore(sharedScenarioOnScreen);
+  const commentCountOf = useCallback(
+    (rowId: string) => {
+      const tid = sharedScen ? scenarioThreadId(sharedScen, rowId) : rowId;
+      return commentCount(comments, tid);
+    },
+    [comments, sharedScen],
+  );
+
   const board = useMemo(() => {
     if (!effectiveGroupById) return null;
     // Summaries are rolled-up spans, not work anyone moves between lanes.
@@ -145,14 +201,19 @@ export function BoardView() {
       groupByColumnId: effectiveGroupById,
       swimlaneColumnId: effectiveSwimlaneId || null,
       swimlanePeople: byPeople
-        ? { assignments: sheet.assignments ?? {}, nameOf: (id) => resolveResource(pool, id)?.name ?? "Unknown resource" }
+        ? { assignments: sheet.assignments ?? {}, nameOf: assigneeNameOf }
         : null,
       fieldColumnIds: effectiveFieldColumnIds,
       rowIds: boardRowIds,
       wipLimits: boardWipLimits[effectiveGroupById],
       cellText,
+      derived,
+      todayIso,
+      assignments: sheet.assignments,
+      assigneeNameOf,
+      commentCountOf,
     });
-  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, pool, effectiveFieldColumnIds, boardWipLimits, cellText]);
+  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, assigneeNameOf, commentCountOf, effectiveFieldColumnIds, boardWipLimits, cellText, todayIso]);
 
   useEffect(() => {
     const want = refocus.current;
@@ -161,23 +222,162 @@ export function BoardView() {
     rootRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(want)}"]`)?.focus();
   }, [board]);
 
+  const createStarterStatusBoard = () => {
+    const starterValues = ["To Do", "In Progress", "Review", "Done"];
+    const starterColors: Record<string, string> = {
+      "To Do": "#475569",
+      "In Progress": "#2563eb",
+      Review: "#d97706",
+      Done: "#16a34a",
+    };
+    const colId = useSheetStore.getState().addColumn("Status", "dropdown", null, {
+      values: starterValues,
+      colors: starterColors,
+    });
+    if (colId) {
+      setLanesBy(colId);
+      useNoticeStore.getState().show("Created Status board columns — drag cards between lanes or click + Add card.");
+    }
+  };
+
   if (groupable.length === 0) {
     return (
-      <div style={{ padding: 24, color: "var(--text-dim)", fontSize: 13, lineHeight: 1.6 }}>
-        A board groups by a dropdown, contact, symbol or checkbox column{specRef("§6.3")},
-        and this sheet has none. Add one and the board will have lanes.
+      <div
+        data-surface="board"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          padding: 32,
+          textAlign: "center",
+          gap: 12,
+          color: "var(--text-dim)",
+          fontSize: 13,
+        }}
+      >
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)" }}>Set up a Board for this sheet</div>
+        <div style={{ maxWidth: 420, lineHeight: 1.6 }}>
+          A board groups cards by a dropdown, contact, symbol, or checkbox column{specRef("§6.3")}. Start with standard status lanes in one click, or add any dropdown column in the grid.
+        </div>
+        <button
+          type="button"
+          data-testid="create-status-board-btn"
+          onClick={createStarterStatusBoard}
+          style={{
+            padding: "7px 14px",
+            borderRadius: 5,
+            border: "1px solid var(--accent)",
+            background: "var(--accent)",
+            color: "var(--accent-fg)",
+            fontWeight: 600,
+            fontSize: 12,
+            cursor: "pointer",
+          }}
+        >
+          Create Status Board (To Do · In Progress · Review · Done)
+        </button>
       </div>
     );
   }
   if (!board) return null;
 
-  const drop = (laneKey: string) => {
+  const drop = (swimKey: string, laneKey: string) => {
+    setDragOverTarget(null);
     if (!dragging) return;
-    // ⚠ ONE cell. See the file header. ⚠ The COLUMN goes with the lane key:
-    // the key is a lane identity, and only the column says what value it means
-    // — on a checkbox that is `true`/`false`, not the text on the heading.
-    setCell(dragging as never, board.groupBy.id as never, valueForLane(laneKey, board.groupBy));
+    // ⚠ §6.3: moves change grouping values only — NEVER dates.
+    const nextLaneVal = valueForLane(laneKey, board.groupBy);
+    const shouldMoveSwimlane = Boolean(board.swimlaneBy && !board.swimlaneByPeople && swimKey !== dragging.swimKey);
+    if (shouldMoveSwimlane && board.swimlaneBy) {
+      useSheetStore.getState().runAsOneStep(() => {
+        const st = useSheetStore.getState();
+        st.setCell(dragging.rowId as never, board.groupBy.id as never, nextLaneVal);
+        st.setCell(dragging.rowId as never, board.swimlaneBy!.id as never, valueForLane(swimKey, board.swimlaneBy!));
+      });
+    } else {
+      setCell(dragging.rowId as never, board.groupBy.id as never, nextLaneVal);
+    }
     setDragging(null);
+  };
+
+  const canManageDropdownLanes = board.groupBy.type === "dropdown" && !board.groupBy.system;
+
+  const commitAddDropdownLane = () => {
+    const label = newLaneName.trim();
+    setAddingColumnLane(false);
+    setNewLaneName("");
+    if (!label || !canManageDropdownLanes) return;
+    const existing = valuesFor(board.groupBy);
+    const colors = { ...dropdownColorsOf(board.groupBy), [label]: newLaneColor };
+    useSheetStore.getState().setColumnValues(board.groupBy.id, [...existing, label], { colors });
+  };
+
+  const commitRenameLane = (oldKey: string) => {
+    const nextName = laneRenameDraft.trim();
+    setEditingLaneKey(null);
+    if (!nextName || nextName === oldKey || !canManageDropdownLanes) return;
+    const oldValues = valuesFor(board.groupBy);
+    const nextValues = oldValues.map((v) => (v === oldKey ? nextName : v));
+    if (!nextValues.includes(nextName)) nextValues.push(nextName);
+    const oldColors = { ...dropdownColorsOf(board.groupBy) };
+    if (oldColors[oldKey]) {
+      oldColors[nextName] = oldColors[oldKey];
+      delete oldColors[oldKey];
+    }
+    useSheetStore.getState().runAsOneStep(() => {
+      const st = useSheetStore.getState();
+      st.setColumnValues(board.groupBy.id, nextValues, { colors: oldColors });
+      for (const r of st.sheet.rows) {
+        if (cellKey(r.cells[board.groupBy.id], board.groupBy) === oldKey) {
+          st.setCell(r.id, board.groupBy.id, nextName);
+        }
+      }
+    });
+  };
+
+  const setLaneColor = (laneKey: string, color: string) => {
+    if (!canManageDropdownLanes) return;
+    const existing = valuesFor(board.groupBy);
+    const list = existing.includes(laneKey) ? existing : [...existing, laneKey];
+    const colors = { ...dropdownColorsOf(board.groupBy), [laneKey]: color };
+    useSheetStore.getState().setColumnValues(board.groupBy.id, list, { colors });
+  };
+
+  const commitCardRename = (rowId: string) => {
+    const nextTitle = cardTitleDraft.trim();
+    setEditingCardId(null);
+    const titleCol = sheet.columns[0];
+    if (titleCol && nextTitle) {
+      setCell(rowId as never, titleCol.id, nextTitle);
+    }
+  };
+
+  const dropFilesOnCard = (e: React.DragEvent, rowId: string) => {
+    const files = e.dataTransfer?.files;
+    if (!files || files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setFileDropCardId(null);
+    for (const file of Array.from(files)) {
+      const check = validateAttachmentSize(file.size);
+      if ("error" in check) {
+        useNoticeStore.getState().show(check.error, { tone: "refusal", undoAfter: null });
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        void conductor.dispatch("row.attachFile", {
+          rowId,
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+          bytes: file.size,
+          dataUrl: String(reader.result ?? ""),
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+    useNoticeStore.getState().show(`Attaching ${files.length} file${files.length === 1 ? "" : "s"} to card…`);
   };
 
   const commitWipLimit = (laneKey: string) => {
@@ -353,6 +553,62 @@ export function BoardView() {
           </div>
         </details>
         <span style={{ flex: 1 }} />
+        <input
+          type="search"
+          aria-label="Filter board cards"
+          placeholder="Filter cards…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{
+            width: 140,
+            background: "var(--bg-app)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 6px",
+          }}
+        />
+        <Select
+          ariaLabel="Sort cards"
+          value={sortBy}
+          onChange={(v) => setSortBy(v as BoardSortBy)}
+          options={[
+            { value: "sheet", label: "Sort: Sheet order" },
+            { value: "start", label: "Sort: Start date" },
+            { value: "finish", label: "Sort: Finish date" },
+            { value: "percent", label: "Sort: % Complete" },
+            { value: "title", label: "Sort: Title" },
+          ]}
+        />
+        <Select
+          ariaLabel="Card density"
+          value={density}
+          onChange={(v) => setDensity(v as BoardDensity)}
+          options={[
+            { value: "compact", label: "Compact" },
+            { value: "comfortable", label: "Normal" },
+            { value: "detailed", label: "Detailed" },
+          ]}
+        />
+        <button
+          type="button"
+          aria-pressed={showCovers}
+          onClick={() => setShowCovers(!showCovers)}
+          title="Toggle image cover thumbnails on cards"
+          style={{
+            background: showCovers ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+            border: `1px solid ${showCovers ? "var(--accent)" : "var(--border)"}`,
+            borderRadius: 3,
+            color: "var(--text)",
+            cursor: "pointer",
+            font: "inherit",
+            fontSize: 11,
+            padding: "2px 7px",
+          }}
+        >
+          Covers
+        </button>
         <button
           type="button"
           onClick={() => openPanel("rules")}
@@ -369,43 +625,136 @@ export function BoardView() {
         >
           Style…
         </button>
-        <span>
-          Dragging a card changes its {board.groupBy.name.toLowerCase()} — never its dates
-          {byPeople ? ", and never who is on it" : ""}.{moveKeys ? ` ${moveKeys} moves the focused card.` : ""}
+        <span style={{ fontSize: 10 }}>
+          Drag cards to move lanes (dates stay unchanged){moveKeys ? ` · ${moveKeys}` : ""}
         </span>
       </div>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: 10 }}>
-        {board.swimlanes.map((swim) => (
+        {board.swimlanes.map((swim) => {
+          const swimCollapsed = Boolean(swim.key && collapsedSwimlanes[swim.key]);
+          return (
           <div key={swim.key || "all"} style={{ marginBottom: swim.label ? 16 : 0 }} role={swim.label ? "group" : undefined} aria-label={swim.label || undefined}>
             {swim.label && (
-              <div
+              <button
+                type="button"
+                onClick={() => toggleCollapsedSwimlane(swim.key)}
                 style={{
-                  fontSize: 12,
-                  color: swim.key === NOBODY ? "var(--text-dim)" : "var(--text)",
-                  margin: "0 0 6px",
-                  paddingBottom: 3,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  width: "100%",
+                  textAlign: "left",
+                  background: "transparent",
+                  border: "none",
                   borderBottom: "1px solid var(--border)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: swim.key === NOBODY ? "var(--text-dim)" : "var(--text)",
+                  margin: "0 0 8px",
+                  padding: "2px 0 4px",
+                  cursor: "pointer",
                 }}
               >
-                {swim.label}
-              </div>
+                <span style={{ fontSize: 10 }}>{swimCollapsed ? "▶" : "▼"}</span>
+                <span>{swim.label}</span>
+              </button>
             )}
+            {!swimCollapsed && (
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-              {swim.lanes.map((lane) => (
+              {swim.lanes.map((lane) => {
+                const visibleCards = sortBoardCards(filterBoardCards(lane.cards, search), sortBy);
+                const isCollapsed = Boolean(collapsedLanes[lane.key]);
+                const isDropTarget = dragOverTarget?.swimKey === swim.key && dragOverTarget?.laneKey === lane.key;
+                const laneColor =
+                  board.groupBy.type === "dropdown" ? dropdownColorFor(board.groupBy, lane.key) : null;
+                if (isCollapsed) {
+                  return (
+                    <div
+                      key={lane.key}
+                      data-board-lane={lane.key}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverTarget({ swimKey: swim.key, laneKey: lane.key });
+                      }}
+                      onDragLeave={() => setDragOverTarget((prev) => (prev?.laneKey === lane.key && prev.swimKey === swim.key ? null : prev))}
+                      onDrop={() => drop(swim.key, lane.key)}
+                      role="group"
+                      aria-label={`${lane.label}, ${visibleCards.length} card${visibleCards.length === 1 ? "" : "s"}`}
+                      style={{
+                        flex: "0 0 38px",
+                        minHeight: 160,
+                        background: isDropTarget ? "color-mix(in srgb, var(--accent) 12%, var(--bg-panel))" : "var(--bg-panel)",
+                        border: isDropTarget ? "1.5px dashed var(--accent)" : "1px solid var(--border)",
+                        borderRadius: 6,
+                        padding: "6px 4px",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        title={`Expand ${lane.label}`}
+                        aria-label={`Expand ${lane.label}`}
+                        onClick={() => toggleCollapsedLane(lane.key)}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "var(--text-dim)",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          padding: 2,
+                        }}
+                      >
+                        »
+                      </button>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-dim)" }}>{visibleCards.length}</span>
+                      <span
+                        style={{
+                          writingMode: "vertical-rl",
+                          transform: "rotate(180deg)",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: laneColor ?? "var(--text)",
+                        }}
+                      >
+                        {lane.label}
+                      </span>
+                    </div>
+                  );
+                }
+                return (
                 <div
                   key={lane.key}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => drop(lane.key)}
+                  data-board-lane={lane.key}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverTarget({ swimKey: swim.key, laneKey: lane.key });
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setDragOverTarget((prev) => (prev?.laneKey === lane.key && prev.swimKey === swim.key ? null : prev));
+                    }
+                  }}
+                  onDrop={() => drop(swim.key, lane.key)}
                   role="group"
-                  aria-label={`${lane.label}, ${lane.cards.length} card${lane.cards.length === 1 ? "" : "s"}`}
+                  aria-label={`${lane.label}, ${visibleCards.length} card${visibleCards.length === 1 ? "" : "s"}`}
                   style={{
                     flex: "1 1 0",
-                    minWidth: 150,
-                    background: "var(--bg-panel)",
-                    border: lane.wipExceeded ? "1px solid var(--warn, #d97706)" : "1px solid var(--border)",
-                    borderRadius: 5,
-                    padding: 7,
+                    minWidth: 210,
+                    background: isDropTarget
+                      ? "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))"
+                      : "var(--bg-panel)",
+                    border: isDropTarget
+                      ? "1.5px dashed var(--accent)"
+                      : lane.wipExceeded
+                        ? "1px solid var(--warn, #d97706)"
+                        : "1px solid var(--border)",
+                    borderRadius: 6,
+                    padding: 8,
+                    transition: "border-color 120ms ease, background 120ms ease",
                   }}
                 >
                   <div
@@ -416,29 +765,148 @@ export function BoardView() {
                       gap: 6,
                       fontSize: 11,
                       color: lane.key === UNCATEGORIZED ? "var(--text-dim)" : "var(--text)",
-                      marginBottom: 6,
+                      marginBottom: 8,
                     }}
                   >
-                    {(() => {
-                      const laneColor =
-                        board.groupBy.type === "dropdown" ? dropdownColorFor(board.groupBy, lane.key) : null;
-                      return laneColor ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: 1 }}>
+                      {editingLaneKey === lane.key ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label={`Rename lane ${lane.label}`}
+                          value={laneRenameDraft}
+                          onChange={(e) => setLaneRenameDraft(e.target.value)}
+                          onBlur={() => commitRenameLane(lane.key)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitRenameLane(lane.key);
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setEditingLaneKey(null);
+                            }
+                          }}
+                          style={{
+                            width: "100%",
+                            fontSize: 11,
+                            padding: "1px 5px",
+                            background: "var(--bg-app)",
+                            color: "var(--text)",
+                            border: "1px solid var(--accent)",
+                            borderRadius: 4,
+                          }}
+                        />
+                      ) : laneColor ? (
                         <span
                           data-board-lane-pill={lane.key}
+                          onDoubleClick={() => {
+                            if (canManageDropdownLanes && lane.key !== UNCATEGORIZED) {
+                              setEditingLaneKey(lane.key);
+                              setLaneRenameDraft(lane.label);
+                            }
+                          }}
                           style={{
                             background: laneColor,
                             color: contrastColor(laneColor),
                             borderRadius: 10,
                             padding: "1px 8px",
                             fontWeight: 600,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                           }}
                         >
                           {lane.label}
                         </span>
                       ) : (
-                        <span>{lane.label}</span>
-                      );
-                    })()}
+                        <span
+                          onDoubleClick={() => {
+                            if (canManageDropdownLanes && lane.key !== UNCATEGORIZED) {
+                              setEditingLaneKey(lane.key);
+                              setLaneRenameDraft(lane.label);
+                            }
+                          }}
+                          style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                        >
+                          {lane.label}
+                        </span>
+                      )}
+                      {canManageDropdownLanes && lane.key !== UNCATEGORIZED && editingLaneKey !== lane.key && (
+                        <details style={{ position: "relative" }}>
+                          <summary
+                            aria-label={`Lane options for ${lane.label}`}
+                            title="Rename or recolor lane"
+                            style={{
+                              listStyle: "none",
+                              cursor: "pointer",
+                              color: "var(--text-dim)",
+                              fontSize: 10,
+                              padding: "0 3px",
+                            }}
+                          >
+                            ✎
+                          </summary>
+                          <div
+                            style={{
+                              position: "absolute",
+                              top: "100%",
+                              left: 0,
+                              zIndex: 20,
+                              marginTop: 4,
+                              padding: 8,
+                              background: "var(--bg-elev)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 5,
+                              boxShadow: "0 4px 12px rgba(0,0,0,0.28)",
+                              width: 156,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLaneKey(lane.key);
+                                setLaneRenameDraft(lane.label);
+                              }}
+                              style={{
+                                width: "100%",
+                                textAlign: "left",
+                                background: "var(--bg-app)",
+                                border: "1px solid var(--border)",
+                                borderRadius: 3,
+                                color: "var(--text)",
+                                fontSize: 11,
+                                padding: "3px 6px",
+                                cursor: "pointer",
+                                marginBottom: 6,
+                              }}
+                            >
+                              Rename lane…
+                            </button>
+                            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>Lane color</div>
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                              {DROPDOWN_PILL_PALETTE.map((c) => (
+                                <button
+                                  key={c}
+                                  type="button"
+                                  aria-label={`Color ${c}`}
+                                  onClick={() => setLaneColor(lane.key, c)}
+                                  style={{
+                                    width: 16,
+                                    height: 16,
+                                    borderRadius: "50%",
+                                    border: laneColor === c ? "2px solid var(--text)" : "1px solid rgba(var(--wash-rgb), 0.25)",
+                                    background: c,
+                                    cursor: "pointer",
+                                    padding: 0,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
                     {editingWipLane === lane.key ? (
                       <input
                         type="number"
@@ -473,7 +941,7 @@ export function BoardView() {
                         type="button"
                         title={
                           lane.wipExceeded
-                            ? `WIP limit exceeded (${lane.cards.length} of ${lane.wipLimit}) — click to change`
+                            ? `WIP limit exceeded (${visibleCards.length} of ${lane.wipLimit}) — click to change`
                             : lane.wipLimit !== null
                               ? `WIP limit ${lane.wipLimit} — click to change`
                               : "Click to set soft WIP limit"
@@ -502,15 +970,33 @@ export function BoardView() {
                             WIP
                           </span>
                         )}
-                        <span>{lane.wipLimit !== null ? `${lane.cards.length}/${lane.wipLimit}` : lane.cards.length}</span>
+                        <span>{lane.wipLimit !== null ? `${visibleCards.length}/${lane.wipLimit}` : visibleCards.length}</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      title={`Collapse ${lane.label}`}
+                      aria-label={`Collapse ${lane.label}`}
+                      onClick={() => toggleCollapsedLane(lane.key)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-dim)",
+                        fontSize: 11,
+                        padding: "0 2px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      «
+                    </button>
+                    </div>
                   </div>
 
                   <BoardLaneCards
-                    cards={lane.cards}
+                    cards={visibleCards}
                     swimKey={swim.key}
                     fieldCount={effectiveFieldColumnIds.length}
+                    density={density}
                     renderCard={(card) => {
                       const own = sheet.barOverrides[card.rowId];
                       const rowFmt =
@@ -521,24 +1007,52 @@ export function BoardView() {
                         sheet.formatRules.length || own
                           ? resolveFormat(sheet.formatRules, card.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
                           : {};
-                      const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : null;
+                      const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : laneColor;
                       const baseBorder =
-                        card.rowId === selection.rowId
-                          ? "1px solid var(--text)"
-                          : rowFmt.barStroke
-                            ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
-                            : "1px solid var(--border)";
+                        fileDropCardId === card.rowId
+                          ? "1.5px dashed var(--accent)"
+                          : card.rowId === selection.rowId
+                            ? "1.5px solid var(--accent)"
+                            : rowFmt.barStroke
+                              ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
+                              : "1px solid var(--border)";
+                      const showMetaRow =
+                        density !== "compact" &&
+                        Boolean(
+                          card.finishDate ||
+                            card.isMilestone ||
+                            (card.assignees && card.assignees.length > 0) ||
+                            card.attachmentCount ||
+                            card.commentCount,
+                        );
                       return (
                       <div
                         key={card.rowId}
                         data-card={`${swim.key}|${card.rowId}`}
+                        data-board-card={card.rowId}
                         role="button"
                         tabIndex={0}
                         aria-describedby={keysHintId}
                         draggable
-                        onDragStart={() => setDragging(card.rowId)}
-                        onDragEnd={() => setDragging(null)}
+                        onDragStart={() => setDragging({ rowId: card.rowId, swimKey: swim.key, laneKey: lane.key })}
+                        onDragEnd={() => {
+                          setDragging(null);
+                          setDragOverTarget(null);
+                        }}
+                        onDragOver={(e) => {
+                          if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setFileDropCardId(card.rowId);
+                          }
+                        }}
+                        onDragLeave={() => setFileDropCardId((prev) => (prev === card.rowId ? null : prev))}
+                        onDrop={(e) => dropFilesOnCard(e, card.rowId)}
                         onClick={() => select(card.rowId as never, selection.columnId)}
+                        onDoubleClick={() => {
+                          select(card.rowId as never, selection.columnId);
+                          openPanel("detail");
+                        }}
                         onFocus={() => {
                           if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
                         }}
@@ -546,34 +1060,249 @@ export function BoardView() {
                           background: cellFmt.background ?? "var(--bg-app)",
                           border: baseBorder,
                           ...(stripe ? { borderLeft: `4px solid ${stripe}` } : {}),
-                          borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 4,
-                          padding: "5px 7px",
-                          marginBottom: 5,
+                          borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 6,
+                          padding: density === "compact" ? "4px 6px" : density === "detailed" ? "8px 9px" : "6px 8px",
+                          marginBottom: 6,
                           cursor: "grab",
-                          opacity: dragging === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
-                          boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : undefined,
+                          opacity: dragging?.rowId === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
+                          boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : "0 1px 2px rgba(0,0,0,0.08)",
                         }}
                       >
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: cellFmt.textColor ?? "var(--text)",
-                            fontWeight: cellFmt.bold ? 700 : 400,
-                            fontStyle: cellFmt.italic ? "italic" : "normal",
-                          }}
-                        >
-                          {card.title || <span style={HIDDEN}>Untitled task</span>}
+                        {showCovers && density !== "compact" && card.coverSrc && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewCover({ title: card.title, src: card.coverSrc! });
+                            }}
+                            style={{
+                              display: "block",
+                              width: "100%",
+                              padding: 0,
+                              marginBottom: 6,
+                              border: "1px solid var(--border)",
+                              borderRadius: 4,
+                              overflow: "hidden",
+                              background: "#00000018",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <img
+                              src={card.coverSrc}
+                              alt=""
+                              style={{ display: "block", width: "100%", height: density === "detailed" ? 96 : 68, objectFit: "cover" }}
+                            />
+                          </button>
+                        )}
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 4 }}>
+                          {editingCardId === card.rowId ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label="Edit card title"
+                              value={cardTitleDraft}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setCardTitleDraft(e.target.value)}
+                              onBlur={() => commitCardRename(card.rowId)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  commitCardRename(card.rowId);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  setEditingCardId(null);
+                                }
+                              }}
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: 12,
+                                padding: "1px 4px",
+                                background: "var(--bg-panel)",
+                                color: "var(--text)",
+                                border: "1px solid var(--accent)",
+                                borderRadius: 3,
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: 12,
+                                lineHeight: 1.35,
+                                color: cellFmt.textColor ?? "var(--text)",
+                                fontWeight: cellFmt.bold ? 700 : 500,
+                                fontStyle: cellFmt.italic ? "italic" : "normal",
+                              }}
+                            >
+                              {card.isMilestone && <span title="Milestone" style={{ marginRight: 4 }}>◆</span>}
+                              {card.title || <span style={HIDDEN}>Untitled task</span>}
+                            </div>
+                          )}
+                          {density !== "compact" && editingCardId !== card.rowId && (
+                            <button
+                              type="button"
+                              aria-label="Edit card title"
+                              title="Rename task"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingCardId(card.rowId);
+                                setCardTitleDraft(card.title);
+                              }}
+                              style={{
+                                background: "transparent",
+                                border: "none",
+                                color: "var(--text-dim)",
+                                fontSize: 10,
+                                padding: "0 2px",
+                                cursor: "pointer",
+                                opacity: 0.7,
+                              }}
+                            >
+                              ✎
+                            </button>
+                          )}
                         </div>
                         <span data-card-where style={HIDDEN}>
                           {`, in ${lane.label}${swim.label ? `, ${swim.label}` : ""}.`}
                         </span>
-                        {card.fields.map((f) => (
-                          <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-                            {f.label}: {f.value}
+                        {density !== "compact" && card.percentComplete !== undefined && card.percentComplete !== null && (
+                          <div
+                            title={`${card.percentComplete}% complete`}
+                            style={{
+                              marginTop: 5,
+                              height: 4,
+                              borderRadius: 2,
+                              background: "var(--border)",
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                height: "100%",
+                                width: `${card.percentComplete}%`,
+                                background: card.percentComplete >= 100 ? "#16a34a" : "var(--accent)",
+                              }}
+                            />
                           </div>
-                        ))}
+                        )}
+                        {density !== "compact" &&
+                          card.fields.slice(0, density === "detailed" ? card.fields.length : 3).map((f) => (
+                            <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 3 }}>
+                              {f.label}: {f.value}
+                            </div>
+                          ))}
                         {card.alsoWith && (
                           <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>Also with: {card.alsoWith.join(", ")}</div>
+                        )}
+                        {showMetaRow && (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 4,
+                              marginTop: 6,
+                              fontSize: 10,
+                            }}
+                          >
+                            {card.finishDate && (
+                              <span
+                                style={{
+                                  padding: "1px 5px",
+                                  borderRadius: 4,
+                                  fontVariantNumeric: "tabular-nums",
+                                  background: card.isOverdue
+                                    ? "rgba(220, 38, 38, 0.16)"
+                                    : card.isCritical
+                                      ? "rgba(217, 119, 6, 0.16)"
+                                      : "var(--bg-panel)",
+                                  color: card.isOverdue
+                                    ? "var(--danger, #dc2626)"
+                                    : card.isCritical
+                                      ? "var(--warn, #d97706)"
+                                      : "var(--text-dim)",
+                                  border: "1px solid var(--border)",
+                                }}
+                              >
+                                {card.finishDate}
+                              </span>
+                            )}
+                            {card.percentComplete !== undefined && card.percentComplete !== null && density === "detailed" && (
+                              <span style={{ color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+                                {card.percentComplete}%
+                              </span>
+                            )}
+                            <span style={{ flex: 1 }} />
+                            {(card.attachmentCount ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  select(card.rowId as never, selection.columnId);
+                                  openPanel("detail");
+                                }}
+                                title={`${card.attachmentCount} attachment(s)`}
+                                style={{
+                                  background: "var(--bg-panel)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: 4,
+                                  color: "var(--text-dim)",
+                                  fontSize: 10,
+                                  padding: "0 4px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                📎{card.attachmentCount}
+                              </button>
+                            )}
+                            {(card.commentCount ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  select(card.rowId as never, selection.columnId);
+                                  openPanel("comments");
+                                }}
+                                title={`${card.commentCount} comment(s)`}
+                                style={{
+                                  background: "var(--bg-panel)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: 4,
+                                  color: "var(--text-dim)",
+                                  fontSize: 10,
+                                  padding: "0 4px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                💬{card.commentCount}
+                              </button>
+                            )}
+                            {card.assignees?.slice(0, 3).map((person) => {
+                              const bg = contactBadgeColor(person);
+                              return (
+                                <span
+                                  key={person}
+                                  title={person}
+                                  style={{
+                                    width: 18,
+                                    height: 18,
+                                    borderRadius: "50%",
+                                    background: bg,
+                                    color: contrastColor(bg),
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                  }}
+                                >
+                                  {contactInitials(person)}
+                                </span>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
                       );
@@ -631,11 +1360,138 @@ export function BoardView() {
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
+              {canManageDropdownLanes && swim.key === (board.swimlanes[0]?.key ?? "") && (
+                <div
+                  style={{
+                    flex: "0 0 185px",
+                    border: "1px dashed var(--border)",
+                    borderRadius: 6,
+                    padding: 8,
+                    background: "transparent",
+                  }}
+                >
+                  {addingColumnLane ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <input
+                        type="text"
+                        autoFocus
+                        aria-label="New lane name"
+                        placeholder="Lane name…"
+                        value={newLaneName}
+                        onChange={(e) => setNewLaneName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitAddDropdownLane();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setAddingColumnLane(false);
+                            setNewLaneName("");
+                          }
+                        }}
+                        style={{
+                          width: "100%",
+                          boxSizing: "border-box",
+                          fontSize: 11,
+                          padding: "4px 6px",
+                          background: "var(--bg-app)",
+                          color: "var(--text)",
+                          border: "1px solid var(--accent)",
+                          borderRadius: 4,
+                        }}
+                      />
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        {DROPDOWN_PILL_PALETTE.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            aria-label={`Lane color ${c}`}
+                            onClick={() => setNewLaneColor(c)}
+                            style={{
+                              width: 15,
+                              height: 15,
+                              borderRadius: "50%",
+                              background: c,
+                              border: newLaneColor === c ? "2px solid var(--text)" : "1px solid transparent",
+                              cursor: "pointer",
+                              padding: 0,
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          onClick={commitAddDropdownLane}
+                          style={{
+                            flex: 1,
+                            fontSize: 11,
+                            padding: "3px 6px",
+                            borderRadius: 3,
+                            border: "1px solid var(--accent)",
+                            background: "var(--accent)",
+                            color: "var(--accent-fg)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingColumnLane(false);
+                            setNewLaneName("");
+                          }}
+                          style={{
+                            fontSize: 11,
+                            padding: "3px 6px",
+                            borderRadius: 3,
+                            border: "1px solid var(--border)",
+                            background: "transparent",
+                            color: "var(--text)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="add-board-lane-btn"
+                      onClick={() => setAddingColumnLane(true)}
+                      style={{
+                        width: "100%",
+                        textAlign: "center",
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-dim)",
+                        fontSize: 11,
+                        padding: "4px 6px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      + Add lane
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
+      {previewCover && (
+        <ImageLightbox
+          title={previewCover.title}
+          src={previewCover.src}
+          onClose={() => setPreviewCover(null)}
+        />
+      )}
       <span id={keysHintId} style={HIDDEN}>
         {keysHint}
       </span>
@@ -647,16 +1503,18 @@ function BoardLaneCards({
   cards,
   swimKey,
   fieldCount,
+  density,
   renderCard,
 }: {
   cards: readonly BoardCard[];
   swimKey: string;
   fieldCount: number;
+  density: BoardDensity;
   renderCard: (card: BoardCard) => ReactNode;
 }) {
   const virtualized = shouldVirtualizeLane(cards.length);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const est = 44 + fieldCount * 16;
+  const est = density === "compact" ? 36 : (density === "detailed" ? 90 : 64) + fieldCount * 16;
   const virtualizer = useVirtualizer({
     count: virtualized ? cards.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -667,7 +1525,7 @@ function BoardLaneCards({
   useEffect(() => {
     if (!virtualized) return;
     virtualizer.measure();
-  }, [virtualized, cards.length, fieldCount, swimKey, virtualizer]);
+  }, [virtualized, cards.length, fieldCount, density, swimKey, virtualizer]);
 
   if (!virtualized) {
     return <>{cards.map((card) => renderCard(card))}</>;

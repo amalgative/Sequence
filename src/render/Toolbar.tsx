@@ -15,6 +15,7 @@ import { Toggle } from "../common/Toggle";
 import { Select } from "../common/Select";
 import { Tooltip } from "../common/Tooltip";
 import { UnderlayControl } from "./gantt/UnderlayControl";
+import { GanttMediaControl } from "./gantt/GanttMediaControl";
 import { useResourceLoadStore } from "../state/resourceLoadStore";
 import { openPanel } from "../model/viewSurfaces";
 import { allNamedStyles, useNamedStylesStore } from "../state/namedStylesStore";
@@ -372,6 +373,7 @@ export function Toolbar({
       />
       {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
       <UnderlayControl />
+      <GanttMediaControl />
       {onToggleQuickFilter && (
         <Tooltip content="Show or hide quick filter chips (Critical, Milestones, Incomplete, Overdue)">
           <button

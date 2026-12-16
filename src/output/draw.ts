@@ -111,8 +111,19 @@ export function sourceOf(op: DrawOp): string | undefined {
  * that produced this op, so an edit can be applied to the model rather than to
  * the page — a page is a rendering and editing one edits nothing.
  */
+export type DrawLayer = "chrome" | "grid" | "timescale" | "links" | "bars" | "annotations";
+
 export interface OpSource {
   from?: string;
+  /** Semantic layer hint used when emitting layered vector exports. */
+  layer?: DrawLayer;
+}
+
+/** Tag a newly appended range of ops with a semantic layer without overwriting already-tagged ops. */
+export function tagLayer(ops: DrawOp[], startIdx: number, layer: DrawLayer): void {
+  for (let i = startIdx; i < ops.length; i++) {
+    if (!ops[i]!.layer) ops[i]!.layer = layer;
+  }
 }
 
 export interface RectOp extends OpSource {

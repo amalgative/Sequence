@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { BoardDensity, BoardSortBy } from "../render/board/layout";
 
 /**
  * The board's two axes (§6.3) — which column makes the lanes, and what makes the swimlanes: nothing,
@@ -24,15 +25,45 @@ interface BoardViewState {
   lanesBy: string | null;
   /** "" for none, a column id, or `PEOPLE_SWIMLANES`. */
   swimlanesBy: string;
+  search: string;
+  sortBy: BoardSortBy;
+  density: BoardDensity;
+  showCovers: boolean;
+  collapsedLanes: Record<string, boolean>;
+  collapsedSwimlanes: Record<string, boolean>;
   setLanesBy: (columnId: string | null) => void;
   setSwimlanesBy: (by: string) => void;
+  setSearch: (search: string) => void;
+  setSortBy: (sortBy: BoardSortBy) => void;
+  setDensity: (density: BoardDensity) => void;
+  setShowCovers: (show: boolean) => void;
+  toggleCollapsedLane: (laneKey: string) => void;
+  toggleCollapsedSwimlane: (swimKey: string) => void;
 }
 
 export const useBoardViewStore = create<BoardViewState>((set) => ({
   lanesBy: null,
   swimlanesBy: "",
+  search: "",
+  sortBy: "sheet",
+  density: "comfortable",
+  showCovers: true,
+  collapsedLanes: {},
+  collapsedSwimlanes: {},
   setLanesBy: (lanesBy) => set((s) => ({ lanesBy, swimlanesBy: s.swimlanesBy === lanesBy ? "" : s.swimlanesBy })),
   setSwimlanesBy: (swimlanesBy) => set({ swimlanesBy }),
+  setSearch: (search) => set({ search }),
+  setSortBy: (sortBy) => set({ sortBy }),
+  setDensity: (density) => set({ density }),
+  setShowCovers: (showCovers) => set({ showCovers }),
+  toggleCollapsedLane: (laneKey) =>
+    set((s) => ({
+      collapsedLanes: { ...s.collapsedLanes, [laneKey]: !s.collapsedLanes[laneKey] },
+    })),
+  toggleCollapsedSwimlane: (swimKey) =>
+    set((s) => ({
+      collapsedSwimlanes: { ...s.collapsedSwimlanes, [swimKey]: !s.collapsedSwimlanes[swimKey] },
+    })),
 }));
 
 // ⚠ A probe handle, dev builds only, like `__sqResourceLoad`.

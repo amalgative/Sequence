@@ -24,6 +24,8 @@
 import type { Column, Row, Sheet } from "../../model";
 import { formatCell } from "../../model/coerce";
 import { assignmentsFor, type AssignmentsByRow } from "../../model/assignment";
+import { attachmentCountForRow, isImageAttachment } from "../../model/attachment";
+import type { ScheduleResult } from "../../engine/schedule/types";
 import {
   BOARD_GROUPABLE,
   FALSE_LANE,
@@ -49,6 +51,9 @@ export function shouldVirtualizeLane(cardCount: number): boolean {
   return cardCount >= BOARD_VIRTUAL_THRESHOLD;
 }
 
+export type BoardSortBy = "sheet" | "start" | "finish" | "percent" | "title";
+export type BoardDensity = "compact" | "comfortable" | "detailed";
+
 export interface BoardCard {
   rowId: string;
   title: string;
@@ -56,6 +61,16 @@ export interface BoardCard {
   fields: { label: string; value: string }[];
   /** On a board whose swimlanes are PEOPLE: the others on this task, by name. */
   alsoWith?: string[];
+  percentComplete?: number | null;
+  startDate?: string | null;
+  finishDate?: string | null;
+  isCritical?: boolean;
+  isOverdue?: boolean;
+  isMilestone?: boolean;
+  assignees?: string[];
+  coverSrc?: string | null;
+  attachmentCount?: number;
+  commentCount?: number;
 }
 
 export interface BoardLane {
@@ -91,6 +106,16 @@ export interface BoardInput {
   wipLimits?: Readonly<Record<string, number>>;
   /** Optional per-cell display reader (handles derived, formula, sheet-backed, predecessor, and hammock columns). */
   cellText?: (row: Row, column: Column) => string;
+  /** Optional schedule engine result for progress, dates, and critical flags on cards. */
+  derived?: ScheduleResult | null;
+  /** Optional YYYY-MM-DD today date for highlighting overdue unfinished cards. */
+  todayIso?: string;
+  /** Optional assignments map for assignee chips even when swimlanes are off. */
+  assignments?: AssignmentsByRow;
+  /** Resolve assignee display name from resource id. */
+  assigneeNameOf?: (resourceId: string) => string;
+  /** Optional per-row comment counter for card badges. */
+  commentCountOf?: (rowId: string) => number;
 }
 
 export interface Board {
@@ -104,26 +129,137 @@ export interface Board {
   laneKeys: string[];
 }
 
+interface CardEnricher {
+  derived?: ScheduleResult | null;
+  todayIso?: string;
+  assignments?: AssignmentsByRow;
+  assigneeNameOf?: (resourceId: string) => string;
+  commentCountOf?: (rowId: string) => number;
+  coverByRow: ReadonlyMap<string, string>;
+  mediaCountByRow: ReadonlyMap<string, number>;
+  attCountByRow: ReadonlyMap<string, number>;
+  pctCol?: Column;
+}
+
+function buildCoverIndex(sheet: Sheet): {
+  coverByRow: Map<string, string>;
+  mediaCountByRow: Map<string, number>;
+  attCountByRow: Map<string, number>;
+} {
+  const coverByRow = new Map<string, string>();
+  const mediaCountByRow = new Map<string, number>();
+  const attCountByRow = new Map<string, number>();
+  for (const m of sheet.media ?? []) {
+    mediaCountByRow.set(m.rowId, (mediaCountByRow.get(m.rowId) ?? 0) + 1);
+    if (!coverByRow.has(m.rowId)) {
+      const src = m.thumb || m.src;
+      if (src) coverByRow.set(m.rowId, src);
+    }
+  }
+  for (const a of sheet.attachments ?? []) {
+    attCountByRow.set(a.rowId, (attCountByRow.get(a.rowId) ?? 0) + 1);
+    if (!coverByRow.has(a.rowId) && isImageAttachment(a)) {
+      const src = a.dataUrl || a.blobRef?.url;
+      if (src) coverByRow.set(a.rowId, src);
+    }
+  }
+  return { coverByRow, mediaCountByRow, attCountByRow };
+}
+
 function cardFor(
-  sheet: Sheet,
   row: Row,
-  fieldColumnIds: string[],
+  nameCol: Column | undefined,
+  fieldColumns: readonly Column[],
   cellText?: (row: Row, column: Column) => string,
+  enrich?: CardEnricher,
 ): BoardCard {
-  const nameCol = sheet.columns[0];
+  const rid = String(row.id);
+  const task = enrich?.derived?.tasks.get(rid);
+  let pct: number | null = null;
+  if (task) {
+    pct = Math.max(0, Math.min(100, Math.round(task.percentCompleteDuration)));
+  } else if (enrich?.pctCol) {
+    const raw = row.cells[enrich.pctCol.id];
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      pct = Math.max(0, Math.min(100, Math.round(raw <= 1 && raw > 0 ? raw * 100 : raw)));
+    }
+  }
+  const startDate = task?.start ?? null;
+  const finishDate = task?.finish ?? null;
+  const isOverdue = Boolean(
+    enrich?.todayIso && finishDate && finishDate < enrich.todayIso && (pct ?? 0) < 100,
+  );
+  const assignees = enrich?.assignments && enrich?.assigneeNameOf
+    ? [...new Set(assignmentsFor(enrich.assignments, rid).map((a) => enrich.assigneeNameOf!(a.resourceId)))]
+    : undefined;
+  const attCount =
+    (enrich?.attCountByRow.get(rid) ?? 0) + (enrich?.mediaCountByRow.get(rid) ?? 0) ||
+    attachmentCountForRow(undefined, undefined, rid);
+  const cmtCount = enrich?.commentCountOf ? enrich.commentCountOf(rid) : 0;
   return {
     rowId: row.id,
     title: nameCol ? (cellText ? cellText(row, nameCol) : formatCell(row.cells[nameCol.id] ?? null, nameCol)) : row.id,
-    fields: fieldColumnIds
-      .map((id) => sheet.columns.find((c) => c.id === id))
-      .filter((c): c is Column => Boolean(c))
+    fields: fieldColumns
       .map((c) => ({ label: c.name, value: cellText ? cellText(row, c) : formatCell(row.cells[c.id] ?? null, c) }))
       .filter((f) => f.value !== ""),
+    ...(pct !== null ? { percentComplete: pct } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(finishDate ? { finishDate } : {}),
+    ...(task?.critical ? { isCritical: true } : {}),
+    ...(isOverdue ? { isOverdue: true } : {}),
+    ...(task?.role === "milestone" ? { isMilestone: true } : {}),
+    ...(assignees && assignees.length > 0 ? { assignees } : {}),
+    ...(enrich?.coverByRow.has(rid) ? { coverSrc: enrich.coverByRow.get(rid) } : {}),
+    ...(attCount > 0 ? { attachmentCount: attCount } : {}),
+    ...(cmtCount > 0 ? { commentCount: cmtCount } : {}),
   };
+}
+
+export function filterBoardCards(cards: readonly BoardCard[], query: string): BoardCard[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...cards];
+  return cards.filter(
+    (c) =>
+      c.title.toLowerCase().includes(q) ||
+      c.fields.some((f) => f.value.toLowerCase().includes(q) || f.label.toLowerCase().includes(q)) ||
+      (c.assignees ?? []).some((a) => a.toLowerCase().includes(q)),
+  );
+}
+
+export function sortBoardCards(cards: readonly BoardCard[], sortBy: BoardSortBy): BoardCard[] {
+  if (sortBy === "sheet") return [...cards];
+  const copy = [...cards];
+  copy.sort((a, b) => {
+    if (sortBy === "title") return a.title.localeCompare(b.title);
+    if (sortBy === "percent") return (b.percentComplete ?? -1) - (a.percentComplete ?? -1);
+    if (sortBy === "start") {
+      const sa = a.startDate ?? "9999-99-99";
+      const sb = b.startDate ?? "9999-99-99";
+      return sa.localeCompare(sb) || a.title.localeCompare(b.title);
+    }
+    const fa = a.finishDate ?? "9999-99-99";
+    const fb = b.finishDate ?? "9999-99-99";
+    return fa.localeCompare(fb) || a.title.localeCompare(b.title);
+  });
+  return copy;
 }
 
 function keyOf(row: Row, column: Column): string {
   return cellKey(row.cells[column.id], column);
+}
+
+function groupByKey(rows: readonly Row[], column: Column): Map<string, Row[]> {
+  const buckets = new Map<string, Row[]>();
+  for (const r of rows) {
+    const k = keyOf(r, column);
+    let list = buckets.get(k);
+    if (!list) {
+      list = [];
+      buckets.set(k, list);
+    }
+    list.push(r);
+  }
+  return buckets;
 }
 
 export function buildBoard(input: BoardInput): Board | null {
@@ -143,19 +279,34 @@ export function buildBoard(input: BoardInput): Board | null {
   };
   const rows = input.rowIds ? input.rowIds.map(rowOf).filter((r): r is Row => Boolean(r)) : sheet.rows;
 
+  const nameCol = sheet.columns[0];
+  const colById = new Map(sheet.columns.map((c) => [String(c.id), c]));
+  const fieldColumns = (input.fieldColumnIds ?? [])
+    .map((id) => colById.get(String(id)))
+    .filter((c): c is Column => Boolean(c));
   const laneKeys = laneKeysFor(groupBy, rows);
-  const fieldColumnIds = input.fieldColumnIds ?? [];
   const wipLimits = input.wipLimits ?? {};
+  const { coverByRow, mediaCountByRow, attCountByRow } = buildCoverIndex(sheet);
+  const enrich: CardEnricher = {
+    derived: input.derived,
+    todayIso: input.todayIso,
+    assignments: input.assignments ?? sheet.assignments,
+    assigneeNameOf: input.assigneeNameOf,
+    commentCountOf: input.commentCountOf,
+    coverByRow,
+    mediaCountByRow,
+    attCountByRow,
+    pctCol: sheet.columns.find((c) => c.system === "percentCompleteDuration"),
+  };
 
-  const makeLanes = (subset: Row[], alsoWith?: (row: Row) => string[]): BoardLane[] =>
-    laneKeys.map((key) => {
-      const cards = subset
-        .filter((r) => keyOf(r, groupBy) === key)
-        .map((r) => {
-          const card = cardFor(sheet, r, fieldColumnIds, input.cellText);
-          const others = alsoWith?.(r) ?? [];
-          return others.length > 0 ? { ...card, alsoWith: others } : card;
-        });
+  const makeLanes = (subset: Row[], alsoWith?: (row: Row) => string[]): BoardLane[] => {
+    const byLane = groupByKey(subset, groupBy);
+    return laneKeys.map((key) => {
+      const cards = (byLane.get(key) ?? []).map((r) => {
+        const card = cardFor(r, nameCol, fieldColumns, input.cellText, enrich);
+        const others = alsoWith?.(r) ?? [];
+        return others.length > 0 ? { ...card, alsoWith: others } : card;
+      });
       const rawLimit = wipLimits[key];
       const wipLimit = typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : null;
       return {
@@ -166,6 +317,7 @@ export function buildBoard(input: BoardInput): Board | null {
         wipExceeded: wipLimit !== null && cards.length > wipLimit,
       };
     });
+  };
 
   if (input.swimlanePeople) {
     return {
@@ -190,6 +342,7 @@ export function buildBoard(input: BoardInput): Board | null {
   // Every swimlane carries every lane key, so the columns line up across rows.
   // A swimlane with its own lane set would be a second board, not a second axis.
   const swimKeys = laneKeysFor(swimlaneBy, rows);
+  const bySwim = groupByKey(rows, swimlaneBy);
   return {
     groupBy,
     swimlaneBy,
@@ -198,7 +351,7 @@ export function buildBoard(input: BoardInput): Board | null {
     swimlanes: swimKeys.map((key) => ({
       key,
       label: laneLabelFor(swimlaneBy, key),
-      lanes: makeLanes(rows.filter((r) => keyOf(r, swimlaneBy) === key)),
+      lanes: makeLanes(bySwim.get(key) ?? []),
     })),
   };
 }
@@ -213,19 +366,30 @@ function peopleSwimlanes(
   makeLanes: (subset: Row[], alsoWith?: (row: Row) => string[]) => BoardLane[],
 ): BoardSwimlane[] {
   const byPerson = new Map<string, Row[]>();
+  const rowPeople = new Map<string, string[]>();
   const unassigned: Row[] = [];
-  const peopleOf = (row: Row): string[] => [...new Set(assignmentsFor(people.assignments, row.id).map((a) => a.resourceId))];
   for (const row of rows) {
-    const ids = peopleOf(row);
+    const ids = [...new Set(assignmentsFor(people.assignments, row.id).map((a) => a.resourceId))];
+    rowPeople.set(row.id, ids);
     if (ids.length === 0) unassigned.push(row);
-    for (const id of ids) byPerson.set(id, [...(byPerson.get(id) ?? []), row]);
+    for (const id of ids) {
+      let bucket = byPerson.get(id);
+      if (!bucket) {
+        bucket = [];
+        byPerson.set(id, bucket);
+      }
+      bucket.push(row);
+    }
   }
   const names = new Map([...byPerson.keys()].map((id) => [id, people.nameOf(id)]));
   const order = [...byPerson.keys()].sort((a, b) => names.get(a)!.localeCompare(names.get(b)!) || a.localeCompare(b));
   const out: BoardSwimlane[] = order.map((id) => ({
     key: id,
     label: names.get(id)!,
-    lanes: makeLanes(byPerson.get(id)!, (row) => peopleOf(row).filter((other) => other !== id).map((other) => people.nameOf(other))),
+    lanes: makeLanes(
+      byPerson.get(id)!,
+      (row) => (rowPeople.get(row.id) ?? []).filter((other) => other !== id).map((other) => people.nameOf(other)),
+    ),
   }));
   if (unassigned.length > 0) out.push({ key: NOBODY, label: NOBODY_LABEL, lanes: makeLanes(unassigned) });
   return out;

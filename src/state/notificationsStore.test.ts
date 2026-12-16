@@ -504,3 +504,17 @@ test("⛔ a thread's participants are the thread's, not the whole sheet's", () =
   assert.deepEqual(threadParticipants(all, root).sort(), ["ann", "ben"]);
   assert.deepEqual(threadParticipants(all, elsewhere).sort(), ["cat", "dan"]);
 });
+
+test("remote @email@domain mention creates a mention notification for matching local identity", () => {
+  const s = fresh({ identity: "sam@example.com" });
+  useCommentsStore.getState().applyRemote(
+    remotePost({
+      author: "alex@example.com",
+      body: "Please review milestone dates @sam@example.com",
+    }),
+  );
+  assert.equal(s.notifications().length, 1);
+  assert.equal(s.notifications()[0].kind, "mention");
+  assert.equal(s.notifications()[0].recipient, "sam@example.com");
+  assert.equal(s.notifications()[0].actor, "alex@example.com");
+});

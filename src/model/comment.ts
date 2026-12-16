@@ -118,6 +118,28 @@ export function knownIdentities(src: {
 }
 
 const TRAILING_STOP = /[.,;:!?]+$/;
+const MENTION_BODY = /^[A-Za-z0-9._%+-]+(?:@[A-Za-z0-9.-]+)?(?:#[A-Za-z0-9._%+-]+)*$/;
+
+/**
+ * Format an identity (such as `alex` or `alice@example.com`) as a clean `@mention` token
+ * matching `@handle` or `@email@domain` so local mention grants and hub notifications parse
+ * it consistently. Returns `""` when empty or containing spaces/unsupported punctuation.
+ */
+export function formatMentionToken(identity: string): string {
+  const clean = identity.trim().replace(/^@+/, "").replace(TRAILING_STOP, "");
+  if (!clean || !MENTION_BODY.test(clean)) return "";
+  return `@${clean}`;
+}
+
+/**
+ * Append a formatted `@mention` token to a draft composer string with single-space framing.
+ */
+export function appendMention(draft: string, identity: string): string {
+  const token = formatMentionToken(identity);
+  if (!token) return draft;
+  const trimmedEnd = draft.replace(/\s+$/, "");
+  return trimmedEnd ? `${trimmedEnd} ${token} ` : `${token} `;
+}
 
 /** One matched mention (without its `@`) as a person — see `mentionsIn`. */
 function readMention(raw: string, known: ReadonlySet<string> | undefined): string {

@@ -322,3 +322,63 @@ test("⛔ a CLEARED cell is not zero — a scatter leaves it out, and an average
   const zero = widgetData(widget({ kind: "chart", chart: "scatter", category: "Total float", value: "Y" }), withValues("Y", null, [0, 2, 3, 4, 5, 6, 7]));
   assert.deepEqual(zero.kind === "chart" ? [zero.points.length, zero.points[0].y, zero.notes] : null, [7, 0, []]);
 });
+
+test("costSummary honours sheet.cost.baseCurrency when cost column options omit currency", () => {
+  const inp = inputs();
+  inp.sheet.costingEnabled = true;
+  inp.sheet.cost = { eacFormula: "cpi", baseCurrency: "EUR", exchangeRates: [] };
+  const costCol = inp.sheet.columns.find((c) => c.system === "cost");
+  if (costCol) costCol.options = {};
+  const d = widgetData(widget({ kind: "costSummary" }), {
+    ...inp,
+    scheduledCost: { total: 4200, indeterminate: 0 },
+  });
+  assert.equal(d.kind, "costSummary");
+  if (d.kind === "costSummary" && d.figures) {
+    const sched = d.figures.find((f) => f.key === "scheduled");
+    assert.ok(sched);
+    assert.match(sched.value, /€/);
+  }
+});
+
+test("metric and report widgets aggregate across all sheets when bound to an allProjectSheets report", () => {
+  const inp = inputs();
+  const sib = {
+    ...demoSheet(),
+    id: "sht_sib" as typeof inp.sheet.id,
+    name: "Phase B",
+  };
+  const sibBudget = sib.columns.find((c) => c.name === "Budget");
+  if (sibBudget) {
+    for (const r of sib.rows) {
+      if (r.parentId) r.cells[sibBudget.id] = 1000;
+    }
+  }
+  const rep = ReportSchema.parse({
+    id: newId("report"),
+    name: "All Budgets",
+    sources: [{ kind: "allProjectSheets" }],
+    columns: ["Task Name", "Budget"],
+  });
+  inp.sheet.reports = [rep];
+
+  const m = widgetData(widget({ kind: "metric", column: "Budget", fn: "sum", source: { reportId: rep.id } }), {
+    ...inp,
+    sheets: [inp.sheet, sib],
+  });
+  assert.equal(m.kind, "metric");
+  if (m.kind === "metric") {
+    // 68,000 on demo sheet + 7,000 across the 7 child tasks on Phase B
+    assert.equal(m.raw, 75000);
+  }
+
+  const r = widgetData(widget({ kind: "report", reportId: rep.id }), {
+    ...inp,
+    sheets: [inp.sheet, sib],
+  });
+  assert.equal(r.kind, "report");
+  if (r.kind === "report") {
+    assert.equal(r.result?.ok, true);
+    assert.ok((r.result?.lines.filter((l) => l.kind === "row").length ?? 0) >= 12);
+  }
+});

@@ -6,6 +6,9 @@ import { createTemplate } from "./template";
 import { plot } from "./plot";
 import { escapeXml, opToSvg, pagesToSvg, pageToSvg } from "./svg";
 import { circleFillOps, fillOps, arrowHead, polygonFillOps, type DrawOp, type PlottedPage } from "./draw";
+import { readZip } from "../io/import/zipRead";
+import { conductor } from "../conductor/actions";
+import { useSheetStore } from "../store/sheetStore";
 
 const sheet = demoSheet();
 const result = scheduleSheet(sheet)!;
@@ -656,4 +659,44 @@ test("§12.11 — no element on a real plotted page writes an attribute it could
     assert.doesNotMatch(svg, /font-weight="400"/, "an element wrote the font-weight default");
     assert.doesNotMatch(svg, /text-anchor="start"/, "an element wrote the text-anchor default");
   }
+});
+
+test("§12.11 layered SVG emits semantic named <g> groups while keeping default SVG byte-identical", () => {
+  const pages = samplePages();
+  const first = pages[0]!;
+  const plain = pageToSvg(first);
+  assert.equal(plain.includes("inkscape:groupmode"), false);
+
+  const layered = pageToSvg(first, { layered: true, title: "Master Schedule" });
+  assert.ok(layered.includes('xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'));
+  assert.ok(layered.includes("<title>Master Schedule</title>"));
+  assert.ok(layered.includes('width="') && layered.includes('mm"'));
+  assert.ok(layered.includes('<g id="Layer_Chrome" inkscape:groupmode="layer" inkscape:label="Chrome and Frame" data-layer="chrome">'));
+  assert.ok(layered.includes('data-layer="timescale"'));
+  assert.ok(layered.includes('data-layer="grid"'));
+  assert.ok(layered.includes('data-layer="bars"'));
+
+  // Layer IDs must remain strictly unique even when chrome appears at both back and front
+  const ids = [...layered.matchAll(/<g id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, "layer <g> id values must be unique");
+});
+
+test("output.exportSvgZip returns a valid ZIP of layered SVG pages", async () => {
+  useSheetStore.getState().setSheet(demoSheet());
+  const r = await conductor.dispatch("output.exportSvgZip", {});
+  assert.equal(r.ok, true, `exportSvgZip failed: ${r.ok === false ? r.error : ""}`);
+  const out = r.ok ? (r.result as { pages: number; layered: boolean; bytes: number; base64: string }) : null;
+  assert.ok(out && out.pages >= 1);
+  assert.equal(out!.layered, true);
+  assert.ok(out!.bytes > 500);
+
+  const decoded = new Uint8Array(Buffer.from(out!.base64, "base64"));
+  const archive = await readZip(decoded);
+  const svgNames = [...archive.files.keys()].filter((name) => name.endsWith(".svg"));
+  assert.equal(svgNames.length, out!.pages);
+
+  const dec = new TextDecoder();
+  const firstSvg = dec.decode(archive.files.get(svgNames[0]!)!);
+  assert.ok(firstSvg.includes('<g id="Layer_Chrome"'));
+  assert.ok(firstSvg.includes('data-layer="bars"'));
 });

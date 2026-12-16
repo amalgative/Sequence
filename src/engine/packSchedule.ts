@@ -67,3 +67,93 @@ export function dueScheduledPacks(packs: readonly Pack[], nowIso: string): Pack[
     return Number.isFinite(dueMs) && dueMs <= nowMs;
   });
 }
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+/**
+ * Validate a scheduled report pack webhook endpoint.
+ * Permits `https://` everywhere and loopback `http://` for local server / integration harnesses.
+ */
+export function validateWebhookUrl(raw: string): { ok: true; url: string } | { ok: false; reason: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: false, reason: "Webhook URL is empty." };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "Webhook URL is not a valid URL." };
+  }
+  if (parsed.protocol === "https:") return { ok: true, url: parsed.toString() };
+  if (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return { ok: true, url: parsed.toString() };
+  }
+  return { ok: false, reason: "Webhook URL must use https:// (or http:// on localhost / 127.0.0.1)." };
+}
+
+export interface PackDeliveryPayload {
+  readonly kind: "sequence.reportPack.v1";
+  readonly sheetId: string;
+  readonly sheetTitle: string;
+  readonly packId: string;
+  readonly packName: string;
+  readonly cadence: PackSchedule["cadence"];
+  readonly recipients: readonly string[];
+  readonly producedAt: string;
+  readonly snapshotId: string;
+  readonly snapshotName: string;
+  readonly pages: number;
+  readonly dataDate: string | null;
+  readonly problems: readonly string[];
+}
+
+export function buildPackDeliveryPayload(input: {
+  sheetId: string;
+  sheetTitle: string;
+  pack: Pack;
+  producedAt: string;
+  snapshotId: string;
+  snapshotName: string;
+  pages: number;
+  dataDate: string | null;
+  problems?: readonly string[];
+}): PackDeliveryPayload {
+  return {
+    kind: "sequence.reportPack.v1",
+    sheetId: input.sheetId,
+    sheetTitle: input.sheetTitle,
+    packId: input.pack.id,
+    packName: input.pack.name,
+    cadence: input.pack.schedule?.cadence ?? "weekly",
+    recipients: input.pack.schedule?.recipients ?? [],
+    producedAt: input.producedAt,
+    snapshotId: input.snapshotId,
+    snapshotName: input.snapshotName,
+    pages: input.pages,
+    dataDate: input.dataDate,
+    problems: input.problems ?? [],
+  };
+}
+
+export type WebhookFetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+export async function deliverPackWebhook(
+  url: string,
+  payload: PackDeliveryPayload,
+  fetcher: WebhookFetcher = fetch,
+): Promise<{ ok: true; status: number } | { ok: false; status?: number; error: string }> {
+  const checked = validateWebhookUrl(url);
+  if (!checked.ok) return { ok: false, error: checked.reason };
+  try {
+    const res = await fetcher(checked.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: `Webhook returned HTTP ${res.status}` };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

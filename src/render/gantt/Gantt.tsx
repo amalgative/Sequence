@@ -78,9 +78,11 @@ import { recurringMarks, type OccurrenceMark } from "./recurringBar";
 
 /** No recurring task's marks — what `draw` reads before the schedule exists. */
 const NO_RECURRING: ReadonlyMap<string, OccurrenceMark[]> = new Map();
-import { badgeAt, mediaBadges, type BarPlace, type MediaBadge } from "../../output/mediaBadges";
+import { badgeAt, mediaBadges, mediaResizeHandle, type BarPlace, type MediaBadge } from "../../output/mediaBadges";
 import { ganttUnderlayRect } from "../../output/underlay";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
+import { mediaScaleFactor, useGanttMediaStore } from "../../state/ganttMediaStore";
+import { PICTURE_ACCEPT, usePictureChooser } from "../milestoneMap/usePictureChooser";
 
 /**
  * §6.6's thumbnails, decoded once per picture and shared by every Gantt. ⚠ A canvas draws only an
@@ -491,7 +493,30 @@ export function Gantt({
   const mediaBoxes = useRef<MediaBadge[]>([]);
   /** §6.6 — the view's underlays, behind the bars. A view property, so read from the live view. */
   const underlays = useSheetStore((s) => s.view.underlays);
+  const showMedia = useGanttMediaStore((s) => s.showMedia);
+  const mediaScale = useGanttMediaStore((s) => s.mediaScale);
   const [mediaLoaded, setMediaLoaded] = useState(0);
+  const attachTargetRowRef = useRef<string | null>(null);
+  const imageFileRef = useRef<HTMLInputElement>(null);
+  const imageChooser = usePictureChooser((msg, error) =>
+    useNoticeStore.getState().show(msg, error ? { tone: "refusal", undoAfter: null } : {}),
+  );
+  const attachPictureFileToRow = async (rowId: string, file: File) => {
+    const pic = await imageChooser.choose(file);
+    if (!pic) return;
+    const r = await conductor.dispatch("media.attach", {
+      rowId,
+      src: pic.src,
+      name: pic.name,
+      ...(pic.page ? { page: pic.page } : {}),
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { error?: string; note?: string };
+    if (res.error) useNoticeStore.getState().show(res.error, { tone: "refusal", undoAfter: null });
+    else {
+      useGanttMediaStore.getState().setShowMedia(true);
+      useNoticeStore.getState().show(res.note ?? `Attached “${pic.name}”.`);
+    }
+  };
 
   /**
    * Dev-only handle, matching `__sqStore`, `__sqComments`, `__sqHistory` and the
@@ -1714,10 +1739,10 @@ export function Gantt({
     });
 
     // ---- §6.6 media: thumbnails anchored to their ROW's bar, so they move with its dates ----
-    {
+    if (showMedia) {
       const places = new Map<string, BarPlace>();
       for (const [id, b] of barsById) places.set(id, { x: b.x, y: b.y, h: b.h, role: b.result.role });
-      const badges = mediaBadges(sheet.media, places, ts.pxPerDay, 0);
+      const badges = mediaBadges(sheet.media, places, ts.pxPerDay, 0, mediaScaleFactor(mediaScale));
       for (const b of badges) {
         let img = mediaImages.get(b.src);
         if (!img) {
@@ -1731,8 +1756,13 @@ export function Gantt({
         if (img.complete && img.naturalWidth > 0) c.drawImage(img, b.x, b.y, b.w, b.h);
         c.strokeStyle = p.dim;
         c.strokeRect(Math.round(b.x) - 0.5, Math.round(b.y) - 0.5, Math.round(b.w) + 1, Math.round(b.h) + 1);
+        const h = mediaResizeHandle(b);
+        c.fillStyle = p.accent;
+        c.fillRect(h.x, h.y, 6, 6);
       }
       mediaBoxes.current = badges;
+    } else {
+      mediaBoxes.current = [];
     }
 
     // ---- relationship lines, drawn last so they sit above the bars ----
@@ -1948,7 +1978,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, showMedia, mediaScale, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
 
   useEffect(() => {
     draw();
@@ -2253,6 +2283,14 @@ export function Gantt({
         separatorBefore: i === 0 ? tasks.length > 0 : r.separatorBefore,
         onClick: () => styleAction[r.id](),
       })),
+      {
+        label: "Attach image…",
+        separatorBefore: true,
+        onClick: () => {
+          attachTargetRowRef.current = rowId;
+          imageFileRef.current?.click();
+        },
+      },
     ];
   };
 
@@ -2648,11 +2686,48 @@ export function Gantt({
 
   const onMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      // §6.6 — a thumbnail opens its picture full size; it is not a bar to drag.
+      // §6.6 — click opens full size; drag (>4px) moves or resizes the Gantt thumbnail.
       const rect = contentRef.current?.getBoundingClientRect();
       const badge = rect ? badgeAt(mediaBoxes.current, e.clientX - rect.left, e.clientY - rect.top) : null;
-      if (badge) {
-        useMilestoneMapViewStore.getState().openMedia(badge.id);
+      if (badge && rect) {
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        const handle = mediaResizeHandle(badge);
+        const onHandle = cx >= handle.x - 2 && cy >= handle.y - 2;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const currentMedia = (useSheetStore.getState().sheet.media ?? []).find((m) => m.id === badge.id);
+        const baseOx = currentMedia?.ganttOffsetX ?? 0;
+        const baseOy = currentMedia?.ganttOffsetY ?? 0;
+        const baseH = currentMedia?.ganttHeight ?? badge.h;
+        let moved = false;
+        const onMove = (m: MouseEvent) => {
+          if (Math.hypot(m.clientX - startX, m.clientY - startY) > 4) moved = true;
+        };
+        const onUp = (m: MouseEvent) => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          if (!moved) {
+            useMilestoneMapViewStore.getState().openMedia(badge.id);
+            return;
+          }
+          const dx = m.clientX - startX;
+          const dy = m.clientY - startY;
+          if (onHandle) {
+            void conductor.dispatch("media.updatePlacement", {
+              mediaId: badge.id,
+              ganttHeight: Math.max(12, Math.min(180, Math.round(baseH + dy))),
+            });
+          } else {
+            void conductor.dispatch("media.updatePlacement", {
+              mediaId: badge.id,
+              ganttOffsetX: Math.round(baseOx + dx),
+              ganttOffsetY: Math.round(baseOy + dy),
+            });
+          }
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
         return;
       }
       const hit = probe(e);
@@ -3003,6 +3078,11 @@ export function Gantt({
            * not by a second copy of the line maths free to disagree with it.
            */
           onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files") && rowAtDrop(e)) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              return;
+            }
             if (!e.dataTransfer.types.includes(RESOURCE_DRAG_TYPE)) return;
             if (!sheet.resourcingEnabled) return;
             if (!rowAtDrop(e)) return;
@@ -3015,6 +3095,19 @@ export function Gantt({
             e.dataTransfer.dropEffect = "copy";
           }}
           onDrop={(e) => {
+            const droppedFile = e.dataTransfer.files?.[0];
+            if (
+              droppedFile &&
+              (PICTURE_ACCEPT.split(",").some((t) => droppedFile.type === t) ||
+                /\.(png|jpe?g|gif|webp|pdf)$/i.test(droppedFile.name))
+            ) {
+              const targetRow = rowAtDrop(e);
+              if (targetRow) {
+                e.preventDefault();
+                void attachPictureFileToRow(targetRow, droppedFile);
+                return;
+              }
+            }
             const resourceId = e.dataTransfer.getData(RESOURCE_DRAG_TYPE);
             const liveSheet = useSheetStore.getState().sheet;
             if (!resourceId || !liveSheet.resourcingEnabled) return;
@@ -3115,6 +3208,21 @@ export function Gantt({
             }))}
           />
         )}
+        <input
+          ref={imageFileRef}
+          type="file"
+          accept={PICTURE_ACCEPT}
+          hidden
+          aria-label="Choose image to attach to row"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            const targetRow = attachTargetRowRef.current;
+            e.target.value = "";
+            attachTargetRowRef.current = null;
+            if (f && targetRow) void attachPictureFileToRow(targetRow, f);
+          }}
+        />
+        {imageChooser.dialog}
       </div>
     </div>
   );

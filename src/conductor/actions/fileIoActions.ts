@@ -213,42 +213,71 @@ register({
   title: "Export as a spreadsheet…",
   summary: "The grid as a spreadsheet, with the hierarchy as real outline levels that group and collapse",
   description:
-    "The grid as an .xlsx workbook — hierarchy as real OUTLINE LEVELS so the rows group and collapse as they do on screen, plus a WBS column for wherever grouping is lost. The header row is frozen and bold. ⚠ NO FORMULAS: durations, dates and rollups are computed by the scheduling engine from logic and calendars, and there is no spreadsheet expression for them — a formula here would recalculate into disagreeing with the schedule. Values only. Returns the workbook base64-encoded, because it is bytes and JSON is not.",
+    "The grid as an .xlsx workbook — hierarchy as real OUTLINE LEVELS so the rows group and collapse as they do on screen, plus a WBS column for wherever grouping is lost. Pass `allSheets: true` to export every tab in a multi-sheet project into one workbook. The header row is frozen and bold. ⚠ NO FORMULAS: durations, dates and rollups are computed by the scheduling engine from logic and calendars, and there is no spreadsheet expression for them — a formula here would recalculate into disagreeing with the schedule. Values only. Returns the workbook base64-encoded, because it is bytes and JSON is not.",
   kind: "read",
   params: z
-    .object({ columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden, plus Splits whenever a task is paused") })
+    .object({
+      columnIds: z.array(z.string()).optional().describe("Omit for every column not hidden, plus Splits whenever a task is paused"),
+      allSheets: z.boolean().optional().describe("Export every sheet in the current project as tabs in one workbook"),
+    })
     .strict(),
-  handler: async ({ columnIds }) => {
-    const { toScheduleXlsx } = await import("../../io/export/xlsx");
-    const { sheet, derived } = store();
+  handler: async ({ columnIds, allSheets }) => {
+    const { exportProjectXlsx, toScheduleXlsx } = await import("../../io/export/xlsx");
+    const { sheet, sheets, derived, view } = store();
+    const pool = useResourcePoolStore.getState().pool;
     const report = new ReportBuilder("XLSX", "export");
-    const bytes = toScheduleXlsx({
-      sheet,
-      // §5.1's on-demand comparison reaches the EXPORTS (ruled 2026-08-22), so
-      // the artefact carries the baseline the reader is actually looking at —
-      // and the fidelity report names it, because an export read against a
-      // non-primary baseline that does not say so misrepresents itself.
-      compareBaselineId: store().view.compareBaselineId,
-      result: derived ?? null,
-      columnIds,
-      costOf: (rowId) => costOfFor(sheet, derived, useResourcePoolStore.getState().pool)(rowId),
-      now: Date.now(),
-      pool: useResourcePoolStore.getState().pool,
-      report,
-    });
-    const fidelity = report.build(sheet.rows.length);
-    let binary = "";
-    for (const b of bytes) binary += String.fromCharCode(b);
+    const now = Date.now();
+    let bytes: Uint8Array;
+    let totalRows: number;
+
+    if (allSheets) {
+      const { scheduleSheet } = await import("../../engine/bridge");
+      const rawList = sheets.length > 0 ? sheets : [sheet];
+      const projectSheets = rawList.map((s) => (s.id === sheet.id ? sheet : s));
+      const inputs = projectSheets.map((s) => {
+        const res = s.id === sheet.id ? (derived ?? null) : (scheduleSheet(s) ?? null);
+        return {
+          sheet: s,
+          compareBaselineId: s.id === sheet.id ? view.compareBaselineId : null,
+          result: res,
+          columnIds,
+          costOf: (rowId: string) => costOfFor(s, res, pool)(rowId),
+          now,
+          report,
+        };
+      });
+      if (projectSheets.length > 1) report.carried("Worksheets", projectSheets.length);
+      bytes = exportProjectXlsx(inputs, now);
+      totalRows = projectSheets.reduce((sum, s) => sum + s.rows.length, 0);
+    } else {
+      bytes = toScheduleXlsx({
+        sheet,
+        // §5.1's on-demand comparison reaches the EXPORTS (ruled 2026-08-22), so
+        // the artefact carries the baseline the reader is actually looking at —
+        // and the fidelity report names it, because an export read against a
+        // non-primary baseline that does not say so misrepresents itself.
+        compareBaselineId: view.compareBaselineId,
+        result: derived ?? null,
+        columnIds,
+        costOf: (rowId) => costOfFor(sheet, derived, pool)(rowId),
+        now,
+        pool,
+        report,
+      });
+      totalRows = sheet.rows.length;
+    }
+
+    const fidelity = report.build(totalRows);
     return {
       filename: `${sheet.name || "schedule"}.xlsx`,
       mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       artifact: "xlsx" as const,
-      rows: sheet.rows.length,
+      rows: totalRows,
       bytes: bytes.length,
       summary: summarize(fidelity),
       fidelity,
       // ⚠ Named so nobody mistakes it for text, as `output.exportPdf` does.
-      base64: btoa(binary),
+      base64: bytesToBase64(bytes),
     };
   },
 });
@@ -538,6 +567,34 @@ register({
     // `setSheet` would carry the outgoing project's dates into it.
     store().replaceSheet(sheet);
     return { summary: summarize(report), report };
+  },
+});
+
+register({
+  name: "file.importProjectXlsx",
+  title: "Import workbook (all sheets)…",
+  summary: "Import every worksheet tab in an .xlsx file into project sheets",
+  description:
+    "Import every non-empty worksheet tab in a base64-encoded .xlsx workbook as project tabs, preserving hierarchy outline levels and reporting per-sheet fidelity.",
+  kind: "mutate",
+  params: z.object({
+    base64: z.string().min(1).describe("The .xlsx file, base64-encoded"),
+    sheetName: z.string().optional(),
+  }),
+  handler: async ({ base64, sheetName }) => {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+    const { importProjectXlsx } = await import("../../io/import/xlsx");
+    const imported = await importProjectXlsx(bytes, { sheetName });
+    store().openProject(imported.sheets, imported.sheets[0]?.id ?? null, {}, null);
+    return {
+      summary: summarize(imported.report),
+      report: imported.report,
+      importedSheets: imported.sheets.length,
+      sheetNames: imported.sheetNames,
+    };
   },
 });
 

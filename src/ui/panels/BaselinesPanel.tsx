@@ -7,10 +7,12 @@
  */
 
 import { useSheetStore } from "../../store/sheetStore";
+import { conductor } from "../../conductor/actions";
 import { coverage } from "../../model/baseline";
 
 export function BaselinesPanel() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const setPrimary = useSheetStore((s) => s.setPrimaryBaseline);
   const takeBaseline = useSheetStore((s) => s.takeBaseline);
   /** A baseline records the LIVE schedule, so none is taken while a scenario is open for editing. */
@@ -18,35 +20,55 @@ export function BaselinesPanel() {
   const rowIds = sheet.rows.map((r) => r.id as string);
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <button
-          disabled={scenarioOpen}
-          title={scenarioOpen ? "A scenario is open for editing. Return to the live schedule to take a baseline of it." : undefined}
-          onClick={() => {
-            const name = window.prompt(
-              "Name this baseline — something that will mean something in six months:",
-              "Contract baseline",
-            );
-            if (name) takeBaseline(name, new Date().toISOString());
-          }}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: scenarioOpen ? "var(--text-dim)" : "var(--text)",
-            cursor: scenarioOpen ? "default" : "pointer",
-            font: "inherit",
-            fontSize: 11,
-            padding: "3px 8px",
-          }}
-        >
-          Take a baseline
-        </button>
+    <div className="rail-panel-body">
+      <div className="rail-card">
+        <div className="rail-row">
+          <button
+            className="rail-btn rail-btn-primary"
+            disabled={scenarioOpen}
+            title={scenarioOpen ? "A scenario is open for editing. Return to the live schedule to take a baseline of it." : undefined}
+            onClick={() => {
+              const name = window.prompt(
+                "Name this baseline — something that will mean something in six months:",
+                "Contract baseline",
+              );
+              if (name) takeBaseline(name, new Date().toISOString());
+            }}
+          >
+            Take a baseline
+          </button>
+          {sheets.length > 1 && (
+            <button
+              className="rail-btn"
+              disabled={scenarioOpen}
+              title={scenarioOpen ? "Return to the live schedule first." : "Take the same named baseline across every scheduled sheet in this project"}
+              onClick={() => {
+                const name = window.prompt(
+                  "Name this synchronized project baseline (applied across all scheduled sheets):",
+                  "Project baseline",
+                );
+                if (name) void conductor.dispatch("project.takeBaseline", { name });
+              }}
+            >
+              Take project baseline…
+            </button>
+          )}
+        </div>
+        {sheets.length > 1 && (
+          <div className="rail-row">
+            <button
+              className="rail-btn"
+              title="Copy this sheet's calendar, data date, start, and rules to all other scheduled sheets"
+              onClick={() => void conductor.dispatch("project.syncConventions", {})}
+            >
+              Align calendar &amp; data date across sheets
+            </button>
+          </div>
+        )}
       </div>
 
       {sheet.baselines.length === 0 && (
-        <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 11, lineHeight: 1.6 }}>
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.55 }}>
           No baselines yet. Until one exists, variance is unmeasurable and DCMA
           checks 11 and 14 report <em>not applicable</em> rather than passing.
         </div>
@@ -56,30 +78,22 @@ export function BaselinesPanel() {
         const primary = b.id === sheet.schedule.primaryBaselineId;
         const cov = coverage(b, rowIds);
         return (
-          <div key={b.id} style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <div key={b.id} className="rail-card" style={{ gap: 4 }}>
+            <div className="rail-card-head">
               <span style={{ color: "var(--text)" }}>{b.name}</span>
-              <span style={{ flex: 1 }} />
               {primary ? (
-                <span style={{ fontSize: 10, color: "var(--accent)" }}>primary</span>
+                <span style={{ fontSize: 10, color: "var(--accent)", fontWeight: 500 }}>primary</span>
               ) : (
                 <button
                   onClick={() => setPrimary(b.id)}
-                  style={{
-                    background: "transparent",
-                    border: 0,
-                    color: "var(--text-dim)",
-                    cursor: "pointer",
-                    font: "inherit",
-                    fontSize: 10,
-                    textDecoration: "underline",
-                  }}
+                  className="rail-btn"
+                  style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}
                 >
                   compare against this
                 </button>
               )}
             </div>
-            <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 3, lineHeight: 1.5 }}>
+            <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
               {b.takenAt.slice(0, 10)}
               {b.takenBy ? ` · ${b.takenBy}` : ""} · {cov.covered} of {cov.total} rows
               {/* A partial baseline must never let the rows it skipped look like

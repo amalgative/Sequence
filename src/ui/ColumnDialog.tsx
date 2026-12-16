@@ -128,6 +128,66 @@ export function ColumnDialog({
       <p data-placement style={{ fontSize: 11, color: "var(--text-dim)", margin: "0 0 6px" }}>
         {placementSentence(columns, place)}
       </p>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginBottom: 8 }}>
+        <span style={{ fontSize: 10, color: "var(--text-dim)", marginRight: 2 }}>Quick presets:</span>
+        {[
+          {
+            label: "Status",
+            apply: () => {
+              setName("Status");
+              setType("dropdown");
+              setDropdownValues(["To Do", "In Progress", "Review", "Done"]);
+              setDropdownColors({ "To Do": "#475569", "In Progress": "#2563eb", Review: "#d97706", Done: "#16a34a" });
+              setRefused(null);
+            },
+          },
+          {
+            label: "Priority",
+            apply: () => {
+              setName("Priority");
+              setType("dropdown");
+              setDropdownValues(["High", "Medium", "Low"]);
+              setDropdownColors({ High: "#dc2626", Medium: "#d97706", Low: "#2563eb" });
+              setRefused(null);
+            },
+          },
+          {
+            label: "Flag",
+            apply: () => {
+              setName("Flag");
+              setType("symbol");
+              setSymbolSet("flags");
+              setRefused(null);
+            },
+          },
+          {
+            label: "Owner",
+            apply: () => {
+              setName("Owner");
+              setType("contact");
+              setRefused(null);
+            },
+          },
+        ].map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            data-column-preset={preset.label.toLowerCase()}
+            onClick={preset.apply}
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border)",
+              borderRadius: 10,
+              color: "var(--text)",
+              fontSize: 10,
+              padding: "1px 8px",
+              cursor: "pointer",
+            }}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
       <DialogField label="Heading">
         <input
           aria-label="New column name"

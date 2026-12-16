@@ -91,19 +91,19 @@ export function ResourcesPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+    <div className="rail-panel-body">
       {/* §7.2 — the per-project toggle. Stated at the top because every number
           below it means something different depending on this one switch. */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+      <div className="rail-card" style={{ gap: 6 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
           <input
             type="checkbox"
             checked={sheet.resourcingEnabled}
             onChange={(e) => useSheetStore.getState().setResourcingEnabled(e.target.checked)}
           />
-          <span style={{ color: "var(--text)" }}>Resourcing on this project</span>
+          <span style={{ color: "var(--text)", fontWeight: 500 }}>Resourcing on this project</span>
         </label>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4 }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45 }}>
           {sheet.resourcingEnabled
             ? "The quality check grades unresourced rows (DCMA 10)."
             : /* ⚠ Says what turning it ON would do, not merely that it is off —
@@ -114,20 +114,17 @@ export function ResourcesPanel() {
 
       {/* §8.1 — the per-project COSTING toggle, beside §7.2's rather than in the
           Cost panel, because `CostPanel` has always told the reader costing is
-          "switched on in the Resources panel". ⚠ That sentence was pointing at a
-          control that did not exist: `costingEnabled` was read in ten places and
-          written nowhere, so every §8 figure was gated off behind a switch no
-          programme could flip. */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+          "switched on in the Resources panel". */}
+      <div className="rail-card" style={{ gap: 6 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
           <input
             type="checkbox"
             checked={sheet.costingEnabled}
             onChange={(e) => useSheetStore.getState().setCostingEnabled(e.target.checked)}
           />
-          <span style={{ color: "var(--text)" }}>Costing on this project</span>
+          <span style={{ color: "var(--text)", fontWeight: 500 }}>Costing on this project</span>
         </label>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4 }}>
+        <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45 }}>
           {sheet.costingEnabled
             ? /* ⚠ §4.8's weighting is named here because it changes what an
                  EXISTING column means, silently, on every summary row. */
@@ -136,19 +133,17 @@ export function ResourcesPanel() {
                  follows, and the reason neither says merely "off". */
               "Off, so costs do not total and earned value reports that costing is not enabled. Amounts, rates and cost codes are kept either way."}
         </div>
-        {/* ⚠ Independent of resourcing on purpose: §8.2's first clause is that "a
-            project may cost-load rows with fixed amounts and no resources". */}
       </div>
 
       {/* The pool. */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
-          POOL · SHARED ACROSS THE WORKSPACE
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          Pool · shared across workspace
         </div>
         <select aria-label="Kind of resource"
           value={kind}
           onChange={(e) => setKind(e.target.value as ResourceKind)}
-          style={{ ...field, marginBottom: 4 }}
+          className="rail-input"
         >
           {RESOURCE_KINDS.map((k) => (
             <option key={k} value={k}>
@@ -163,9 +158,9 @@ export function ResourcesPanel() {
           onKeyDown={(e) => {
             if (e.key === "Enter") add();
           }}
-          style={{ ...field, marginBottom: 4 }}
+          className="rail-input"
         />
-        <button onClick={add} style={{ ...field, cursor: "pointer" }}>
+        <button onClick={add} className="rail-btn rail-btn-primary">
           Add resource
         </button>
       </div>

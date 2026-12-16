@@ -26,3 +26,30 @@ test("analyzeFormulaDraft suggests function names, column names, and active sign
     assert.equal(hint.activeFn.name, "WORKDAY");
   }
 });
+
+test("analyzeFormulaDraft suggests sibling sheets and cross-sheet columns after Sheet![", () => {
+  const localCols = [createColumn("Task Name", "text")];
+  const ledgerCols = [createColumn("Budget delta", "currency"), createColumn("Status", "text")];
+  const otherSheets = [{ id: "sht_cc", name: "Change Control", columns: ledgerCols }];
+
+  const sheetSuggest = analyzeFormulaDraft("=SUM('Chan", localCols, otherSheets);
+  assert.equal(sheetSuggest?.mode, "sheet");
+  if (sheetSuggest?.mode === "sheet") {
+    assert.equal(sheetSuggest.items[0]!.name, "Change Control");
+    assert.equal(
+      applyFormulaCompletion("=SUM('Chan", "sheet", sheetSuggest.prefix, "Change Control"),
+      "=SUM('Change Control'![",
+    );
+  }
+
+  const colSuggest = analyzeFormulaDraft("=SUM('Change Control'![Bud", localCols, otherSheets);
+  assert.equal(colSuggest?.mode, "col");
+  if (colSuggest?.mode === "col") {
+    assert.equal(colSuggest.sheetName, "Change Control");
+    assert.equal(colSuggest.items[0]!.name, "Budget delta");
+    assert.equal(
+      applyFormulaCompletion("=SUM('Change Control'![Bud", "col", colSuggest.prefix, "Budget delta"),
+      "=SUM('Change Control'![Budget delta]",
+    );
+  }
+});

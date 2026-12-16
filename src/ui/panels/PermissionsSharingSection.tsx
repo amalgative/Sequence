@@ -18,6 +18,8 @@ import { SpecRef } from "../specRef";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
 
+const EMPTY_CALENDAR_FEEDS: NonNullable<ReturnType<typeof useSheetStore.getState>["sheet"]["calendarFeeds"]> = [];
+
 /**
  * §14.2's "rows where Contractor = them" — the row filter, on the panel that
  * decides who sees what.
@@ -240,7 +242,7 @@ export function ShareControls({ view }: { view: DynamicView }) {
 export function PublishedLinks() {
   const adminToken = useSecretsStore((s) => s.apiKeys["collab.adminToken"] ?? "");
   const setKey = useSecretsStore((s) => s.setKey);
-  const calendarFeeds = useSheetStore((s) => s.sheet.calendarFeeds ?? []);
+  const calendarFeeds = useSheetStore((s) => s.sheet.calendarFeeds) ?? EMPTY_CALENDAR_FEEDS;
   const [links, setLinks] = useState<PublishedLinkSummary[] | null>(null);
   const [minted, setMinted] = useState<string | null>(null);
   const [feedMinted, setFeedMinted] = useState<{ url?: string; webcalUrl?: string; note?: string } | null>(null);

@@ -11,6 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCommentBridge } from "./commentBridge";
+import { appendMention, formatMentionToken, mentionsIn } from "../model/comment";
 import { useCommentsStore } from "../state/commentsStore";
 import type { CommentIntent, CommentOp } from "../model/commentWire";
 
@@ -71,4 +72,35 @@ test("attach wires the emitter, and the teardown clears it", () => {
     1,
     "a detached emitter kept pushing into a dead transport — a queue nothing will drain",
   );
+});
+
+test("formatMentionToken & appendMention produce clean @handle and @email@domain tokens over comment.ops", () => {
+  assert.equal(formatMentionToken("alex"), "@alex");
+  assert.equal(formatMentionToken("@@alice@example.com."), "@alice@example.com");
+  assert.equal(formatMentionToken("ann#site2"), "@ann#site2");
+  assert.equal(formatMentionToken("  invalid with space "), "");
+
+  let draft = "";
+  draft = appendMention(draft, "alex");
+  draft = appendMention(draft, "alice@example.com");
+  assert.equal(draft, "@alex @alice@example.com ");
+
+  useCommentsStore.getState().clear();
+  const { sent, transport } = fakeTransport();
+  const bridge = createCommentBridge(useCommentsStore, () => true);
+  const detach = bridge.attach(transport as never);
+  useCommentsStore.getState().add({
+    sheetId: "sht_test",
+    rowId: "row_1",
+    author: "bob@example.com",
+    body: `${draft}please review`,
+    at: AT,
+  });
+  detach();
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.kind, "post");
+  if (sent[0]!.kind === "post") {
+    assert.deepEqual(mentionsIn(sent[0]!.body), ["alex", "alice@example.com"]);
+  }
 });

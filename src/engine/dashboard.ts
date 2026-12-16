@@ -1,7 +1,8 @@
 import type { Column, Row, Sheet } from "../model";
 import { formatCell } from "../model/coerce";
+import { currencySymbol } from "../model/costSettings";
 import type { ChartFn, ChartType, Dashboard, Widget } from "../model/dashboard";
-import type { ValueReader } from "../model/formatting";
+import { makeValueReader, type ValueReader } from "../model/formatting";
 import { columnByName, runReport, summarise, type ReportResult } from "../model/reportRun";
 import type { CostCode } from "../model/costCode";
 import type { ReportSummaryFn } from "../model/report";
@@ -45,6 +46,7 @@ export interface SCurveData {
   /** §12.3 — earned and actual at the data dates of earlier SNAPSHOTS, oldest first. */
   earnedHistory?: { date: string; value: number }[];
   actualHistory?: { date: string; value: number }[];
+  currency?: string;
   notes: string[];
 }
 
@@ -216,17 +218,70 @@ function defaultTitle(w: Widget): string {
   }
 }
 
-/** The rows a widget reads — the schedule's work rows, or a report's rows. */
-function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[]): Row[] | null {
+interface SourceEntry {
+  row: Row;
+  readCell: (colName: string) => unknown;
+  colNamed: (colName: string) => Column | undefined;
+}
+
+/** The rows a widget reads — the schedule's work rows, or a saved (single- or multi-sheet) report's rows. */
+function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[]): SourceEntry[] | null {
   const { sheet, read } = inputs;
   if (!reportId) {
     const parents = new Set(sheet.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
-    return sheet.rows.filter((r) => !parents.has(String(r.id)));
+    return sheet.rows
+      .filter((r) => !parents.has(String(r.id)))
+      .map((row) => ({
+        row,
+        readCell: (colName) => {
+          const c = columnByName(sheet, colName);
+          return c ? read(row.id, c.id) : undefined;
+        },
+        colNamed: (colName) => columnByName(sheet, colName),
+      }));
   }
   const report = (sheet.reports ?? []).find((r) => r.id === reportId);
   if (!report) {
     notes.push("The report this widget reads is no longer on this schedule.");
     return null;
+  }
+  const isMultiSheet =
+    Boolean(inputs.sheets && inputs.sheets.length > 1) &&
+    ((report.sources?.length ?? 0) > 1 || report.sources?.[0]?.kind !== "thisSchedule");
+  if (isMultiSheet && inputs.sheets) {
+    const projResult = runProjectReport({
+      activeSheet: sheet,
+      sheets: inputs.sheets,
+      report,
+      costCodes: inputs.costCodes ?? [],
+    });
+    if (!projResult.ok) {
+      notes.push(projResult.error);
+      return null;
+    }
+    const sheetById = new Map(inputs.sheets.map((sh) => [String(sh.id), sh]));
+    const readerCache = new Map<string, ValueReader>([[String(sheet.id), read]]);
+    const entries: SourceEntry[] = [];
+    for (const line of projResult.lines) {
+      if (line.kind !== "row") continue;
+      const origin = (line.sheetId && sheetById.get(line.sheetId)) || sheet;
+      const row = origin.rows.find((r) => String(r.id) === line.rowId);
+      if (!row) continue;
+      let originRead = readerCache.get(String(origin.id));
+      if (!originRead) {
+        originRead = makeValueReader(origin.columns, origin.rows, null);
+        readerCache.set(String(origin.id), originRead);
+      }
+      entries.push({
+        row,
+        readCell: (colName) => {
+          const c = columnByName(origin, colName);
+          return c ? originRead!(row.id, c.id) : undefined;
+        },
+        colNamed: (colName) => columnByName(origin, colName),
+      });
+    }
+    return entries;
   }
   const result = runReport(sheet, report, read);
   if (!result.ok) {
@@ -234,19 +289,30 @@ function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: str
     return null;
   }
   const ids = new Set(result.lines.flatMap((l) => (l.kind === "row" ? [l.rowId] : [])));
-  return sheet.rows.filter((r) => ids.has(r.id));
+  return sheet.rows
+    .filter((r) => ids.has(r.id))
+    .map((row) => ({
+      row,
+      readCell: (colName) => {
+        const c = columnByName(sheet, colName);
+        return c ? read(row.id, c.id) : undefined;
+      },
+      colNamed: (colName) => columnByName(sheet, colName),
+    }));
 }
 
 export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
   const notes: string[] = [];
-  const { sheet, read } = inputs;
+  const { sheet } = inputs;
   switch (w.kind) {
     case "metric": {
-      const col = columnByName(sheet, w.column);
+      const col =
+        columnByName(sheet, w.column) ??
+        inputs.sheets?.map((s) => columnByName(s, w.column)).find((c): c is Column => Boolean(c));
       const rows = sourceRows(w.source.reportId, inputs, notes);
       if (!col) notes.push(`"${w.column}" is not a column in this schedule.`);
       if (!col || !rows) return { kind: "metric", value: "", raw: null, status: "neutral", label: labelOf(w.fn, w.column), trend: null, notes };
-      const values = rows.map((r) => read(r.id, col.id));
+      const values = rows.map((entry) => entry.readCell(w.column));
       const value = summarise(w.fn, col, values);
       const raw = rawSummary(w.fn, col, values);
       // ⚠ The trend arrow is added by `withTrend`, against the latest snapshot — see there.
@@ -361,8 +427,27 @@ export function loadSeverity(cell: Pick<LoadCell, "peak" | "capacity" | "over">)
  * cell beside it print one figure the same way. A sheet without that column still gets a currency.
  */
 function moneyOf(sheet: DashboardInputs["sheet"]): (v: number | null) => string {
-  const col = sheet.columns.find((c) => c.system === "cost") ?? ({ type: "currency", options: {} } as unknown as Column);
-  return (v) => (v === null ? "" : formatCell(v as never, col));
+  const col = sheet.columns.find((c) => c.system === "cost");
+  const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
+  const opts = col?.options ?? {};
+  const existingSymbol = typeof opts.symbol === "string" && opts.symbol ? opts.symbol : undefined;
+  const existingCurrency = typeof opts.currency === "string" && opts.currency.trim() ? opts.currency.trim() : undefined;
+  const fallbackSymbol =
+    existingSymbol ??
+    (existingCurrency
+      ? currencySymbol(existingCurrency)
+      : !col || baseCurrency !== "USD"
+        ? currencySymbol(baseCurrency)
+        : "");
+  const effectiveCol = {
+    type: col?.type ?? "currency",
+    options: {
+      ...opts,
+      currency: existingCurrency ?? baseCurrency,
+      ...(fallbackSymbol ? { symbol: fallbackSymbol } : {}),
+    },
+  } as unknown as Column;
+  return (v) => (v === null ? "" : formatCell(v as never, effectiveCol));
 }
 
 /**
@@ -536,31 +621,39 @@ export function statusOf(raw: number | null, good: number | null, bad: number | 
 }
 
 function chartData(w: Extract<Widget, { kind: "chart" }>, inputs: DashboardInputs, notes: string[]): WidgetData {
-  const { sheet, read } = inputs;
+  const { sheet } = inputs;
   const empty: WidgetData = { kind: "chart", chart: w.chart, labels: [], series: [], points: [], notes };
   const rows = sourceRows(w.source.reportId, inputs, notes);
-  const cat = columnByName(sheet, w.category);
-  const val = columnByName(sheet, w.value);
+  const findCol = (name: string) =>
+    columnByName(sheet, name) ??
+    rows?.map((e) => e.colNamed(name)).find((c): c is Column => Boolean(c));
+  const cat = findCol(w.category);
+  const val = findCol(w.value);
   if (!cat) notes.push(`"${w.category}" is not a column in this schedule.`);
   if (!val && w.fn !== "count") notes.push(`"${w.value}" is not a column in this schedule.`);
   if (!rows || !cat || (!val && w.fn !== "count")) return empty;
 
   if (w.chart === "scatter") {
-    const points = rows.flatMap((r) => {
-      const x = numberOf(read(r.id, cat.id));
-      const y = val ? numberOf(read(r.id, val.id)) : NaN;
-      return Number.isFinite(x) && Number.isFinite(y) ? [{ x, y, label: String(r.cells[sheet.columns[0]?.id ?? ""] ?? "") }] : [];
+    const points = rows.flatMap((entry) => {
+      const x = numberOf(entry.readCell(w.category));
+      const y = val ? numberOf(entry.readCell(w.value)) : NaN;
+      return Number.isFinite(x) && Number.isFinite(y)
+        ? [{ x, y, label: String(entry.row.cells[sheet.columns[0]?.id ?? ""] ?? entry.readCell("Task Name") ?? "") }]
+        : [];
     });
     const skipped = rows.length - points.length;
     if (skipped > 0) notes.push(`${skipped} row${skipped === 1 ? "" : "s"} left out: a scatter needs a number on both axes.`);
     return { ...empty, points };
   }
 
-  const text = (row: Row, col: Column) => formatCell((read(row.id, col.id) ?? null) as never, col) || "(blank)";
-  const labels = [...new Set(rows.map((r) => text(r, cat)))];
-  const seriesCol = w.chart === "stacked" && w.series ? columnByName(sheet, w.series) : undefined;
+  const text = (entry: SourceEntry, colName: string, fallbackCol: Column) => {
+    const col = entry.colNamed(colName) ?? fallbackCol;
+    return formatCell((entry.readCell(colName) ?? null) as never, col) || "(blank)";
+  };
+  const labels = [...new Set(rows.map((e) => text(e, w.category, cat)))];
+  const seriesCol = w.chart === "stacked" && w.series ? findCol(w.series) : undefined;
   if (w.chart === "stacked" && w.series && !seriesCol) notes.push(`"${w.series}" is not a column in this schedule.`);
-  const seriesNames = seriesCol ? [...new Set(rows.map((r) => text(r, seriesCol)))] : [w.value];
+  const seriesNames = seriesCol ? [...new Set(rows.map((e) => text(e, w.series!, seriesCol)))] : [w.value];
   const series = seriesNames.map((name) => ({
     name,
     values: labels.map((label) =>
@@ -568,7 +661,9 @@ function chartData(w: Extract<Widget, { kind: "chart" }>, inputs: DashboardInput
         w.fn,
         // ⚠ A chart's COUNT counts ROWS ("tasks by trade"), whatever the value column holds — a
         //   row with a blank budget is still a task. (A report summary's count counts VALUES.)
-        rows.filter((r) => text(r, cat) === label && (!seriesCol || text(r, seriesCol) === name)).map((r) => (val && w.fn !== "count" ? read(r.id, val.id) : 1)),
+        rows
+          .filter((e) => text(e, w.category, cat) === label && (!seriesCol || text(e, w.series!, seriesCol) === name))
+          .map((e) => (val && w.fn !== "count" ? e.readCell(w.value) : 1)),
       ),
     ),
   }));

@@ -343,6 +343,23 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
       ? str(r.note) ?? "Nothing was overridden at project level."
       : `Cleared project override for ${str(r.path) ?? "setting"}.`,
   }),
+  "project.syncConventions": (r) => {
+    const n = num(r.syncedSheets) ?? 0;
+    return {
+      kind: "message",
+      text: n === 0
+        ? str(r.note) ?? "No sibling sheets needed convention alignment."
+        : `Aligned schedule calendar, data date, and rules across ${plural(n, "sibling sheet")}.`,
+    };
+  },
+  "project.takeBaseline": (r) => {
+    const count = num(r.sheetCount) ?? 0;
+    const name = str(r.name) ?? "Project baseline";
+    return {
+      kind: "message",
+      text: `Took project baseline "${name}" across ${plural(count, "scheduled sheet")}.`,
+    };
+  },
 
   // ⚠ A DIFFERENT import report from the file importers': it describes quantities
   // bound to rows, not rows. `refused` is the whole file being rejected.

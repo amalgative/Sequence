@@ -13,17 +13,16 @@
  * is a direct transcription of those five ops into PDF content-stream operators,
  * and it is smaller than the adapter a general-purpose PDF library would need.
  *
- * ⚠ **Two honest limits, both stated rather than discovered later:**
+ * ⚠ **Two honest font & encoding notes, stated rather than discovered later:**
  *
- * 1. **Fonts are the standard 14 (Helvetica), not the template's.** Embedding a
- *    font means parsing and subsetting one, which is a project of its own. A
- *    template that specifies a brand typeface plots in Helvetica, and §12.11's
- *    WYSIWYG claim holds only as far as metrics happen to agree. This is the
- *    first thing to fix when the deliverable has to carry brand type.
- * 2. **Text is WinAnsi-encoded.** Latin-1 and the common typographic characters
- *    map; anything else (CJK, most symbols, emoji) becomes `?` rather than
- *    silently vanishing, because a visible `?` is a bug report and a missing
- *    glyph is not.
+ * 1. **Embedded TrueType subsetting with standard-Helvetica fallback.** Supplied
+ *    font families (bundled Liberation Sans or cached web fonts via `subsetFont` and
+ *    `toUnicodeCMap`) embed Type0/CIDFontType2 subsets for searchable Unicode PDFs;
+ *    only unresolvable families fall back to standard Helvetica (`F1`).
+ * 2. **Text encoding follows the font path.** Embedded Unicode subsets encode BMP
+ *    glyphs with a `/ToUnicode` CMap so text extracts cleanly; standard Helvetica
+ *    fallback uses WinAnsi and maps unrepresented codepoints to `?` rather than
+ *    silently dropping glyphs.
  */
 
 import { gradientOf } from "./draw";

@@ -250,9 +250,9 @@ function optionsKey(options: LevellingOptions): string {
 }
 
 /** The row's name — column 0, matching every other surface. */
-function nameOf(sheet: Sheet, rowId: string): string {
+function nameOf(sheet: Sheet, rowId: string, rowById?: ReadonlyMap<string, Sheet["rows"][number]>): string {
   const nameCol = sheet.columns[0]?.id;
-  const row = sheet.rows.find((r) => String(r.id) === rowId);
+  const row = rowById ? rowById.get(rowId) : sheet.rows.find((r) => String(r.id) === rowId);
   return String((nameCol && row?.cells[nameCol]) || "(unnamed)");
 }
 
@@ -462,9 +462,10 @@ function heldSentence(
   sheet: Sheet,
   resource: string,
   excluded: { rowId: string; reason: HeldReason; detail?: string }[],
+  rowById?: ReadonlyMap<string, Sheet["rows"][number]>,
 ): { reason: UnresolvedReason; why: string } {
   const clause = (e: { rowId: string; reason: HeldReason; detail?: string }) => {
-    const n = quote(nameOf(sheet, e.rowId));
+    const n = quote(nameOf(sheet, e.rowId, rowById));
     switch (e.reason) {
       case "started":
         return `${n} has started`;
@@ -567,10 +568,12 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
     );
   }
 
+  const rowById = new Map(sheet.rows.map((r) => [String(r.id), r]));
   const { inScope, movable } = scopeOf(options);
   const held = heldRows(sheet);
   const counter = workingDayCounter(sheet);
-  const resourceName = (id: string) => pool.find((p) => p.id === id)?.name ?? null;
+  const resourceById = new Map(pool.map((p) => [String(p.id), p.name]));
+  const resourceName = (id: string) => resourceById.get(id) ?? null;
   const resourceWords = (id: string) => resourceName(id) ?? "an unknown resource";
 
   let baseInput: ScheduleInput | null = null;
@@ -693,13 +696,15 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
     }
     const nextDay = fromDayIndex(runEnd + 1);
 
+    const conflictRowsKey = [...conflict.rowIds].sort().join(",");
     const setAsideRun = (why: { reason: UnresolvedReason; why: string }) => {
       // Every day of the run with the same rows on it has the same answer.
       for (const c of conflicts) {
         if (c.resourceId !== conflict.resourceId) continue;
+        if (c.rowIds.length !== conflict.rowIds.length) continue;
         const d = toDayIndex(c.date);
         if (d < toDayIndex(conflict.date) || d > runEnd) continue;
-        if ([...c.rowIds].sort().join(",") !== [...conflict.rowIds].sort().join(",")) continue;
+        if ([...c.rowIds].sort().join(",") !== conflictRowsKey) continue;
         setAside.set(keys.get(c)!, why);
       }
       setAside.set(keys.get(conflict)!, why);
@@ -709,7 +714,7 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
       setAsideRun({
         reason: "alone",
         why:
-          `Only ${quote(nameOf(sheet, conflict.rowIds[0] ?? ""))} needs ${resourceWords(conflict.resourceId)} that day, ` +
+          `Only ${quote(nameOf(sheet, conflict.rowIds[0] ?? "", rowById))} needs ${resourceWords(conflict.resourceId)} that day, ` +
           `and it asks for ${Math.round(conflict.allocated)}% of ${Math.round(conflict.available)}% on its own — ` +
           `moving it would not help. Lower its units or add capacity.`,
       });
@@ -718,7 +723,7 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
 
     const { ranked, excluded } = rankRowsToMove(candidate, result, conflict.rowIds, options.priorityColumnId, held, movable);
     if (ranked.length === 0) {
-      setAsideRun(heldSentence(sheet, resourceWords(conflict.resourceId), excluded));
+      setAsideRun(heldSentence(sheet, resourceWords(conflict.resourceId), excluded, rowById));
       continue;
     }
 
@@ -757,7 +762,7 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
       setAsideRun({
         reason: "float",
         why: f
-          ? `Moving ${quote(nameOf(sheet, f.rowId))} clear of this would take ${days(f.working)}, and it has ` +
+          ? `Moving ${quote(nameOf(sheet, f.rowId, rowById))} clear of this would take ${days(f.working)}, and it has ` +
             `${floatWords(f.float)} — so the finish would move. Choose “Let the finish date move” to resolve it.`
           : "No task on this day can move clear of it.",
       });
@@ -801,7 +806,7 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
     const original = before.tasks.get(rowId);
     moves.set(rowId, {
       rowId,
-      name: nameOf(sheet, rowId),
+      name: nameOf(sheet, rowId, rowById),
       before: existing?.before ?? (original ? { start: original.start, finish: original.finish } : { start: task.start, finish: task.finish }),
       after: { start: nextDay, finish: nextDay },
       delayDays: (existing?.delayDays ?? 0) + delayDays,

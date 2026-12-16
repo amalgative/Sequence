@@ -18,7 +18,7 @@
  * grant can match. Carrying identity in presence would be a wire change.
  */
 
-import { knownIdentities, type Comment } from "../model/comment";
+import { formatMentionToken, knownIdentities, type Comment } from "../model/comment";
 import { usePermissionsStore } from "./permissionsStore";
 import { useSettingsStore } from "./settingsStore";
 
@@ -32,4 +32,18 @@ export function roomIdentities(comments: readonly Comment[]): Set<string> {
     people.push(g.grantedBy);
   }
   return knownIdentities({ self: useSettingsStore.getState().settings.collab.identity, people, comments });
+}
+
+/**
+ * Clean `@handle` / `@email@domain` tokens for quick-insert mention chips in comment composers.
+ */
+export function roomMentionTokens(comments: readonly Comment[], excludeActor: string | null, limit = 6): string[] {
+  const out: string[] = [];
+  for (const id of roomIdentities(comments)) {
+    if (!id || id === excludeActor) continue;
+    const token = formatMentionToken(id);
+    if (token && !out.includes(token)) out.push(token);
+    if (out.length >= limit) break;
+  }
+  return out;
 }

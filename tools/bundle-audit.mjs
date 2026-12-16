@@ -186,7 +186,8 @@ for (const f of files.filter((x) => /\.(js|mjs|cjs|json|html|css|txt)$/.test(x))
 
 /* -- 5. trademarks in OUR code -------------------------------------------- */
 const isVendor = (f) => cfg.vendorPatterns.some((p) => basename(f).includes(p));
-const tmRe = new RegExp(`(${cfg.trademarks.join("|")})`, "gi");
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const tmRe = new RegExp(`\\b(?:${cfg.trademarks.map(escRe).join("|")})\\b`, "gi");
 const allowed = Object.keys(cfg.allowStrings);
 
 /**

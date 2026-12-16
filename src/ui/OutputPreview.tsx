@@ -24,7 +24,8 @@ import { plot } from "../output/plot";
 import { projectCalendarForPlot } from "../output/plotTypes";
 import { revisedBudgetTitleNote } from "../engine/changeControl";
 import { plotCalendarsFor } from "../output/plotCalendars";
-import { pageToSvg } from "../output/svg";
+import { pagesToSvg, pageToSvg } from "../output/svg";
+import { zipFiles } from "../output/zip";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
 import { regionHandles, moveRegion, type RegionId } from "./output/regions";
@@ -615,6 +616,64 @@ export function OutputPreview() {
               style={navStyle}
             >
               Export SVG
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Editable SVG with named vector layers for design and layout tools">
+            <button
+              onClick={async () => {
+                if (!current) return;
+                setExportError(null);
+                try {
+                  await saveArtifact({
+                    defaultName: `${stem(template.name)}_p${current.index}_layered.svg`,
+                    data: pageToSvg(current, { layered: true, title: template.name }),
+                    mime: "image/svg+xml",
+                    format: ARTIFACT_FORMATS.svg,
+                    title: "Export layered SVG",
+                  });
+                } catch (e) {
+                  setExportError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+              disabled={!current}
+              style={navStyle}
+            >
+              Layered SVG
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Bundle every page as editable layered SVGs in one ZIP archive">
+            <button
+              onClick={async () => {
+                if (!pages.length) return;
+                setExportError(null);
+                try {
+                  const docs = pagesToSvg(pages, { layered: true, title: template.name });
+                  const enc = new TextEncoder();
+                  const fileStem = stem(template.name);
+                  const archive = zipFiles(
+                    docs.map((svg, i) => ({
+                      name: docs.length === 1 ? `${fileStem}.svg` : `${fileStem}-page${i + 1}.svg`,
+                      data: enc.encode(svg),
+                    })),
+                    new Date(),
+                  );
+                  await saveArtifact({
+                    defaultName: `${fileStem}-svg.zip`,
+                    data: archive,
+                    mime: "application/zip",
+                    format: ARTIFACT_FORMATS.zip,
+                    title: "Export layered SVG ZIP",
+                  });
+                } catch (e) {
+                  setExportError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+              disabled={!pages.length}
+              style={navStyle}
+            >
+              Layered SVG ZIP
             </button>
           </Tooltip>
 

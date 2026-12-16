@@ -258,8 +258,8 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "sticky capacity heatmap corner header and period/resource sticky headers inside the pane's own overflow scroller",
   },
   "render/board/BoardView.tsx": {
-    values: [20],
-    why: "card-fields dropdown popover anchored inside BoardView's toolbar (`position: relative`), above board lane cards inside the dock pane stacking context",
+    values: [20, 20],
+    why: "card-fields and lane-options popovers anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context",
   },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.

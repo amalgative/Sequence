@@ -28,6 +28,12 @@ export interface ServerInfo {
   readonly pkiRelay?: { readonly enabled: boolean };
   readonly auth?: AuthConfig;
   readonly schemas?: Readonly<Record<string, string>>;
+  /** Optional additive server capabilities (e.g. `capabilities.cloud` in v0.2.5+). */
+  readonly capabilities?: {
+    readonly cloud?: Readonly<Record<string, unknown>>;
+    readonly [key: string]: unknown;
+  };
+  readonly [key: string]: unknown;
 }
 
 export interface AuthSession {
@@ -268,3 +274,5 @@ export async function logoutOtherSessions(
   if ("error" in res) return res;
   return { ok: true, revoked: typeof res.data.revoked === "number" ? res.data.revoked : 0 };
 }
+
+export { summarizeCloudCapabilities } from "../model/cloudCapabilities";

@@ -7,6 +7,7 @@ import type { PlottedPage } from "../../output/draw";
 import { bytesToBase64 } from "../../sync/publish";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { MediaSchema, MilestoneMapSchema, MAP_LOGIC, MAP_PAGE_SIZES, MAP_PHASES, MAX_MEDIA_BYTES, UnderlaySchema, mediaSizeText, type MilestoneMap, type Underlay } from "../../model/milestoneMap";
+import { BlobRefSchema, RowAttachmentSchema, attachmentsForRow, estimateDataUrlBytes, formatAttachmentBytes, validateAttachmentSize } from "../../model/attachment";
 import { createAnnotation } from "../../model/annotation";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { TimescalePairSchema } from "../../model/view";
@@ -490,14 +491,36 @@ register({
   name: "map.exportSvg",
   title: "Export milestone map as SVG…",
   summary: "Draw a milestone map as a vector SVG, pictures included",
-  description: "Draw a milestone map as one SVG document, exactly as the panel and the PDF show it. Returns the document itself.",
+  description: "Draw a milestone map as one SVG document (optionally with semantic named vector layers for illustration and page-layout editors), exactly as the panel and the PDF show it. Returns the document itself.",
+  kind: "read",
+  params: z.object({
+    mapId: MAP_ID,
+    layered: z.boolean().optional().describe("Emit named semantic <g> layers for vector and page-layout editors."),
+  }),
+  handler: async ({ mapId, layered }) => {
+    const printed = await printedMap(mapId);
+    if ("error" in printed) return printed;
+    const { pagesToSvg } = await import("../../output/svg");
+    return {
+      map: printed.name,
+      document: pagesToSvg([printed.page], layered ? { layered: true, title: printed.name } : undefined)[0],
+    };
+  },
+});
+
+register({
+  name: "map.exportPptx",
+  title: "Export milestone map as PPTX…",
+  summary: "Export a milestone map as an editable slide deck (.pptx)",
+  description: "Render a milestone map into an editable OOXML presentation slide deck (.pptx) with native shapes, lines, connectors, pictures, and text boxes, returned base64-encoded.",
   kind: "read",
   params: z.object({ mapId: MAP_ID }),
   handler: async ({ mapId }) => {
     const printed = await printedMap(mapId);
     if ("error" in printed) return printed;
-    const { pagesToSvg } = await import("../../output/svg");
-    return { map: printed.name, document: pagesToSvg([printed.page])[0] };
+    const { pagesToPptx } = await import("../../output/pptx");
+    const bytes = pagesToPptx([printed.page], { title: printed.name });
+    return { map: printed.name, pages: 1, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },
 });
 
@@ -634,6 +657,143 @@ register({
     if (!m) return { error: `No picture ${mediaId} on this schedule.` };
     mapView().openMedia(mediaId);
     return { opened: "media", name: m.name };
+  },
+});
+
+register({
+  name: "media.updatePlacement",
+  title: "Reposition or resize a picture on the Gantt",
+  summary: "Adjust a row picture's Gantt position or size, or reset to its bar default",
+  description: "Update a row picture's Gantt offset (ganttOffsetX, ganttOffsetY) or height (ganttHeight), or reset them back to default. One undo step.",
+  kind: "mutate",
+  params: z.object({
+    mediaId: z.string().min(1),
+    ganttOffsetX: z.number().optional(),
+    ganttOffsetY: z.number().optional(),
+    ganttHeight: z.number().positive().optional(),
+    reset: z.boolean().optional(),
+  }),
+  handler: ({ mediaId, ganttOffsetX, ganttOffsetY, ganttHeight, reset }) => {
+    const { sheet } = store();
+    const existing = (sheet.media ?? []).find((m) => m.id === mediaId);
+    if (!existing) return { error: `No picture ${mediaId} on this schedule.` };
+    if (reset) {
+      store().updateMediaPlacement(mediaId, { ganttOffsetX: null, ganttOffsetY: null, ganttHeight: null });
+      return { updated: mediaId, reset: true, name: existing.name };
+    }
+    store().updateMediaPlacement(mediaId, {
+      ...(ganttOffsetX !== undefined ? { ganttOffsetX } : {}),
+      ...(ganttOffsetY !== undefined ? { ganttOffsetY } : {}),
+      ...(ganttHeight !== undefined ? { ganttHeight } : {}),
+    });
+    return {
+      updated: mediaId,
+      name: existing.name,
+      ganttOffsetX: ganttOffsetX ?? existing.ganttOffsetX ?? 0,
+      ganttOffsetY: ganttOffsetY ?? existing.ganttOffsetY ?? 0,
+      ganttHeight: ganttHeight ?? existing.ganttHeight ?? null,
+    };
+  },
+});
+
+register({
+  name: "row.attachFile",
+  title: "Attach file to a row…",
+  summary: "Attach any file to a row (or the selected row), stored inline or by cloud ref",
+  description:
+    "Attach an arbitrary file (PDF, spreadsheet, drawing, spec, photo) to a row on this schedule. Supply either an inline dataUrl (up to 10 MB) or a blobRef returned by blob upload. One undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional(),
+    name: z.string().min(1),
+    mime: z.string().optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    dataUrl: z.string().optional(),
+    blobRef: BlobRefSchema.optional(),
+    caption: z.string().optional(),
+    addedBy: z.string().optional(),
+  }),
+  handler: ({ rowId, name, mime, bytes, dataUrl, blobRef, caption, addedBy }) => {
+    const { sheet, selection } = store();
+    const target = rowId ?? selection.rowId ?? undefined;
+    if (!target) return { error: "Select a row first, or name one (rowId)." };
+    if (!sheet.rows.some((r) => String(r.id) === target)) return { error: `No row ${target} on this schedule.` };
+    if (!dataUrl && !blobRef) return { error: "Provide file data (dataUrl) or a cloud blobRef." };
+    const actualBytes = bytes ?? (dataUrl ? estimateDataUrlBytes(dataUrl) : 0);
+    if (dataUrl) {
+      const check = validateAttachmentSize(actualBytes);
+      if ("error" in check) return check;
+    }
+    const attachment = RowAttachmentSchema.parse({
+      id: newId("attachment"),
+      rowId: target,
+      name: name.trim(),
+      mime: mime || "application/octet-stream",
+      bytes: actualBytes,
+      ...(dataUrl ? { dataUrl } : {}),
+      ...(blobRef ? { blobRef } : {}),
+      caption: caption ?? "",
+      addedAt: new Date().toISOString(),
+      addedBy: addedBy ?? "",
+    });
+    store().attachRowFile(attachment);
+    const row = rowLabel(sheet.rows, sheet.columns, target);
+    return {
+      attached: attachment.id,
+      rowId: target,
+      row,
+      name: attachment.name,
+      bytes: attachment.bytes,
+      mime: attachment.mime,
+      note: `Attached “${attachment.name}” (${formatAttachmentBytes(attachment.bytes)}) to ${row}.`,
+    };
+  },
+});
+
+register({
+  name: "row.listAttachments",
+  title: "Row attachments…",
+  summary: "List files attached to a row or across the schedule",
+  description: "List attached files (for one row or the whole schedule) including name, MIME type, byte size, and blob reference if offloaded.",
+  kind: "read",
+  params: z.object({ rowId: z.string().optional() }),
+  handler: ({ rowId }) => {
+    const { sheet } = store();
+    const all = rowId ? attachmentsForRow(sheet.attachments, rowId) : (sheet.attachments ?? []);
+    return {
+      attachments: all.map((a) => ({
+        id: a.id,
+        rowId: a.rowId,
+        row: rowLabel(sheet.rows, sheet.columns, a.rowId),
+        name: a.name,
+        mime: a.mime,
+        bytes: a.bytes,
+        hasBlobRef: Boolean(a.blobRef),
+        addedAt: a.addedAt,
+      })),
+      totalBytes: all.reduce((sum, a) => sum + a.bytes, 0),
+    };
+  },
+});
+
+register({
+  name: "row.removeAttachment",
+  title: "Remove row attachment",
+  summary: "Remove an attached file from its row",
+  description: "Remove an attached file from a row on this schedule. One undo step brings it back.",
+  kind: "mutate",
+  params: z.object({ attachmentId: z.string().min(1) }),
+  handler: ({ attachmentId }) => {
+    const { sheet } = store();
+    const existing = (sheet.attachments ?? []).find((a) => a.id === attachmentId);
+    if (!existing) return { error: `No attachment ${attachmentId} on this schedule.` };
+    store().removeRowAttachment(attachmentId);
+    return {
+      removed: attachmentId,
+      name: existing.name,
+      rowId: existing.rowId,
+      row: rowLabel(sheet.rows, sheet.columns, existing.rowId),
+    };
   },
 });
 

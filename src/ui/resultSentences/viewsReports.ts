@@ -57,6 +57,21 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
         }
       : null;
   },
+  "output.exportSvgZip": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.template) ?? "plot")}-svg.zip`,
+              mime: "application/zip",
+              artifact: "zip" as const,
+              base64: str(r.base64),
+            },
+          ],
+          ...noteOf(r),
+        }
+      : null,
   /*
    * The Gantt as a picture. Copied: a notice says what went onto the clipboard — there is nothing to
    * show in a panel. NOT copied: the clipboard's refusal, said, with the picture to save instead —
@@ -137,6 +152,8 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     str(r.base64) ? { kind: "files", files: [{ filename: `${fileStem(str(r.map) ?? "milestone-map")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] } : null,
   "map.exportSvg": (r) =>
     str(r.document) ? { kind: "files", files: [{ filename: `${fileStem(str(r.map) ?? "milestone-map")}.svg`, mime: "image/svg+xml", artifact: "svg", text: str(r.document) }] } : null,
+  "map.exportPptx": (r) =>
+    str(r.base64) ? { kind: "files", files: [{ filename: `${fileStem(str(r.map) ?? "milestone-map")}.pptx`, mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", artifact: "pptx", base64: str(r.base64) }] } : null,
   "map.exportPng": (r) =>
     str(r.dataUrl) ? { kind: "files", files: [{ filename: `${fileStem(str(r.map) ?? "milestone-map")}.png`, mime: "image/png", artifact: "png", base64: str(r.dataUrl)!.split(",")[1] }] } : null,
   "media.pdfPages": (r) => (num(r.pages) !== undefined ? { kind: "message", text: `That PDF has ${plural(num(r.pages) ?? 0, "page")}.` } : null),
@@ -159,12 +176,29 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       : "Reset Board card fields to default.",
   }),
   "media.attach": (r) => (str(r.attached) ? { kind: "message", text: str(r.note) ?? `Attached the picture to “${str(r.row)}”.` } : null),
+  "media.updatePlacement": (r) =>
+    str(r.updated)
+      ? {
+          kind: "message",
+          text: r.reset
+            ? `Reset Gantt picture placement for “${str(r.name) || "picture"}”.`
+            : `Updated Gantt picture placement for “${str(r.name) || "picture"}”.`,
+        }
+      : null,
   "media.remove": (r) => (str(r.removed) ? { kind: "message", text: `Removed ${str(r.name) ? `“${str(r.name)}”` : "the picture"} from “${str(r.row)}”. Undo brings it back.` } : null),
   "media.list": (r) => {
     const list = Array.isArray(r.media) ? (r.media as { name: string; row: string; bytes: number }[]) : [];
     return list.length
       ? { kind: "message", text: `${plural(list.length, "picture")}, ${mediaSizeText(num(r.totalBytes) ?? 0)} in the file.`, lines: list.map((m) => `${m.name || "Picture"} — on ${m.row}`) }
       : { kind: "message", text: "No pictures are attached to rows yet. Select a row and use Attach picture… in its detail panel, or on its marker on the Milestone Map." };
+  },
+  "row.attachFile": (r) => (str(r.attached) ? { kind: "message", text: str(r.note) ?? `Attached “${str(r.name) ?? "file"}” to “${str(r.row)}”.` } : null),
+  "row.removeAttachment": (r) => (str(r.removed) ? { kind: "message", text: `Removed “${str(r.name) ?? "attachment"}” from “${str(r.row)}”. Undo brings it back.` } : null),
+  "row.listAttachments": (r) => {
+    const list = Array.isArray(r.attachments) ? (r.attachments as { name: string; row: string }[]) : [];
+    return list.length
+      ? { kind: "message", text: `${plural(list.length, "file")} attached.`, lines: list.map((a) => `${a.name} — on ${a.row}`) }
+      : { kind: "message", text: "No files are attached yet. Drop a file on a row or use Attach file… in Row Detail." };
   },
 
   /* ---- §12.10 packs ------------------------------------------------------- */

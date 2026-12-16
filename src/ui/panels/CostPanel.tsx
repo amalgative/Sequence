@@ -19,7 +19,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useCostCodeStore } from "../../state/costCodeStore";
 import { COMMON_CURRENCIES, currencySymbol, missingExchangeRates } from "../../model/costSettings";
 import { conductor } from "../../conductor/actions";
-import { costReadersFor, rowCosts } from "../../engine/cost";
+import { costReadersFor, currencyExposureSummary, rowCosts } from "../../engine/cost";
 import { projectEarnedValue } from "../../engine/earnedValue";
 import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
 import { SovSection } from "./SovSection";
@@ -96,6 +96,7 @@ export function CostPanel() {
     derived && sheet.costingEnabled
       ? rowCosts(derived, sheet.assignments, pool, costReadersFor(sheet))
       : [];
+  const exposure = currencyExposureSummary(sheet, derived, pool);
   const { totals, uncoded, unknownCode } = rollUpByCostCode(costs, sheet.costAllocations, codes);
 
   const split = selectedRowId ? (sheet.costAllocations[selectedRowId] ?? []) : [];
@@ -164,19 +165,19 @@ export function CostPanel() {
   };
 
   return (
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+    <div className="rail-panel-body">
       {!sheet.costingEnabled && (
-        <Note>
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>
           Costing is off for this project{specRef("§8.1")}. Codes can still be authored —
           they are a workspace standard — but nothing will total until it is switched on in
           the Resources panel.
-        </Note>
+        </div>
       )}
 
       {/* Programme currencies & exchange rates. */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
-          CURRENCIES · ON THIS SHEET
+      <div className="rail-card" style={{ gap: 6 }}>
+        <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          Currencies · on this sheet
         </div>
         <label style={{ display: "block", fontSize: 10, color: "var(--text-dim)", marginBottom: 2 }}>
           Base currency
@@ -283,6 +284,32 @@ export function CostPanel() {
           Set rate
         </button>
       </div>
+
+      {sheet.costingEnabled && exposure.length > 0 && (
+        <div className="rail-card" data-currency-exposure style={{ gap: 4 }}>
+          <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+            Currency exposure
+          </div>
+          {exposure.map((e) => (
+            <div
+              key={e.currency}
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, fontSize: 11 }}
+            >
+              <span style={{ color: "var(--text)", fontWeight: 500 }}>
+                {e.currency} · {currencySymbol(e.currency)}
+                {Math.round(e.totalNative).toLocaleString()}
+              </span>
+              <span style={{ color: e.missingRateCount > 0 ? "var(--warn, #d97706)" : "var(--text-dim)", fontSize: 10 }}>
+                {e.missingRateCount > 0
+                  ? `${e.missingRateCount} missing FX`
+                  : e.currency === baseCurrency
+                    ? `${e.rowCount} row${e.rowCount === 1 ? "" : "s"}`
+                    : `${currencySymbol(baseCurrency)}${Math.round(e.convertedToBase ?? 0).toLocaleString()}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* The chart of accounts. */}
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
@@ -537,13 +564,15 @@ export function CostPanel() {
 
 const field: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "3px 5px",
+  padding: "4px 7px",
 };
 
 const ghost: React.CSSProperties = {

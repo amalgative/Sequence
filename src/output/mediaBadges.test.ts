@@ -62,3 +62,25 @@ test("⚠ badgeAt: every edge of a badge is inside it, the FIRST badge can be hi
   for (const [x, y] of [[100, 18], [120, 18], [110, 10], [110, 26]]) assert.equal(badgeAt(list, x, y)?.id, "med_1", `(${x}, ${y}) is on an edge`);
   for (const [x, y] of [[99, 18], [121, 18], [110, 9], [110, 27], [150, 18], [110, 60], [60, 18]]) assert.equal(badgeAt(list, x, y), null, `(${x}, ${y}) is outside`);
 });
+
+test("mediaBadges respects scale factor and custom ganttOffsetX / ganttOffsetY / ganttHeight", () => {
+  const bars = new Map<string, BarPlace>([["row_a", { x: 300, y: 20, h: 26, role: "task" }]]);
+  const scaled = mediaBadges([pic("med_s", "row_a", 40, 40)], bars, 20, 0, 1.5);
+  assert.equal(scaled[0]!.h, 30);
+
+  const custom = MediaSchema.parse({
+    id: "med_c",
+    rowId: "row_a",
+    src: "data:image/png;base64,AAAA",
+    width: 40,
+    height: 40,
+    bytes: 3,
+    ganttOffsetX: 25,
+    ganttOffsetY: -6,
+    ganttHeight: 44,
+  });
+  const [placed] = mediaBadges([custom], bars, 20);
+  const [baseline] = mediaBadges([pic("med_b", "row_a", 40, 40)], bars, 20);
+  assert.equal(placed.h, 44);
+  assert.ok(placed.x > baseline.x);
+});

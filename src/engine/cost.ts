@@ -112,6 +112,22 @@ export function assignmentCost(
   date: string,
   currency?: CurrencyContext,
 ): number | null {
+  const native = assignmentNativeCost(assignment, resource, workingDays, date);
+  if (!native) return null;
+  if (native.currency && currency) {
+    const fx = exchangeRateAt(currency.exchangeRates, native.currency, currency.baseCurrency, date);
+    if (fx === null) return null;
+    return native.raw * fx;
+  }
+  return native.raw;
+}
+
+function assignmentNativeCost(
+  assignment: Assignment,
+  resource: Resource | null,
+  workingDays: number,
+  date: string,
+): { raw: number; currency?: string } | null {
   if (!resource) return null;
   const rate = rateAt(resource, assignment.rateName, date);
   // ⚠ No rate in force is NOT free. A resource somebody has not priced yet costs
@@ -138,13 +154,31 @@ export function assignmentCost(
     else raw = heads * rate.amount * hoursPerDay * workingDays;
   }
 
-  if (raw === null) return null;
-  if (rate.currency && currency) {
-    const fx = exchangeRateAt(currency.exchangeRates, rate.currency, currency.baseCurrency, date);
-    if (fx === null) return null;
-    return raw * fx;
+  return raw === null ? null : { raw, ...(rate.currency ? { currency: rate.currency } : {}) };
+}
+
+function assignmentWorkingDays(
+  assignment: Assignment,
+  task: { start: string; finish: string; explanation?: { nonWorkingDaysInSpan?: string[] } },
+  taskDays: number,
+): number | null {
+  const span = assignment.from || assignment.to ? spanOf(assignment, task.start, task.finish) : null;
+  if (assignment.from || assignment.to) {
+    if (!span) return null;
   }
-  return raw;
+  if (span) {
+    return Math.max(
+      0,
+      span.to -
+        span.from +
+        1 -
+        (task.explanation?.nonWorkingDaysInSpan ?? []).filter((d) => {
+          const i = toDayIndex(d);
+          return i >= span.from && i <= span.to;
+        }).length,
+    );
+  }
+  return taskDays;
 }
 
 /**
@@ -191,45 +225,8 @@ export function rowCosts(
     const assigned = assignmentsFor(assignments, rowId);
     for (const assignment of assigned) {
       const res = resolveResource(pool, assignment.resourceId);
-
-      /**
-       * §7.3's **optional date sub-range**, honoured here rather than assumed
-       * away.
-       *
-       * ⚠⚠ Every assignment used to be costed over the ROW's working days, so a
-       * resource on two days of a ten-day task was charged for ten. That was
-       * invisible while nothing could author `from`/`to` — they were always
-       * null — and became a live overcharge the moment the editor shipped. It
-       * is the same shape as the weekend defect above, which charged 33% too
-       * much on any task spanning a Saturday.
-       *
-       * ⚠ `spanOf` clamps to the row, so a sub-range reaching outside it is
-       * trimmed rather than extending the charge past the work.
-       */
-      const span =
-        assignment.from || assignment.to ? spanOf(assignment, task.start, task.finish) : null;
-
-      /**
-       * ⚠ A sub-range that misses the row entirely costs NOTHING and is not
-       * indeterminate — the resource is genuinely not on this work. `spanOf`
-       * returns null for it, which is a different answer from "we cannot say".
-       */
-      if (assignment.from || assignment.to) {
-        if (!span) continue;
-      }
-
-      const assignmentDays = span
-        ? Math.max(
-            0,
-            span.to -
-              span.from +
-              1 -
-              (task.explanation?.nonWorkingDaysInSpan ?? []).filter((d) => {
-                const i = toDayIndex(d);
-                return i >= span.from && i <= span.to;
-              }).length,
-          )
-        : days;
+      const assignmentDays = assignmentWorkingDays(assignment, task, days);
+      if (assignmentDays === null) continue;
 
       // ⚠ Rates resolve at the row's START, not at "now". §7.1's non-retroactive
       // rule means a task running in June is costed at June's rate even if a
@@ -504,6 +501,114 @@ function samePool(a: Resource[], b: Resource[]): boolean {
 function readerCacheKey(readers: CostReaders): string {
   if (!readers.currency && !readers.fixedCostCurrency && !readers.unitRateCurrency) return "";
   return JSON.stringify([readers.currency ?? null, readers.fixedCostCurrency ?? null, readers.unitRateCurrency ?? null]);
+}
+
+export interface CurrencyExposure {
+  readonly currency: string;
+  readonly resourceNative: number;
+  readonly fixedNative: number;
+  readonly quantityNative: number;
+  readonly totalNative: number;
+  readonly convertedToBase: number | null;
+  readonly missingRateCount: number;
+  readonly rowCount: number;
+}
+
+/**
+ * Per-currency native cost exposure across leaf work rows (`§8.7`), alongside converted base totals
+ * and missing exchange-rate counts so mixed-currency exposure is visible before conversion hides it.
+ */
+export function currencyExposureSummary(
+  sheet: {
+    costingEnabled?: boolean;
+    cost?: { baseCurrency?: string; exchangeRates?: readonly ExchangeRate[] };
+    assignments?: AssignmentsByRow;
+    columns: { id: string; system?: string | null; options?: Record<string, unknown> }[];
+    rows: { id: string; parentId?: string | null; cells: Record<string, unknown> }[];
+  },
+  result: ScheduleResult | null | undefined,
+  pool: Resource[],
+): CurrencyExposure[] {
+  if (!sheet.costingEnabled || !result) return [];
+  const baseCurrency = (sheet.cost?.baseCurrency ?? "USD").trim().toUpperCase();
+  const rates = sheet.cost?.exchangeRates ?? [];
+  const readers = costReadersFor(sheet);
+  const assignments = sheet.assignments ?? {};
+
+  interface Bucket {
+    resourceNative: number;
+    fixedNative: number;
+    quantityNative: number;
+    convertedSum: number;
+    missingRateCount: number;
+    rows: Set<string>;
+  }
+  const buckets = new Map<string, Bucket>();
+  const touch = (rawCurrency: string | undefined): { code: string; bucket: Bucket } => {
+    const code = (rawCurrency?.trim() || baseCurrency).toUpperCase();
+    let bucket = buckets.get(code);
+    if (!bucket) {
+      bucket = { resourceNative: 0, fixedNative: 0, quantityNative: 0, convertedSum: 0, missingRateCount: 0, rows: new Set() };
+      buckets.set(code, bucket);
+    }
+    return { code, bucket };
+  };
+  const record = (
+    rawCurrency: string | undefined,
+    part: "resourceNative" | "fixedNative" | "quantityNative",
+    amount: number,
+    date: string,
+    rowId: string,
+  ) => {
+    const { code, bucket } = touch(rawCurrency);
+    bucket[part] += amount;
+    bucket.rows.add(rowId);
+    const fx = code === baseCurrency ? 1 : exchangeRateAt(rates, code, baseCurrency, date);
+    if (fx === null) bucket.missingRateCount += 1;
+    else bucket.convertedSum += amount * fx;
+  };
+
+  for (const rowId of leafRowIds(sheet)) {
+    const task = result.tasks.get(rowId);
+    if (!task || task.role === "summary") continue;
+
+    const taskDays = Math.max(
+      0,
+      task.finishDay - task.startDay + 1 - (task.explanation?.nonWorkingDaysInSpan?.length ?? 0),
+    );
+
+    for (const assignment of assignmentsFor(assignments, rowId)) {
+      const res = resolveResource(pool, assignment.resourceId);
+      const assignmentDays = assignmentWorkingDays(assignment, task, taskDays);
+      if (assignmentDays === null) continue;
+      const native = assignmentNativeCost(assignment, res, assignmentDays, task.start);
+      if (native) record(native.currency, "resourceNative", native.raw, task.start, rowId);
+    }
+
+    const fixed = readers.fixedCostOf?.(rowId) ?? null;
+    if (fixed !== null) {
+      record(readers.fixedCostCurrency, "fixedNative", fixed, task.start, rowId);
+    }
+
+    const qty = readers.quantityOf?.(rowId);
+    const unitRate = readers.unitRateOf?.(rowId);
+    if (qty !== null && qty !== undefined && unitRate !== null && unitRate !== undefined) {
+      record(readers.unitRateCurrency, "quantityNative", qty * unitRate, task.start, rowId);
+    }
+  }
+
+  return [...buckets.entries()]
+    .sort(([a], [b]) => (a === baseCurrency ? -1 : b === baseCurrency ? 1 : a.localeCompare(b)))
+    .map(([currency, b]) => ({
+      currency,
+      resourceNative: b.resourceNative,
+      fixedNative: b.fixedNative,
+      quantityNative: b.quantityNative,
+      totalNative: b.resourceNative + b.fixedNative + b.quantityNative,
+      convertedToBase: b.missingRateCount > 0 ? null : b.convertedSum,
+      missingRateCount: b.missingRateCount,
+      rowCount: b.rows.size,
+    }));
 }
 
 export function costMapFor(

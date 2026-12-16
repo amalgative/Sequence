@@ -25,11 +25,13 @@ export const row: React.CSSProperties = {
  * component there is a four-way change; this is one panel's bug.
  */
 export const field: React.CSSProperties = {
-  padding: "3px 7px",
+  padding: "4px 7px",
   fontSize: 12,
+  minWidth: 0,
+  boxSizing: "border-box",
   backgroundColor: "var(--bg-app)",
   border: "1px solid var(--border)",
-  borderRadius: 3,
+  borderRadius: 4,
   color: "var(--text)",
 };
 
