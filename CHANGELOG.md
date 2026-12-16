@@ -21,6 +21,19 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.10 — 2026-12-16
+### Added
+
+### Changed
+
+### Fixed
+
+- **macOS Release CI Runner:** Restored `macos-latest` (`arm64`) in the macOS release bundle workflow after GitHub Actions retired `macos-14` (`macos-14-arm64-us-default` unsupported).
+
+### Removed
+
+---
+
 ## 0.9.9 — 2026-12-16
 ### Added
 
