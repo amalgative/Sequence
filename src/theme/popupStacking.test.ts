@@ -253,6 +253,10 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [10001, 10002],
     why: "backdrop + menu, ROOT context, deliberately above .uisel-popup (10000) so no tie resolves by DOM order",
   },
+  "render/ResourceLoadPane.tsx": {
+    values: [2, 1, 1],
+    why: "sticky capacity heatmap corner header and period/resource sticky headers inside the pane's own overflow scroller",
+  },
   "render/board/BoardView.tsx": {
     values: [20],
     why: "card-fields dropdown popover anchored inside BoardView's toolbar (`position: relative`), above board lane cards inside the dock pane stacking context",

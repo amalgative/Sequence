@@ -72,6 +72,16 @@ const ARRANGE_FALSE: Record<string, { text: string; value: unknown }> = {
   greaterThan: { text: "Alpha", value: 1 },
   lessThan: { text: "Alpha", value: 1 },
   between: { text: "Alpha", value: [1, 2] },
+  greaterOrEqual: { text: "Alpha", value: 1 },
+  lessOrEqual: { text: "Alpha", value: 1 },
+  isBefore: { text: "2026-06-15", value: "2026-06-10" },
+  isAfter: { text: "2026-06-05", value: "2026-06-10" },
+  isToday: { text: "1999-01-01", value: null },
+  isInPast: { text: "2099-01-01", value: null },
+  isInFuture: { text: "1999-01-01", value: null },
+  isInNextDays: { text: "1999-01-01", value: 7 },
+  isInLastDays: { text: "2099-01-01", value: 7 },
+  isThisWeek: { text: "1999-01-01", value: null },
 };
 
 function arrangeSays(op: string, text: string, value: unknown): boolean {
@@ -95,10 +105,21 @@ const FORMAT_TRUE: Record<string, { raw: unknown; value: unknown }> = {
   greaterThan: { raw: 5, value: 1 },
   lessThan: { raw: 1, value: 5 },
   between: { raw: 3, value: [1, 5] },
+  greaterOrEqual: { raw: 5, value: 5 },
+  lessOrEqual: { raw: 5, value: 5 },
+  isBefore: { raw: "2026-06-05", value: "2026-06-10" },
+  isAfter: { raw: "2026-06-15", value: "2026-06-10" },
+  isToday: { raw: "2026-06-10", value: null },
+  isInPast: { raw: "2026-06-09", value: null },
+  isInFuture: { raw: "2026-06-11", value: null },
+  isInNextDays: { raw: "2026-06-15", value: 7 },
+  isInLastDays: { raw: "2026-06-05", value: 7 },
+  isThisWeek: { raw: "2026-06-12", value: null },
 };
 
 function formattingSays(op: string, raw: unknown, value: unknown): boolean {
   const read: ValueReader = () => raw;
+  read.todayIso = "2026-06-10";
   // ⚠⚠ The condition is ASSIGNED past the schema rather than parsed with it, and
   // that is not a shortcut — it is the real route. `FormatRuleSchema` DOES refuse
   // an unknown operator, so a parsed fixture could never reach the default arm;

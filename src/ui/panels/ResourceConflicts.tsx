@@ -46,13 +46,26 @@ export function LoadChartEntry() {
   return (
     <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
       <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>LOAD OVER TIME</div>
-      <button
-        data-load-toggle
-        onClick={() => useResourceLoadStore.getState().setShown(!shown)}
-        style={{ ...field, cursor: "pointer" }}
-      >
-        {shown ? "Hide the load chart" : "Show the load chart under the Gantt"}
-      </button>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <button
+          data-load-toggle
+          onClick={() => useResourceLoadStore.getState().setShown(!shown)}
+          style={{ ...field, cursor: "pointer" }}
+        >
+          {shown ? "Hide the load chart" : "Show the load chart under the Gantt"}
+        </button>
+        <button
+          type="button"
+          data-heatmap-open
+          onClick={() => {
+            useResourceLoadStore.getState().setMode("heatmap");
+            useResourceLoadStore.getState().setShown(true);
+          }}
+          style={{ ...field, cursor: "pointer" }}
+        >
+          Open capacity heatmap
+        </button>
+      </div>
       <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
         {blocker ??
           "Each resource’s load by day, week or month against its capacity, lined up with the Gantt. Over capacity is red — the same days levelling resolves. This schedule only."}

@@ -57,7 +57,8 @@ export const PANEL_IDS = new Set([
 /** §19's facets, as a count reads: "3 rows, 1 comment". Plural, since a count is shown beside it. */
 export const KIND_WORD: Record<string, string> = {
   row: "in rows", comment: "in comments", report: "in reports", dashboard: "in dashboards", pack: "in packs",
-  snapshot: "in snapshots", view: "in views", rule: "in formatting rules", setting: "in settings",
+  snapshot: "in snapshots", view: "in views", rule: "in formatting rules", map: "in milestone maps",
+  document: "in linked documents", room: "in workspace rooms", setting: "in settings",
 };
 
 /**

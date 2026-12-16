@@ -424,8 +424,9 @@ export function ResourceLoadPane({
             options={[
               { value: "stacked", label: "Stacked by task" },
               { value: "single", label: "One bar per period" },
+              { value: "heatmap", label: "Capacity heatmap" },
             ]}
-            onChange={(v) => setMode(v as "single" | "stacked")}
+            onChange={(v) => setMode(v as "single" | "stacked" | "heatmap")}
           />
         </>
       )}
@@ -489,6 +490,136 @@ export function ResourceLoadPane({
         <p data-load-blocker style={{ margin: 0, padding: "14px 16px", fontSize: 12, lineHeight: 1.6, color: "var(--text)", maxWidth: 760 }}>
           {blocker ?? "Nothing to chart."}
         </p>
+      </div>
+    );
+  }
+
+  if (mode === "heatmap" && load) {
+    const templateBuckets = series.buckets;
+    const activeIndices = templateBuckets
+      .map((_, i) => ({
+        i,
+        any: load.series.some((s) => (s.buckets[i]?.peak ?? 0) > 0),
+      }))
+      .filter((x) => x.any)
+      .map((x) => x.i);
+    const startIdx = activeIndices.length > 0 ? Math.max(0, activeIndices[0]! - 1) : 0;
+    const shownCols = templateBuckets.slice(startIdx, startIdx + 24);
+    return (
+      <div data-resource-load data-resource-heatmap="true" style={{ height: LOAD_PANE_HEIGHT, maxHeight: "48%", flex: "0 1 auto", overflow: "hidden", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
+        {header}
+        <div style={{ flex: "1 1 auto", overflow: "auto", padding: "4px 8px" }}>
+          <table style={{ borderCollapse: "collapse", fontSize: 10, width: "100%", tableLayout: "fixed" }}>
+            <thead>
+              <tr>
+                <th
+                  style={{
+                    position: "sticky",
+                    left: 0,
+                    top: 0,
+                    zIndex: 2,
+                    width: 150,
+                    textAlign: "left",
+                    padding: "4px 6px",
+                    background: "var(--bg-panel)",
+                    borderBottom: "1px solid var(--border)",
+                    borderRight: "1px solid var(--border)",
+                    color: "var(--text-dim)",
+                  }}
+                >
+                  Resource
+                </th>
+                {shownCols.map((b) => (
+                  <th
+                    key={b.start}
+                    style={{
+                      position: "sticky",
+                      top: 0,
+                      zIndex: 1,
+                      minWidth: 54,
+                      padding: "4px 3px",
+                      textAlign: "center",
+                      background: "var(--bg-panel)",
+                      borderBottom: "1px solid var(--border)",
+                      color: "var(--text-dim)",
+                      fontWeight: 500,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {bucketLabel(unit, b.start)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {load.series.map((rs) => (
+                <tr key={rs.resourceId}>
+                  <td
+                    style={{
+                      position: "sticky",
+                      left: 0,
+                      zIndex: 1,
+                      padding: "4px 6px",
+                      background: "var(--bg-panel)",
+                      borderBottom: "1px solid var(--border)",
+                      borderRight: "1px solid var(--border)",
+                      color: "var(--text)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={rs.name ?? "Unknown resource"}
+                  >
+                    {rs.name ?? "Unknown resource"}
+                  </td>
+                  {shownCols.map((colB, offset) => {
+                    const b = rs.buckets[startIdx + offset] ?? colB;
+                    const cap = b.capacity > 0 ? b.capacity : 100;
+                    const util = b.peak > 0 ? Math.round((b.peak / cap) * 100) : 0;
+                    const bg =
+                      util === 0
+                        ? "transparent"
+                        : util > 100
+                          ? "rgba(210, 75, 75, 0.28)"
+                          : util >= 85
+                            ? "rgba(224, 145, 50, 0.24)"
+                            : "rgba(62, 168, 108, 0.22)";
+                    const fg =
+                      util === 0
+                        ? "var(--text-dim)"
+                        : util > 100
+                          ? "var(--danger, #e06c75)"
+                          : "var(--text)";
+                    const firstRowId = b.rows[0]?.rowId;
+                    return (
+                      <td
+                        key={b.start}
+                        onClick={() => firstRowId && goTo(firstRowId)}
+                        title={
+                          util > 0
+                            ? `${rs.name ?? "Resource"} · ${bucketLabel(unit, b.start)}: ${util}% (${pct(b.peak)} / ${pct(cap)})${firstRowId ? ` — click to jump to ${rowName(firstRowId)}` : ""}`
+                            : `${bucketLabel(unit, b.start)}: 0%`
+                        }
+                        style={{
+                          padding: "4px 3px",
+                          textAlign: "center",
+                          borderBottom: "1px solid var(--border)",
+                          borderRight: "1px solid var(--border)",
+                          background: bg,
+                          color: fg,
+                          fontWeight: util > 100 ? 700 : 500,
+                          cursor: firstRowId ? "pointer" : "default",
+                        }}
+                      >
+                        {util > 0 ? `${util}%` : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     );
   }

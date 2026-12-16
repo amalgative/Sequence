@@ -96,6 +96,8 @@ import { ADD_ROW_HEIGHT, HEADER_HEIGHT, barGeometry, lineAt } from "../layout";
 import type { DisplayModel } from "../rowModel";
 import { drawnWindow, timelineWindow, todayLocal } from "./viewport";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
+import { useTodayIso } from "../../state/useTodayIso";
+import { useRulesPanelStore } from "../../state/rulesPanelStore";
 
 interface Palette {
   bg: string;
@@ -584,9 +586,10 @@ export function Gantt({
    * The value reader §3.5's rules and §6.2's labels read through — the same arguments the draw
    * built it from on every frame, now built once per change of what it reads.
    */
+  const todayIso = useTodayIso();
   const readValue = useMemo(
-    () => (derived ? makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet, compareBaselineId)) : null),
-    [sheet, derived, compareBaselineId],
+    () => (derived ? makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet, compareBaselineId), todayIso) : null),
+    [sheet, derived, compareBaselineId, todayIso],
   );
 
   /**
@@ -2218,13 +2221,18 @@ export function Gantt({
             condition: { combinator: "and", conditions: [{ columnId: col.id, op: "equals", value }] },
           });
         }
+        useRulesPanelStore.getState().setActiveTab("rules");
         openPanel("rules");
       },
-      styledBy: () => openPanel("rules"),
+      styledBy: () => {
+        useRulesPanelStore.getState().setActiveTab("rules");
+        openPanel("rules");
+      },
       override: () => {
         if (useSheetStore.getState().selection.rowId !== rowId) {
           select(rowId as never, useSheetStore.getState().selection.columnId ?? store.sheet.columns[0]?.id ?? null);
         }
+        useRulesPanelStore.getState().setActiveTab("item");
         openPanel("rules");
       },
       revert: () => store.setBarOverride(rowId as never, null),

@@ -54,6 +54,9 @@ export interface GridRowHandlers {
   openWorkflowRequests: (rowId: RowId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
   fillMouseDown: (e: React.MouseEvent, ri: number, ci: number) => void;
+  externalDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
+  externalDragLeave: (e: React.DragEvent<HTMLDivElement>) => void;
+  externalDrop: (e: React.DragEvent<HTMLDivElement>, rowId: RowId) => void;
 }
 
 export interface GridRowProps {
@@ -109,6 +112,9 @@ export const GridRow = memo(function GridRow({
        * wrong — it looks like it worked.
        */
       onContextMenu={(e) => on().rowContextMenu(e, view.rowId)}
+      onDragOver={(e) => on().externalDragOver(e)}
+      onDragLeave={(e) => on().externalDragLeave(e)}
+      onDrop={(e) => on().externalDrop(e, view.rowId)}
       style={{
         position: "absolute",
         top: view.top,

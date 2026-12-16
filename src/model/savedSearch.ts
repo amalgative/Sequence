@@ -17,7 +17,7 @@ import { z } from "zod";
 import { idSchema } from "./ids";
 
 /** What a search result can be — the facets, in the order the facet strip shows them. */
-export const SEARCH_KINDS = ["row", "comment", "report", "dashboard", "pack", "snapshot", "view", "rule", "setting"] as const;
+export const SEARCH_KINDS = ["row", "comment", "report", "dashboard", "pack", "snapshot", "view", "rule", "map", "document", "room", "setting"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
 /** What a person calls each facet. */
@@ -30,6 +30,9 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   snapshot: "Snapshots",
   view: "Views",
   rule: "Formatting rules",
+  map: "Milestone maps",
+  document: "Linked documents",
+  room: "Workspace rooms",
   setting: "Settings",
 };
 
@@ -37,7 +40,7 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
  * What search cannot reach yet, said where the results are rather than left for somebody to
  * discover by not finding a thing they know is there.
  */
-export const SEARCH_NOT_YET = "Attachment contents and other schedules in your workspace are not searched yet — that needs the server, which is not built.";
+export const SEARCH_NOT_YET = "Attachment contents and closed workspace files are not searched — run `List workspace rooms` under Permissions to index remote rooms.";
 
 export const SavedSearchSchema = z
   .object({

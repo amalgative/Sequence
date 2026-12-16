@@ -20,7 +20,7 @@ import { childrenIndex, type Row, type RowId, type Sheet } from ".";
 import { formatCell } from "./coerce";
 import type { Filter, View } from ".";
 import { isFiltering } from "./view";
-import type { ValueReader } from "./formatting";
+import { compareCondition, type ValueReader } from "./formatting";
 
 export interface ArrangedRow {
   row: Row;
@@ -122,6 +122,17 @@ function matchesCondition(sheet: Sheet, row: Row, c: Filter["conditions"][number
       const [lo, hi] = Array.isArray(c.value) ? (c.value as unknown[]) : [NaN, NaN];
       return ordered(raw, lo) >= 0 && ordered(raw, hi) <= 0;
     }
+    case "greaterOrEqual":
+    case "lessOrEqual":
+    case "isBefore":
+    case "isAfter":
+    case "isToday":
+    case "isInPast":
+    case "isInFuture":
+    case "isInNextDays":
+    case "isInLastDays":
+    case "isThisWeek":
+      return compareCondition(raw, c.op, c.value, read?.typeOf?.(c.columnId), read?.todayIso);
     default:
       return true;
   }

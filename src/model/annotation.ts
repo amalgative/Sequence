@@ -113,6 +113,7 @@ export const ANNOTATION_KINDS = [
    * checkable rather than merely stated.
    */
   "image",
+  "qr",
 ] as const;
 
 export const AnnotationSchema = z
@@ -158,6 +159,10 @@ export const AnnotationSchema = z
      * product. Capped by `MAX_IMAGE_BYTES` and normalised at authoring time.
      */
     src: z.string().default(""),
+    /** Live-view URL encoded as a vector QR code when `kind === "qr"`. */
+    qrUrl: z.string().optional(),
+    /** Optional short caption drawn under a `qr` annotation. */
+    qrLabel: z.string().optional(),
   })
   .strict();
 

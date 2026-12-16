@@ -631,6 +631,7 @@ register({
   handler: async () => {
     const res = await listWorkspaceSheets(publishDeps());
     if ("error" in res) return res;
+    useCollabStore.getState().setWorkspaceRooms(res.sheets);
     return res;
   },
 });

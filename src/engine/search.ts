@@ -98,6 +98,8 @@ export interface SearchSources {
   settings?: boolean;
   /** Sibling sheets in a multi-sheet project. */
   siblingSheets?: readonly SiblingSearchSource[];
+  /** Discovered workspace rooms (cached from GET /workspace/sheets or live collab connection). */
+  workspaceRooms?: readonly { roomId: string; projectId?: string; sheetIds?: readonly string[]; updatedAt?: number }[];
 }
 
 // ── folding ─────────────────────────────────────────────────────────────────────────────────
@@ -259,6 +261,43 @@ export function objectDocs(sheet: Sheet): SearchDoc[] {
     const name = rule.name.trim() || `Rule ${i + 1}`;
     docs.push({ kind: "rule", id: rule.id, title: name, where: rule.enabled ? "Conditional formatting" : "Conditional formatting (off)", fields: [...f("Name", name), ...f("When", conditions)] });
   });
+  for (const m of sheet.milestoneMaps ?? []) {
+    const connectorFields = m.connectors.flatMap((c) => f("Connector", c.label));
+    const annFields = m.annotations.flatMap((a) => [
+      ...f("Annotation", a.text),
+      ...f("QR label", a.qrLabel),
+      ...f("QR link", a.qrUrl),
+    ]);
+    const mediaFields = (sheet.media ?? []).flatMap((med) => [...f("Media", med.name), ...f("Caption", med.caption)]);
+    docs.push({
+      kind: "map",
+      id: m.id,
+      title: m.name,
+      where: "Milestone map",
+      fields: [...f("Name", m.name), ...f("Description", m.description), ...connectorFields, ...annFields, ...mediaFields],
+    });
+  }
+  const rowsById = new Map(sheet.rows.map((r) => [String(r.id), r]));
+  for (const [rowId, links] of Object.entries(sheet.documentLinks ?? {})) {
+    const row = rowsById.get(rowId);
+    const label = row ? rowLabel([row], sheet.columns, rowId) : rowId;
+    for (const link of links) {
+      docs.push({
+        kind: "document",
+        id: link.id,
+        rowId,
+        title: link.title,
+        where: `Linked document · ${label}`,
+        fields: [
+          ...f("Title", link.title),
+          ...f("Revision", link.revision),
+          ...f("Register ID", link.recordDocumentId),
+          ...f("URL", link.url),
+          ...f("Row", label),
+        ],
+      });
+    }
+  }
   return docs;
 }
 
@@ -371,6 +410,7 @@ export class SearchIndex {
   private comments: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private objects: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private siblings: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
+  private rooms: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private settings: Omit<Prepared, "seq">[] | null = null;
   private all: Prepared[] = [];
   /** How many row documents the last `update` had to build — the incremental-update test reads it. */
@@ -419,8 +459,29 @@ export class SearchIndex {
       this.comments = { key: commentKey, list: comments.map((c) => commentDoc(c, sheet, byId)).filter((d): d is SearchDoc => d !== null).map(prepare) };
     }
 
-    const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.columns];
+    const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.milestoneMaps, sheet.documentLinks, sheet.media, sheet.columns];
     if (!same(this.objects.key, objectKey)) this.objects = { key: objectKey, list: objectDocs(sheet).map(prepare) };
+
+    const roomsList = src.workspaceRooms ?? [];
+    const roomKey = [roomsList];
+    if (!same(this.rooms.key, roomKey)) {
+      this.rooms = {
+        key: roomKey,
+        list: roomsList.map((r) =>
+          prepare({
+            kind: "room",
+            id: r.roomId,
+            title: r.roomId,
+            where: r.projectId ? `Workspace room · ${r.projectId}` : "Workspace room",
+            fields: [
+              ...f("Room", r.roomId),
+              ...f("Project", r.projectId),
+              ...f("Sheets", r.sheetIds?.join(", ")),
+            ],
+          }),
+        ),
+      };
+    }
 
     const sibs = src.siblingSheets ?? [];
     const sibKey = [src.displayFormat, ...sibs.flatMap((s) => [s.sheet, s.derived ?? null, s.formulas ?? null])];
@@ -468,7 +529,7 @@ export class SearchIndex {
     if (src.settings === false) this.settings = [];
     else if (!this.settings || this.settings.length === 0) this.settings = settingDocs().map(prepare);
 
-    this.all = [...this.rows.list, ...this.comments.list, ...this.objects.list, ...this.siblings.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
+    this.all = [...this.rows.list, ...this.comments.list, ...this.objects.list, ...this.siblings.list, ...this.rooms.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
     return this;
   }
 
@@ -535,7 +596,7 @@ export class SearchIndex {
       const { snippet, marks } = snippetOf(field.text, folded, terms);
       const hit: SearchHit = { kind: p.doc.kind, id: p.doc.id, title: p.doc.title, where: p.doc.where, field: field.label, snippet, marks, score };
       if (p.doc.kind === "row") hit.columnId = "columnId" in field ? field.columnId : undefined;
-      if (p.doc.kind === "comment") hit.rowId = p.doc.rowId ?? null;
+      if (p.doc.kind === "comment" || p.doc.kind === "document") hit.rowId = p.doc.rowId ?? null;
       if (p.doc.sheetId) hit.sheetId = p.doc.sheetId;
       if (p.doc.sheetName) hit.sheetName = p.doc.sheetName;
       return hit;

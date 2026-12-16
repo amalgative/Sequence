@@ -17,6 +17,11 @@ import { Tooltip } from "../common/Tooltip";
 import { UnderlayControl } from "./gantt/UnderlayControl";
 import { useResourceLoadStore } from "../state/resourceLoadStore";
 import { openPanel } from "../model/viewSurfaces";
+import { allNamedStyles, useNamedStylesStore } from "../state/namedStylesStore";
+import { cloneFormat } from "../model/namedStyle";
+import type { RowFormat } from "../model/formatting";
+import { selectedRowIds } from "../store/rowSelection";
+import { useRulesPanelStore } from "../state/rulesPanelStore";
 
 export function Toolbar({
   shown,
@@ -67,6 +72,50 @@ export function Toolbar({
   const filtering = isFiltering(view);
   const presenting = useMilestoneMapViewStore((s) => s.presenting);
   const loadShown = useResourceLoadStore((s) => s.shown);
+  const rows = useSheetStore((s) => s.sheet.rows);
+  const selection = useSheetStore((s) => s.selection);
+  const barOverrides = useSheetStore((s) => s.sheet.barOverrides);
+  const setBarOverrides = useSheetStore((s) => s.setBarOverrides);
+  const setFrozenColumnCount = useSheetStore((s) => s.setFrozenColumnCount);
+  const customStyles = useNamedStylesStore((s) => s.custom);
+  const styles = allNamedStyles(customStyles);
+  const targetRowIds = (() => {
+    const order = rows.map((r) => String(r.id));
+    const picked = selectedRowIds(selection, order);
+    return picked.length > 0 ? picked : selection.rowId ? [String(selection.rowId)] : [];
+  })();
+  const primaryId = targetRowIds[0] ?? null;
+  const primaryFmt = primaryId ? barOverrides[primaryId] ?? {} : {};
+  const hasQuickFormat = targetRowIds.some((id) => {
+    const fmt = barOverrides[id];
+    return !!fmt && Object.keys(fmt).length > 0;
+  });
+  const patchTargets = (patch: Partial<RowFormat>) => {
+    if (targetRowIds.length === 0) return;
+    const next = { ...barOverrides };
+    for (const id of targetRowIds) {
+      next[id] = { ...(next[id] ?? {}), ...patch };
+    }
+    setBarOverrides(next);
+  };
+  const applyQuickStyle = (styleId: string) => {
+    if (!styleId || targetRowIds.length === 0) return;
+    const st = styles.find((s) => s.id === styleId);
+    if (!st) return;
+    const next = { ...barOverrides };
+    for (const id of targetRowIds) {
+      next[id] = cloneFormat(st.format);
+    }
+    setBarOverrides(next);
+  };
+  const clearQuickFormat = () => {
+    if (targetRowIds.length === 0) return;
+    const next = { ...barOverrides };
+    for (const id of targetRowIds) delete next[id];
+    setBarOverrides(next);
+  };
+  const quickBarHex = typeof primaryFmt.barFill === "string" && /^#[0-9a-fA-F]{6}$/.test(primaryFmt.barFill) ? primaryFmt.barFill : "#3ea86c";
+  const quickRowHex = typeof primaryFmt.background === "string" && /^#[0-9a-fA-F]{6}$/.test(primaryFmt.background) ? primaryFmt.background : "#1f2937";
   const dim = { fontSize: 11, color: "var(--text-dim)" } as const;
 
   return (
@@ -139,7 +188,121 @@ export function Toolbar({
         </span>
       )}
       {view.sort.length > 0 && <span style={dim}>sorted · the sheet&apos;s own order is unchanged</span>}
+      {view.frozenColumnCount > 0 && (
+        <span style={chip} data-frozen-chip={view.frozenColumnCount}>
+          Frozen: {view.frozenColumnCount} col{view.frozenColumnCount === 1 ? "" : "s"}
+          <Tooltip content="Unfreeze leading columns">
+            <button onClick={() => setFrozenColumnCount(0)} style={chipX} aria-label="Unfreeze columns">
+              ✕
+            </button>
+          </Tooltip>
+        </span>
+      )}
       <span style={{ flex: 1 }} />
+      <span className="toolbar-divider" aria-hidden />
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }} data-quick-format-cluster>
+        <Tooltip content="Bold selected row(s)">
+          <button
+            type="button"
+            disabled={targetRowIds.length === 0}
+            aria-label="Toggle bold on selected row"
+            aria-pressed={Boolean(primaryFmt.bold)}
+            onClick={() => patchTargets({ bold: !primaryFmt.bold })}
+            style={{
+              ...btn,
+              fontWeight: 700,
+              minWidth: 22,
+              padding: "1px 5px",
+              borderColor: primaryFmt.bold ? "var(--accent)" : "var(--border)",
+              color: primaryFmt.bold ? "var(--accent)" : "var(--text)",
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+            }}
+          >
+            B
+          </button>
+        </Tooltip>
+        <Tooltip content="Italic selected row(s)">
+          <button
+            type="button"
+            disabled={targetRowIds.length === 0}
+            aria-label="Toggle italic on selected row"
+            aria-pressed={Boolean(primaryFmt.italic)}
+            onClick={() => patchTargets({ italic: !primaryFmt.italic })}
+            style={{
+              ...btn,
+              fontStyle: "italic",
+              minWidth: 22,
+              padding: "1px 5px",
+              borderColor: primaryFmt.italic ? "var(--accent)" : "var(--border)",
+              color: primaryFmt.italic ? "var(--accent)" : "var(--text)",
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+            }}
+          >
+            I
+          </button>
+        </Tooltip>
+        <Tooltip content="Quick bar colour for selected row(s)">
+          <input
+            type="color"
+            disabled={targetRowIds.length === 0}
+            aria-label="Quick bar fill colour"
+            value={quickBarHex}
+            onChange={(e) => patchTargets({ barFill: e.target.value })}
+            style={{
+              width: 22,
+              height: 20,
+              padding: 1,
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              background: "transparent",
+              cursor: targetRowIds.length === 0 ? "default" : "pointer",
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+            }}
+          />
+        </Tooltip>
+        <Tooltip content="Quick row background colour for selected row(s)">
+          <input
+            type="color"
+            disabled={targetRowIds.length === 0}
+            aria-label="Quick row background colour"
+            value={quickRowHex}
+            onChange={(e) => patchTargets({ background: e.target.value })}
+            style={{
+              width: 22,
+              height: 20,
+              padding: 1,
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              background: "transparent",
+              cursor: targetRowIds.length === 0 ? "default" : "pointer",
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+            }}
+          />
+        </Tooltip>
+        <Select
+          ariaLabel="Quick apply named style"
+          value=""
+          placeholder="Style preset…"
+          options={[
+            { value: "", label: "Style preset…" },
+            ...styles.map((st) => ({ value: st.id, label: st.name })),
+          ]}
+          onChange={applyQuickStyle}
+        />
+        {hasQuickFormat && (
+          <Tooltip content="Clear custom formatting on selected row(s)">
+            <button
+              type="button"
+              aria-label="Clear custom formatting on selected row"
+              onClick={clearQuickFormat}
+              style={{ ...btn, color: "var(--text-dim)", padding: "1px 5px" }}
+            >
+              ✕
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      <span className="toolbar-divider" aria-hidden />
       <Tooltip content="Zoom the timescale out — show more of the schedule">
         <button onClick={() => setPxPerDay(zoomOut)} style={btn} aria-label="Zoom out">
           −
@@ -228,7 +391,15 @@ export function Toolbar({
         </Tooltip>
       )}
       <Tooltip content="Customize bar colors, shapes, fills, borders, labels, and formatting rules">
-        <button type="button" onClick={() => openPanel("rules")} style={btn} aria-label="Customize item and bar style">
+        <button
+          type="button"
+          onClick={() => {
+            useRulesPanelStore.getState().setActiveTab("item");
+            openPanel("rules");
+          }}
+          style={btn}
+          aria-label="Customize item and bar style"
+        >
           Style
         </button>
       </Tooltip>

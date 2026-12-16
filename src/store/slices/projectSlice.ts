@@ -28,6 +28,9 @@ type ProjectSlice = Pick<
   | "respondApprovalRequest"
   | "setRecordTimeFeedMode"
   | "addDocumentLink"
+  | "updateDocumentLink"
+  | "removeDocumentLink"
+  | "recordCalendarFeed"
   | "switchSheet"
   | "renameSheet"
   | "duplicateSheet"
@@ -588,6 +591,56 @@ export function createProjectSlice(
             [rowId]: [...existing, link],
           },
         };
+      };
+      if (commit) {
+        commit(apply);
+      } else {
+        const updated = apply(get().sheet);
+        set({ sheet: updated, sheets: syncProjectSheets(get().sheets, updated), dirty: true });
+      }
+    },
+
+    updateDocumentLink: (rowId, linkId, patch) => {
+      const apply = (s2: Sheet): Sheet => {
+        const existing = s2.documentLinks?.[rowId] ?? [];
+        if (!existing.some((l) => l.id === linkId)) return s2;
+        return {
+          ...s2,
+          documentLinks: {
+            ...(s2.documentLinks ?? {}),
+            [rowId]: existing.map((l) => (l.id === linkId ? { ...l, ...patch, id: l.id } : l)),
+          },
+        };
+      };
+      if (commit) {
+        commit(apply);
+      } else {
+        const updated = apply(get().sheet);
+        set({ sheet: updated, sheets: syncProjectSheets(get().sheets, updated), dirty: true });
+      }
+    },
+
+    removeDocumentLink: (rowId, linkId) => {
+      const apply = (s2: Sheet): Sheet => {
+        const existing = s2.documentLinks?.[rowId] ?? [];
+        const remaining = existing.filter((l) => l.id !== linkId);
+        const nextMap = { ...(s2.documentLinks ?? {}) };
+        if (remaining.length === 0) delete nextMap[rowId];
+        else nextMap[rowId] = remaining;
+        return { ...s2, documentLinks: nextMap };
+      };
+      if (commit) {
+        commit(apply);
+      } else {
+        const updated = apply(get().sheet);
+        set({ sheet: updated, sheets: syncProjectSheets(get().sheets, updated), dirty: true });
+      }
+    },
+
+    recordCalendarFeed: (feed) => {
+      const apply = (s2: Sheet): Sheet => {
+        const existing = (s2.calendarFeeds ?? []).filter((f) => f.id !== feed.id);
+        return { ...s2, calendarFeeds: [...existing, feed] };
       };
       if (commit) {
         commit(apply);

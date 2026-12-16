@@ -13,8 +13,8 @@ import type { LoadScope, LoadUnit } from "../engine/resourceLoad";
  */
 export type LoadUnitChoice = "auto" | LoadUnit;
 
-/** How a bucket is drawn: one bar, or the rows on its peak day stacked. */
-export type LoadMode = "single" | "stacked";
+/** How a bucket is drawn: one bar, stacked by task, or multi-resource capacity heatmap. */
+export type LoadMode = "single" | "stacked" | "heatmap";
 
 interface ResourceLoadState {
   shown: boolean;

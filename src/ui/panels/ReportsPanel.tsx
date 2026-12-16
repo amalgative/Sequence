@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useReportViewStore } from "../../state/reportViewStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
 import { isGroupable } from "../../model/column";
 import { SHEET_SUMMARY_COLUMN_NAMES } from "../../engine/projectReport";
+import { computePortfolioSummary } from "../../engine/portfolioSummary";
+import { useTodayIso } from "../../state/useTodayIso";
 import {
   REPORT_MODES,
   REPORT_SUMMARY_FNS,
@@ -103,6 +105,13 @@ function draftOf(r: Report): Draft {
 export function ReportsPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
+  const derived = useSheetStore((s) => s.derived);
+  const switchSheet = useSheetStore((s) => s.switchSheet);
+  const todayIso = useTodayIso();
+  const portfolio = useMemo(
+    () => computePortfolioSummary(sheets, String(sheet.id), derived, todayIso),
+    [sheets, sheet.id, derived, todayIso],
+  );
   const openReport = useReportViewStore((s) => s.open);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -182,6 +191,66 @@ export function ReportsPanel() {
 
   return (
     <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
+      <div
+        data-portfolio-rollup="true"
+        style={{
+          margin: "8px 12px",
+          padding: "8px 10px",
+          border: "1px solid var(--border)",
+          borderRadius: 6,
+          background: "var(--bg-elev)",
+          display: "grid",
+          gap: 6,
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
+          <strong style={{ color: "var(--text)" }}>Portfolio rollup</strong>
+          <span style={{ color: "var(--text-dim)" }}>
+            {portfolio.sheetCount} sheet{portfolio.sheetCount === 1 ? "" : "s"} · {portfolio.averagePercentComplete}% avg
+          </span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4, fontSize: 10 }}>
+          <div><span style={{ color: "var(--text-dim)" }}>Tasks</span><div><strong>{portfolio.scheduledTasks}</strong></div></div>
+          <div><span style={{ color: "var(--text-dim)" }}>Critical</span><div><strong>{portfolio.criticalTasks}</strong></div></div>
+          <div><span style={{ color: "var(--text-dim)" }}>Overdue</span><div><strong style={{ color: portfolio.overdueTasks > 0 ? "var(--danger)" : "inherit" }}>{portfolio.overdueTasks}</strong></div></div>
+          <div><span style={{ color: "var(--text-dim)" }}>Done</span><div><strong>{portfolio.completedTasks}</strong></div></div>
+        </div>
+        {portfolio.earliestStart && portfolio.latestFinish && (
+          <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+            Span: {portfolio.earliestStart} → {portfolio.latestFinish} ({portfolio.milestones} milestones)
+          </div>
+        )}
+        {portfolio.sheets.length > 1 && (
+          <div style={{ display: "grid", gap: 3, borderTop: "1px solid var(--border)", paddingTop: 4 }}>
+            {portfolio.sheets.map((ps) => (
+              <button
+                key={ps.sheetId}
+                type="button"
+                onClick={() => switchSheet(ps.sheetId as never)}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "2px 4px",
+                  fontSize: 10,
+                  background: ps.sheetId === String(sheet.id) ? "var(--bg-panel)" : "transparent",
+                  border: "none",
+                  borderRadius: 4,
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ps.name}</span>
+                <span style={{ color: "var(--text-dim)", flex: "0 0 auto" }}>
+                  {ps.scheduledTasks}t · {ps.averagePercentComplete}%
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div style={head}>REPORTS{specRef("§12.1")}</div>
       <p style={note}>Query this schedule or across project sheets, as rows or one summary row per sheet.</p>
       {message && (

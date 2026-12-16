@@ -110,20 +110,34 @@ export const LINK_MODES = ["all", "critical", "chain", "none"] as const;
 export type LinkMode = (typeof LINK_MODES)[number];
 export type ViewType = (typeof VIEW_TYPES)[number];
 
+export const FILTER_OPERATORS = [
+  "equals",
+  "notEquals",
+  "contains",
+  "notContains",
+  "isEmpty",
+  "isNotEmpty",
+  "greaterThan",
+  "lessThan",
+  "greaterOrEqual",
+  "lessOrEqual",
+  "between",
+  "isBefore",
+  "isAfter",
+  "isToday",
+  "isInPast",
+  "isInFuture",
+  "isInNextDays",
+  "isInLastDays",
+  "isThisWeek",
+] as const;
+
+export type FilterOperator = (typeof FILTER_OPERATORS)[number];
+
 export const FilterConditionSchema = z
   .object({
     columnId: idSchema("column"),
-    op: z.enum([
-      "equals",
-      "notEquals",
-      "contains",
-      "notContains",
-      "isEmpty",
-      "isNotEmpty",
-      "greaterThan",
-      "lessThan",
-      "between",
-    ]),
+    op: z.enum(FILTER_OPERATORS),
     value: z.unknown().optional(),
   })
   .strict();

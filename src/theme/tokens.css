@@ -25,6 +25,8 @@
      the light theme. Sites apply their own alpha: rgba(var(--wash-rgb), 0.035). */
   --wash-rgb: 230, 232, 236;
   --topbar-h: 44px;
+  --scrollbar-thumb: var(--text-dim);
+  --scrollbar-track: transparent;
   /*
    * ⛔⛔ `--ui-scale` WAS DECLARED HERE AND IS DELETED — 2026-08-31.
    *
@@ -72,6 +74,56 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* Fallback for WebKitGTK / engines without standard scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--scrollbar-thumb) 55%, transparent);
+    border: 2px solid transparent;
+    border-radius: 5px;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb);
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .activity-rail-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.activity-rail-scroll {
+  scrollbar-width: none;
+}
+
+.menu-dropdown,
+.menu-submenu {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 html,
@@ -199,6 +251,30 @@ body {
 
 .error {
   color: var(--danger);
+}
+
+.rail-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex: 0 0 auto;
+  margin: 0 2px;
 }
 
 /* Dockview host fills the stage; align its theme vars to our tokens. */
@@ -331,6 +407,7 @@ body {
   padding: 4px;
   max-height: 264px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -377,11 +454,11 @@ body {
   cursor: pointer;
 }
 
-/* Right-click context menu: no scroll — tighter, smaller rows and no height cap
-   (it flips to stay on-screen). */
+/* Right-click context menu: scrollable within the viewport when tall. */
 .context-menu {
-  max-height: none;
-  overflow: visible;
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 3px;
   min-width: 150px;
 }

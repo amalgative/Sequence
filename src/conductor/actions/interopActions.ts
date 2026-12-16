@@ -271,3 +271,67 @@ register({
     return auditInteropLinks(sheet, derived, today ?? todayDate());
   },
 });
+
+register({
+  name: "interop.updateDocumentLink",
+  title: "Update a linked document",
+  summary: "Edit title, URL, revision, required-by date, issue date or register link id on a linked document",
+  description:
+    "Updates fields on an existing document link attached to a row and recomputes its days-of-cover status.",
+  kind: "mutate",
+  params: z
+    .object({
+      rowId: z.string().min(1),
+      linkId: z.string().min(1),
+      title: z.string().min(1).optional(),
+      url: z.string().optional(),
+      recordDocumentId: z.string().optional(),
+      issuedDate: z.string().nullable().optional(),
+      requiredByDate: z.string().optional(),
+      revision: z.string().optional(),
+    })
+    .strict(),
+  handler: ({ rowId, linkId, ...patch }) => {
+    const s = store();
+    if (!s.sheet.rows.some((r) => r.id === rowId)) {
+      return { error: `No row ${rowId} on this sheet.` };
+    }
+    const existing = (s.sheet.documentLinks?.[rowId] ?? []).find((l) => l.id === linkId);
+    if (!existing) {
+      return { error: `No document link ${linkId} on row ${rowId}.` };
+    }
+    const cleaned = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    s.updateDocumentLink(rowId as RowId, linkId, cleaned);
+    const next = store();
+    const updated = (next.sheet.documentLinks?.[rowId] ?? []).find((l) => l.id === linkId) ?? existing;
+    const asOf = next.sheet.schedule.dataDate ?? todayDate();
+    const cover = computeDaysOfCover(next.sheet, next.derived, asOf).find((c) => c.linkId === linkId);
+    return { rowId, linkId, link: updated, daysOfCover: cover ?? null };
+  },
+});
+
+register({
+  name: "interop.unlinkDocument",
+  title: "Remove a linked document",
+  summary: "Detach a linked document from its task row",
+  description: "Removes a linked document reference from a row. One undo step restores it.",
+  kind: "mutate",
+  params: z
+    .object({
+      rowId: z.string().min(1),
+      linkId: z.string().min(1),
+    })
+    .strict(),
+  handler: ({ rowId, linkId }) => {
+    const s = store();
+    if (!s.sheet.rows.some((r) => r.id === rowId)) {
+      return { error: `No row ${rowId} on this sheet.` };
+    }
+    const existing = (s.sheet.documentLinks?.[rowId] ?? []).find((l) => l.id === linkId);
+    if (!existing) {
+      return { error: `No document link ${linkId} on row ${rowId}.` };
+    }
+    s.removeDocumentLink(rowId as RowId, linkId);
+    return { rowId, removed: linkId, title: existing.title };
+  },
+});

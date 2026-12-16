@@ -8,6 +8,8 @@ export interface QuickFilterState {
   readonly milestonesOnly: boolean;
   readonly incompleteOnly: boolean;
   readonly overdueOnly: boolean;
+  readonly dueIn7DaysOnly: boolean;
+  readonly thisWeekOnly: boolean;
 }
 
 export const EMPTY_QUICK_FILTER: QuickFilterState = {
@@ -16,6 +18,8 @@ export const EMPTY_QUICK_FILTER: QuickFilterState = {
   milestonesOnly: false,
   incompleteOnly: false,
   overdueOnly: false,
+  dueIn7DaysOnly: false,
+  thisWeekOnly: false,
 };
 
 /** True when at least one quick filter criterion is active. */
@@ -25,7 +29,9 @@ export function isQuickFilterActive(f: QuickFilterState): boolean {
     f.criticalOnly ||
     f.milestonesOnly ||
     f.incompleteOnly ||
-    f.overdueOnly
+    f.overdueOnly ||
+    f.dueIn7DaysOnly ||
+    f.thisWeekOnly
   );
 }
 
@@ -38,6 +44,7 @@ export function matchesQuickFilter(args: {
   readonly isCritical?: boolean;
   readonly taskRole?: "task" | "milestone" | "summary" | "hammock";
   readonly percentComplete?: number;
+  readonly startDay?: number;
   readonly finishDay?: number;
   readonly deadlineMissed?: boolean;
   readonly todayDay?: number;
@@ -70,6 +77,33 @@ export function matchesQuickFilter(args: {
       args.todayDay !== undefined &&
       args.finishDay < args.todayDay;
     if (!args.deadlineMissed && !pastToday) return false;
+  }
+  if (filter.dueIn7DaysOnly) {
+    if (pct >= 100) return false;
+    if (
+      args.finishDay === undefined ||
+      args.todayDay === undefined ||
+      args.finishDay < args.todayDay ||
+      args.finishDay > args.todayDay + 7
+    ) {
+      return false;
+    }
+  }
+  if (filter.thisWeekOnly) {
+    if (args.todayDay === undefined) return false;
+    const offset = (((args.todayDay + 3) % 7) + 7) % 7;
+    const weekStart = args.todayDay - offset;
+    const weekEnd = weekStart + 6;
+    const overlapsSpan =
+      args.startDay !== undefined &&
+      args.finishDay !== undefined &&
+      args.finishDay >= weekStart &&
+      args.startDay <= weekEnd;
+    const startsInWeek =
+      args.startDay !== undefined && args.startDay >= weekStart && args.startDay <= weekEnd;
+    const finishesInWeek =
+      args.finishDay !== undefined && args.finishDay >= weekStart && args.finishDay <= weekEnd;
+    if (!overlapsSpan && !startsInWeek && !finishesInWeek) return false;
   }
   const needle = filter.text.trim().toLowerCase();
   if (needle !== "") {

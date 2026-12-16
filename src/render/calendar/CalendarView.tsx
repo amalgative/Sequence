@@ -47,6 +47,7 @@ import { activeBaseline } from "../../model/baseline";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill, isSolidFill, type BarFill } from "../../model/barFill";
 import { openPanel } from "../../model/viewSurfaces";
+import { useTodayIso } from "../../state/useTodayIso";
 import { contrastColor } from "../../theme/themes";
 import type { MilestoneShape } from "../../model/barShape";
 
@@ -98,9 +99,10 @@ export function CalendarView() {
   const select = useSheetStore((s) => s.select);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
   const primaryBaseline = useMemo(() => activeBaseline(sheet), [sheet]);
+  const todayIso = useTodayIso();
   const readFormat = useMemo(
-    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline),
-    [sheet.columns, sheet.rows, derived, primaryBaseline],
+    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline, todayIso),
+    [sheet.columns, sheet.rows, derived, primaryBaseline, todayIso],
   );
   const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
   const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);

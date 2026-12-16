@@ -285,7 +285,7 @@ const styleRow = (rows: BarStyleRow[], id: BarStyleRow["id"]) => rows.find((r) =
 
 test("⚠ no rule and no override: 'No rule styles this bar' is a CAPTION, and Revert to rule is not offered at all", () => {
   const rows = barStyleRows({ ruleName: null, overridden: false });
-  assert.deepEqual(rows.map((r) => r.label), ["Style rows like this…", "No rule styles this bar", "Override just this bar…"]);
+  assert.deepEqual(rows.map((r) => r.label), ["Style rows like this…", "No rule styles this bar", "Edit bar style & formatting…"]);
   assert.equal(styleRow(rows, "styledBy")!.caption, true, "the statement is still a menu item");
   assert.equal(styleRow(rows, "revert"), undefined, "Revert to rule offered with nothing to revert");
   // Control: the rows that DO something are not captions.
@@ -298,7 +298,7 @@ test("⚠ an override: Revert to rule is SHOWN, and is an item (not a caption) �
   assert.ok(revert, "Revert to rule hidden while there IS an override to revert");
   assert.equal(revert!.caption, undefined, "Revert to rule became a caption");
   assert.equal(rows.at(-1), revert, "Revert to rule sits last, after the override it reverts");
-  assert.equal(styleRow(rows, "override")!.label, "Edit this bar's override…");
+  assert.equal(styleRow(rows, "override")!.label, "Edit bar style & formatting (override)…");
   // With no rule behind it, what styles the bar is a statement too.
   assert.deepEqual(styleRow(rows, "styledBy"), { id: "styledBy", label: "Styled by: a manual override", caption: true });
 });

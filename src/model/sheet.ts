@@ -29,6 +29,7 @@ import { WorkflowRequestSchema } from "./workflowRequest";
 import { DocumentLinkSchema, RECORD_TIME_FEED_MODES } from "./interop";
 import { SavedSearchSchema } from "./savedSearch";
 import { FormatRuleSchema, RowFormatSchema } from "./formatting";
+import { NamedStyleSchema } from "./namedStyle";
 import { PeriodBandSchema } from "./periodBand";
 import { MediaSchema, MilestoneMapSchema } from "./milestoneMap";
 import { idSchema } from "./ids";
@@ -317,6 +318,23 @@ export const SheetSchema = z
     recordTimeFeedMode: z.enum(RECORD_TIME_FEED_MODES).optional(),
     /** Optional document links per row for days-of-cover checks (degrades to plain URLs standalone). */
     documentLinks: z.record(z.array(DocumentLinkSchema)).optional(),
+    /** Optional sheet-level saved formatting styles. */
+    namedStyles: z.array(NamedStyleSchema).optional(),
+    /** Optional published subscribable calendar feed links for this schedule. */
+    calendarFeeds: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            name: z.string().min(1),
+            url: z.string().min(1),
+            webcalUrl: z.string().min(1),
+            publishedAt: z.number(),
+            eventCount: z.number().int().nonnegative(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

@@ -267,6 +267,7 @@ export function ActivityBar({
       {top.length > 0 && (
         <div
           data-rail-area="top"
+          className="activity-rail-scroll"
           /*
             ⚠ Grows to fill the rail, which is the flexible space above the pinned pair,
             and scrolls (with no scrollbar to eat the rail's width) when a short window

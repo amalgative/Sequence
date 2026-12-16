@@ -92,7 +92,7 @@ register({
         field: h.field,
         snippet: h.snippet,
         ...(h.columnId ? { columnId: h.columnId } : {}),
-        ...(h.kind === "comment" ? { rowId: h.rowId ?? null } : {}),
+        ...(h.kind === "comment" || h.kind === "document" ? { rowId: h.rowId ?? null } : {}),
         ...(h.sheetId ? { sheetId: h.sheetId, sheetName: h.sheetName } : {}),
       })),
       more: result.more,

@@ -13,6 +13,7 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { OutputTemplateSchema, isTemplateLocked, readTemplatePath, writeTemplatePath } from "../../output/template";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
+import { createAnnotation } from "../../output/annotation";
 import type { GanttImagePlan, GanttImageRequest } from "../ganttImage";
 import { timelineVisible } from "../../model/timelineSurface";
 import { imageSummary, IMAGE_WIDTH_PRESETS } from "../../output/ganttImage";
@@ -785,5 +786,43 @@ register({
       base64: bytesToBase64(bytes),
       ...fontNoteOf(ctx.template),
     };
+  },
+});
+
+register({
+  name: "output.addQrAnnotation",
+  title: "Add live view QR code annotation",
+  summary: "Place a vector QR code linking plotted pages to a live view or URL",
+  description:
+    "Adds a vector QR code annotation onto the active output template (or a specified custom template). Defaults to the schedule's latest published feed/link URL if omitted.",
+  kind: "mutate",
+  params: z.object({
+    url: z.string().min(1).describe("URL to encode in the QR code"),
+    label: z.string().optional().describe("Optional short caption below the QR code"),
+    templateId: z.string().optional(),
+    x: z.number().min(0).max(1).optional().describe("Normalized page X (0..1)"),
+    y: z.number().min(0).max(1).optional().describe("Normalized page Y (0..1)"),
+    sizeMm: z.number().positive().max(80).optional().describe("Square size in millimetres (default 18)"),
+  }),
+  handler: ({ url, label, templateId, x, y, sizeMm }) => {
+    const out = useOutputStore.getState();
+    const t = templateId
+      ? (out.templates.find((item) => item.id === templateId) ?? out.templates.find((item) => item.name === templateId))
+      : out.templates.find((item) => item.id === out.activeId);
+    if (!t) return { error: `No template: ${templateId ?? "active"}` };
+    if (isTemplateLocked(t)) {
+      return { error: `“${t.name}” is a shipped ${t.family} template and stays as it shipped. Duplicate it first.` };
+    }
+    const mm = sizeMm ?? 18;
+    const ann = createAnnotation({
+      kind: "qr",
+      qrUrl: url.trim(),
+      qrLabel: label?.trim() ?? "Live schedule",
+      anchor: { kind: "page", x: x ?? 0.9, y: y ?? 0.08, onPage: 1 },
+      width: mm,
+      height: mm,
+    });
+    out.update(t.id, { ...t, annotations: [...t.annotations, ann] });
+    return { id: ann.id, template: t.name, qrUrl: ann.qrUrl, label: ann.qrLabel };
   },
 });

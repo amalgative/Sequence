@@ -25,6 +25,8 @@ import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useReportViewStore } from "../state/reportViewStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
 import { useSnapshotViewStore } from "../state/snapshotViewStore";
+import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
+import { useCollabStore } from "../state/collabStore";
 import { useSearchStore } from "../state/searchStore";
 import { criticalFilterMatch } from "../engine/schedule/critical";
 import { isScenarioThread } from "../model/scenarioShare";
@@ -47,6 +49,18 @@ export function currentIndex(): SearchIndex {
   const siblingSheets = sheets
     .filter((s) => s.id !== sheet.id)
     .map((sib) => ({ sheet: sib, derived: cachedSiblingSchedule(sib) }));
+  const collab = useCollabStore.getState();
+  const roomsMap = new Map<string, { roomId: string; projectId?: string; sheetIds?: readonly string[]; updatedAt?: number }>();
+  for (const r of collab.workspaceRooms) roomsMap.set(r.roomId, r);
+  if (collab.room) {
+    const existing = roomsMap.get(collab.room);
+    if (!existing) {
+      roomsMap.set(collab.room, {
+        roomId: collab.room,
+        ...(collab.sheetId ? { sheetIds: [collab.sheetId] } : {}),
+      });
+    }
+  }
   return index.update({
     sheet,
     derived,
@@ -59,6 +73,7 @@ export function currentIndex(): SearchIndex {
     backed: sheetBackedReader(sheet, pool),
     context: pool,
     siblingSheets,
+    workspaceRooms: [...roomsMap.values()],
   });
 }
 
@@ -142,6 +157,26 @@ export function jumpTo(t: JumpTarget): Record<string, unknown> {
     case "rule":
       openPanel("rules");
       return { opened: "rules", id: t.id };
+    case "map":
+      if (!(sheet.milestoneMaps ?? []).some((m) => m.id === t.id)) return { error: "That milestone map is no longer on this schedule." };
+      useMilestoneMapViewStore.getState().showMap(t.id);
+      return { opened: "milestoneMap", id: t.id };
+    case "document": {
+      if (t.rowId && sheet.rows.some((r) => r.id === t.rowId)) {
+        const rowId = t.rowId as RowId;
+        const above = new Set(ancestorsOf(sheet.rows, rowId).map((r) => r.id));
+        if ([...s.view.collapsed].some((id) => above.has(id))) {
+          s.setCollapsed(new Set([...s.view.collapsed].filter((id) => !above.has(id))));
+        }
+        const shown = sheet.columns.filter((c) => !c.hidden);
+        s.select(rowId, shown[0]?.id ?? null);
+      }
+      openPanel("documents");
+      return { opened: "documents", id: t.id, ...(t.rowId ? { selected: t.rowId } : {}) };
+    }
+    case "room":
+      openPanel("permissions");
+      return { opened: "permissions", id: t.id };
     case "setting": {
       // A section id is `section:<group>/<section>`; a setting's id is its path. Either way the
       // Settings panel opens searched for its label, which its own search finds.

@@ -5,7 +5,8 @@ import { useSnapshotViewStore } from "../../state/snapshotViewStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
 import { PERIOD_UNITS } from "../../model/dashboard";
-import { PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart } from "../../model/pack";
+import { PACK_CADENCES, PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart, type PackSchedule } from "../../model/pack";
+import { computeNextPackDue, dueScheduledPacks } from "../../engine/packSchedule";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
@@ -58,6 +59,25 @@ const starter = (kind: string): Record<string, unknown> => {
 
 const blank = (): Draft => ({ name: "", title: "", subtitle: "", organisation: "", logo: null, accent: "#1f4e79", size: "A3 landscape", cover: true, contents: true, parts: [] });
 
+const DEFAULT_SCHEDULE: PackSchedule = {
+  enabled: false,
+  cadence: "weekly",
+  dayOfWeek: 1,
+  dayOfMonth: 1,
+  timeUtc: "08:00",
+  recipients: [],
+};
+
+const WEEKDAYS = [
+  { value: "0", label: "Sunday" },
+  { value: "1", label: "Monday" },
+  { value: "2", label: "Tuesday" },
+  { value: "3", label: "Wednesday" },
+  { value: "4", label: "Thursday" },
+  { value: "5", label: "Friday" },
+  { value: "6", label: "Saturday" },
+];
+
 export function PacksPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const templates = useOutputStore((s) => s.templates);
@@ -66,18 +86,42 @@ export function PacksPanel() {
   const [message, setMessage] = useState<{ text: string; error?: boolean; open?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const packs = sheet.packs ?? [];
+  const nowIso = new Date().toISOString();
+  const duePacks = dueScheduledPacks(packs, nowIso);
   const reportOptions = (sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }));
   const dashboardOptions = (sheet.dashboards ?? []).map((d) => ({ value: d.id, label: d.name }));
   const templateOptions = [{ value: "", label: "The first output template" }, ...templates.map((t) => ({ value: t.id, label: t.name }))];
 
   const save = async () => {
     if (!draft) return;
-    const { id, ...rest } = draft;
-    const r = await conductor.dispatch("pack.save", { ...(id ? { id } : {}), ...rest, name: draft.name.trim() });
+    const { id, schedule, ...rest } = draft;
+    const cleanedSchedule = schedule
+      ? {
+          ...schedule,
+          nextDueAt: schedule.enabled ? (computeNextPackDue(schedule, new Date().toISOString()) ?? undefined) : undefined,
+        }
+      : undefined;
+    const r = await conductor.dispatch("pack.save", {
+      ...(id ? { id } : {}),
+      ...rest,
+      ...(cleanedSchedule ? { schedule: cleanedSchedule } : {}),
+      name: draft.name.trim(),
+    });
     const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
     if (res.error) return setMessage({ text: res.error, error: true });
     setMessage({ text: `Saved “${draft.name.trim()}”. Produce it to make the document.` });
     setDraft(null);
+  };
+
+  const runDue = async () => {
+    setBusy("runDue");
+    const r = await conductor.dispatch("pack.runDue", {});
+    setBusy(null);
+    const res = (r.ok ? r.result : { error: r.error }) as { count?: number; error?: string };
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setMessage({
+      text: res.count ? `Produced ${res.count} due scheduled pack${res.count === 1 ? "" : "s"}.` : "No scheduled packs are due right now.",
+    });
   };
 
   const produce = async (pack: Pack) => {
@@ -110,9 +154,10 @@ export function PacksPanel() {
 
   return (
     // ⚠ Scrolls itself, like every rail panel — see the same note in `ReportsPanel`.
-    <div style={{ overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={head}>REPORT PACKS{specRef("§12.10")}</div>
-      <p style={note}>A pack prints several outputs as one numbered document. Producing it freezes the pages, so it can be reprinted exactly, whatever changes later.</p>
+    <div style={{ overflow: "auto", height: "100%", fontSize: 12, boxSizing: "border-box" }}>
+      <p style={{ ...note, paddingTop: 8 }}>
+        Print several outputs as one numbered document ({specRef("§12.10")}). Producing a pack freezes the pages for identical reprints.
+      </p>
       {message && (
         <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
           {message.text}{" "}
@@ -125,37 +170,58 @@ export function PacksPanel() {
       )}
 
       {!draft && (
-        <div style={{ padding: "4px 12px" }}>
+        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
             New pack
           </button>
+          {packs.some((p) => p.schedule?.enabled) && (
+            <button
+              className="tool"
+              disabled={busy !== null}
+              onClick={() => void runDue()}
+              title="Produce all enabled scheduled packs that are currently due"
+            >
+              {busy === "runDue" ? "Running…" : `Run due (${duePacks.length})`}
+            </button>
+          )}
         </div>
       )}
       {!draft &&
-        packs.map((p) => (
-          <div key={p.id}>
-            <div data-pack-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
-              <button className="btn" disabled={busy !== null} onClick={() => void produce(p)} title="Produce the document from the schedule as it is now, and freeze it">
-                {busy === p.id ? "Producing…" : "Produce"}
-              </button>
-              <button className="tool" onClick={() => (setDraft({ ...p, parts: p.parts as unknown as Record<string, unknown>[] }), setMessage(null))}>
-                Edit
-              </button>
-              <button
-                className="tool"
-                aria-label={`Delete ${p.name}`}
-                onClick={async () => {
-                  const r = await conductor.dispatch("pack.delete", { packId: p.id });
-                  setMessage(r.ok ? { text: `Deleted “${p.name}” — the packs it produced are kept. Undo brings it back.` } : { text: r.error, error: true });
-                }}
-              >
-                ✕
-              </button>
+        packs.map((p) => {
+          const isDue = duePacks.some((d) => d.id === p.id);
+          return (
+            <div key={p.id}>
+              <div data-pack-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+                  {p.schedule?.enabled && (
+                    <div style={{ fontSize: 10, color: isDue ? "var(--warn, #e09132)" : "var(--text-dim)" }}>
+                      {p.schedule.cadence} @ {p.schedule.timeUtc} UTC
+                      {isDue ? " · Due now" : p.schedule.nextDueAt ? ` · next ${p.schedule.nextDueAt.slice(0, 10)}` : ""}
+                    </div>
+                  )}
+                </div>
+                <button className="btn" disabled={busy !== null} onClick={() => void produce(p)} title="Produce the document from the schedule as it is now, and freeze it">
+                  {busy === p.id ? "Producing…" : "Produce"}
+                </button>
+                <button className="tool" onClick={() => (setDraft({ ...p, parts: p.parts as unknown as Record<string, unknown>[] }), setMessage(null))}>
+                  Edit
+                </button>
+                <button
+                  className="tool"
+                  aria-label={`Delete ${p.name}`}
+                  onClick={async () => {
+                    const r = await conductor.dispatch("pack.delete", { packId: p.id });
+                    setMessage(r.ok ? { text: `Deleted “${p.name}” — the packs it produced are kept. Undo brings it back.` } : { text: r.error, error: true });
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <SnapshotList sourceId={p.id} />
             </div>
-            <SnapshotList sourceId={p.id} />
-          </div>
-        ))}
+          );
+        })}
       {!draft && packs.length === 0 && <p style={note}>No packs yet.</p>}
       {!draft && <OrphanSnapshots kind="pack" />}
 
@@ -253,6 +319,96 @@ export function PacksPanel() {
             options={[{ value: "", label: "Add a part…" }, ...PACK_PART_KINDS.map((value) => ({ value, label: KIND_LABEL[value] }))]}
             onChange={(v) => v && setDraft({ ...draft, parts: [...draft.parts, starter(v)] })}
           />
+
+          <fieldset style={box}>
+            <legend>Scheduled delivery</legend>
+            {(() => {
+              const sched = draft.schedule ?? DEFAULT_SCHEDULE;
+              const setSched = (patch: Partial<PackSchedule>) =>
+                setDraft({ ...draft, schedule: { ...sched, ...patch } });
+              return (
+                <div style={{ display: "grid", gap: 6 }}>
+                  <label style={check}>
+                    <input
+                      type="checkbox"
+                      aria-label="Enable scheduled delivery"
+                      checked={sched.enabled}
+                      onChange={(e) => setSched({ enabled: e.target.checked })}
+                    />
+                    Enable recurring schedule
+                  </label>
+                  <label style={lab}>
+                    Cadence
+                    <Select
+                      ariaLabel="Schedule cadence"
+                      value={sched.cadence}
+                      options={PACK_CADENCES.map((c) => ({ value: c, label: c[0]!.toUpperCase() + c.slice(1) }))}
+                      onChange={(v) => setSched({ cadence: v as PackSchedule["cadence"] })}
+                    />
+                  </label>
+                  {(sched.cadence === "weekly" || sched.cadence === "fortnightly") && (
+                    <label style={lab}>
+                      Day of week
+                      <Select
+                        ariaLabel="Schedule weekday"
+                        value={String(sched.dayOfWeek)}
+                        options={WEEKDAYS}
+                        onChange={(v) => setSched({ dayOfWeek: Number(v) })}
+                      />
+                    </label>
+                  )}
+                  {sched.cadence === "monthly" && (
+                    <label style={lab}>
+                      Day of month (1–28)
+                      <input
+                        type="number"
+                        min={1}
+                        max={28}
+                        aria-label="Day of month"
+                        value={sched.dayOfMonth}
+                        onChange={(e) => setSched({ dayOfMonth: Math.max(1, Math.min(28, Number(e.target.value) || 1)) })}
+                        style={field}
+                      />
+                    </label>
+                  )}
+                  <label style={lab}>
+                    Time (UTC HH:MM)
+                    <input
+                      aria-label="Schedule UTC time"
+                      value={sched.timeUtc}
+                      placeholder="08:00"
+                      onChange={(e) => setSched({ timeUtc: e.target.value })}
+                      style={field}
+                    />
+                  </label>
+                  <label style={lab}>
+                    Recipients (comma-separated)
+                    <input
+                      aria-label="Schedule recipients"
+                      value={sched.recipients.join(", ")}
+                      placeholder="pm@example.com, client@example.com"
+                      onChange={(e) =>
+                        setSched({
+                          recipients: e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      style={field}
+                    />
+                  </label>
+                  {sched.enabled && (
+                    <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                      Next due:{" "}
+                      {computeNextPackDue(sched, new Date().toISOString()) ?? "Check HH:MM format"}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </fieldset>
+
           <div style={{ display: "flex", gap: 6 }}>
             <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>
               Save
@@ -267,11 +423,10 @@ export function PacksPanel() {
   );
 }
 
-const head: React.CSSProperties = { padding: "8px 12px 4px", color: "var(--text-dim)", fontSize: 10, letterSpacing: 0.4 };
 const note: React.CSSProperties = { padding: "0 12px", margin: "4px 0", color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 };
 const lab: React.CSSProperties = { display: "grid", gap: 3 };
 const check: React.CSSProperties = { display: "flex", gap: 6, alignItems: "center" };
-const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 4, padding: "4px 8px", margin: 0 };
+const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-elev)", padding: "6px 8px", margin: 0 };
 const field: React.CSSProperties = {
   background: "var(--bg-input, transparent)",
   border: "1px solid var(--border)",
@@ -279,6 +434,8 @@ const field: React.CSSProperties = {
   color: "var(--text)",
   font: "inherit",
   fontSize: 11,
-  padding: "2px 5px",
+  padding: "3px 6px",
   minWidth: 0,
+  width: "100%",
+  boxSizing: "border-box",
 };

@@ -70,7 +70,7 @@ export function CellPicker({
   onAddValue?: (value: string) => void;
   onEditList?: () => void;
 }) {
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
   const selectedLower = new Set((selectedValues ?? []).map((s) => s.toLowerCase()));
 
   // Placed against the editor, flipping above it when there is no room below —
@@ -80,9 +80,11 @@ export function CellPicker({
     const r = anchor.getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     const openUp = below < 200 && r.top > below;
+    const avail = openUp ? r.top : below;
     setPos({
       left: Math.max(0, Math.min(r.left, window.innerWidth - Math.max(r.width, 180) - 4)),
       width: r.width,
+      maxHeight: Math.min(264, Math.max(100, Math.floor(avail - 8))),
       ...(openUp ? { bottom: window.innerHeight - r.top + 2 } : { top: r.bottom + 2 }),
     });
   }, [anchor, shown.length, canAddValue, onEditList]);
@@ -108,6 +110,7 @@ export function CellPicker({
         top: pos?.top,
         bottom: pos?.bottom,
         minWidth: Math.max(pos?.width ?? 0, 180),
+        maxHeight: pos?.maxHeight,
         visibility: pos ? "visible" : "hidden",
       }}
     >

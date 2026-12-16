@@ -56,6 +56,7 @@ export const MENU_IDS: MenuRef[] = [
   { id: "insert", label: "Insert" },
   { id: "data", label: "Data" },
   { id: "schedule", label: "Schedule" },
+  { id: "format", label: "Format" },
   // §3.5 / §3.8 — see `MenuBar.tsx` for why rules earn a top-level menu.
   // ⚠ The one menu that authors a panel's object: §3.5's conditional formatting
   // rules are what the Conditional formatting panel shows. See `authors`.

@@ -25,7 +25,13 @@ import { BarFillSchema } from "./barFill";
 import { BAR_SHAPES, MILESTONE_SHAPES } from "./barShape";
 import { BASELINE_COLUMNS, baselineCellValue, type Baseline } from "./baseline";
 import { FilterSchema, type Filter } from "./view";
+import { toDayIndex } from "./dates";
 import { idSchema } from "./ids";
+
+function localToday(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
 /**
  * ⚠ From `parseNumeric`, NOT from `coerce` — importing `coerce` here closes a
  * runtime cycle (`formatting → coerce → dropdownValues → sheet → formatting`)
@@ -130,6 +136,8 @@ export type ValueReader = ((rowId: string, columnId: string) => unknown) & {
    * repo's rules warn about.
    */
   typeOf?: (columnId: string) => string | undefined;
+  /** Local `YYYY-MM-DD` date for time-relative rule operators (`isInPast`, `isInNextDays`, etc.). */
+  todayIso?: string;
 };
 
 /**
@@ -158,7 +166,24 @@ function threshold(want: unknown, type: string | undefined): unknown {
   return parsed.ok ? parsed.value : want;
 }
 
-function compare(raw: unknown, op: string, wantRaw: unknown, type?: string): boolean {
+function safeDayIndex(val: unknown): number | null {
+  if (typeof val !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(val.trim());
+  if (!m) return null;
+  try {
+    return toDayIndex(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+export function compareCondition(
+  raw: unknown,
+  op: string,
+  wantRaw: unknown,
+  type?: string,
+  todayIso: string = localToday(),
+): boolean {
   const want = Array.isArray(wantRaw)
     ? (wantRaw as unknown[]).map((w) => threshold(w, type))
     : threshold(wantRaw, type);
@@ -166,6 +191,9 @@ function compare(raw: unknown, op: string, wantRaw: unknown, type?: string): boo
   const wanted = want === null || want === undefined ? "" : String(want).toLowerCase();
   const asNumber = typeof raw === "number" ? raw : Number(raw);
   const wantNumber = typeof want === "number" ? want : Number(want);
+  const rawDay = safeDayIndex(raw);
+  const wantDay = safeDayIndex(want);
+  const todayDay = safeDayIndex(todayIso);
 
   switch (op) {
     case "isEmpty":
@@ -181,12 +209,66 @@ function compare(raw: unknown, op: string, wantRaw: unknown, type?: string): boo
     case "notContains":
       return !text.includes(wanted);
     case "greaterThan":
+      if (rawDay !== null && wantDay !== null) return rawDay > wantDay;
       return Number.isFinite(asNumber) && Number.isFinite(wantNumber) && asNumber > wantNumber;
     case "lessThan":
+      if (rawDay !== null && wantDay !== null) return rawDay < wantDay;
       return Number.isFinite(asNumber) && Number.isFinite(wantNumber) && asNumber < wantNumber;
+    case "greaterOrEqual":
+      if (rawDay !== null && wantDay !== null) return rawDay >= wantDay;
+      return Number.isFinite(asNumber) && Number.isFinite(wantNumber) && asNumber >= wantNumber;
+    case "lessOrEqual":
+      if (rawDay !== null && wantDay !== null) return rawDay <= wantDay;
+      return Number.isFinite(asNumber) && Number.isFinite(wantNumber) && asNumber <= wantNumber;
     case "between": {
-      const [lo, hi] = Array.isArray(want) ? (want as number[]) : [NaN, NaN];
-      return Number.isFinite(asNumber) && asNumber >= lo && asNumber <= hi;
+      const [lo, hi] = Array.isArray(want) ? (want as unknown[]) : [NaN, NaN];
+      const loDay = safeDayIndex(lo);
+      const hiDay = safeDayIndex(hi);
+      if (rawDay !== null && loDay !== null && hiDay !== null) {
+        return rawDay >= loDay && rawDay <= hiDay;
+      }
+      const loN = typeof lo === "number" ? lo : Number(lo);
+      const hiN = typeof hi === "number" ? hi : Number(hi);
+      return Number.isFinite(asNumber) && Number.isFinite(loN) && Number.isFinite(hiN) && asNumber >= loN && asNumber <= hiN;
+    }
+    case "isBefore": {
+      const target = wantDay ?? (wanted === "" || wanted === "today" ? todayDay : null);
+      return rawDay !== null && target !== null && rawDay < target;
+    }
+    case "isAfter": {
+      const target = wantDay ?? (wanted === "" || wanted === "today" ? todayDay : null);
+      return rawDay !== null && target !== null && rawDay > target;
+    }
+    case "isToday":
+      return rawDay !== null && todayDay !== null && rawDay === todayDay;
+    case "isInPast":
+      return rawDay !== null && todayDay !== null && rawDay < todayDay;
+    case "isInFuture":
+      return rawDay !== null && todayDay !== null && rawDay > todayDay;
+    case "isInNextDays":
+      return (
+        rawDay !== null &&
+        todayDay !== null &&
+        Number.isFinite(wantNumber) &&
+        wantNumber >= 0 &&
+        rawDay >= todayDay &&
+        rawDay <= todayDay + wantNumber
+      );
+    case "isInLastDays":
+      return (
+        rawDay !== null &&
+        todayDay !== null &&
+        Number.isFinite(wantNumber) &&
+        wantNumber >= 0 &&
+        rawDay <= todayDay &&
+        rawDay >= todayDay - wantNumber
+      );
+    case "isThisWeek": {
+      if (rawDay === null || todayDay === null) return false;
+      const offset = (((todayDay + 3) % 7) + 7) % 7;
+      const weekStart = todayDay - offset;
+      const weekEnd = weekStart + 6;
+      return rawDay >= weekStart && rawDay <= weekEnd;
     }
     default:
       return false;
@@ -211,7 +293,7 @@ export function filterMatches(filter: Filter, rowId: string, read: ValueReader):
   // would be indistinguishable from a broken one.
   if (conditions.length === 0) return true;
   const results = conditions.map((c) =>
-    compare(read(rowId, c.columnId), c.op, c.value, read.typeOf?.(c.columnId)),
+    compareCondition(read(rowId, c.columnId), c.op, c.value, read.typeOf?.(c.columnId), read.todayIso),
   );
   return combinator === "or" ? results.some(Boolean) : results.every(Boolean);
 }
@@ -393,6 +475,7 @@ export function makeValueReader(
     >;
   } | null,
   baseline?: Baseline | null,
+  todayIso?: string,
 ): ValueReader {
   const columnById = new Map(columns.map((c) => [c.id, c]));
   const rowById = new Map(rows.map((r) => [r.id, r]));
@@ -457,6 +540,7 @@ export function makeValueReader(
     return rowById.get(rowId)?.cells[columnId];
   };
   read.typeOf = (columnId: string) => columnById.get(columnId)?.type;
+  read.todayIso = todayIso ?? localToday();
   return read;
 }
 

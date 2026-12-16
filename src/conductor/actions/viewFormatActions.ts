@@ -11,7 +11,11 @@ import { BAR_SHAPES, MILESTONE_SHAPES } from "../../model/barShape";
 import { makeValueReader, matchCounts, ruleAppliesToView, shadowSources, FORMAT_PROPERTIES, OVERRIDE, UNSCOPED, type RowFormat } from "../../model/formatting";
 import { paintFormat, pickUpFormat, wholeRowsSelected } from "../../model/formatPainter";
 import { useFormatPainterStore } from "../../state/formatPainterStore";
-import { BAR_LABEL_SLOTS, NAME_COLUMN, TIER_UNITS } from "../../model/view";
+import { BAR_LABEL_SLOTS, FILTER_OPERATORS, NAME_COLUMN, TIER_UNITS } from "../../model/view";
+import { openPanel } from "../../model/viewSurfaces";
+import { cloneFormat } from "../../model/namedStyle";
+import { allNamedStyles, useNamedStylesStore } from "../../state/namedStylesStore";
+import { useRulesPanelStore, type RulesPanelTab } from "../../state/rulesPanelStore";
 import { useRuleSetsStore } from "../../state/ruleSetsStore";
 
 // ---------------------------------------------------------------------------
@@ -150,17 +154,7 @@ register({
       .array(
         z.object({
           column: z.string().describe("Column name or id"),
-          op: z.enum([
-            "equals",
-            "notEquals",
-            "contains",
-            "notContains",
-            "isEmpty",
-            "isNotEmpty",
-            "greaterThan",
-            "lessThan",
-            "between",
-          ]),
+          op: z.enum(FILTER_OPERATORS),
           value: z.unknown().optional(),
         }),
       )
@@ -960,5 +954,122 @@ register({
     }
     store().setBoardFieldColumnIds(ids);
     return { columns: names };
+  },
+});
+
+const STUDIO_TABS = ["item", "styles", "rules", "look"] as const satisfies readonly RulesPanelTab[];
+
+register({
+  name: "format.openStudio",
+  title: "Open formatting & styles studio",
+  summary: "Open the Formatting & Styles studio panel on a chosen section tab",
+  description:
+    "Opens the Formatting & Styles panel and switches to the requested section (`item`, `styles`, `rules`, or `look`).",
+  kind: "read",
+  params: z.object({
+    tab: z.enum(STUDIO_TABS).optional().describe("Target section tab: item, styles, rules, or look"),
+  }),
+  handler: ({ tab }) => {
+    const target = tab ?? "item";
+    useRulesPanelStore.getState().setActiveTab(target);
+    openPanel("rules");
+    return { tab: target };
+  },
+});
+
+register({
+  name: "format.listStyles",
+  title: "List saved formatting styles",
+  summary: "List built-in and custom row/bar formatting styles",
+  description: "Returns all built-in and workspace-saved formatting styles available to apply to rows or rules.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const styles = allNamedStyles();
+    return { count: styles.length, styles: styles.map((s) => ({ id: s.id, name: s.name, category: s.category, description: s.description })) };
+  },
+});
+
+register({
+  name: "format.saveStyle",
+  title: "Save formatting style",
+  summary: "Save the selected row's formatting or an explicit RowFormat as a reusable named style",
+  description:
+    "Creates or updates a reusable workspace style from either explicit format properties or the currently selected row's effective formatting.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1),
+    description: z.string().optional(),
+    category: z.string().optional(),
+    row: z.string().optional().describe("Row id to copy style from when format is omitted"),
+    format: z.record(z.unknown()).optional(),
+  }),
+  handler: ({ name, description, category, row, format }) => {
+    const { sheet, selection } = store();
+    const rowId = row ?? (selection.rowId as string | null);
+    const sourceFormat =
+      (format as RowFormat | undefined) ??
+      (rowId ? sheet.barOverrides[rowId] ?? {} : {});
+    const saved = useNamedStylesStore.getState().saveStyle({
+      name,
+      description,
+      category,
+      format: sourceFormat,
+    });
+    return { id: saved.id, name: saved.name, category: saved.category };
+  },
+});
+
+register({
+  name: "format.deleteStyle",
+  title: "Delete custom formatting style",
+  summary: "Delete a custom workspace formatting style by name or id",
+  description: "Removes a user-created style from the workspace library (built-in presets are kept).",
+  kind: "mutate",
+  params: z.object({
+    style: z.string().min(1).describe("Custom style id or name"),
+  }),
+  handler: ({ style }) => {
+    const st = useNamedStylesStore.getState();
+    const found = st.custom.find((s) => s.id === style || s.name.toLowerCase() === style.trim().toLowerCase());
+    if (!found) return { error: `No removable custom style "${style}".` };
+    st.deleteStyle(found.id);
+    return { deleted: found.name, id: found.id };
+  },
+});
+
+register({
+  name: "format.applyStyle",
+  title: "Apply formatting style to rows",
+  summary: "Apply a built-in or saved formatting style to selected rows",
+  description:
+    "Applies a named style preset (by id or name) to the specified `rows` or currently selected rows as a bar/row override.",
+  kind: "mutate",
+  params: z.object({
+    style: z.string().min(1).describe("Style name or id"),
+    rows: z.array(z.string()).optional(),
+  }),
+  handler: ({ style, rows }) => {
+    const needle = style.trim().toLowerCase();
+    const match = allNamedStyles().find((s) => s.id === style || s.name.toLowerCase() === needle);
+    if (!match) return { error: `Unknown style "${style}".` };
+    const { sheet, selection } = store();
+    const targets: string[] = rows?.length
+      ? rows
+      : selectedRowRange().length
+        ? selectedRowRange()
+        : selection.rowId
+          ? [selection.rowId as string]
+          : [];
+    if (targets.length === 0) return { error: "Select one or more rows to apply a style." };
+    const nextOverrides: Record<string, RowFormat> = { ...sheet.barOverrides };
+    let applied = 0;
+    for (const id of new Set(targets)) {
+      if (!sheet.rows.some((r) => r.id === id)) continue;
+      nextOverrides[id] = cloneFormat(match.format);
+      applied++;
+    }
+    store().setBarOverrides(nextOverrides);
+    return { style: match.name, applied };
   },
 });

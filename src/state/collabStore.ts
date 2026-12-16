@@ -279,6 +279,8 @@ export interface CollabState {
   serverUrl: string | null;
   room: string | null;
   sheetId: string | null;
+  workspaceRooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[];
+  setWorkspaceRooms: (rooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[]) => void;
 
   connect: (opts: ConnectOptions) => void;
   disconnect: () => void;
@@ -410,6 +412,8 @@ export const useCollabStore = create<CollabState>((set, get) => {
     serverUrl: null,
     room: null,
     sheetId: null,
+    workspaceRooms: [],
+    setWorkspaceRooms: (rooms) => set({ workspaceRooms: rooms }),
 
     connect: (opts) => {
       // ⚠ Re-connecting tears the old session down first. Two live transports on

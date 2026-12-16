@@ -17,9 +17,14 @@ import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { selectedRowIds } from "../../store/rowSelection";
 import { useRuleSetsStore } from "../../state/ruleSetsStore";
+import { allNamedStyles, useNamedStylesStore } from "../../state/namedStylesStore";
+import { useRulesPanelStore, type RulesPanelTab } from "../../state/rulesPanelStore";
+import { useTodayIso } from "../../state/useTodayIso";
 import { useSettingsStore } from "../../state/settingsStore";
 import { GanttSchema } from "../../engine/settings/schema";
 import { activeBaseline } from "../../model/baseline";
+import { RULE_RECIPES, buildRulePatchFromRecipe, formatRuleSentence } from "../../model/formattingRecipes";
+import { cloneFormat, type NamedStyle } from "../../model/namedStyle";
 import {
   makeValueReader,
   matchCounts,
@@ -47,9 +52,29 @@ const OPS = [
   { value: "notContains", label: "does not contain" },
   { value: "greaterThan", label: ">" },
   { value: "lessThan", label: "<" },
+  { value: "greaterOrEqual", label: ">=" },
+  { value: "lessOrEqual", label: "<=" },
+  { value: "between", label: "between" },
+  { value: "isBefore", label: "is before" },
+  { value: "isAfter", label: "is after" },
+  { value: "isToday", label: "is today" },
+  { value: "isInPast", label: "is in the past" },
+  { value: "isInFuture", label: "is in the future" },
+  { value: "isInNextDays", label: "in next N days" },
+  { value: "isInLastDays", label: "in last N days" },
+  { value: "isThisWeek", label: "is this week" },
   { value: "isEmpty", label: "is empty" },
   { value: "isNotEmpty", label: "is not empty" },
 ] as const;
+
+const NO_VALUE_OPS = new Set(["isEmpty", "isNotEmpty", "isToday", "isInPast", "isInFuture", "isThisWeek"]);
+
+const STUDIO_TABS: { id: RulesPanelTab; label: string }[] = [
+  { id: "item", label: "Item style" },
+  { id: "styles", label: "Styles" },
+  { id: "rules", label: "Rules" },
+  { id: "look", label: "Look" },
+];
 
 const btn: React.CSSProperties = {
   background: "var(--bg-input, transparent)",
@@ -107,15 +132,24 @@ export function RulesPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const activeTab = useRulesPanelStore((s) => s.activeTab);
+  const setActiveTab = useRulesPanelStore((s) => s.setActiveTab);
+  const customStyles = useNamedStylesStore((s) => s.custom);
+  const styles = allNamedStyles(customStyles);
+  const todayIso = useTodayIso();
   const addRule = useSheetStore((s) => s.addRule);
   const updateRule = useSheetStore((s) => s.updateRule);
   const moveRule = useSheetStore((s) => s.moveRule);
+  const reorderRule = useSheetStore((s) => s.reorderRule);
   const deleteRule = useSheetStore((s) => s.deleteRule);
   const duplicateRule = useSheetStore((s) => s.duplicateRule);
+  const [dragRuleId, setDragRuleId] = useState<string | null>(null);
+  const [dropRuleIndex, setDropRuleIndex] = useState<number | null>(null);
 
-  const read = makeValueReader(sheet.columns, sheet.rows, derived);
+  const read = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet), todayIso);
   const rowIds = sheet.rows.map((r) => r.id);
   const counts = matchCounts(sheet.formatRules, rowIds, read);
+  const colNameOf = (id: string) => sheet.columns.find((c) => c.id === id)?.name;
   /**
    * §3.8's "which rule won, per property".
    *
@@ -178,191 +212,312 @@ export function RulesPanel() {
 
   return (
     <div style={{ padding: "10px 12px", overflow: "auto", height: "100%", fontSize: 12 }}>
-      <SelectedItemStyleSection />
-
-      <div style={{ color: "var(--text)", fontSize: 13, marginTop: 12, marginBottom: 2, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-        Conditional formatting
+      <div
+        role="tablist"
+        aria-label="Formatting studio sections"
+        style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10, paddingBottom: 8, borderBottom: "1px solid var(--border)" }}
+      >
+        {STUDIO_TABS.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(t.id)}
+              style={{
+                ...btn,
+                fontSize: 11,
+                padding: "3px 8px",
+                background: active ? "var(--accent)" : "var(--bg-elev)",
+                color: active ? "var(--accent-fg)" : "var(--text)",
+                borderColor: active ? "var(--accent)" : "var(--border)",
+                fontWeight: active ? 600 : 400,
+              }}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
-      <p style={{ color: "var(--text-dim)", lineHeight: 1.45, margin: "0 0 10px" }}>
-        Evaluated top to bottom. The first rule to match wins <em>per property</em>,
-        so a rule that only sets a bar colour does not block a later one that only
-        sets a background.
-      </p>
 
-      {sheet.formatRules.length === 0 && (
-        <p style={{ color: "var(--text-dim)", lineHeight: 1.45 }}>
-          No rules yet. A rule with no conditions matches every row, which is how
-          you paint the whole sheet.
-        </p>
-      )}
+      {activeTab === "item" && <SelectedItemStyleSection styles={styles} todayIso={todayIso} />}
+      {activeTab === "styles" && <NamedStylesSection />}
 
-      {sheet.formatRules.map((rule, i) => {
-        const count = counts.get(rule.id) ?? 0;
-        return (
-          <div
-            key={rule.id}
-            style={{
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              padding: "6px 7px",
-              marginBottom: 6,
-              opacity: rule.enabled ? 1 : 0.55,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 5 }}>
-              <input
-                aria-label={`Rule ${i + 1} name`}
-                value={rule.name}
-                onChange={(e) => updateRule(rule.id, { name: e.target.value })}
-                style={{ ...field, flex: 1 }}
-              />
-              <button
-                aria-label={`Move rule ${i + 1} up`}
-                disabled={i === 0}
-                onClick={() => moveRule(rule.id, -1)}
-                style={{ ...btn, opacity: i === 0 ? 0.4 : 1 }}
-              >
-                ↑
-              </button>
-              <button
-                aria-label={`Move rule ${i + 1} down`}
-                disabled={i === sheet.formatRules.length - 1}
-                onClick={() => moveRule(rule.id, 1)}
-                style={{ ...btn, opacity: i === sheet.formatRules.length - 1 ? 0.4 : 1 }}
-              >
-                ↓
-              </button>
-              {/*
-                §3.8's duplicate, which had a store method and a conductor action
-                and no button — reachable by name but not by hand.
+      {activeTab === "rules" && (
+        <>
+          <div style={{ color: "var(--text)", fontSize: 13, marginBottom: 2 }}>
+            Conditional formatting programming
+          </div>
+          <p style={{ color: "var(--text-dim)", lineHeight: 1.45, margin: "0 0 8px" }}>
+            Evaluated top to bottom — dynamic date and progress rules update automatically as time passes or schedule values change. First matching rule wins <em>per property</em>.
+          </p>
 
-                ⚠ The title states BOTH surprises up front. The copy lands
-                directly below its original and arrives DISABLED, and neither is
-                a detail: a copy appended to the bottom would be shadowed by the
-                rule it came from, and two identical ENABLED rules change nothing
-                about the sheet. Without the title, clicking this produces a
-                greyed-out rule that appears to have done nothing — which is
-                exactly the reading the behaviour is designed to avoid.
-              */}
-              <button
-                aria-label={`Duplicate rule ${i + 1}`}
-                title="Copy this rule directly below, disabled and ready to edit"
-                onClick={() => duplicateRule(rule.id)}
-                style={btn}
-              >
-                ⧉
-              </button>
-              <button aria-label={`Delete rule ${i + 1}`} onClick={() => deleteRule(rule.id)} style={btn}>
-                ✕
-              </button>
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>Quick recipes (click to add rule)</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {RULE_RECIPES.map((recipe) => (
+                <button
+                  key={recipe.id}
+                  type="button"
+                  title={recipe.description}
+                  onClick={() => {
+                    const id = addRule();
+                    const patch = buildRulePatchFromRecipe(recipe, sheet.columns);
+                    updateRule(id, patch);
+                  }}
+                  style={{ ...btn, fontSize: 10 }}
+                >
+                  + {recipe.label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            {/*
-              condition
+          {sheet.formatRules.length === 0 && (
+            <p style={{ color: "var(--text-dim)", lineHeight: 1.45 }}>
+              No rules yet. Click a recipe above or <strong>Add a rule</strong> below. A rule with no conditions matches every row.
+            </p>
+          )}
 
-              ⚠ `flexWrap` so a long column name pushes the value box onto its
-              own line instead of overflowing the drawer. The two selects size to
-              their content, and "Substructure complete" is wider than the whole
-              row at the 220px minimum width.
-            */}
-            {/*
-              ⚠ **No conditions means EVERY row**, and that is said rather than
-              drawn as an empty-looking filter. The panel used to render a
-              condition row whether or not one existed, so a brand-new rule —
-              which matches everything — looked like it was filtered to "Task
-              name is (blank)". Two different states cannot share one appearance
-              when one of them paints the whole sheet.
-            */}
-            {rule.condition.conditions.length === 0 && (
-              <div style={{ color: "var(--text-dim)", fontSize: 11, marginBottom: 5 }}>
-                Matches every row. Add a condition to narrow it.
-              </div>
-            )}
-
-            {rule.condition.conditions.map((cond, ci) => (
+          {sheet.formatRules.map((rule, i) => {
+            const count = counts.get(rule.id) ?? 0;
+            const barFill = rule.format.barFill;
+            const barSwatch =
+              typeof barFill === "string"
+                ? barFill
+                : barFill && typeof barFill === "object" && "from" in barFill
+                  ? `linear-gradient(90deg, ${barFill.from}, ${barFill.to})`
+                  : barFill && typeof barFill === "object" && "color" in barFill
+                    ? barFill.color
+                    : "var(--accent)";
+            const isDropTarget = dropRuleIndex === i && dragRuleId !== null && dragRuleId !== rule.id;
+            return (
               <div
-                key={ci}
+                key={rule.id}
+                data-rule-card={rule.id}
+                draggable
+                onDragStart={() => setDragRuleId(rule.id)}
+                onDragOver={(e) => {
+                  if (!dragRuleId) return;
+                  e.preventDefault();
+                  if (dropRuleIndex !== i) setDropRuleIndex(i);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragRuleId && dragRuleId !== rule.id) {
+                    reorderRule(dragRuleId, i);
+                  }
+                  setDragRuleId(null);
+                  setDropRuleIndex(null);
+                }}
+                onDragEnd={() => {
+                  setDragRuleId(null);
+                  setDropRuleIndex(null);
+                }}
                 style={{
-                  display: "flex",
-                  gap: 4,
-                  alignItems: "center",
-                  marginBottom: 5,
-                  flexWrap: "wrap",
+                  border: isDropTarget ? "2px solid var(--accent)" : "1px solid var(--border)",
+                  borderRadius: 6,
+                  background: "var(--bg-elev)",
+                  padding: "7px 8px",
+                  marginBottom: 7,
+                  opacity: rule.enabled ? 1 : 0.55,
                 }}
               >
-                {/* The combinator sits BETWEEN conditions, where the word is
-                    read, rather than once at the top where it describes a list
-                    the eye has not reached yet. */}
-                {ci > 0 && (
-                  <Select
-                    ariaLabel={`Rule ${i + 1} combinator`}
-                    value={rule.condition.combinator}
-                    onChange={(v) => setCombinator(rule, v as "and" | "or")}
-                    options={[
-                      { value: "and", label: "and" },
-                      { value: "or", label: "or" },
-                    ]}
-                  />
-                )}
-                <Select
-                  ariaLabel={`Rule ${i + 1} condition ${ci + 1} column`}
-                  value={cond.columnId}
-                  onChange={(v) => setCondition(rule, ci, { columnId: v as Condition["columnId"] })}
-                  options={sheet.columns.map((c) => ({ value: c.id, label: c.name }))}
-                />
-                <Select
-                  ariaLabel={`Rule ${i + 1} condition ${ci + 1} operator`}
-                  value={cond.op}
-                  onChange={(v) => setCondition(rule, ci, { op: v as Condition["op"] })}
-                  options={OPS.map((o) => ({ value: o.value as string, label: o.label }))}
-                />
-                {cond.op !== "isEmpty" && cond.op !== "isNotEmpty" && (
+                <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 4 }}>
+                  <span
+                    title="Drag to reorder priority"
+                    aria-hidden
+                    style={{
+                      cursor: "grab",
+                      color: "var(--text-dim)",
+                      userSelect: "none",
+                      fontSize: 12,
+                      padding: "0 2px",
+                    }}
+                  >
+                    ⋮⋮
+                  </span>
+                  <span
+                    aria-label={`Rule ${i + 1} preview`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "1px 5px",
+                      borderRadius: 4,
+                      background: rule.format.background ?? "var(--bg-panel)",
+                      border: "1px solid var(--border)",
+                      flex: "0 0 auto",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 18,
+                        height: 8,
+                        borderRadius: rule.format.barCornerRadius ?? 2,
+                        background: barSwatch,
+                        border: `1px ${rule.format.barDash ? "dashed" : "solid"} ${rule.format.barStroke ?? "transparent"}`,
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: 10,
+                        lineHeight: 1,
+                        color: rule.format.textColor ?? "var(--text)",
+                        fontWeight: rule.format.bold ? 700 : 400,
+                        fontStyle: rule.format.italic ? "italic" : "normal",
+                      }}
+                    >
+                      Aa
+                    </span>
+                  </span>
                   <input
-                    aria-label={`Rule ${i + 1} condition ${ci + 1} value`}
-                    value={String(cond.value ?? "")}
-                    placeholder="value"
-                    onChange={(e) => setCondition(rule, ci, { value: e.target.value })}
-                    /**
-                     * ⚠ Grows with the row rather than sitting at a fixed 74px.
-                     * It was the one field holding free text a person types — a
-                     * task name, a status, a date — in a box narrower than most
-                     * of them, and now that the drawer is draggable a fixed
-                     * width meant widening the panel bought this field nothing.
-                     *
-                     * `1 1 70px` with a 56px floor: it takes whatever the
-                     * selects leave and wraps to a full-width line of its own
-                     * when the column name is long.
-                     *
-                     * ⚠ The basis came DOWN from 90 when the remove button
-                     * arrived. Measured at the 320px default: the second
-                     * condition row carries a combinator too, and the input grew
-                     * to 105 of a 280px row, pushing a 21px button onto a line
-                     * by itself — where it reads as a stray control rather than
-                     * as that row's. Free space belongs to the input only up to
-                     * the point it orphans its own row.
-                     */
-                    style={{ ...field, flex: "1 1 70px", minWidth: 56 }}
+                    aria-label={`Rule ${i + 1} name`}
+                    value={rule.name}
+                    onChange={(e) => updateRule(rule.id, { name: e.target.value })}
+                    style={{ ...field, flex: 1 }}
                   />
-                )}
-                <button
-                  aria-label={`Rule ${i + 1} remove condition ${ci + 1}`}
-                  title="Remove this condition"
-                  onClick={() => removeCondition(rule, ci)}
-                  style={btn}
-                >
-                  −
-                </button>
-              </div>
-            ))}
+                  <button
+                    aria-label={`Move rule ${i + 1} up`}
+                    disabled={i === 0}
+                    onClick={() => moveRule(rule.id, -1)}
+                    style={{ ...btn, opacity: i === 0 ? 0.4 : 1 }}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    aria-label={`Move rule ${i + 1} down`}
+                    disabled={i === sheet.formatRules.length - 1}
+                    onClick={() => moveRule(rule.id, 1)}
+                    style={{ ...btn, opacity: i === sheet.formatRules.length - 1 ? 0.4 : 1 }}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    aria-label={`Duplicate rule ${i + 1}`}
+                    title="Copy this rule directly below, disabled and ready to edit"
+                    onClick={() => duplicateRule(rule.id)}
+                    style={btn}
+                  >
+                    ⧉
+                  </button>
+                  <button aria-label={`Delete rule ${i + 1}`} onClick={() => deleteRule(rule.id)} style={btn}>
+                    ✕
+                  </button>
+                </div>
 
-            <button
-              aria-label={`Rule ${i + 1} add condition`}
-              title={`Combine conditions with and / or${specRef("§3.5")}`}
-              onClick={() => addCondition(rule)}
-              style={{ ...btn, marginBottom: 5 }}
-            >
-              + condition
-            </button>
+                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 5 }}>
+                  {formatRuleSentence(rule, colNameOf)}
+                </div>
+
+                {rule.condition.conditions.length === 0 && (
+                  <div style={{ color: "var(--text-dim)", fontSize: 11, marginBottom: 5 }}>
+                    Matches every row. Add a condition to narrow it.
+                  </div>
+                )}
+
+                {rule.condition.conditions.map((cond, ci) => (
+                  <div
+                    key={ci}
+                    style={{
+                      display: "flex",
+                      gap: 4,
+                      alignItems: "center",
+                      marginBottom: 5,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    {ci > 0 && (
+                      <Select
+                        ariaLabel={`Rule ${i + 1} combinator`}
+                        value={rule.condition.combinator}
+                        onChange={(v) => setCombinator(rule, v as "and" | "or")}
+                        options={[
+                          { value: "and", label: "and" },
+                          { value: "or", label: "or" },
+                        ]}
+                      />
+                    )}
+                    <Select
+                      ariaLabel={`Rule ${i + 1} condition ${ci + 1} column`}
+                      value={cond.columnId}
+                      onChange={(v) => setCondition(rule, ci, { columnId: v as Condition["columnId"] })}
+                      options={sheet.columns.map((c) => ({ value: c.id, label: c.name }))}
+                    />
+                    <Select
+                      ariaLabel={`Rule ${i + 1} condition ${ci + 1} operator`}
+                      value={cond.op}
+                      onChange={(v) => setCondition(rule, ci, { op: v as Condition["op"] })}
+                      options={OPS.map((o) => ({ value: o.value as string, label: o.label }))}
+                    />
+                    {cond.op === "between" && (
+                      <>
+                        <input
+                          aria-label={`Rule ${i + 1} condition ${ci + 1} from`}
+                          value={String(Array.isArray(cond.value) ? cond.value[0] ?? "" : "")}
+                          placeholder="from"
+                          onChange={(e) => {
+                            const cur = Array.isArray(cond.value) ? [...cond.value] : ["", ""];
+                            cur[0] = e.target.value;
+                            setCondition(rule, ci, { value: cur });
+                          }}
+                          style={{ ...field, flex: "1 1 56px", minWidth: 48 }}
+                        />
+                        <input
+                          aria-label={`Rule ${i + 1} condition ${ci + 1} to`}
+                          value={String(Array.isArray(cond.value) ? cond.value[1] ?? "" : "")}
+                          placeholder="to"
+                          onChange={(e) => {
+                            const cur = Array.isArray(cond.value) ? [...cond.value] : ["", ""];
+                            cur[1] = e.target.value;
+                            setCondition(rule, ci, { value: cur });
+                          }}
+                          style={{ ...field, flex: "1 1 56px", minWidth: 48 }}
+                        />
+                      </>
+                    )}
+                    {!NO_VALUE_OPS.has(cond.op) && cond.op !== "between" && (
+                      <input
+                        aria-label={`Rule ${i + 1} condition ${ci + 1} value`}
+                        value={String(cond.value ?? "")}
+                        placeholder={cond.op === "isInNextDays" || cond.op === "isInLastDays" ? "days (e.g. 7)" : "value"}
+                        onChange={(e) => setCondition(rule, ci, { value: e.target.value })}
+                        style={{ ...field, flex: "1 1 70px", minWidth: 56 }}
+                      />
+                    )}
+                    <button
+                      aria-label={`Rule ${i + 1} remove condition ${ci + 1}`}
+                      title="Remove this condition"
+                      onClick={() => removeCondition(rule, ci)}
+                      style={btn}
+                    >
+                      −
+                    </button>
+                  </div>
+                ))}
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                  <button
+                    aria-label={`Rule ${i + 1} add condition`}
+                    title={`Combine conditions with and / or${specRef("§3.5")}`}
+                    onClick={() => addCondition(rule)}
+                    style={{ ...btn, fontSize: 10 }}
+                  >
+                    + condition
+                  </button>
+                  <Select
+                    ariaLabel={`Apply saved style to rule ${i + 1}`}
+                    value=""
+                    placeholder="Apply saved style…"
+                    onChange={(styleId) => {
+                      const found = styles.find((s) => s.id === styleId);
+                      if (found) updateRule(rule.id, { format: cloneFormat(found.format) });
+                    }}
+                    options={styles.map((s) => ({ value: s.id, label: s.name }))}
+                  />
+                </div>
 
             {/* format */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -563,15 +718,21 @@ export function RulesPanel() {
       <button onClick={() => addRule()} style={{ ...btn, width: "100%", padding: "3px 8px" }}>
         Add a rule
       </button>
+          <StandardsSection />
+        </>
+      )}
 
-      <BarLabelSlotsSection />
-      <ScheduleLookSection />
-      <StandardsSection />
+      {activeTab === "look" && (
+        <>
+          <ScheduleLookSection />
+          <BarLabelSlotsSection />
+        </>
+      )}
     </div>
   );
 }
 
-function SelectedItemStyleSection() {
+function SelectedItemStyleSection({ styles, todayIso }: { styles: readonly NamedStyle[]; todayIso: string }) {
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
@@ -605,7 +766,7 @@ function SelectedItemStyleSection() {
   const primaryOverride = sheet.barOverrides[primaryId] ?? {};
   const hasAnyOverride = targets.some((id) => Boolean(sheet.barOverrides[id] && Object.keys(sheet.barOverrides[id]).length > 0));
   const primaryBaseline = activeBaseline(sheet);
-  const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline);
+  const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline, todayIso);
   const resolved = resolveFormat(sheet.formatRules, primaryId, read, undefined, sheet.barOverrides[primaryId], activeViewId);
   const ruleSource = Object.values(resolved.sourceByProperty).find((s) => s && s !== OVERRIDE);
   const ruleName = ruleSource ? sheet.formatRules.find((r) => r.id === ruleSource)?.name || "an unnamed rule" : null;
@@ -665,6 +826,20 @@ function SelectedItemStyleSection() {
           : ruleName
             ? ` · styled by “${ruleName}”`
             : " · default appearance"}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+        <span style={{ fontSize: 11, color: "var(--text-dim)" }}>Preset</span>
+        <Select
+          ariaLabel="Apply saved style to selected row"
+          value=""
+          placeholder="Apply saved style…"
+          onChange={(styleId) => {
+            const match = styles.find((s) => s.id === styleId);
+            if (match) applyToTargets(cloneFormat(match.format));
+          }}
+          options={styles.map((s) => ({ value: s.id, label: s.name }))}
+        />
       </div>
 
       <FormatStyleEditor
@@ -1036,6 +1211,197 @@ function StandardsSection() {
         >
           Save
         </button>
+      </div>
+    </div>
+  );
+}
+
+function NamedStylesSection() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const selection = useSheetStore((s) => s.selection);
+  const setBarOverrides = useSheetStore((s) => s.setBarOverrides);
+  const addRule = useSheetStore((s) => s.addRule);
+  const updateRule = useSheetStore((s) => s.updateRule);
+  const setActiveTab = useRulesPanelStore((s) => s.setActiveTab);
+  const custom = useNamedStylesStore((s) => s.custom);
+  const saveStyle = useNamedStylesStore((s) => s.saveStyle);
+  const deleteStyle = useNamedStylesStore((s) => s.deleteStyle);
+  const styles = allNamedStyles(custom);
+  const customIds = new Set(custom.map((c) => c.id));
+
+  const [editing, setEditing] = useState<NamedStyle | null>(null);
+  const rowOrder = sheet.rows.map((r) => String(r.id));
+  const picked = selectedRowIds(selection, rowOrder);
+  const targets = picked.length > 0 ? picked : selection.rowId ? [String(selection.rowId)] : [];
+
+  const applyStyle = (style: NamedStyle) => {
+    if (targets.length === 0) return;
+    const next = { ...sheet.barOverrides };
+    for (const id of targets) next[id] = cloneFormat(style.format);
+    setBarOverrides(next);
+  };
+
+  const makeRuleFromStyle = (style: NamedStyle) => {
+    const id = addRule();
+    updateRule(id, { name: style.name, format: cloneFormat(style.format) });
+    setActiveTab("rules");
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+        <div style={{ color: "var(--text)", fontSize: 13 }}>Styles studio</div>
+        <button
+          type="button"
+          onClick={() =>
+            setEditing({
+              id: "",
+              name: "Custom style",
+              description: "",
+              category: "Custom",
+              format: { barFill: "#22c55e", barCornerRadius: 3 },
+            })
+          }
+          style={btn}
+        >
+          + New style
+        </button>
+      </div>
+      <p style={{ color: "var(--text-dim)", lineHeight: 1.4, margin: "0 0 8px", fontSize: 11 }}>
+        Create and manage reusable bar and row styles. Apply directly to selected items or turn any style into a conditional formatting rule.
+      </p>
+
+      {editing && (
+        <div style={{ border: "1px solid var(--accent)", borderRadius: 4, padding: 8, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 6 }}>
+            {editing.id ? "Edit custom style" : "New custom style"}
+          </div>
+          <div style={{ display: "flex", gap: 4, marginBottom: 5 }}>
+            <input
+              aria-label="Style name"
+              placeholder="Style name"
+              value={editing.name}
+              onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+              style={{ ...field, flex: 1 }}
+            />
+            <input
+              aria-label="Style category"
+              placeholder="Category"
+              value={editing.category}
+              onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+              style={{ ...field, width: 92 }}
+            />
+          </div>
+          <input
+            aria-label="Style description"
+            placeholder="Optional description"
+            value={editing.description}
+            onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+            style={{ ...field, width: "100%", marginBottom: 6 }}
+          />
+          <FormatStyleEditor
+            idPrefix="Style editor"
+            value={editing.format}
+            onChange={(format) => setEditing({ ...editing, format })}
+          />
+          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 8 }}>
+            <button type="button" onClick={() => setEditing(null)} style={btn}>Cancel</button>
+            <button
+              type="button"
+              onClick={() => {
+                saveStyle({
+                  id: editing.id || undefined,
+                  name: editing.name,
+                  description: editing.description,
+                  category: editing.category,
+                  format: editing.format,
+                });
+                setEditing(null);
+              }}
+              style={{ ...btn, borderColor: "var(--accent)", color: "var(--accent)" }}
+            >
+              Save style
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {styles.map((style) => {
+          const isCustom = customIds.has(style.id);
+          const barBg =
+            typeof style.format.barFill === "string"
+              ? style.format.barFill
+              : style.format.barFill && typeof style.format.barFill === "object" && "color" in style.format.barFill
+                ? style.format.barFill.color
+                : style.format.barFill && typeof style.format.barFill === "object" && "from" in style.format.barFill
+                  ? style.format.barFill.from
+                  : "var(--accent)";
+          return (
+            <div key={style.id} style={{ border: "1px solid var(--border)", borderRadius: 4, padding: "6px 7px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+                <span
+                  aria-hidden
+                  style={{
+                    width: 24,
+                    height: 10,
+                    borderRadius: style.format.barCornerRadius ?? 2,
+                    background: barBg,
+                    border: `1px solid ${style.format.barStroke ?? "transparent"}`,
+                    flex: "0 0 auto",
+                  }}
+                />
+                <span style={{ fontWeight: style.format.bold ? 700 : 600, color: style.format.textColor ?? "var(--text)", flex: 1 }}>
+                  {style.name}
+                </span>
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  {isCustom ? style.category : "Built-in"}
+                </span>
+              </div>
+              {style.description && (
+                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 5 }}>{style.description}</div>
+              )}
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  disabled={targets.length === 0}
+                  title={targets.length === 0 ? "Select one or more rows first" : `Apply “${style.name}” to selected row(s)`}
+                  onClick={() => applyStyle(style)}
+                  style={{ ...btn, fontSize: 10, opacity: targets.length === 0 ? 0.45 : 1 }}
+                >
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => makeRuleFromStyle(style)}
+                  style={{ ...btn, fontSize: 10 }}
+                >
+                  + Rule
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      id: isCustom ? style.id : "",
+                      name: isCustom ? style.name : `${style.name} (custom)`,
+                      description: style.description,
+                      category: isCustom ? style.category : "Custom",
+                      format: cloneFormat(style.format),
+                    })
+                  }
+                  style={{ ...btn, fontSize: 10 }}
+                >
+                  {isCustom ? "Edit" : "Duplicate"}
+                </button>
+                {isCustom && (
+                  <button type="button" onClick={() => deleteStyle(style.id)} style={{ ...btn, fontSize: 10 }}>
+                    Delete
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -36,6 +36,9 @@ const BADGE: Record<SearchKind, string> = {
   snapshot: "Snapshot",
   view: "View",
   rule: "Rule",
+  map: "Map",
+  document: "Document",
+  room: "Room",
   setting: "Setting",
 };
 
@@ -143,7 +146,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
       //   keys move from it, Ctrl+S saves. Anything else gets focus back where it was.
       if (h.kind === "row") returnFocus.current = document.querySelector<HTMLElement>(".grid-root") ?? returnFocus.current;
       close();
-      const r = await conductor.dispatch("search.jump", { kind: h.kind, id: h.id, ...(h.columnId ? { columnId: h.columnId } : {}), ...(h.kind === "comment" ? { rowId: h.rowId ?? null } : {}), ...(h.sheetId ? { sheetId: h.sheetId } : {}) });
+      const r = await conductor.dispatch("search.jump", { kind: h.kind, id: h.id, ...(h.columnId ? { columnId: h.columnId } : {}), ...(h.kind === "comment" || h.kind === "document" ? { rowId: h.rowId ?? null } : {}), ...(h.sheetId ? { sheetId: h.sheetId } : {}) });
       onResult?.("Go to a search result", r.ok ? r.result : { error: r.error }, "search.jump");
     },
     [query, facet, close, onResult],

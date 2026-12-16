@@ -49,6 +49,7 @@ type Overrides = Readonly<Record<string, RowFormat | undefined>>;
 interface Compiled {
   rules: readonly FormatRule[];
   activeViewId: string | null;
+  todayIso: string | undefined;
   /** Enabled rules that set a bar property, each cut to its bar properties — in list order. */
   barRules: FormatRule[];
   /** Every column a bar rule's condition reads — a row's memo key is its values here. */
@@ -97,7 +98,7 @@ function compile(rules: readonly FormatRule[], read: ValueReader, activeViewId: 
     barRules.push({ ...rule, format });
     for (const c of rule.condition.conditions) if (!columns.includes(c.columnId)) columns.push(c.columnId);
   }
-  return { rules, activeViewId, barRules, columns, types: columns.map((c) => read.typeOf?.(c)) };
+  return { rules, activeViewId, todayIso: read.todayIso, barRules, columns, types: columns.map((c) => read.typeOf?.(c)) };
 }
 
 /**
@@ -127,6 +128,7 @@ export class BarFormatMemo {
       !compiled ||
       compiled.rules !== rules ||
       compiled.activeViewId !== activeViewId ||
+      compiled.todayIso !== read.todayIso ||
       compiled.columns.some((c, i) => read.typeOf?.(c) !== compiled!.types[i])
     ) {
       compiled = this.compiled = compile(rules, read, activeViewId);

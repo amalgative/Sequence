@@ -1,8 +1,12 @@
 import { alias, NO_ARGS, register, store } from "./context";
 import { z } from "zod";
 import { costOfFor } from "../../engine/cost";
+import { enhanceIcsAsFeed } from "../../engine/calendarFeed";
 import { demoSheet } from "../../model/factory";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { useSecretsStore } from "../../state/secretsStore";
+import { bytesToBase64, mintCalendarFeedLink, publishPreflight } from "../../sync/publish";
 import { ReportBuilder, summarize } from "../../io/fidelity";
 import { useRecentFilesStore } from "../../state/recentFilesStore";
 import { adoptImportedPeople } from "../../io/import/importedPeople";
@@ -368,6 +372,88 @@ register({
       summary: summarize(fidelity),
       fidelity,
       text,
+    };
+  },
+});
+
+register({
+  name: "schedule.publishCalendarFeed",
+  title: "Publish calendar feed (webcal / ICS)…",
+  summary: "Create a subscribable webcal:// feed via the server, or an enhanced ICS feed locally",
+  description:
+    "Generates an iCalendar feed with METHOD:PUBLISH, X-WR-CALNAME, REFRESH-INTERVAL and X-PUBLISHED-TTL headers. When the collaboration server and admin token are configured, uploads the feed to /admin/links and returns both the HTTPS and webcal:// subscription URLs.",
+  kind: "mutate",
+  params: z
+    .object({
+      scope: z.enum(["milestones", "all"]).optional().describe("Default `milestones`"),
+      expiresInDays: z.number().int().positive().max(3650).optional(),
+      refreshHours: z.number().int().positive().max(168).optional(),
+    })
+    .strict(),
+  handler: async ({ scope, expiresInDays, refreshHours }) => {
+    const { toIcs } = await import("../../io/export/ics");
+    const { sheet, derived, recordCalendarFeed } = store();
+    const report = new ReportBuilder("iCalendar", "export", "events");
+    const rawIcs = toIcs({ sheet, result: derived ?? null, now: Date.now(), scope, report });
+    const text = enhanceIcsAsFeed(rawIcs, {
+      calendarName: sheet.name || "Amalgative Sequence",
+      refreshHours,
+    });
+    const events = (text.match(/BEGIN:VEVENT/g) ?? []).length;
+    const filename = `${sheet.name || "schedule"}-feed.ics`;
+    const settings = useSettingsStore.getState().settings;
+    const adminToken = useSecretsStore.getState().apiKeys["collab.adminToken"] ?? "";
+    const deps = { serverUrl: settings.collab.serverUrl, adminToken };
+    const pre = publishPreflight(deps);
+    if ("error" in pre) {
+      return {
+        mode: "local" as const,
+        filename,
+        mime: "text/calendar;charset=utf-8",
+        artifact: "ics" as const,
+        events,
+        text,
+        note: pre.error,
+      };
+    }
+    const now = Date.now();
+    const expiresAt = expiresInDays ? now + expiresInDays * 86_400_000 : undefined;
+    const minted = await mintCalendarFeedLink(deps, {
+      capability: "viewSheet",
+      targetId: sheet.id,
+      ...(expiresAt ? { expiresAt } : {}),
+      createdBy: settings.collab.identity || "unknown",
+      contentType: "text/calendar",
+      filename,
+      renderedAt: now,
+      bytesBase64: bytesToBase64(new TextEncoder().encode(text)),
+    });
+    if ("error" in minted) {
+      return {
+        mode: "local" as const,
+        filename,
+        mime: "text/calendar;charset=utf-8",
+        artifact: "ics" as const,
+        events,
+        text,
+        serverError: minted.error,
+      };
+    }
+    recordCalendarFeed({
+      id: minted.id,
+      name: sheet.name || "Schedule",
+      url: minted.url,
+      webcalUrl: minted.webcalUrl,
+      publishedAt: minted.renderedAt,
+      eventCount: events,
+    });
+    return {
+      mode: "feed" as const,
+      id: minted.id,
+      url: minted.url,
+      webcalUrl: minted.webcalUrl,
+      events,
+      ...(expiresAt ? { expiresAt } : {}),
     };
   },
 });

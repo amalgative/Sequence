@@ -43,6 +43,7 @@ import { sequenceHost } from "../licensing/sequenceHost";
 import { reportItems } from "../licensing/core/host.ts";
 import { DEFAULT_REPORT_TEXT } from "../licensing/core/text.ts";
 import { commandFor, detectPlatform } from "../keys";
+import { computeDropdownStyle, readChromeZoom, type DropdownStyleResult } from "./menuPosition";
 import { isDesktopSurface } from "../state/surface";
 import {
   IDLE,
@@ -345,6 +346,7 @@ export const MENUS: Menu[] = [
            * label-versus-handler sweep.
            */
           { action: "file.exportIcs", label: "Calendar file (ICS)…" },
+          { action: "schedule.publishCalendarFeed", label: "Calendar feed (webcal / ICS)…" },
           { action: null },
           // §16.2's phase colouring, and the mirror of the Build import above — under Export
           // beside the other formats for the same reason: from here it is one more thing a
@@ -873,6 +875,39 @@ export const MENUS: Menu[] = [
       },
     ],
   },
+  {
+    label: "Format",
+    items: [
+      { action: "panel.rules", label: "Formatting & styles studio…" },
+      { action: "format.openStudio", params: { tab: "item" }, label: "Edit selected bar / row style…" },
+      { action: "format.openStudio", params: { tab: "styles" }, label: "Saved styles & presets…" },
+      { action: "format.openStudio", params: { tab: "rules" }, label: "Conditional formatting programming…" },
+      { action: "format.openStudio", params: { tab: "look" }, label: "Schedule look & grid density…" },
+      { action: null },
+      { action: "format.copy", label: "Copy formatting" },
+      { action: "format.setRowStyle", params: { clear: true }, label: "Clear selected item style" },
+      { action: null },
+      {
+        action: null,
+        label: "Row density",
+        items: [
+          { action: "view.rowHeight", params: { px: 22 }, label: "Compact (22 px)" },
+          { action: "view.rowHeight", params: { px: 26 }, label: "Normal (26 px)" },
+          { action: "view.rowHeight", params: { px: 34 }, label: "Comfortable (34 px)" },
+        ],
+      },
+      {
+        action: null,
+        label: "Date format",
+        items: DATE_FORMAT_CHOICES.map((opt) => ({
+          action: "settings.set",
+          params: { path: "grid.dateFormat", value: opt.value },
+          label: opt.label,
+          tooltip: `Display dates globally as ${opt.label}.`,
+        })),
+      },
+    ],
+  },
   /**
    * §3.5 / §3.8's rules, as a menu.
    *
@@ -1319,6 +1354,8 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
   /** `Alt` is held: the titles show their underlined letters while it is. */
   const [altHeld, setAltHeld] = useState(false);
   const openTitle = nav.path.length ? nav.title : -1;
+  const [dropStyle, setDropStyle] = useState<DropdownStyleResult | null>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const [helpDialog, setHelpDialog] = useState<HelpDialogKind | null>(null);
   /**
    * §4.1's calendar editor.
@@ -1604,7 +1641,34 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
     const sel = target.item ? `[data-menu-item="${target.title}:${target.item.join(".")}"]` : `[data-menu-title="${target.title}"]`;
     const el = menubarRef.current?.querySelector<HTMLElement>(sel);
     if (el && document.activeElement !== el) el.focus();
+    el?.scrollIntoView?.({ block: "nearest" });
   }, [focusReq]);
+
+  useLayoutEffect(() => {
+    const el = dropdownRef.current;
+    if (openTitle < 0 || !el) {
+      setDropStyle(null);
+      return;
+    }
+    const update = () => {
+      const titleEl = menubarRef.current?.querySelector<HTMLElement>(`[data-menu-title="${openTitle}"]`);
+      const tRect = titleEl?.getBoundingClientRect() ?? el.parentElement?.getBoundingClientRect();
+      if (!tRect) return;
+      const eRect = el.getBoundingClientRect();
+      const width = eRect.width || el.offsetWidth || 250;
+      setDropStyle(
+        computeDropdownStyle({
+          triggerRect: tRect,
+          menuWidth: width,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          zoom: readChromeZoom(),
+        }),
+      );
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [openTitle]);
 
   const onBarKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     // Chords are the registry's: `Alt`+letter is answered by the window listener below, and
@@ -1805,12 +1869,16 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
               </button>
               {openTitle === ti && (
                 <div
+                  ref={dropdownRef}
                   role="menu"
                   aria-label={menu.label}
+                  className="menu-dropdown"
                   style={{
                     position: "absolute",
                     top: "100%",
-                    left: 0,
+                    left: dropStyle?.left ?? 0,
+                    right: dropStyle?.right,
+                    maxHeight: dropStyle?.maxHeight,
                     zIndex: 50,
                     minWidth: 250,
                     padding: "4px 0",

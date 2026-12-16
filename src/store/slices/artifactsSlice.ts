@@ -30,6 +30,7 @@ type ArtifactsSlice = Pick<
   | "applyRuleSet"
   | "updateRule"
   | "moveRule"
+  | "reorderRule"
   | "deleteRule"
   | "duplicateRule"
   | "saveView"
@@ -140,6 +141,17 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
         if (i < 0 || j < 0 || j >= s2.formatRules.length) return s2;
         const next = [...s2.formatRules];
         [next[i], next[j]] = [next[j], next[i]];
+        return { ...s2, formatRules: next };
+      }),
+
+    reorderRule: (ruleId, toIndex) =>
+      commit((s2) => {
+        const from = s2.formatRules.findIndex((r) => r.id === ruleId);
+        const target = Math.max(0, Math.min(s2.formatRules.length - 1, toIndex));
+        if (from < 0 || from === target) return s2;
+        const next = [...s2.formatRules];
+        const [moved] = next.splice(from, 1);
+        next.splice(target, 0, moved!);
         return { ...s2, formatRules: next };
       }),
 

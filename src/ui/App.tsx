@@ -23,6 +23,7 @@ import { WebUpdateBanner } from "./WebUpdateBanner";
 import { FileErrorBanner } from "./FileErrorBanner";
 import { TransientNotice } from "./TransientNotice";
 import { FormatPainterBanner } from "./FormatPainterBanner";
+import { DuePackBanner } from "./DuePackBanner";
 import { useFormatPainterStore } from "../state/formatPainterStore";
 import { useNoticeStore } from "../state/noticeStore";
 import { applyTheme, resolveTheme } from "../theme/themes";
@@ -72,7 +73,7 @@ import { TOUR_CLOSED, shouldAutoShow, tourTransition, type TourEvent, type TourS
 import { setOpenTour, useTourStore } from "../state/tourStore";
 import { setShowUpdatePanel } from "./updatePanelSurface";
 import { UpdatePanel } from "./UpdatePanel";
-import type { PanelId } from "../panels/panels";
+import { panelById, type PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 
 const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
@@ -1632,6 +1633,7 @@ export default function App() {
       <TransientNotice />
       {/* Copy formatting, armed: what the next click does, and how to stop it. */}
       <FormatPainterBanner />
+      <DuePackBanner />
 
       {/* ⚠⚠ The in-app Open/Save chooser (adopted from Draft).
           Mounted ONCE at the top level and renders nothing until a request
@@ -1689,12 +1691,43 @@ export default function App() {
                 height: "100%",
                 minHeight: 0,
                 overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
                 background: "var(--bg-panel)",
+                borderRight: "1px solid var(--border)",
               }}
             >
-              <Suspense fallback={null}>
-                <RailPanelContent panel={panel} onResult={showResult} />
-              </Suspense>
+              <div className="rail-drawer-head">
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {panelById(panel)?.label ?? panel}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close panel"
+                  title="Close panel"
+                  onClick={() => {
+                    setPanel(null);
+                    useWorkspaceStore.getState().setRailOpen(null);
+                  }}
+                  style={{
+                    background: "transparent",
+                    border: "1px solid transparent",
+                    borderRadius: 4,
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    lineHeight: 1,
+                    padding: "2px 6px",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
+                <Suspense fallback={null}>
+                  <RailPanelContent panel={panel} onResult={showResult} />
+                </Suspense>
+              </div>
             </div>
             <RailResizer
               width={railWidth}

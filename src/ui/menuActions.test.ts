@@ -245,7 +245,7 @@ const GREYED = [
   // the panels that write both, and a snapshot is taken from the open report or dashboard, which
   // is what it freezes. The docs capture found the duplicate "Dashboards…" row.
   // ⚠ `panel.automation` was here and is BUILT (§11, 2026-09-24).
-  "panel.documents",
+  // ⚠ `panel.documents` shipped in Workstream 3.1 (§10.3 Linked documents panel).
   // ⚠ `schedule.calendars` was here until 2026-08-20 and was greyed HONESTLY —
   // §4.1's engine was built and nothing could supply it a calendar. It points at
   // `schedule.setCalendar` now, which opens the editor rather than dispatching,

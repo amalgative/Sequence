@@ -975,6 +975,23 @@ export function OutputSettings({
                 />
                 <span style={{ opacity: 0.7, fontSize: 10 }}>0 = up the sheet</span>
               </div>
+            ) : a.kind === "qr" ? (
+              <div style={{ display: "grid", gap: 4, marginTop: 3 }}>
+                <input
+                  aria-label={`Annotation ${i + 1} QR URL`}
+                  value={a.qrUrl ?? ""}
+                  placeholder="https://… live view or published URL"
+                  onChange={(e) => setAnnotation(i, { qrUrl: e.target.value })}
+                  style={{ ...numberInput, width: "100%" }}
+                />
+                <input
+                  aria-label={`Annotation ${i + 1} QR caption`}
+                  value={a.qrLabel ?? ""}
+                  placeholder="Caption below QR (optional)"
+                  onChange={(e) => setAnnotation(i, { qrLabel: e.target.value })}
+                  style={{ ...numberInput, width: "100%" }}
+                />
+              </div>
             ) : (
               <input
                 aria-label={`Annotation ${i + 1} text`}
@@ -1042,29 +1059,65 @@ export function OutputSettings({
             )}
           </div>
         ))}
-        <button
-          onClick={() =>
-            set({
-              annotations: [
-                ...t.annotations,
-                createAnnotation({ kind: "text", text: "Note", anchor: { kind: "page", x: 0.5, y: 0.5, onPage: null } }),
-              ],
-            })
-          }
-          style={{
-            width: "100%",
-            background: "var(--bg-input, transparent)",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-            color: "var(--text)",
-            cursor: "pointer",
-            font: "inherit",
-            fontSize: 11,
-            padding: "3px 8px",
-          }}
-        >
-          Add an annotation
-        </button>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            onClick={() =>
+              set({
+                annotations: [
+                  ...t.annotations,
+                  createAnnotation({ kind: "text", text: "Note", anchor: { kind: "page", x: 0.5, y: 0.5, onPage: null } }),
+                ],
+              })
+            }
+            style={{
+              flex: 1,
+              background: "var(--bg-input, transparent)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text)",
+              cursor: "pointer",
+              font: "inherit",
+              fontSize: 11,
+              padding: "3px 8px",
+            }}
+          >
+            Add an annotation
+          </button>
+          <button
+            onClick={() => {
+              const latestFeed =
+                sheet.calendarFeeds && sheet.calendarFeeds.length > 0
+                  ? sheet.calendarFeeds[sheet.calendarFeeds.length - 1]!.url
+                  : undefined;
+              set({
+                annotations: [
+                  ...t.annotations,
+                  createAnnotation({
+                    kind: "qr",
+                    qrUrl: latestFeed || "https://sequence.amalgative.com/",
+                    qrLabel: "Live view",
+                    anchor: { kind: "page", x: 0.9, y: 0.08, onPage: 1 },
+                    width: 18,
+                    height: 18,
+                  }),
+                ],
+              });
+            }}
+            style={{
+              background: "var(--bg-input, transparent)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text)",
+              cursor: "pointer",
+              font: "inherit",
+              fontSize: 11,
+              padding: "3px 8px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Add QR code
+          </button>
+        </div>
 
         {/* ---- what is drawn ---- */}
         <div style={groupTitle}>Show</div>

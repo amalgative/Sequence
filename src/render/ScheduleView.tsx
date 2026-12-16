@@ -64,6 +64,7 @@ import { useLookAheadLens } from "./lookAheadLens";
 import { LookAheadBanner } from "./LookAheadBanner";
 import { ResourceLoadPane } from "./ResourceLoadPane";
 import { useResourceLoadStore } from "../state/resourceLoadStore";
+import { useTodayIso } from "../state/useTodayIso";
 
 const DIVIDER = 6;
 
@@ -437,12 +438,13 @@ export function ScheduleView() {
    * whole programme beside a three-week Gantt would put every bar beside the wrong task.
    */
   const lens = useLookAheadLens();
+  const todayIso = useTodayIso();
   const model = useMemo(() => {
     const primaryBaseline = activeBaseline(sheet, view.compareBaselineId);
     // §3.4 allows grouping by a date column, and the schedule's dates are DERIVED
     // — they never live in a cell (A5). So the model needs the same reader the
     // grid, the Gantt and §3.5's rules already share.
-    const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline);
+    const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline, todayIso);
     /**
      * §3.5's bar height, as the fraction that decides how tall the ROW must be.
      *
@@ -471,6 +473,7 @@ export function ScheduleView() {
               isCritical: task?.critical,
               taskRole: task?.role,
               percentComplete: task?.percentCompleteDuration,
+              startDay: task?.startDay,
               finishDay: task?.finishDay,
               deadlineMissed: Boolean(task?.explanation.deadlineMissed),
               todayDay,

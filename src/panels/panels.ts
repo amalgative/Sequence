@@ -172,7 +172,7 @@ export const PANELS: PanelDef[] = [
   // what stays Sequence's is a row's LINK to a document in Record's register and §10.3's days-of-cover. So this
   // panel stays planned and ships with those two, not with a document register of its own. The id is unchanged,
   // so profiles that hide "documents" keep hiding it.
-  { id: "documents", label: "Linked documents", group: "team", stage: "planned", spec: "§10.3" },
+  { id: "documents", label: "Linked documents", group: "team", stage: "shipped", spec: "§10.3" },
   // ── PINNED to the bottom of the rail, below a flexible space ──
   // §19's automatic backups — the restore list and "Back up now" (owner's rulings, 2026-09-24).
   { id: "backups", label: "Backups", group: "pinned", stage: "shipped", spec: "§19" },

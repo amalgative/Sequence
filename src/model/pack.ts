@@ -62,6 +62,26 @@ export type PackPart = z.infer<typeof PackPartSchema>;
 export type PackPartKind = PackPart["kind"];
 export const PACK_PART_KINDS = ["narrative", "programme", "milestones", "milestoneMap", "lookahead", "report", "dashboard", "sCurve", "quality", "changes"] as const satisfies readonly PackPartKind[];
 
+export const PACK_CADENCES = ["daily", "weekly", "fortnightly", "monthly"] as const;
+export type PackCadence = (typeof PACK_CADENCES)[number];
+
+export const PackScheduleSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    cadence: z.enum(PACK_CADENCES).default("weekly"),
+    /** 0 = Sunday .. 6 = Saturday (for weekly / fortnightly). */
+    dayOfWeek: z.number().int().min(0).max(6).default(1),
+    /** 1..28 (clamped for short months). */
+    dayOfMonth: z.number().int().min(1).max(28).default(1),
+    /** UTC HH:MM. */
+    timeUtc: z.string().regex(/^\d{2}:\d{2}$/).default("08:00"),
+    recipients: z.array(z.string().min(1)).default([]),
+    lastDeliveredAt: z.string().optional(),
+    nextDueAt: z.string().optional(),
+  })
+  .strict();
+export type PackSchedule = z.infer<typeof PackScheduleSchema>;
+
 export const PackSchema = z
   .object({
     id: idSchema("pack"),
@@ -78,6 +98,7 @@ export const PackSchema = z
     cover: z.boolean().default(true),
     contents: z.boolean().default(true),
     parts: z.array(PackPartSchema).default([]),
+    schedule: PackScheduleSchema.optional(),
   })
   .strict();
 export type Pack = z.infer<typeof PackSchema>;

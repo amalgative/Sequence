@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.4 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.5 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,9 +210,9 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">441</span><span class="l">actions</span></div>
+  <div><span class="n">453</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
-  <div><span class="n">22</span><span class="l">panels shipped</span></div>
+  <div><span class="n">23</span><span class="l">panels shipped</span></div>
   <div><span class="n">64</span><span class="l">settings</span></div>
   <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>169 read</strong> / <strong>272 mutate</strong>. Consent guards: 429 none, 10 proposal,
+<p class="meta">Actions split <strong>172 read</strong> / <strong>281 mutate</strong>. Consent guards: 441 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -256,12 +256,12 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tbody>
 <tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">62</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.setFormula</code> <span class="none">+56 more</span></td></tr>
 <tr><td>Set durations</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+23 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">46</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.emailStart</code> <code>column.insert</code> <code>file.exportIcs</code> <code>interop.checkLinks</code> <span class="none">+40 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">51</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.emailStart</code> <code>column.insert</code> <code>file.exportIcs</code> <code>interop.checkLinks</code> <span class="none">+45 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">12</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.forensicCollapsedAsBuilt</code> <code>schedule.scenario.compare</code> <code>schedule.scenario.exportComparison</code> <span class="none">+6 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>automation.describe</code> <code>board.setLanes</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.forensicTia</code> <code>schedule.read</code> <span class="none">+10 more</span></td></tr>
 <tr><td>Total float</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>edit.replace</code> <code>report.run</code> <code>rules.setCondition</code> <code>schedule.compression</code> <code>schedule.constraint</code> <span class="none">+13 more</span></td></tr>
-<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">42</span></td><td class="desc"><code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.applyFromLibrary</code> <code>calendar.listLibrary</code> <code>calendar.removeFromLibrary</code> <code>calendar.saveToLibrary</code> <span class="none">+36 more</span></td></tr>
+<tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">43</span></td><td class="desc"><code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.applyFromLibrary</code> <code>calendar.listLibrary</code> <code>calendar.removeFromLibrary</code> <code>calendar.saveToLibrary</code> <span class="none">+37 more</span></td></tr>
 <tr><td>Constraints</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>board.setLanes</code> <code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>recurrence.create</code> <span class="none">+17 more</span></td></tr>
 <tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">4</span></td><td class="desc"><code>schedule.deadline</code> <code>taskTemplate.insert</code> <code>taskTemplate.save</code> <code>template.save</code></td></tr>
 <tr><td>Milestones</td><td class="chord"><span class="tag tag-read">33</span></td><td class="desc"><code>file.exportIcs</code> <code>format.setRowStyle</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <code>map.disconnect</code> <span class="none">+27 more</span></td></tr>
@@ -274,20 +274,20 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+20 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
 <tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">40</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.setValues</code> <span class="none">+34 more</span></td></tr>
-<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">75</span></td><td class="desc"><code>board.setLanes</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <code>notifications.follow</code> <code>output.copyImage</code> <span class="none">+69 more</span></td></tr>
+<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">76</span></td><td class="desc"><code>board.setLanes</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <code>notifications.follow</code> <code>output.addQrAnnotation</code> <span class="none">+70 more</span></td></tr>
 <tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">41</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+35 more</span></td></tr>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
-<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">12</span></td><td class="desc"><code>cost.exportChangeSummaryCsv</code> <code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <span class="none">+6 more</span></td></tr>
+<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>cost.exportChangeSummaryCsv</code> <code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importXlsx</code> <span class="none">+7 more</span></td></tr>
 <tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+20 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">77</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+71 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">78</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+72 more</span></td></tr>
 <tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">72</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+66 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
-<tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">14</span></td><td class="desc"><code>automation.describe</code> <code>format.copy</code> <code>format.paste</code> <code>format.stop</code> <code>panel.rules</code> <code>rows.duplicate</code> <span class="none">+8 more</span></td></tr>
+<tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>format.applyStyle</code> <code>format.copy</code> <code>format.deleteStyle</code> <code>format.listStyles</code> <code>format.openStudio</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.list</code> <code>comment.resolve</code> <span class="none">+14 more</span></td></tr>
-<tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">28</span></td><td class="desc"><code>collab.checkSession</code> <code>collab.connect</code> <code>collab.createRoom</code> <code>collab.disconnect</code> <code>collab.dismissRefused</code> <code>collab.emailStart</code> <span class="none">+22 more</span></td></tr>
-<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">36</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>comment.list</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <span class="none">+30 more</span></td></tr>
+<tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>collab.checkSession</code> <code>collab.connect</code> <code>collab.createRoom</code> <code>collab.disconnect</code> <code>collab.dismissRefused</code> <code>collab.emailStart</code> <span class="none">+23 more</span></td></tr>
+<tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">38</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>comment.list</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <span class="none">+32 more</span></td></tr>
 <tr><td>Revision history</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+14 more</span></td></tr>
 <tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>comment.add</code> <code>comment.list</code> <code>interop.importChangeFragnet</code> <code>panel.scenarios</code> <code>schedule.fragnet.insert</code> <code>schedule.levelApply</code> <span class="none">+18 more</span></td></tr>
 <tr><td>Notifications</td><td class="chord"><span class="tag tag-read">7</span></td><td class="desc"><code>notifications.follow</code> <code>notifications.following</code> <code>notifications.list</code> <code>notifications.open</code> <code>notifications.read</code> <code>notifications.unfollow</code> <span class="none">+1 more</span></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 441, grouped by namespace, with the chord that reaches each one where there is
+<p>All 453, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-406 are reached by menu, panel or agent only.</strong></p>
+418 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1248,10 +1248,17 @@ one. <strong>35 have a chord;
 <td class="desc">Save to a new path, which becomes the current one.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-format"><code>format</code> <span class="count">4</span></h3>
+<h3 id="ns-format"><code>format</code> <span class="count">9</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
+<tr>
+<td><code>format.applyStyle</code></td>
+<td>Apply formatting style to rows</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Applies a named style preset (by id or name) to the specified `rows` or currently selected rows as a bar/row override.</td>
+</tr>
 <tr>
 <td><code>format.copy</code></td>
 <td>Copy formatting</td>
@@ -1260,11 +1267,39 @@ one. <strong>35 have a chord;
 <td class="desc">Pick up the OWN formatting of a cell or a row &#8212; its manual override, never a conditional formatting rule &#8212; so the next rows clicked (or format.paste) take it. A cell gives what a cell shows: fill, text colour, bold and italic. A row gives all of that and the bar's style too. Give `row` and `column` for a cell, `row` alone for a whole row; with neither, the selection decides &#8212; whole rows if rows are selected whole or the range spans every column shown, otherwise the active cell. `wholeRow: true` takes the active cell's whole row. Single-use: the first paste spends it. `sticky: true` keeps it until format.stop (Esc on screen). Nothing on the sheet changes until a paste.</td>
 </tr>
 <tr>
+<td><code>format.deleteStyle</code></td>
+<td>Delete custom formatting style</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Removes a user-created style from the workspace library (built-in presets are kept).</td>
+</tr>
+<tr>
+<td><code>format.listStyles</code></td>
+<td>List saved formatting styles</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Returns all built-in and workspace-saved formatting styles available to apply to rows or rules.</td>
+</tr>
+<tr>
+<td><code>format.openStudio</code></td>
+<td>Open formatting &amp; styles studio</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Opens the Formatting &amp; Styles panel and switches to the requested section (`item`, `styles`, `rules`, or `look`).</td>
+</tr>
+<tr>
 <td><code>format.paste</code></td>
 <td>Paste formatting</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><kbd>Mod+Alt+V</kbd></td>
 <td class="desc">Apply the formatting format.copy picked up to `rows` (the selected rows if omitted), as ONE undo step. The target's own formatting in scope is REPLACED, not merged: a property the source did not set is removed from the target, so copying from a plain row clears. A cell's formatting replaces the target row's fill, text colour, bold and italic and leaves its bar alone; a row's replaces everything, bar included. Conditional formatting rules are never changed &#8212; a rule still colours whatever the pasted formatting leaves unset. Locked rows are skipped and counted. Unless the copy was sticky, the first paste that reaches an unlocked row ends it.</td>
+</tr>
+<tr>
+<td><code>format.saveStyle</code></td>
+<td>Save formatting style</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Creates or updates a reusable workspace style from either explicit format properties or the currently selected row's effective formatting.</td>
 </tr>
 <tr>
 <td><code>format.setRowStyle</code></td>
@@ -1396,7 +1431,7 @@ one. <strong>35 have a chord;
 <td class="desc">Put a row's cells back as they stood at a moment in its history. &#9888; It REFUSES when the log does not reach back that far &#8212; restoring to a state that was never real would write a fiction into the schedule and record it as an edit somebody made. &#9888; Only cells are restored: a deleted row is not resurrected and a move is not undone. &#9888; The restore is itself an edit &#8212; it is recorded, it syncs, and one undo takes it back.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-interop"><code>interop</code> <span class="count">6</span></h3>
+<h3 id="ns-interop"><code>interop</code> <span class="count">8</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1441,6 +1476,20 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Controls how approved hours imported from a paired time-capture app feed the schedule: off (cost only), suggest (returns a diff without editing cells), or automatic (writes Units % complete and remaining duration without touching physical progress).</td>
+</tr>
+<tr>
+<td><code>interop.unlinkDocument</code></td>
+<td>Remove a linked document</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Removes a linked document reference from a row. One undo step restores it.</td>
+</tr>
+<tr>
+<td><code>interop.updateDocumentLink</code></td>
+<td>Update a linked document</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Updates fields on an existing document link attached to a row and recomputes its days-of-cover status.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-keys"><code>keys</code> <span class="count">5</span></h3>
@@ -1701,10 +1750,17 @@ one. <strong>35 have a chord;
 <td class="desc">Remove one subscription. &#9888; It does NOT stop @mentions reaching you, and it does not leave a thread you have spoken in &#8212; both are unconditional.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-output"><code>output</code> <span class="count">12</span></h3>
+<h3 id="ns-output"><code>output</code> <span class="count">13</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
+<tr>
+<td><code>output.addQrAnnotation</code></td>
+<td>Add live view QR code annotation</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Adds a vector QR code annotation onto the active output template (or a specified custom template). Defaults to the schedule's latest published feed/link URL if omitted.</td>
+</tr>
 <tr>
 <td><code>output.copyImage</code></td>
 <td>Copy Gantt as image</td>
@@ -1790,7 +1846,7 @@ one. <strong>35 have a chord;
 <td class="desc">Set any property of an output template by dotted path &#8212; `page.size`, `bar.height`, `timescale.tier1.unit`, and so on. Call `output.listTemplates` for the templates. &#9888; A SHIPPED family cannot be edited (it is the reference your own is compared against) &#8212; duplicate it first with `output.duplicateTemplate`. &#9888; An unknown path or a value the schema refuses is rejected with the reason, and nothing changes.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-pack"><code>pack</code> <span class="count">5</span></h3>
+<h3 id="ns-pack"><code>pack</code> <span class="count">7</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1823,14 +1879,28 @@ one. <strong>35 have a chord;
 <td class="desc">Produce a pack from the schedule as it is now &#8212; cover, contents, every part, with section and page numbers running across the whole document &#8212; and FREEZE the finished pages as a snapshot (&quot;&lt;name&gt; #N, data date D&quot;). Reprinting it later (snapshot.export, pack.exportZip) gives the same pages, whatever changes in the schedule, its templates or the app. Returns the snapshot and each section's first page.</td>
 </tr>
 <tr>
+<td><code>pack.runDue</code></td>
+<td>Run due scheduled report packs</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Checks all report packs whose schedule is enabled and due at the current UTC time (or forces a named packId), produces each frozen pack snapshot, and advances lastDeliveredAt and nextDueAt.</td>
+</tr>
+<tr>
 <td><code>pack.save</code></td>
 <td>Save a report pack&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Create or replace a pack &#8212; an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (A4 portrait, A4 landscape, A3 landscape); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId &#8212; a milestone map printed as it looks; omit for the first}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register &#8212; what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.</td>
 </tr>
+<tr>
+<td><code>pack.setSchedule</code></td>
+<td>Configure scheduled report pack delivery</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Configures recurring delivery cadence (daily, weekly, fortnightly, monthly), weekday/monthday, UTC time, and recipient list on a saved report pack, computing the next due timestamp.</td>
+</tr>
 </tbody></table></div>
-<h3 id="ns-panel"><code>panel</code> <span class="count">22</span></h3>
+<h3 id="ns-panel"><code>panel</code> <span class="count">23</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1889,6 +1959,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><kbd>Mod+Shift+Space</kbd></td>
 <td class="desc">Open the Row detail panel &#8212; the same as clicking its icon on the activity rail.</td>
+</tr>
+<tr>
+<td><code>panel.documents</code></td>
+<td>Linked documents</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open the Linked documents panel &#8212; the same as clicking its icon on the activity rail.</td>
 </tr>
 <tr>
 <td><code>panel.history</code></td>
@@ -2709,7 +2786,7 @@ one. <strong>35 have a chord;
 <td class="desc">Restrict a conditional formatting rule to specific saved views by view name or id, or pass an empty array to apply the rule across all views.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-schedule"><code>schedule</code> <span class="count">49</span></h3>
+<h3 id="ns-schedule"><code>schedule</code> <span class="count">50</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2866,6 +2943,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">The construction working artifact: a rolling window &#8212; from the data date, today or next Monday, stepped by whole weeks &#8212; showing what is active or starting, PLUS the unstarted predecessors holding it up, which is the part a plain date filter hides. Grouped by any column. Each row carries its constraint flags &#8212; what would stop it starting, from this schedule's own data: an unfinished predecessor, a start constraint after the data date, the date a resource with a lead time has to be ordered by, or nobody assigned while resourcing is on. Open RFIs, submittals, permits and document approvals are kept in Record and are not flagged here. Omitted parameters are the schedule's remembered look-ahead settings (schedule.setLookAhead).</td>
+</tr>
+<tr>
+<td><code>schedule.publishCalendarFeed</code></td>
+<td>Publish calendar feed (webcal / ICS)&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Generates an iCalendar feed with METHOD:PUBLISH, X-WR-CALNAME, REFRESH-INTERVAL and X-PUBLISHED-TTL headers. When the collaboration server and admin token are configured, uploads the feed to /admin/links and returns both the HTTPS and webcal:// subscription URLs.</td>
 </tr>
 <tr>
 <td><code>schedule.read</code></td>
@@ -4053,7 +4137,7 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="assistant"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>assistant</code></td><td>AI Assistant</td><td>team</td>
 <td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="documents"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3l7.5-7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>documents</code></td><td>Linked documents</td><td>team</td>
-<td><span class="tag tag-planned">planned</span></td></tr>
+<td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="backups"><rect x="3" y="4" width="18" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 13h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>backups</code></td><td>Backups</td><td>pinned</td>
 <td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="settings"><path d="M18.7 10.1 21.5 10.5 21.5 13.5 18.7 13.9 18.1 15.4 19.8 17.6 17.6 19.8 15.4 18.1 13.9 18.7 13.5 21.5 10.5 21.5 10.1 18.7 8.6 18.1 6.4 19.8 4.2 17.6 5.9 15.4 5.3 13.9 2.5 13.5 2.5 10.5 5.3 10.1 5.9 8.6 4.2 6.4 6.4 4.2 8.6 5.9 10.1 5.3 10.5 2.5 13.5 2.5 13.9 5.3 15.4 5.9 17.6 4.2 19.8 6.4 18.1 8.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></circle></svg></td><td><code>settings</code></td><td>Settings</td><td>pinned</td>

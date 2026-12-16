@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { shortcutLabel } from "../keys";
 import { hoverItem, leaveItem, type MenuNav } from "./menuNav";
 import { itemLive, toNavItem, type Item } from "./menuTreeFilter";
 import { conductor } from "../conductor/actions";
 import { Tooltip } from "../common/Tooltip";
+import { computeSubmenuStyle, readChromeZoom, type SubmenuStyleResult } from "./menuPosition";
 
 /**
  * One row of an open menu (or submenu).
@@ -47,6 +49,40 @@ export function MenuItem({
   // ⚠ Ancestors need no check: this row is only rendered while every level above it is open.
   const active = nav.path[depth] === index;
   const openSub = hasChildren && live && active && nav.path.length > depth + 1;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const subRef = useRef<HTMLDivElement>(null);
+  const [subStyle, setSubStyle] = useState<SubmenuStyleResult | null>(null);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const sub = subRef.current;
+    if (!openSub || !wrap || !sub) {
+      setSubStyle(null);
+      return;
+    }
+    const update = () => {
+      const wRect = wrap.getBoundingClientRect();
+      const sRect = sub.getBoundingClientRect();
+      const width = sRect.width || sub.offsetWidth || 210;
+      const height = Math.max(sub.scrollHeight, sRect.height);
+      setSubStyle(
+        computeSubmenuStyle({
+          anchorRect: wRect,
+          menuSize: { width, height },
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          zoom: readChromeZoom(),
+        }),
+      );
+    };
+    update();
+    const parentMenu = wrap.closest('[role="menu"]');
+    window.addEventListener("resize", update);
+    parentMenu?.addEventListener("scroll", update, { passive: true });
+    return () => {
+      window.removeEventListener("resize", update);
+      parentMenu?.removeEventListener("scroll", update);
+    };
+  }, [openSub]);
 
   // ⚠ The REASON first: a greyed Clear sort that hovers "Return to the sheet's own row order"
   // describes what it would do, not why it will not.
@@ -66,6 +102,7 @@ export function MenuItem({
 
   const row = (
     <div
+      ref={wrapRef}
       role="none"
       style={{ position: "relative" }}
       onMouseEnter={() => setNav((n) => hoverItem(n, depth, index, toNavItem(item, enabled)))}
@@ -125,12 +162,15 @@ export function MenuItem({
       </button>
       {openSub && (
         <div
+          ref={subRef}
           role="menu"
           aria-label={item.label ?? item.action ?? undefined}
+          className="menu-submenu"
           style={{
-            position: "absolute",
-            top: -4,
-            left: "100%",
+            position: subStyle?.position ?? "fixed",
+            top: subStyle?.top ?? -9999,
+            left: subStyle?.left ?? -9999,
+            maxHeight: subStyle?.maxHeight,
             zIndex: 60,
             minWidth: 210,
             padding: "4px 0",
@@ -138,6 +178,7 @@ export function MenuItem({
             border: "1px solid var(--border)",
             borderRadius: 4,
             boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+            visibility: subStyle ? "visible" : "hidden",
           }}
         >
           {item.items!.map((child, i) => (

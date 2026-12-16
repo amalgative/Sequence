@@ -43,6 +43,7 @@ import { flattenFill } from "../../model/barFill";
 import { dropdownColorFor } from "../../model/dropdownValues";
 import { contrastColor } from "../../theme/themes";
 import { openPanel } from "../../model/viewSurfaces";
+import { useTodayIso } from "../../state/useTodayIso";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -100,9 +101,10 @@ export function BoardView() {
   const primaryBaseline = useMemo(() => activeBaseline(sheet), [sheet]);
   const costOf = useMemo(() => costOfFor(sheet, derived, pool), [sheet, derived, pool]);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const todayIso = useTodayIso();
   const readFormat = useMemo(
-    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline),
-    [sheet.columns, sheet.rows, derived, primaryBaseline],
+    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline, todayIso),
+    [sheet.columns, sheet.rows, derived, primaryBaseline, todayIso],
   );
 
   const cellText = useCallback(

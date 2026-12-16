@@ -109,6 +109,45 @@ export async function mintPublishedLink(
   return { id: body.id, url: `${pre.origin}/p/${body.token}`, renderedAt: body.renderedAt };
 }
 
+export interface CalendarFeedMintRequest {
+  capability: "viewSheet";
+  targetId: string;
+  expiresAt?: number;
+  createdBy: string;
+  contentType: "text/calendar";
+  filename?: string;
+  renderedAt: number;
+  bytesBase64: string;
+}
+
+export async function mintCalendarFeedLink(
+  deps: PublishDeps,
+  request: CalendarFeedMintRequest,
+): Promise<{ id: string; url: string; webcalUrl: string; renderedAt: number } | { error: string }> {
+  const pre = serverAdminPreflight(deps);
+  if ("error" in pre) return pre;
+  const doFetch = deps.fetcher ?? fetch;
+  let res: Response;
+  try {
+    res = await doFetch(`${pre.origin}/admin/links`, {
+      method: "POST",
+      headers: authHeaders(deps),
+      body: JSON.stringify(request),
+    });
+  } catch (e) {
+    return { error: `Could not reach ${pre.origin}: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (!res.ok) return { error: await refusalText(res, "publish calendar feed") };
+  const body = (await res.json()) as { id: string; token: string; renderedAt: number };
+  const url = `${pre.origin}/p/${body.token}`;
+  const webcalUrl = url.startsWith("https://")
+    ? `webcal://${url.slice("https://".length)}`
+    : url.startsWith("http://")
+      ? `webcal://${url.slice("http://".length)}`
+      : url;
+  return { id: body.id, url, webcalUrl, renderedAt: body.renderedAt };
+}
+
 /** §14.3 — "listed with their access counts". */
 export async function listPublishedLinks(
   deps: PublishDeps,

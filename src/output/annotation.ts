@@ -24,6 +24,7 @@
 import { toDayIndex, type DayIndex } from "../model/dates";
 import { estimateTextWidth, fitText, type DrawOp, type MeasureText } from "./draw";
 import { readImageSrc } from "./image";
+import { encodeQr } from "./qrEncode";
 
 /**
  * ⚠ The anchor and annotation SCHEMAS live in `model/annotation.ts` since 2026-09-23 — §6.5's
@@ -339,6 +340,69 @@ export function annotationOps(
         });
       }
       ops.push(...textBox(ann, at, w, h, size, family, ctx.measure ?? estimateTextWidth));
+      break;
+    }
+    case "qr": {
+      const payload = (ann.qrUrl || ann.text || "").trim();
+      if (!payload) return [];
+      let qr: ReturnType<typeof encodeQr>;
+      try {
+        qr = encodeQr(payload);
+      } catch {
+        return [];
+      }
+      const boxSize = Math.max(24, w > 0 && h > 0 ? Math.min(w, h) : w || h || 56);
+      const quiet = 2;
+      const mod = boxSize / (qr.size + quiet * 2);
+      ops.push({
+        op: "rect",
+        x: at.x,
+        y: at.y,
+        w: boxSize,
+        h: boxSize,
+        fill: ann.fill ?? "#ffffff",
+        stroke: ann.stroke ?? undefined,
+        strokeWidth: ann.strokeWidth,
+        opacity: ann.opacity,
+      });
+      // Merge horizontal dark runs per row to keep vector output compact and seam-free.
+      for (let r = 0; r < qr.size; r++) {
+        const row = qr.modules[r]!;
+        let c = 0;
+        while (c < qr.size) {
+          if (!row[c]) {
+            c++;
+            continue;
+          }
+          const start = c;
+          while (c < qr.size && row[c]) c++;
+          ops.push({
+            op: "rect",
+            x: at.x + (start + quiet) * mod,
+            y: at.y + (r + quiet) * mod,
+            w: (c - start) * mod,
+            h: mod,
+            fill: ann.color,
+            opacity: ann.opacity,
+          });
+        }
+      }
+      const label = (ann.qrLabel ?? "").trim();
+      if (label) {
+        const labelSize = Math.max(5, size * 0.75);
+        ops.push({
+          op: "text",
+          x: at.x + boxSize / 2,
+          y: at.y + boxSize + labelSize * 1.15,
+          text: label,
+          size: labelSize,
+          family,
+          fill: ann.color,
+          anchor: "middle",
+          baseline: "alphabetic",
+          opacity: ann.opacity,
+        });
+      }
       break;
     }
     case "note":

@@ -14,6 +14,8 @@ test("isQuickFilterActive detects empty vs active filter states", () => {
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, milestonesOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, incompleteOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, overdueOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, dueIn7DaysOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, thisWeekOnly: true }), true);
 });
 
 test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and overdue combinations", () => {
@@ -87,6 +89,59 @@ test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and ov
       percentComplete: 100,
       finishDay: tTask.finishDay,
       todayDay,
+    }),
+    false,
+  );
+
+  // dueIn7DaysOnly matches incomplete rows finishing between today and today + 7
+  const baseDay = toDayIndex("2026-06-10");
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, dueIn7DaysOnly: true },
+      percentComplete: 0,
+      finishDay: baseDay + 5,
+      todayDay: baseDay,
+    }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, dueIn7DaysOnly: true },
+      percentComplete: 0,
+      finishDay: baseDay + 9,
+      todayDay: baseDay,
+    }),
+    false,
+  );
+
+  // thisWeekOnly matches spans intersecting the ISO Mon..Sun week containing today
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, thisWeekOnly: true },
+      startDay: toDayIndex("2026-06-08"),
+      finishDay: toDayIndex("2026-06-12"),
+      todayDay: baseDay, // Wednesday 2026-06-10 -> week is 2026-06-08..2026-06-14
+    }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, thisWeekOnly: true },
+      startDay: toDayIndex("2026-06-15"),
+      finishDay: toDayIndex("2026-06-19"),
+      todayDay: baseDay,
     }),
     false,
   );

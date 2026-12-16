@@ -170,6 +170,24 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   /* ---- §12.10 packs ------------------------------------------------------- */
   "pack.save": (r) => (str(r.saved) ? { kind: "message", text: `${r.created ? "Created" : "Saved"} the pack “${str(r.name)}” (${plural(num(r.parts) ?? 0, "part")}). Produce it to make the document.` } : null),
   "pack.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the pack “${str(r.name)}”. The packs it produced are kept; undo brings it back.` } : null),
+  "pack.setSchedule": (r) => ({
+    kind: "message",
+    text:
+      r.enabled === true
+        ? `Scheduled “${str(r.name) ?? "pack"}” (${str(r.cadence) ?? "weekly"})${str(r.nextDueAt) ? `, next due ${str(r.nextDueAt)}` : ""}.`
+        : `Paused scheduled delivery for “${str(r.name) ?? "pack"}”.`,
+  }),
+  "pack.runDue": (r) => {
+    const count = num(r.count) ?? 0;
+    const ran = Array.isArray(r.ran) ? (r.ran as { name?: string; error?: string }[]) : [];
+    return count > 0
+      ? {
+          kind: "message",
+          text: `Ran ${plural(count, "due report pack")}.`,
+          lines: ran.map((x) => `${x.name ?? "Pack"}: ${x.error ? `error — ${x.error}` : "produced snapshot"}`),
+        }
+      : { kind: "message", text: "No scheduled report packs are due right now." };
+  },
   "pack.list": (r) => {
     const list = Array.isArray(r.packs) ? (r.packs as { name: string; parts: string[]; produced: number }[]) : [];
     return list.length
@@ -305,6 +323,27 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
         ? `Cleared custom style on ${plural(num(r.updated) ?? 0, "row")}.`
         : `Updated custom style on ${plural(num(r.updated) ?? 0, "row")}.`,
   }),
+  "format.openStudio": () => ({ kind: "quiet" }),
+  "format.listStyles": (r) => {
+    const builtin = Array.isArray(r.builtin) ? r.builtin.length : 0;
+    const custom = Array.isArray(r.custom) ? r.custom.length : 0;
+    return {
+      kind: "message",
+      text: `${plural(builtin, "built-in style")} and ${plural(custom, "custom style")}.`,
+    };
+  },
+  "format.saveStyle": (r) => ({
+    kind: "message",
+    text: `Saved custom style “${str(r.name) ?? str(r.id) ?? "style"}”.`,
+  }),
+  "format.deleteStyle": (r) => ({
+    kind: "message",
+    text: `Deleted custom style “${str(r.deleted) ?? ""}”.`,
+  }),
+  "format.applyStyle": (r) => ({
+    kind: "message",
+    text: `Applied style “${str(r.style) ?? ""}” to ${plural(num(r.updated) ?? 0, "row")}.`,
+  }),
 
   "output.newTemplate": (r) => ({
     kind: "message",
@@ -321,6 +360,10 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   },
   "output.selectTemplate": () => ({ kind: "message", text: "Output template selected." }),
   "output.setTemplate": (r) => ({ kind: "message", text: `Updated the template${str(r.template) ? ` "${str(r.template)}"` : ""}.` }),
+  "output.addQrAnnotation": (r) => ({
+    kind: "message",
+    text: `Added QR annotation${str(r.qrLabel) ? ` “${str(r.qrLabel)}”` : ""} (${str(r.qrUrl) ?? ""}).`,
+  }),
 
   "template.list": (r) => {
     const t = Array.isArray(r.templates) ? r.templates.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];

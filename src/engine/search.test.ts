@@ -9,6 +9,7 @@ import { PackSchema } from "../model/pack";
 import { SnapshotSchema } from "../model/snapshot";
 import { ViewSchema } from "../model/view";
 import { FormatRuleSchema } from "../model/formatting";
+import { MilestoneMapSchema } from "../model/milestoneMap";
 import { newId } from "../model/ids";
 import { findSystemColumn } from "../model/column";
 import { forkScenario } from "../model/scenario";
@@ -43,6 +44,12 @@ function fixture() {
     ],
     views: [ViewSchema.parse({ id: newId("view"), sheetId: base.id, name: "Look-ahead for the crane crew", type: "grid", description: "Lifting only" })],
     formatRules: [FormatRuleSchema.parse({ id: newId("rule"), name: "Stair works in amber", condition: { combinator: "and", conditions: [{ columnId: name.id, op: "contains", value: "stair" }] } })],
+    milestoneMaps: [MilestoneMapSchema.parse({ id: newId("milestoneMap"), name: "Executive milestones", description: "Tower key dates", markers: {}, hidden: [], connectors: [], annotations: [], underlays: [] })],
+    documentLinks: {
+      [pour.id]: [
+        { id: "doc_1", title: "D-201 Excavation permit", url: "https://docs.example.com/d201", issuedDate: null, revision: "Rev A" },
+      ],
+    },
   };
   // ⚠ A schedule result written out by hand: the finish is NEVER in a cell (A5), so finding it
   //   proves the index reads the derived text rather than `row.cells`.
@@ -57,7 +64,13 @@ function fixture() {
   return { sheet, derived, comments, excavate, pour, name, finish, site, due };
 }
 
-const src = (f: ReturnType<typeof fixture>, extra: Partial<SearchSources> = {}): SearchSources => ({ sheet: f.sheet, derived: f.derived, comments: f.comments, ...extra });
+const src = (f: ReturnType<typeof fixture>, extra: Partial<SearchSources> = {}): SearchSources => ({
+  sheet: f.sheet,
+  derived: f.derived,
+  comments: f.comments,
+  workspaceRooms: [{ roomId: "room-exec-alpha", projectId: "tower-project", sheetIds: [String(f.sheet.id)] }],
+  ...extra,
+});
 
 test("⛔⛔ every source the owner listed is found, each under its own kind", () => {
   const f = fixture();
@@ -72,10 +85,13 @@ test("⛔⛔ every source the owner listed is found, each under its own kind", (
   assert.deepEqual(found("#3"), ["snapshot:Weekly progress #3, data date 2026-09-01"], "a snapshot, by name");
   assert.deepEqual(found("lifting"), ["view:Look-ahead for the crane crew"], "a view, by its description");
   assert.deepEqual(found("amber"), ["rule:Stair works in amber"], "a formatting rule, by name");
+  assert.deepEqual(found("executive milestones"), ["map:Executive milestones"], "a milestone map, by name");
+  assert.deepEqual(found("excavation permit"), ["document:D-201 Excavation permit"], "a linked document, by title");
+  assert.deepEqual(found("room-exec-alpha"), ["room:room-exec-alpha"], "a workspace room, by roomId");
   assert.ok(found("autosave").includes("setting:Autosave every"), "a setting, by its label");
   assert.ok(found("zero turns it off").includes("setting:Autosave every"), "a setting, by what it does");
   // ⚠ The control: every kind the owner named has been found above.
-  const kinds = new Set(["rock", "granite", "moved", "crane hire", "facade", "#3", "lifting", "amber", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
+  const kinds = new Set(["rock", "granite", "moved", "crane hire", "facade", "#3", "lifting", "amber", "executive milestones", "excavation permit", "room-exec-alpha", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
   assert.deepEqual([...kinds].sort(), [...SEARCH_KINDS].sort());
 });
 
@@ -336,4 +352,63 @@ test("⚠ formulas: a plain cell beside them is still text, and a new RESULT for
   assert.equal(idx.lastRowBuilds, 1, "the row object is the same; its formula's value is not");
   assert.equal(idx.query("omega").total, 1);
   assert.equal(idx.query("alpha").total, 0);
+});
+
+test("search indexes milestone maps, linked documents, and workspace rooms", () => {
+  const f = fixture();
+  const sheet = {
+    ...f.sheet,
+    milestoneMaps: [
+      {
+        id: newId("milestoneMap"),
+        name: "Board Briefing Map",
+        description: "Key structural milestones",
+        size: "A3 landscape" as const,
+        phases: "top" as const,
+        logic: "all" as const,
+        timescale: null,
+        showMedia: true,
+        markers: {},
+        hidden: [],
+        connectors: [{ id: newId("mapConnector"), from: f.excavate.id, to: f.pour.id, label: "Critical crane transfer" }],
+        annotations: [],
+        underlays: [],
+      },
+    ],
+    documentLinks: {
+      [f.excavate.id]: [
+        {
+          id: "doc_submittal_1",
+          title: "S-101 Foundation Pile Drawing",
+          url: "https://docs.example.com/s101",
+          recordDocumentId: "rec_s101",
+          requiredByDate: "2026-10-10",
+          issuedDate: null,
+          revision: "Rev C",
+        },
+      ],
+    },
+  };
+  const idx = new SearchIndex().update({
+    sheet,
+    settings: false,
+    workspaceRooms: [
+      { roomId: "room-structural-north", projectId: "proj-tower", sheetIds: [String(f.sheet.id)], updatedAt: 1700000000000 },
+    ],
+  });
+
+  const mapRes = idx.query("crane transfer");
+  assert.equal(mapRes.facets.map, 1);
+  assert.equal(mapRes.hits[0]!.kind, "map");
+  assert.equal(mapRes.hits[0]!.title, "Board Briefing Map");
+
+  const docRes = idx.query("S-101");
+  assert.equal(docRes.facets.document, 1);
+  assert.equal(docRes.hits[0]!.kind, "document");
+  assert.equal(docRes.hits[0]!.rowId, String(f.excavate.id));
+
+  const roomRes = idx.query("structural-north");
+  assert.equal(roomRes.facets.room, 1);
+  assert.equal(roomRes.hits[0]!.kind, "room");
+  assert.equal(roomRes.hits[0]!.id, "room-structural-north");
 });

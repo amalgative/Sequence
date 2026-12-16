@@ -136,10 +136,29 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: "Linked document to row.",
   }),
+  "interop.updateDocumentLink": (r) => ({
+    kind: "message",
+    text: `Updated linked document${rec(r.link)?.title ? ` “${str(rec(r.link)!.title)}”` : ""}.`,
+  }),
+  "interop.unlinkDocument": (r) => ({
+    kind: "message",
+    text: `Removed linked document${str(r.title) ? ` “${str(r.title)}”` : ""}. Undo brings it back.`,
+  }),
   "interop.checkLinks": (r) => ({
     kind: "message",
     text: `Checked links: ${plural(num(r.buildBindingsTotal) ?? 0, "quantity binding")} (${num(r.buildBindingsStale) ?? 0} out of date), ${plural(num(r.documentLinksTotal) ?? 0, "document link")} (${num(r.documentAtRiskCount) ?? 0} at risk, ${num(r.documentLateCount) ?? 0} late).`,
   }),
+  "schedule.publishCalendarFeed": (r) =>
+    r.mode === "feed"
+      ? {
+          kind: "message",
+          text: `Published calendar feed (${plural(num(r.events) ?? 0, "event")}): ${str(r.webcalUrl) ?? str(r.url) ?? ""}`,
+          lines: [str(r.webcalUrl) ? `webcal: ${str(r.webcalUrl)}` : "", str(r.url) ? `HTTPS: ${str(r.url)}` : ""].filter(Boolean),
+        }
+      : {
+          kind: "message",
+          text: `Prepared local enhanced ICS feed (${plural(num(r.events) ?? 0, "event")}).${str(r.serverError) ? ` Server upload failed: ${str(r.serverError)}` : str(r.note) ? ` Server upload skipped: ${str(r.note)}` : ""}`,
+        },
   /* ---- §2.4 / §18.4 column sets ------------------------------------------ */
   "columnSet.list": (r) => ({
     kind: "message",

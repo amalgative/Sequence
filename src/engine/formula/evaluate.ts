@@ -134,7 +134,17 @@ function truthy(v: Value): boolean {
   return typeof v === "boolean" ? v : typeof v === "number" ? v !== 0 : Boolean(v);
 }
 
-export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): EvaluationResult {
+function localTodayIso(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+export function evaluateSheet(
+  sheet: Sheet,
+  projectSheets?: readonly Sheet[],
+  opts?: { todayIso?: string },
+): EvaluationResult {
+  const todayIso = opts?.todayIso ?? localTodayIso();
   const allSheets: Sheet[] =
     projectSheets && projectSheets.length > 0
       ? projectSheets.some((s) => s.id === sheet.id)
@@ -346,8 +356,39 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
       case "CONCAT":
       case "JOIN":
         return flat(args).map((v) => (v === null ? "" : String(v))).join("");
+      case "LEFT": {
+        const s = String(flat([args[0]])[0] ?? "");
+        const n = Math.max(0, Math.floor(num(flat([args[1]])[0])));
+        return s.slice(0, n);
+      }
+      case "RIGHT": {
+        const s = String(flat([args[0]])[0] ?? "");
+        const n = Math.max(0, Math.floor(num(flat([args[1]])[0])));
+        return n === 0 ? "" : s.slice(-n);
+      }
+      case "MID": {
+        const s = String(flat([args[0]])[0] ?? "");
+        const start1 = Math.max(1, Math.floor(num(flat([args[1]])[0])));
+        const count = Math.max(0, Math.floor(num(flat([args[2]])[0])));
+        return s.slice(start1 - 1, start1 - 1 + count);
+      }
+      case "TRIM":
+        return String(flat([args[0]])[0] ?? "").trim();
+      case "COALESCE": {
+        for (const v of flat(args)) {
+          if (v !== null && v !== undefined && v !== "") return v;
+        }
+        return null;
+      }
       // Working-time functions honour the calendar, so a formula and the
       // scheduling engine can never disagree about what a working day is (§3.6).
+      case "TODAY":
+        return todayIso;
+      case "DAYS": {
+        const end = toDayIndex(String(flat([args[0]])[0]));
+        const start = toDayIndex(String(flat([args[1]])[0]));
+        return end - start;
+      }
       case "WORKDAY": {
         const start = toDayIndex(String(flat([args[0]])[0]));
         return fromDayIndex(calendarOf(currentSheet, row).addWorkingDays(start, num(flat([args[1]])[0])));
@@ -424,6 +465,16 @@ export function evaluateSheet(sheet: Sheet, projectSheets?: readonly Sheet[]): E
         return null;
       }
       case "call": {
+        if (node.name.toUpperCase() === "IFERROR") {
+          try {
+            return node.args[0] ? evaluate(node.args[0], currentSheet, row, scope) : null;
+          } catch (err) {
+            if (err instanceof FormulaError) {
+              return node.args[1] ? evaluate(node.args[1], currentSheet, row, scope) : null;
+            }
+            throw err;
+          }
+        }
         const scopes: Record<string, string> = {
           CHILDREN: "children",
           PARENT: "parent",

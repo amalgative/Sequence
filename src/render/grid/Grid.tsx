@@ -63,6 +63,7 @@ import { formatSelectionSummary, summarizeSelection } from "../../model/selectio
 import { openPanel } from "../../model/viewSurfaces";
 import { CellPicker, choiceDomId } from "./CellPicker";
 import { DateCellPicker } from "./DateCellPicker";
+import { FormulaAutocomplete } from "./FormulaAutocomplete";
 import { isEditableScheduleDateCell, planGridScheduleDateEdit } from "./dateCellEdit";
 import { rowNameOf } from "../scheduleMove";
 import { Tooltip } from "../../common/Tooltip";
@@ -75,6 +76,7 @@ import { defaultHeaderAlign, headerAnchor, headerTextRoom } from "../../model/he
 import { measureScreenText } from "../textMetrics";
 import { boundaryFor, canReorderRows, moveActionParams, rowDropAt, type RowDrop } from "./rowDrag";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
+import { useTodayIso } from "../../state/useTodayIso";
 import { bindingFor } from "../../keys";
 import { derivedCellText, summaryDurationText } from "../../model/derived";
 import { isDerived, isDerivedColumn, isManualEditableDateCell } from "../../model/column";
@@ -164,7 +166,8 @@ export function Grid({
    */
   const costOf = costOfFor(sheet, derived, pool);
   // §3.5 — one reader, shared with the Gantt and the plotter.
-  const readFormatValue = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline);
+  const todayIso = useTodayIso();
+  const readFormatValue = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline, todayIso);
   const selection = useSheetStore((s) => s.selection);
   const editing = useSheetStore((s) => s.editing);
   const store = useSheetStore();
@@ -1634,6 +1637,48 @@ export function Grid({
         }
         beginFill(ri, ci, e.altKey);
       },
+      externalDragOver: (e) => {
+        const types = Array.from(e.dataTransfer?.types ?? []);
+        if (!types.includes("Files") && !types.includes("text/uri-list")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "link";
+        e.currentTarget.style.outline = "1.5px dashed var(--accent)";
+        e.currentTarget.style.outlineOffset = "-2px";
+      },
+      externalDragLeave: (e) => {
+        e.currentTarget.style.outline = "";
+        e.currentTarget.style.outlineOffset = "";
+      },
+      externalDrop: (e, rowId) => {
+        const types = Array.from(e.dataTransfer?.types ?? []);
+        if (!types.includes("Files") && !types.includes("text/uri-list")) return;
+        e.preventDefault();
+        e.currentTarget.style.outline = "";
+        e.currentTarget.style.outlineOffset = "";
+        const uriRaw = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
+        const url = uriRaw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => /^https?:\/\//i.test(l));
+        const files = e.dataTransfer?.files;
+        if (url) {
+          let title = url;
+          try {
+            const u = new URL(url);
+            title = u.hostname + (u.pathname !== "/" ? u.pathname : "");
+          } catch {
+            // keep raw URL as title
+          }
+          void conductor.dispatch("interop.linkDocument", { rowId, title: title.slice(0, 120), url });
+          useNoticeStore.getState().show(`Linked URL “${title.slice(0, 60)}” to row.`);
+        } else if (files && files.length > 0) {
+          for (let i = 0; i < files.length; i++) {
+            const f = files[i]!;
+            void conductor.dispatch("interop.linkDocument", { rowId, title: f.name });
+          }
+          useNoticeStore.getState().show(`Linked ${files.length} file${files.length === 1 ? "" : "s"} to row.`);
+        }
+      },
     };
   });
 
@@ -1737,7 +1782,7 @@ export function Grid({
             : {})}
         />
       )}
-      {col.type === "date" && !picker && (
+      {col.type === "date" && !picker && !draft.startsWith("=") && (
         <DateCellPicker
           anchor={editorEl}
           value={draft}
@@ -1746,6 +1791,17 @@ export function Grid({
           onPick={(value) => {
             refocusAfterEdit.current = true;
             commitEdit("none", value);
+          }}
+        />
+      )}
+      {!picker && draft.startsWith("=") && (
+        <FormulaAutocomplete
+          anchor={editorEl}
+          draft={draft}
+          columns={sheet.columns}
+          onInsert={(next) => {
+            typeDraft(next);
+            requestAnimationFrame(() => inputRef.current?.focus());
           }}
         />
       )}
@@ -2793,6 +2849,27 @@ export function Grid({
               ...(e.key === "hide" ? { separatorBefore: true } : {}),
               onClick: act[e.key],
             }));
+            const visibleIdx = columns.findIndex((c) => c.id === columnId);
+            const freezeItems = [
+              ...(visibleIdx >= 0 && columns.length > 1
+                ? [
+                    {
+                      label: "Freeze up to this column",
+                      separatorBefore: true,
+                      onClick: () => store.setFrozenColumnCount(visibleIdx + 1),
+                    },
+                  ]
+                : []),
+              ...(view.frozenColumnCount > 0
+                ? [
+                    {
+                      label: "Unfreeze columns",
+                      ...(visibleIdx < 0 ? { separatorBefore: true } : {}),
+                      onClick: () => store.setFrozenColumnCount(0),
+                    },
+                  ]
+                : []),
+            ];
             /**
              * The three BOOLEAN rules stay in the menu, because a tick is the
              * right surface for a rule that is on or off — one click, no dialog
@@ -2816,6 +2893,7 @@ export function Grid({
             });
             return [
               ...structure,
+              ...freezeItems,
               { ...toggle("required", "Required"), separatorBefore: true },
               toggle("unique", "Must be unique"),
               ...(col?.type === "dropdown"

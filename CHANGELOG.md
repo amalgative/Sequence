@@ -21,6 +21,27 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.5 — 2026-12-16
+### Added
+
+- **Formatting & Styles Studio + Conditional Formatting Programming:** Open the 4-tab studio (**Item style**, **Styles**, **Rules**, **Look**) from the top-level **Format** menu or by right-clicking any Gantt bar (**Edit bar style & formatting…**). Create and apply reusable named styles, add dynamic rules from one-click **Quick recipes** (*Overdue*, *Due in 7d*, *Starting this week*, *Critical*, *Near-critical*, *Completed*, *Behind baseline*) with 10 new comparison and time-relative operators (`>=`, `<=`, `isBefore`, `isAfter`, `isToday`, `isInPast`, `isInFuture`, `isInNextDays`, `isInLastDays`, `isThisWeek`) that re-evaluate live as dates advance, preview rule bar/text swatches inline, and drag-to-reorder rule priority.
+- **Toolbar Quick-Format Controls & Time Quick Filters:** Toggle bold/italic, pick quick bar and row colours, apply saved style presets, and clear custom overrides directly from the view toolbar, plus filter tasks with new **Due in 7d** and **This week** quick-filter chips.
+- **Formula Functions, Cell Autocomplete & Grid Shortcuts:** Evaluate `TODAY()`, `DAYS()`, `IFERROR()`, `COALESCE()`, `LEFT()`, `RIGHT()`, `MID()`, and `TRIM()`, see live function signature hints and `[Column]` completions when typing `=` formulas in the grid, freeze/unfreeze leading columns from the column header context menu, and drag-and-drop URLs or files onto grid rows to attach linked documents.
+- **Subscribable Calendar Feeds & Vector QR Code Annotations:** Publish subscribable `webcal://` / enhanced `.ics` feeds with refresh directives (`File ▸ Export ▸ Calendar feed (webcal / ICS)…` and **Permissions ▸ Published links**), and embed crisp vector QR code annotations in printed schedules and PDFs via **Output Settings ▸ Add QR code**.
+- **Scheduled Report Packs & Due Pack Banner:** Configure recurring delivery schedules (`daily`, `weekly`, `fortnightly`, `monthly`, UTC time, and recipients) on saved Report Packs and produce overdue packs in one click from the **Packs** panel or the **Due report pack** banner.
+- **Linked Documents Panel & Expanded Global Search:** Track per-row drawings, submittals, URLs, and days-of-cover status badges (`Late`, `At risk`, `Covered`, `URL link`, `Unscheduled`) in the **Linked documents** panel, and search across **Milestone maps**, **Linked documents**, and **Workspace rooms** in Global Search (`Ctrl`/`Cmd`+`Shift`+`F`).
+- **Multi-Sheet Resource Capacity Heatmap & Portfolio Master Rollup:** Switch the **Resource load** pane (and the **Resources** panel entry) to **Capacity heatmap** to view per-resource utilization percentages across active periods and jump to contributing tasks on click, and inspect cross-sheet task, critical, overdue, milestone, and date-span metrics in the **Portfolio rollup** card inside **Reports**.
+
+### Changed
+
+- **Unified Rail Drawer Header & Compact UI Polish:** Added a consistent header bar with close action across all rail panels, scrollable long dropdown menus clamped cleanly to the viewport, custom thin scrollbars across panels/menus/pickers, and refined card spacing and input alignment.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.4 — 2026-12-16
 ### Added
 

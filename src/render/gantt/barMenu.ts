@@ -333,7 +333,7 @@ export function barStyleRows(ctx: { ruleName: string | null; overridden: boolean
   const out: BarStyleRow[] = [{ id: "styleLike", label: "Style rows like this…" }];
   if (ruleName !== null) out.push({ id: "styledBy", label: `Styled by: ${ruleName || "an unnamed rule"}` });
   else out.push({ id: "styledBy", label: overridden ? "Styled by: a manual override" : "No rule styles this bar", caption: true });
-  out.push({ id: "override", label: overridden ? "Edit this bar's override…" : "Override just this bar…", separatorBefore: true });
+  out.push({ id: "override", label: overridden ? "Edit bar style & formatting (override)…" : "Edit bar style & formatting…", separatorBefore: true });
   if (overridden) out.push({ id: "revert", label: "Revert to rule" });
   return out;
 }

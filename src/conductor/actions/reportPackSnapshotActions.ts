@@ -10,7 +10,8 @@ import { DashboardSchema } from "../../model/dashboard";
 import { dashboardData, type DashboardData } from "../../engine/dashboard";
 import { dashboardInputsFor } from "../dashboardInputs";
 import { SNAPSHOT_KINDS, SnapshotSchema, type Snapshot } from "../../model/snapshot";
-import { PACK_PAGE_SIZES, PackSchema, type Pack } from "../../model/pack";
+import { PACK_CADENCES, PACK_PAGE_SIZES, PackScheduleSchema, PackSchema, type Pack } from "../../model/pack";
+import { computeNextPackDue, dueScheduledPacks } from "../../engine/packSchedule";
 import type { PackDeps, PackRowState } from "../pack";
 import { compareDashboards, compareReports, defaultName, nextNumber, reportCsv, snapshotsOf } from "../../engine/snapshot";
 import { useSnapshotViewStore } from "../../state/snapshotViewStore";
@@ -401,6 +402,7 @@ register({
     size: z.enum(PACK_PAGE_SIZES).optional(),
     cover: z.boolean().optional(),
     contents: z.boolean().optional(),
+    schedule: PackScheduleSchema.optional(),
     parts: z.array(z.record(z.string(), z.unknown())).describe("Each needs `kind`; see the description. `id` is assigned when omitted."),
   }),
   handler: (p) => {
@@ -512,6 +514,98 @@ register({
     if (!pack) return { error: `No pack ${packId} on this schedule.` };
     store().deletePack(packId);
     return { deleted: packId, name: pack.name };
+  },
+});
+
+register({
+  name: "pack.setSchedule",
+  title: "Configure scheduled report pack delivery",
+  summary: "Enable, update, or pause recurring production and recipient schedule for a report pack",
+  description:
+    "Configures recurring delivery cadence (daily, weekly, fortnightly, monthly), weekday/monthday, UTC time, and recipient list on a saved report pack, computing the next due timestamp.",
+  kind: "mutate",
+  params: z
+    .object({
+      packId: z.string(),
+      enabled: z.boolean(),
+      cadence: z.enum(PACK_CADENCES).optional(),
+      dayOfWeek: z.number().int().min(0).max(6).optional(),
+      dayOfMonth: z.number().int().min(1).max(28).optional(),
+      timeUtc: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      recipients: z.array(z.string().min(1)).optional(),
+    })
+    .strict(),
+  handler: (p) => {
+    const pack = (store().sheet.packs ?? []).find((x) => x.id === p.packId);
+    if (!pack) return { error: `No pack ${p.packId} on this schedule.` };
+    const nowIso = new Date().toISOString();
+    const base = {
+      enabled: p.enabled,
+      cadence: p.cadence ?? pack.schedule?.cadence ?? "weekly",
+      dayOfWeek: p.dayOfWeek ?? pack.schedule?.dayOfWeek ?? 1,
+      dayOfMonth: p.dayOfMonth ?? pack.schedule?.dayOfMonth ?? 1,
+      timeUtc: p.timeUtc ?? pack.schedule?.timeUtc ?? "08:00",
+      recipients: p.recipients ?? pack.schedule?.recipients ?? [],
+      ...(pack.schedule?.lastDeliveredAt ? { lastDeliveredAt: pack.schedule.lastDeliveredAt } : {}),
+    };
+    const nextDueAt = base.enabled ? computeNextPackDue(base, nowIso) ?? undefined : undefined;
+    const schedule = PackScheduleSchema.parse({
+      ...base,
+      ...(nextDueAt ? { nextDueAt } : {}),
+    });
+    const updated: Pack = { ...pack, schedule };
+    store().savePack(updated);
+    return {
+      packId: pack.id,
+      name: pack.name,
+      enabled: schedule.enabled,
+      cadence: schedule.cadence,
+      nextDueAt: schedule.nextDueAt ?? null,
+    };
+  },
+});
+
+register({
+  name: "pack.runDue",
+  title: "Run due scheduled report packs",
+  summary: "Produce frozen snapshots for all enabled report packs that are due now",
+  description:
+    "Checks all report packs whose schedule is enabled and due at the current UTC time (or forces a named packId), produces each frozen pack snapshot, and advances lastDeliveredAt and nextDueAt.",
+  kind: "mutate",
+  params: z
+    .object({
+      nowIso: z.string().optional(),
+      packId: z.string().optional().describe("Optional single pack id to run immediately regardless of nextDueAt."),
+    })
+    .strict(),
+  handler: async ({ nowIso, packId }) => {
+    const now = nowIso ?? new Date().toISOString();
+    const packs = store().sheet.packs ?? [];
+    const targets = packId ? packs.filter((x) => x.id === packId) : dueScheduledPacks(packs, now);
+    if (packId && targets.length === 0) return { error: `No pack ${packId} on this schedule.` };
+    const ran: { packId: string; name: string; taken?: unknown; nextDueAt: string | null; error?: string }[] = [];
+    for (const pack of targets) {
+      const produced = await takePackSnapshot(pack.id);
+      if (typeof produced.error === "string") {
+        ran.push({ packId: pack.id, name: pack.name, nextDueAt: pack.schedule?.nextDueAt ?? null, error: produced.error });
+        continue;
+      }
+      const nextDueAt = pack.schedule
+        ? computeNextPackDue(pack.schedule, now)
+        : null;
+      if (pack.schedule) {
+        store().savePack({
+          ...pack,
+          schedule: {
+            ...pack.schedule,
+            lastDeliveredAt: now,
+            ...(nextDueAt ? { nextDueAt } : {}),
+          },
+        });
+      }
+      ran.push({ packId: pack.id, name: pack.name, taken: produced.taken, nextDueAt });
+    }
+    return { checked: packs.length, count: ran.length, ran };
   },
 });
 

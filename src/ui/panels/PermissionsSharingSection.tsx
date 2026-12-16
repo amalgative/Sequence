@@ -240,8 +240,10 @@ export function ShareControls({ view }: { view: DynamicView }) {
 export function PublishedLinks() {
   const adminToken = useSecretsStore((s) => s.apiKeys["collab.adminToken"] ?? "");
   const setKey = useSecretsStore((s) => s.setKey);
+  const calendarFeeds = useSheetStore((s) => s.sheet.calendarFeeds ?? []);
   const [links, setLinks] = useState<PublishedLinkSummary[] | null>(null);
   const [minted, setMinted] = useState<string | null>(null);
+  const [feedMinted, setFeedMinted] = useState<{ url?: string; webcalUrl?: string; note?: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   /**
    * §18.2.1's Collaboration ▸ Sharing, at WORKSPACE scope.
@@ -301,6 +303,33 @@ export function PublishedLinks() {
     void refresh();
   };
 
+  const publishFeed = async () => {
+    const days = Number(expiresInDays);
+    const r = (await conductor.dispatch("schedule.publishCalendarFeed", {
+      ...(Number.isFinite(days) && days > 0 ? { expiresInDays: Math.floor(days) } : {}),
+    })) as {
+      ok: boolean;
+      error?: string;
+      result?: {
+        error?: string;
+        url?: string;
+        webcalUrl?: string;
+        note?: string;
+        serverError?: string;
+        events?: number;
+      };
+    };
+    const failure = r.error ?? r.result?.error;
+    if (failure) return setNote(failure);
+    setNote(null);
+    setFeedMinted({
+      url: r.result?.url,
+      webcalUrl: r.result?.webcalUrl,
+      note: r.result?.serverError ?? r.result?.note,
+    });
+    if (r.result?.url) void refresh();
+  };
+
   return (
     <>
       <div style={groupTitle}>Published links<SpecRef style="dot">§14.3</SpecRef></div>
@@ -349,10 +378,39 @@ export function PublishedLinks() {
           <button type="button" onClick={() => void publish()}>
             Publish a link…
           </button>
+          <button type="button" onClick={() => void publishFeed()}>
+            Publish calendar feed
+          </button>
           <button type="button" onClick={() => void refresh()}>
             Refresh
           </button>
         </div>
+        {feedMinted && (
+          <div style={{ fontSize: 11, display: "grid", gap: 3 }}>
+            {feedMinted.webcalUrl && (
+              <>
+                <strong>Calendar subscription URL (`webcal://`):</strong>
+                <code style={{ userSelect: "all", wordBreak: "break-all" }}>{feedMinted.webcalUrl}</code>
+              </>
+            )}
+            {feedMinted.note && (
+              <span style={{ color: "var(--text-dim)" }}>
+                Local enhanced ICS feed ready (server upload skipped: {feedMinted.note}).
+              </span>
+            )}
+          </div>
+        )}
+        {calendarFeeds.length > 0 && (
+          <div style={{ fontSize: 11, color: "var(--text-dim)", display: "grid", gap: 2 }}>
+            {calendarFeeds.map((f) => (
+              <div key={f.id} style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  Feed: <code style={{ userSelect: "all" }}>{f.webcalUrl}</code> ({f.eventCount} events)
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {minted && (
           <div style={{ fontSize: 11, display: "grid", gap: 3 }}>
             <strong>Copy this now — it cannot be shown again.</strong>

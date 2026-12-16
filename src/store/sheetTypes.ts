@@ -946,6 +946,7 @@ export interface SheetState {
   addRule: () => string;
   updateRule: (ruleId: string, patch: Partial<FormatRule>) => void;
   moveRule: (ruleId: string, direction: -1 | 1) => void;
+  reorderRule: (ruleId: string, toIndex: number) => void;
   deleteRule: (ruleId: string) => void;
   /** §3.8 — "add, DUPLICATE, rename, enable/disable, reorder, delete". */
   duplicateRule: (ruleId: string) => string | null;
@@ -1281,6 +1282,12 @@ export interface SheetState {
   setRecordTimeFeedMode: (mode: RecordTimeFeedMode) => void;
   /** Attach a document link (or plain URL fallback) to a row for days-of-cover tracking. */
   addDocumentLink: (rowId: RowId, link: DocumentLink) => void;
+  /** Update fields on an existing linked document. */
+  updateDocumentLink: (rowId: RowId, linkId: string, patch: Partial<DocumentLink>) => void;
+  /** Remove a linked document from a row. */
+  removeDocumentLink: (rowId: RowId, linkId: string) => void;
+  /** Record a published calendar feed link on the active sheet. */
+  recordCalendarFeed: (feed: NonNullable<Sheet["calendarFeeds"]>[number]) => void;
   switchSheet: (sheetId: SheetId) => boolean;
   renameSheet: (sheetId: SheetId, name: string) => boolean;
   duplicateSheet: (sheetId: SheetId, name?: string) => SheetId | null;
