@@ -1,6 +1,6 @@
 import { type SheetState } from "../sheetTypes";
 import { gated, syncProjectSheets, recomputeFormulas } from "../sheetHelpers";
-import { createScheduleSheet } from "../../model/factory";
+import { createKanbanSheet, createScheduleSheet } from "../../model/factory";
 import { createChangeControlSheet } from "../../engine/changeControl";
 import { createSovSheet } from "../../engine/scheduleOfValues";
 import { SovSheetConfigSchema, findSystemColumn, newId, orderAtEnd, type CellValue, type Column, type Row, type Sheet } from "../../model";
@@ -21,6 +21,7 @@ import { type SheetGet, type SheetSet } from "./artifactsSlice";
 type ProjectSlice = Pick<
   SheetState,
   | "addSheet"
+  | "addKanbanSheet"
   | "addChangeSheet"
   | "addSovSheet"
   | "updateSovConfig"
@@ -74,6 +75,41 @@ export function createProjectSlice(
           criticalThresholdDays: sheet.schedule.criticalThresholdDays,
           outOfSequence: sheet.schedule.outOfSequence,
           progressBasis: sheet.schedule.progressBasis,
+        },
+      };
+      const nextSheets = [...syncProjectSheets(sheets, sheet), created];
+      if (switchTo) {
+        replacingDocument(created);
+        set({
+          sheet: created,
+          sheets: nextSheets,
+          documentOpen: true,
+          ...gated(created, null, nextSheets),
+          formulas: recomputeFormulas(created, nextSheets),
+          past: [],
+          future: [],
+          dirty: true,
+        });
+      } else {
+        set({
+          sheets: nextSheets,
+          ...gated(sheet, get().derived, nextSheets),
+          dirty: true,
+        });
+      }
+      return created.id;
+    },
+
+    addKanbanSheet: (name, switchTo = true) => {
+      if (switchTo) get().stopEditingScenario();
+      const { sheet, sheets } = get();
+      const base = createKanbanSheet(name?.trim() || "Kanban Board");
+      const created: Sheet = {
+        ...base,
+        schedule: {
+          ...base.schedule,
+          projectStart: sheet.schedule.projectStart,
+          dataDate: sheet.schedule.dataDate,
         },
       };
       const nextSheets = [...syncProjectSheets(sheets, sheet), created];

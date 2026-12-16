@@ -7,9 +7,12 @@
  */
 
 import { findSystemColumn, type Sheet } from "../../model";
+import { checklistProgress } from "../../model/checklist";
+import { dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../../model/dropdownValues";
 import { readLinks } from "../../model/predecessorCell";
 import { arrange } from "../../model/arrange";
 import { rowLabel } from "../../model/rowLabel";
+import type { FlowEdge, FlowEdgeStyle, NetworkMode, NetworkRouting, NodePosition } from "../../model/networkCanvas";
 import type { ScheduleResult } from "../../engine/schedule/types";
 
 export const NODE_WIDTH = 220;
@@ -36,16 +39,23 @@ export interface NetworkNode {
   readonly y: number;
   readonly w: number;
   readonly h: number;
+  readonly tags?: readonly { label: string; color?: string }[];
+  readonly checklist?: { done: number; total: number } | null;
 }
 
 export interface NetworkEdge {
   readonly id: string;
+  readonly kind: "schedule" | "flow" | "hierarchy";
   readonly fromRowId: string;
   readonly toRowId: string;
   readonly type: string;
   readonly lagDays: number;
   readonly driving: boolean;
   readonly critical: boolean;
+  readonly flowEdgeId?: string;
+  readonly style?: FlowEdgeStyle;
+  readonly label?: string;
+  readonly color?: string;
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
@@ -65,6 +75,48 @@ export interface NetworkLayoutOptions {
   readonly criticalOnly?: boolean;
   readonly includeSummaries?: boolean;
   readonly search?: string;
+  readonly mode?: NetworkMode;
+  readonly routing?: NetworkRouting;
+  readonly positions?: Readonly<Record<string, NodePosition>>;
+  readonly flowEdges?: readonly FlowEdge[];
+}
+
+/** Build an SVG path `d` string for an edge using either `curved` Bezier or `orthogonal` 90° elbow routing. */
+export function edgeSvgPath(
+  edge: Pick<NetworkEdge, "x1" | "y1" | "x2" | "y2">,
+  routing: NetworkRouting = "curved",
+): string {
+  const { x1, y1, x2, y2 } = edge;
+  if (routing === "orthogonal") {
+    if (x2 >= x1 + 16) {
+      const midX = Math.round((x1 + x2) / 2);
+      return `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+    }
+    const offset = 24;
+    const midY = Math.round((y1 + y2) / 2);
+    return `M ${x1} ${y1} L ${x1 + offset} ${y1} L ${x1 + offset} ${midY} L ${x2 - offset} ${midY} L ${x2 - offset} ${y2} L ${x2} ${y2}`;
+  }
+  const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
+  const c1x = x2 >= x1 ? x1 + dx : x1 - dx;
+  const c2x = x2 >= x1 ? x2 - dx : x2 + dx;
+  return `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+}
+
+function edgeEndpoints(fromNode: NetworkNode, toNode: NetworkNode): { x1: number; y1: number; x2: number; y2: number } {
+  const fromCenterX = fromNode.x + fromNode.w / 2;
+  const toCenterX = toNode.x + toNode.w / 2;
+  const fromCenterY = fromNode.y + fromNode.h / 2;
+  const toCenterY = toNode.y + toNode.h / 2;
+  if (toNode.x >= fromNode.x + fromNode.w - 16) {
+    return { x1: fromNode.x + fromNode.w, y1: fromCenterY, x2: toNode.x, y2: toCenterY };
+  }
+  if (fromNode.x >= toNode.x + toNode.w - 16) {
+    return { x1: fromNode.x, y1: fromCenterY, x2: toNode.x + toNode.w, y2: toCenterY };
+  }
+  if (toCenterY >= fromCenterY) {
+    return { x1: fromCenterX, y1: fromNode.y + fromNode.h, x2: toCenterX, y2: toNode.y };
+  }
+  return { x1: fromCenterX, y1: fromNode.y, x2: toCenterX, y2: toNode.y + toNode.h };
 }
 
 export function buildNetworkLayout(
@@ -72,10 +124,15 @@ export function buildNetworkLayout(
   derived: ScheduleResult | null,
   opts: NetworkLayoutOptions = {},
 ): NetworkLayout {
+  const mode: NetworkMode = opts.mode ?? "schedule";
+  const includeSummaries = opts.includeSummaries ?? mode === "hierarchy";
   const arranged = arrange(sheet);
   const predCol = findSystemColumn(sheet.columns, "predecessors");
   const durCol = findSystemColumn(sheet.columns, "duration");
   const pctCol = findSystemColumn(sheet.columns, "percentCompleteDuration");
+  const tagsCol =
+    sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ??
+    sheet.columns.find((c) => c.type === "dropdown" && c.name.toLowerCase().includes("tag"));
   const rowNumById = new Map(sheet.rows.map((r, i) => [String(r.id), i + 1]));
   const codeOf = (a: (typeof arranged)[number]): string => `#${rowNumById.get(String(a.row.id)) ?? ""}`;
   const q = opts.search?.trim().toLowerCase() ?? "";
@@ -83,7 +140,7 @@ export function buildNetworkLayout(
   const candidates = arranged.filter((a) => {
     const t = derived?.tasks.get(a.row.id);
     const role = t?.role ?? (a.hasChildren ? "summary" : "task");
-    if (!opts.includeSummaries && role === "summary") return false;
+    if (!includeSummaries && role === "summary") return false;
     if (opts.criticalOnly && !t?.critical) return false;
     if (q) {
       const label = rowLabel([a.row], sheet.columns, String(a.row.id)).toLowerCase();
@@ -105,16 +162,39 @@ export function buildNetworkLayout(
     inDegree.set(id, 0);
   }
 
-  for (const a of candidates) {
-    const toId = String(a.row.id);
-    const links = predCol ? readLinks(a.row.cells[predCol.id]) : [];
-    const seenFrom = new Set<string>();
-    for (const l of links) {
-      if (l.from === toId || !keepIds.has(l.from) || seenFrom.has(l.from)) continue;
-      seenFrom.add(l.from);
-      predsByRow.get(toId)!.push({ from: l.from, type: l.type, lagDays: l.lagDays });
-      succsByRow.get(l.from)!.push(toId);
-      inDegree.set(toId, (inDegree.get(toId) ?? 0) + 1);
+  if (mode === "schedule" || mode === "hybrid") {
+    for (const a of candidates) {
+      const toId = String(a.row.id);
+      const links = predCol ? readLinks(a.row.cells[predCol.id]) : [];
+      const seenFrom = new Set<string>();
+      for (const l of links) {
+        if (l.from === toId || !keepIds.has(l.from) || seenFrom.has(l.from)) continue;
+        seenFrom.add(l.from);
+        predsByRow.get(toId)!.push({ from: l.from, type: l.type, lagDays: l.lagDays });
+        succsByRow.get(l.from)!.push(toId);
+        inDegree.set(toId, (inDegree.get(toId) ?? 0) + 1);
+      }
+    }
+  } else if (mode === "hierarchy") {
+    for (const a of candidates) {
+      const toId = String(a.row.id);
+      const pid = a.row.parentId ? String(a.row.parentId) : null;
+      if (pid && keepIds.has(pid) && pid !== toId) {
+        predsByRow.get(toId)!.push({ from: pid, type: "WBS", lagDays: 0 });
+        succsByRow.get(pid)!.push(toId);
+        inDegree.set(toId, (inDegree.get(toId) ?? 0) + 1);
+      }
+    }
+  } else if (mode === "flow") {
+    const seenEdge = new Set<string>();
+    for (const fe of opts.flowEdges ?? []) {
+      if (fe.fromRowId === fe.toRowId || !keepIds.has(fe.fromRowId) || !keepIds.has(fe.toRowId)) continue;
+      const key = `${fe.fromRowId}->${fe.toRowId}`;
+      if (seenEdge.has(key)) continue;
+      seenEdge.add(key);
+      predsByRow.get(fe.toRowId)!.push({ from: fe.fromRowId, type: "FLOW", lagDays: 0 });
+      succsByRow.get(fe.fromRowId)!.push(fe.toRowId);
+      inDegree.set(fe.toRowId, (inDegree.get(fe.toRowId) ?? 0) + 1);
     }
   }
 
@@ -190,8 +270,24 @@ export function buildNetworkLayout(
       const critical = Boolean(t?.critical);
       if (critical && role !== "summary") criticalCount += 1;
 
-      const x = PAD_X + layer * (NODE_WIDTH + LAYER_GAP_X);
-      const y = PAD_Y + idx * (NODE_HEIGHT + NODE_GAP_Y);
+      const autoX = PAD_X + layer * (NODE_WIDTH + LAYER_GAP_X);
+      const autoY = PAD_Y + idx * (NODE_HEIGHT + NODE_GAP_Y);
+      const customPos = opts.positions?.[String(a.row.id)];
+      const x = customPos ? Math.max(16, Math.round(customPos.x)) : autoX;
+      const y = customPos ? Math.max(16, Math.round(customPos.y)) : autoY;
+
+      let tags: { label: string; color?: string }[] | undefined;
+      if (tagsCol) {
+        const rawTags = String(a.row.cells[tagsCol.id] ?? "").trim();
+        if (rawTags) {
+          tags = parseMultiDropdown(rawTags).map((label) => {
+            const color = dropdownColorFor(tagsCol, label);
+            return color ? { label, color } : { label };
+          });
+        }
+      }
+      const checklist = checklistProgress(sheet.checklists?.[String(a.row.id)]);
+
       const node: NetworkNode = {
         rowId: String(a.row.id),
         code: codeOf(a),
@@ -209,6 +305,8 @@ export function buildNetworkLayout(
         y,
         w: NODE_WIDTH,
         h: NODE_HEIGHT,
+        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(checklist ? { checklist } : {}),
       };
       nodes.push(node);
       nodeById.set(node.rowId, node);
@@ -218,25 +316,50 @@ export function buildNetworkLayout(
   }
 
   const edges: NetworkEdge[] = [];
-  for (const toNode of nodes) {
-    const dt = derived?.tasks.get(toNode.rowId);
-    const drivingPredId = dt?.explanation?.drivingPredecessor?.id ?? null;
-    for (const l of predsByRow.get(toNode.rowId) ?? []) {
-      const fromNode = nodeById.get(l.from);
-      if (!fromNode) continue;
-      const driving = drivingPredId === fromNode.rowId;
+  if (mode === "schedule" || mode === "hybrid" || mode === "hierarchy") {
+    for (const toNode of nodes) {
+      const dt = derived?.tasks.get(toNode.rowId);
+      const drivingPredId = dt?.explanation?.drivingPredecessor?.id ?? null;
+      for (const l of predsByRow.get(toNode.rowId) ?? []) {
+        const fromNode = nodeById.get(l.from);
+        if (!fromNode) continue;
+        const driving = mode !== "hierarchy" && drivingPredId === fromNode.rowId;
+        const pts = edgeEndpoints(fromNode, toNode);
+        edges.push({
+          id: `${mode === "hierarchy" ? "wbs:" : ""}${fromNode.rowId}->${toNode.rowId}`,
+          kind: mode === "hierarchy" ? "hierarchy" : "schedule",
+          fromRowId: fromNode.rowId,
+          toRowId: toNode.rowId,
+          type: l.type,
+          lagDays: l.lagDays,
+          driving,
+          critical: driving && fromNode.critical && toNode.critical,
+          ...pts,
+        });
+      }
+    }
+  }
+
+  if (mode === "flow" || mode === "hybrid") {
+    for (const fe of opts.flowEdges ?? []) {
+      const fromNode = nodeById.get(fe.fromRowId);
+      const toNode = nodeById.get(fe.toRowId);
+      if (!fromNode || !toNode || fromNode.rowId === toNode.rowId) continue;
+      const pts = edgeEndpoints(fromNode, toNode);
       edges.push({
-        id: `${fromNode.rowId}->${toNode.rowId}`,
+        id: `flow:${fe.id}`,
+        kind: "flow",
+        flowEdgeId: fe.id,
         fromRowId: fromNode.rowId,
         toRowId: toNode.rowId,
-        type: l.type,
-        lagDays: l.lagDays,
-        driving,
-        critical: driving && fromNode.critical && toNode.critical,
-        x1: fromNode.x + fromNode.w,
-        y1: fromNode.y + fromNode.h / 2,
-        x2: toNode.x,
-        y2: toNode.y + toNode.h / 2,
+        type: fe.style,
+        lagDays: 0,
+        driving: false,
+        critical: false,
+        style: fe.style,
+        label: fe.label,
+        ...(fe.color ? { color: fe.color } : {}),
+        ...pts,
       });
     }
   }
@@ -318,7 +441,7 @@ function escapeXml(value: string): string {
 /** Render the active Network Diagram layout into a self-contained SVG document for SVG/PNG export. */
 export function buildNetworkSvg(
   layout: NetworkLayout,
-  opts?: { theme?: "dark" | "light"; selectedRowId?: string | null; title?: string },
+  opts?: { theme?: "dark" | "light"; selectedRowId?: string | null; title?: string; routing?: NetworkRouting },
 ): string {
   const palette =
     opts?.theme === "light"
@@ -355,17 +478,22 @@ export function buildNetworkSvg(
   ];
 
   for (const e of layout.edges) {
-    const touchesSel = selectedId !== null && (e.fromRowId === selectedId || e.toRowId === selectedId);
-    const stroke = touchesSel ? palette.accent : e.critical ? palette.danger : palette.border;
-    const marker = touchesSel ? "url(#net-arrow-sel)" : e.critical ? "url(#net-arrow-crit)" : "url(#net-arrow)";
-    const sw = touchesSel || e.driving || e.critical ? 2 : 1.25;
-    const dx = Math.max(24, (e.x2 - e.x1) * 0.45);
-    const d = `M ${e.x1} ${e.y1} C ${e.x1 + dx} ${e.y1}, ${e.x2 - dx} ${e.y2}, ${e.x2} ${e.y2}`;
-    parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" marker-end="${marker}"/>`);
-    if (e.type !== "FS" || e.lagDays !== 0) {
-      const lag = `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`;
+    const touchesSelection = selectedId !== null && (e.fromRowId === selectedId || e.toRowId === selectedId);
+    const stroke = e.color ?? (touchesSelection ? palette.accent : e.critical ? palette.danger : palette.border);
+    const marker = touchesSelection ? "url(#net-arrow-sel)" : e.critical ? "url(#net-arrow-crit)" : "url(#net-arrow)";
+    const markerStart = e.style === "bidirectional" ? ` marker-start="${marker}"` : "";
+    const dash = e.style === "dashed" ? ` stroke-dasharray="6 4"` : e.style === "decision" ? ` stroke-dasharray="3 3"` : "";
+    const sw = touchesSelection || e.driving || e.critical || e.kind === "flow" ? 2 : 1.25;
+    const d = edgeSvgPath(e, opts?.routing ?? "curved");
+    parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash}${markerStart} marker-end="${marker}"/>`);
+    const edgeText =
+      e.label ||
+      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
+        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
+        : "");
+    if (edgeText) {
       parts.push(
-        `<text x="${(e.x1 + e.x2) / 2}" y="${(e.y1 + e.y2) / 2 - 4}" font-family="sans-serif" font-size="10" text-anchor="middle" fill="${palette.dim}">${escapeXml(lag)}</text>`,
+        `<text x="${(e.x1 + e.x2) / 2}" y="${(e.y1 + e.y2) / 2 - 4}" font-family="sans-serif" font-size="10" text-anchor="middle" fill="${palette.dim}">${escapeXml(edgeText)}</text>`,
       );
     }
   }

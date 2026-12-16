@@ -25,6 +25,8 @@ import type { Column, Row, Sheet } from "../../model";
 import { formatCell } from "../../model/coerce";
 import { assignmentsFor, type AssignmentsByRow } from "../../model/assignment";
 import { attachmentCountForRow, isImageAttachment } from "../../model/attachment";
+import { checklistProgress } from "../../model/checklist";
+import { dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../../model/dropdownValues";
 import type { ScheduleResult } from "../../engine/schedule/types";
 import {
   BOARD_GROUPABLE,
@@ -71,6 +73,8 @@ export interface BoardCard {
   coverSrc?: string | null;
   attachmentCount?: number;
   commentCount?: number;
+  tags?: { label: string; color?: string }[];
+  checklist?: { done: number; total: number } | null;
 }
 
 export interface BoardLane {
@@ -116,6 +120,8 @@ export interface BoardInput {
   assigneeNameOf?: (resourceId: string) => string;
   /** Optional per-row comment counter for card badges. */
   commentCountOf?: (rowId: string) => number;
+  /** Hide dates, overdue/critical badges, and milestone flags ("Simple Kanban"). */
+  hideDates?: boolean;
 }
 
 export interface Board {
@@ -139,6 +145,9 @@ interface CardEnricher {
   mediaCountByRow: ReadonlyMap<string, number>;
   attCountByRow: ReadonlyMap<string, number>;
   pctCol?: Column;
+  tagCol?: Column;
+  hideDates?: boolean;
+  checklists?: Sheet["checklists"];
 }
 
 function buildCoverIndex(sheet: Sheet): {
@@ -184,9 +193,9 @@ function cardFor(
       pct = Math.max(0, Math.min(100, Math.round(raw <= 1 && raw > 0 ? raw * 100 : raw)));
     }
   }
-  const startDate = task?.start ?? null;
-  const finishDate = task?.finish ?? null;
-  const isOverdue = Boolean(
+  const startDate = enrich?.hideDates ? null : (task?.start ?? null);
+  const finishDate = enrich?.hideDates ? null : (task?.finish ?? null);
+  const isOverdue = !enrich?.hideDates && Boolean(
     enrich?.todayIso && finishDate && finishDate < enrich.todayIso && (pct ?? 0) < 100,
   );
   const assignees = enrich?.assignments && enrich?.assigneeNameOf
@@ -196,6 +205,14 @@ function cardFor(
     (enrich?.attCountByRow.get(rid) ?? 0) + (enrich?.mediaCountByRow.get(rid) ?? 0) ||
     attachmentCountForRow(undefined, undefined, rid);
   const cmtCount = enrich?.commentCountOf ? enrich.commentCountOf(rid) : 0;
+  const tagRaw = enrich?.tagCol ? row.cells[enrich.tagCol.id] : undefined;
+  const tags = enrich?.tagCol && typeof tagRaw === "string" && tagRaw.trim()
+    ? parseMultiDropdown(tagRaw).map((label) => ({
+        label,
+        color: dropdownColorFor(enrich.tagCol!, label) ?? undefined,
+      }))
+    : undefined;
+  const chk = checklistProgress(enrich?.checklists?.[rid]);
   return {
     rowId: row.id,
     title: nameCol ? (cellText ? cellText(row, nameCol) : formatCell(row.cells[nameCol.id] ?? null, nameCol)) : row.id,
@@ -205,13 +222,15 @@ function cardFor(
     ...(pct !== null ? { percentComplete: pct } : {}),
     ...(startDate ? { startDate } : {}),
     ...(finishDate ? { finishDate } : {}),
-    ...(task?.critical ? { isCritical: true } : {}),
+    ...(!enrich?.hideDates && task?.critical ? { isCritical: true } : {}),
     ...(isOverdue ? { isOverdue: true } : {}),
-    ...(task?.role === "milestone" ? { isMilestone: true } : {}),
+    ...(!enrich?.hideDates && task?.role === "milestone" ? { isMilestone: true } : {}),
     ...(assignees && assignees.length > 0 ? { assignees } : {}),
     ...(enrich?.coverByRow.has(rid) ? { coverSrc: enrich.coverByRow.get(rid) } : {}),
     ...(attCount > 0 ? { attachmentCount: attCount } : {}),
     ...(cmtCount > 0 ? { commentCount: cmtCount } : {}),
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(chk ? { checklist: { done: chk.done, total: chk.total } } : {}),
   };
 }
 
@@ -287,6 +306,7 @@ export function buildBoard(input: BoardInput): Board | null {
   const laneKeys = laneKeysFor(groupBy, rows);
   const wipLimits = input.wipLimits ?? {};
   const { coverByRow, mediaCountByRow, attCountByRow } = buildCoverIndex(sheet);
+  const hideDates = Boolean(input.hideDates || !sheet.scheduleEnabled);
   const enrich: CardEnricher = {
     derived: input.derived,
     todayIso: input.todayIso,
@@ -297,6 +317,9 @@ export function buildBoard(input: BoardInput): Board | null {
     mediaCountByRow,
     attCountByRow,
     pctCol: sheet.columns.find((c) => c.system === "percentCompleteDuration"),
+    tagCol: sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)),
+    hideDates,
+    checklists: sheet.checklists,
   };
 
   const makeLanes = (subset: Row[], alsoWith?: (row: Row) => string[]): BoardLane[] => {

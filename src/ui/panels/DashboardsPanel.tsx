@@ -4,7 +4,8 @@ import { useDashboardViewStore } from "../../state/dashboardViewStore";
 import { useOutputStore } from "../../state/outputStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
-import { CHART_FNS, CHART_TYPES, costAndChangesStarterDraft, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboard } from "../../model/dashboard";
+import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboard } from "../../model/dashboard";
+import { DASHBOARD_STARTERS, defaultWidgetForKind, WIDGET_KIND_CATALOG } from "../dashboardWidgetHelper";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { REPORT_SUMMARY_FNS } from "../../model/report";
 import { specRef } from "../../specRef";
@@ -20,42 +21,7 @@ import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
 type Draft = { id?: string; name: string; columns: number; widgets: Record<string, unknown>[] };
 
-const KIND_LABEL: Record<string, string> = {
-  metric: "Metric — one number",
-  chart: "Chart",
-  sCurve: "S-curve (cost over time)",
-  costSummary: "Cost — budget, planned, earned, actual",
-  earnedValue: "Cost and schedule performance — CPI, SPI, EAC",
-  resourceLoad: "Resource load — who is over capacity, and when",
-  report: "Report table",
-  gantt: "Gantt snapshot",
-  quality: "Schedule quality",
-  shortcuts: "Shortcut list",
-  text: "Text / image",
-};
-
-const starter = (kind: string, firstColumn: string): Record<string, unknown> => {
-  switch (kind) {
-    case "metric":
-      return { kind, title: "", span: 1, column: firstColumn, fn: "count", source: { reportId: null }, good: null, bad: null };
-    case "chart":
-      return { kind, title: "", span: 2, chart: "column", category: firstColumn, value: firstColumn, fn: "count", source: { reportId: null }, series: null };
-    case "sCurve":
-      return { kind, title: "", span: 2, unit: "month" };
-    case "resourceLoad":
-      return { kind, title: "", span: 3, unit: "week", resourceId: null };
-    case "report":
-      return { kind, title: "", span: 2, reportId: "" };
-    case "gantt":
-      return { kind, title: "", span: 3, templateId: null };
-    case "shortcuts":
-      return { kind, title: "", span: 1, links: [] };
-    case "text":
-      return { kind, title: "", span: 1, text: "", image: null };
-    default:
-      return { kind, title: "", span: 1 };
-  }
-};
+const kindLabel = (kind: string) => WIDGET_KIND_CATALOG.find((k) => k.kind === kind)?.label ?? kind;
 
 export function DashboardsPanel() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -99,16 +65,39 @@ export function DashboardsPanel() {
           A dashboard covers this schedule only. Dashboards across schedules come with projects.
         </div>
         {!draft && (
-          <div className="rail-row">
-            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
-              New dashboard
-            </button>
-            <button
-              className="rail-btn"
-              onClick={() => (setDraft(costAndChangesStarterDraft(dashboards.map((d) => d.name))), setMessage(null))}
-            >
-              Cost &amp; changes starter
-            </button>
+          <div style={{ display: "grid", gap: 6 }}>
+            <div className="rail-row">
+              <button className="rail-btn rail-btn-primary" onClick={() => open("__starter__")}>
+                Create dashboard…
+              </button>
+              <button className="rail-btn" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
+                Blank draft
+              </button>
+            </div>
+            <div style={{ display: "grid", gap: 4 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
+                1-click smart starters
+              </span>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                {DASHBOARD_STARTERS.map((s) => (
+                  <button
+                    key={s.id}
+                    className="rail-btn"
+                    title={s.description}
+                    onClick={async () => {
+                      const spec = s.build({ columns: sheet.columns, scheduleEnabled: sheet.scheduleEnabled }, dashboards.map((d) => d.name));
+                      const r = await conductor.dispatch("dashboard.save", spec);
+                      const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+                      if (res.error) return setMessage({ text: res.error, error: true });
+                      setMessage({ text: `Created “${spec.name}”.` });
+                      if (res.saved) open(res.saved);
+                    }}
+                  >
+                    {s.title}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -161,7 +150,7 @@ export function DashboardsPanel() {
           {draft.widgets.map((w, i) => (
             <fieldset key={i} data-widget-editor={String(w.kind)} style={box}>
               <legend>
-                {i + 1}. {KIND_LABEL[String(w.kind)]}
+                {i + 1}. {kindLabel(String(w.kind))}
               </legend>
               <div style={{ display: "grid", gap: 4 }}>
                 <input aria-label={`Widget ${i + 1} title`} placeholder="Title (optional)" value={String(w.title ?? "")} onChange={(e) => setWidget(i, { title: e.target.value })} style={field} />
@@ -241,8 +230,8 @@ export function DashboardsPanel() {
             ariaLabel="Add a widget"
             value=""
             placeholder="Add a widget…"
-            options={[{ value: "", label: "Add a widget…" }, ...Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))]}
-            onChange={(v) => v && setDraft({ ...draft, widgets: [...draft.widgets, starter(v, names[0] ?? "")] })}
+            options={[{ value: "", label: "Add a widget…" }, ...WIDGET_KIND_CATALOG.map((k) => ({ value: k.kind, label: k.label }))]}
+            onChange={(v) => v && setDraft({ ...draft, widgets: [...draft.widgets, defaultWidgetForKind(v, { columns: sheet.columns, scheduleEnabled: sheet.scheduleEnabled })] })}
           />
           <div style={{ display: "flex", gap: 6 }}>
             <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>

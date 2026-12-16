@@ -521,3 +521,77 @@ export function demoSheet(): Sheet {
 
   return { ...sheet, columns, rows };
 }
+
+/**
+ * Create an unscheduled non-date Kanban board sheet (`scheduleEnabled: false`)
+ * pre-configured with Item, Status (4 coloured lanes), Owner, Priority, and
+ * Multi-Select Tags columns plus starter cards so it opens ready to use.
+ */
+export function createKanbanSheet(name = "Kanban Board"): Sheet {
+  const titleCol = createColumn("Item", "text", { width: 240 });
+  const statusCol = createColumn("Status", "dropdown", {
+    width: 130,
+    options: {
+      values: ["To Do", "In Progress", "Review", "Done"],
+      colors: {
+        "To Do": "#475569",
+        "In Progress": "#2563eb",
+        Review: "#d97706",
+        Done: "#16a34a",
+      },
+    },
+  });
+  const ownerCol = createColumn("Owner", "contact", { width: 140 });
+  const priorityCol = createColumn("Priority", "dropdown", {
+    width: 110,
+    options: {
+      values: ["High", "Medium", "Low"],
+      colors: { High: "#dc2626", Medium: "#d97706", Low: "#2563eb" },
+    },
+  });
+  const tagsCol = createColumn("Tags", "dropdown", {
+    width: 180,
+    options: {
+      multiSelect: true,
+      values: ["Design", "Field", "Procurement", "Blocked", "RFI"],
+      colors: {
+        Design: "#2563eb",
+        Field: "#16a34a",
+        Procurement: "#d97706",
+        Blocked: "#dc2626",
+        RFI: "#7c3aed",
+      },
+    },
+  });
+
+  const rows: Row[] = [];
+  const r1 = appendRow(rows, {
+    [titleCol.id]: "Review submittals & shop drawings",
+    [statusCol.id]: "In Progress",
+    [priorityCol.id]: "High",
+    [tagsCol.id]: "Design, RFI",
+  });
+  rows.push(r1);
+  const r2 = appendRow(rows, {
+    [titleCol.id]: "Confirm steel delivery dock window",
+    [statusCol.id]: "To Do",
+    [priorityCol.id]: "Medium",
+    [tagsCol.id]: "Procurement, Field",
+  });
+  rows.push(r2);
+  const r3 = appendRow(rows, {
+    [titleCol.id]: "Complete site safety walkthrough",
+    [statusCol.id]: "Done",
+    [priorityCol.id]: "Low",
+    [tagsCol.id]: "Field",
+  });
+  rows.push(r3);
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Kanban Board",
+    scheduleEnabled: false,
+    columns: [titleCol, statusCol, ownerCol, priorityCol, tagsCol],
+    rows,
+  });
+}

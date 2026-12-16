@@ -34,6 +34,7 @@ import { NOBODY_ASSIGNED } from "./calendarViewStore";
 export interface BoardChoice {
   lanesBy: string | null;
   swimlanesBy: string;
+  hideDates?: boolean;
 }
 
 /**
@@ -65,6 +66,7 @@ export function boardSettingsToSave(sheet: Sheet, choice: BoardChoice): BoardVie
         : swimlanes === ""
           ? { by: "none" }
           : { by: "column", columnId: swimlanes as ColumnId },
+    ...(choice.hideDates ? { hideDates: true } : {}),
   };
 }
 
@@ -83,8 +85,13 @@ export function boardChoiceFromView(sheet: Sheet, settings: BoardViewSettings | 
     settings.lanes === undefined ? current.lanesBy : groupable.some((c) => c.id === settings.lanes) ? settings.lanes : null;
   const sw = settings.swimlanes;
   const wanted = sw === undefined ? current.swimlanesBy : sw.by === "people" ? PEOPLE_SWIMLANES : sw.by === "column" ? sw.columnId : "";
+  const hideDates = settings.hideDates === undefined ? current.hideDates : Boolean(settings.hideDates);
   // `boardAxes` drops a swimlane column that is gone, cannot group, or is the lane column.
-  return { lanesBy, swimlanesBy: boardAxes(sheet, { lanesBy, swimlanesBy: wanted }).swimlanes };
+  return {
+    lanesBy,
+    swimlanesBy: boardAxes(sheet, { lanesBy, swimlanesBy: wanted }).swimlanes,
+    ...(hideDates !== undefined ? { hideDates } : {}),
+  };
 }
 
 /** The calendar settings a view saves, from the calendar store's `person`. */
@@ -152,6 +159,7 @@ export function savedViewWords(
   const sw = view.board?.swimlanes;
   if (sw?.by === "people") board.push("swimlanes by person");
   else if (sw?.by === "column") board.push(`swimlanes by ${column(sw.columnId)}`);
+  if (view.board?.hideDates) board.push("dates hidden");
   if (board.length) out.push(`board ${board.join(", ")}`);
   const p = view.calendar?.person;
   if (p?.show === "nobody") out.push("calendar shows tasks nobody is assigned to");

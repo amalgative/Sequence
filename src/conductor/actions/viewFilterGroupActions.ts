@@ -854,3 +854,19 @@ register({
     return { showing: hit?.name ?? id };
   },
 });
+
+register({
+  name: "board.setHideDates",
+  title: "Toggle dates on Board view",
+  summary: "Show or hide due dates, overdue/critical indicators, and date sorting on the Board view",
+  description:
+    "Turn non-date simple Kanban mode on or off for the Board view. Hides due dates, overdue/critical indicators, and date sort options without modifying schedule cells.",
+  kind: "mutate",
+  params: z.object({
+    hideDates: z.boolean().describe("True to hide date badges and date fields on the Board"),
+  }),
+  handler: ({ hideDates }) => {
+    useBoardViewStore.getState().setHideDates(hideDates);
+    return { hideDates };
+  },
+});

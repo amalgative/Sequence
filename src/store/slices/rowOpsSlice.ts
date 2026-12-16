@@ -1,4 +1,5 @@
 import { ancestorsOf, childrenOf, descendantsOf, newId, orderAfter, orderAtEnd, orderBefore, type Row, type RowId } from "../../model";
+import { defaultNetworkCanvas } from "../../model/networkCanvas";
 import { applyDuplicate, planDuplicate } from "../../model/duplicateRows";
 import { snapshotBrokenHammocks } from "../../model/hammockCell";
 import { foldNewRecurring, isDescendant } from "../sheetHelpers";
@@ -7,7 +8,15 @@ import { type SheetCommit, type SheetGet, type SheetSet } from "./artifactsSlice
 
 type RowOpsSlice = Pick<
   SheetState,
-  "deleteRows" | "duplicateRows" | "insertTaskTemplate" | "indent" | "outdent" | "moveRow" | "moveRowTo"
+  | "deleteRows"
+  | "duplicateRows"
+  | "insertTaskTemplate"
+  | "indent"
+  | "outdent"
+  | "moveRow"
+  | "moveRowTo"
+  | "setRowChecklist"
+  | "setNetworkLayout"
 >;
 
 /** Structural row operations (delete, duplicate, indent, outdent, up/down nudge, drag-to-reorder). */
@@ -28,10 +37,41 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
         const rows = snapshotted.filter((r) => !doomed.has(r.id));
         // A deleted recurring task takes its pattern with it — nothing is left repeating a row that is gone.
         const gone = Object.keys(sheet.recurrences ?? {}).filter((id) => doomed.has(id as RowId));
-        if (gone.length === 0) return { ...sheet, rows };
+        let nextChecklists = sheet.checklists;
+        if (sheet.checklists) {
+          const remaining: typeof sheet.checklists = {};
+          let changedChk = false;
+          for (const [rid, items] of Object.entries(sheet.checklists)) {
+            if (doomed.has(rid as RowId)) changedChk = true;
+            else remaining[rid] = items;
+          }
+          if (changedChk) nextChecklists = Object.keys(remaining).length ? remaining : undefined;
+        }
+        let nextNetwork = sheet.networkLayout;
+        if (sheet.networkLayout) {
+          const hasPos = Object.keys(sheet.networkLayout.positions).some((rid) => doomed.has(rid as RowId));
+          const hasEdge = sheet.networkLayout.flowEdges.some(
+            (e) => doomed.has(e.fromRowId as RowId) || doomed.has(e.toRowId as RowId),
+          );
+          if (hasPos || hasEdge) {
+            const positions = { ...sheet.networkLayout.positions };
+            for (const rid of Object.keys(positions)) {
+              if (doomed.has(rid as RowId)) delete positions[rid];
+            }
+            const flowEdges = sheet.networkLayout.flowEdges.filter(
+              (e) => !doomed.has(e.fromRowId as RowId) && !doomed.has(e.toRowId as RowId),
+            );
+            nextNetwork = { ...sheet.networkLayout, positions, flowEdges };
+          }
+        }
+        const extras = {
+          ...(nextChecklists !== sheet.checklists ? { checklists: nextChecklists } : {}),
+          ...(nextNetwork !== sheet.networkLayout ? { networkLayout: nextNetwork } : {}),
+        };
+        if (gone.length === 0) return { ...sheet, rows, ...extras };
         const recurrences = { ...sheet.recurrences };
         for (const id of gone) delete recurrences[id];
-        return { ...sheet, rows, recurrences };
+        return { ...sheet, rows, recurrences, ...extras };
       }),
 
     duplicateRows: (rowIds) => {
@@ -256,6 +296,27 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
 
         const block = [{ ...moved[0]!, parentId, order }, ...moved.slice(1)];
         return { ...sheet, rows: [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)] };
+      }),
+
+    setRowChecklist: (rowId, items) =>
+      commit((sheet) => {
+        if (!sheet.rows.some((r) => r.id === rowId)) return sheet;
+        const prev = sheet.checklists ?? {};
+        const next = { ...prev };
+        if (items.length === 0) delete next[rowId];
+        else next[rowId] = items;
+        return {
+          ...sheet,
+          ...(Object.keys(next).length ? { checklists: next } : { checklists: undefined }),
+        };
+      }),
+
+    setNetworkLayout: (updater) =>
+      commit((sheet) => {
+        const cur = sheet.networkLayout ?? defaultNetworkCanvas();
+        const next = updater(cur);
+        if (next === cur) return sheet;
+        return { ...sheet, networkLayout: next };
       }),
   };
 }

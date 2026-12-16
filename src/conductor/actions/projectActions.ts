@@ -57,6 +57,31 @@ register({
 });
 
 register({
+  name: "project.addKanbanSheet",
+  title: "Add Kanban board sheet (no dates)",
+  summary: "Create a non-scheduled Kanban board sheet in the current project",
+  description:
+    "Add a plain, unscheduled Kanban board sheet (no dates or durations) preconfigured with Item, Status, Owner, Priority, and multi-select Tags columns.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1).optional().describe("Name for the sheet; defaults to 'Kanban Board'"),
+    switchTo: z.boolean().default(true).describe("Switch the active view to the new sheet"),
+  }),
+  handler: ({ name, switchTo }) => {
+    const s = store();
+    const id = s.addKanbanSheet(name, switchTo);
+    const created = store().sheets.find((sh) => sh.id === id);
+    return {
+      id,
+      name: created?.name ?? name ?? "Kanban Board",
+      scheduleEnabled: false,
+      active: store().sheet.id === id,
+      count: store().sheets.length,
+    };
+  },
+});
+
+register({
   name: "project.addChangeSheet",
   title: "Add Change Control sheet",
   summary: "Create a Change Control ledger sheet in the current project",

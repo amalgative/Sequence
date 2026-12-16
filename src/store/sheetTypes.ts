@@ -9,6 +9,8 @@ import type { AutomationRule, AutomationRun } from "../model/automation";
 import type { WorkflowRequest } from "../model/workflowRequest";
 import type { DocumentLink, RecordTimeFeedMode } from "../model/interop";
 import type { RowAttachment } from "../model/attachment";
+import type { ChecklistItem } from "../model/checklist";
+import type { NetworkCanvas } from "../model/networkCanvas";
 import type { Media, MilestoneMap } from "../model/milestoneMap";
 import type { Underlay } from "../model/underlay";
 import type { DockLayout } from "../model/workspace";
@@ -993,6 +995,10 @@ export interface SheetState {
   deleteReport: (reportId: string) => void;
   /** §12.2 — dashboards, the same shape as reports: saved whole, one undo step each. */
   saveDashboard: (dashboard: Dashboard) => void;
+  /** Per-row checklist items (`checklists[rowId]`), committed in one undo step. */
+  setRowChecklist: (rowId: RowId, items: ChecklistItem[]) => void;
+  /** Interactive Network Diagram layout, mode, routing, and custom flow edges (one undo step). */
+  setNetworkLayout: (updater: (prev: NetworkCanvas) => NetworkCanvas) => void;
   /** §12.10 — create or replace a pack. One undo step. */
   savePack: (pack: Pack) => void;
   deletePack: (packId: string) => void;
@@ -1247,6 +1253,7 @@ export interface SheetState {
 
   /** Multi-sheet project operations (spec.md §1.1, §4.4, plan.md D20). */
   addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
+  addKanbanSheet: (name?: string, switchTo?: boolean) => SheetId;
   addChangeSheet: (name?: string, switchTo?: boolean) => SheetId;
   addSovSheet: (opts?: {
     name?: string;

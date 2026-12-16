@@ -25,6 +25,8 @@ interface BoardViewState {
   lanesBy: string | null;
   /** "" for none, a column id, or `PEOPLE_SWIMLANES`. */
   swimlanesBy: string;
+  /** Hide dates, overdue badges, critical badges, and date sorts on the Board ("Simple Kanban"). */
+  hideDates: boolean;
   search: string;
   sortBy: BoardSortBy;
   density: BoardDensity;
@@ -33,6 +35,7 @@ interface BoardViewState {
   collapsedSwimlanes: Record<string, boolean>;
   setLanesBy: (columnId: string | null) => void;
   setSwimlanesBy: (by: string) => void;
+  setHideDates: (hide: boolean) => void;
   setSearch: (search: string) => void;
   setSortBy: (sortBy: BoardSortBy) => void;
   setDensity: (density: BoardDensity) => void;
@@ -44,6 +47,7 @@ interface BoardViewState {
 export const useBoardViewStore = create<BoardViewState>((set) => ({
   lanesBy: null,
   swimlanesBy: "",
+  hideDates: false,
   search: "",
   sortBy: "sheet",
   density: "comfortable",
@@ -52,6 +56,11 @@ export const useBoardViewStore = create<BoardViewState>((set) => ({
   collapsedSwimlanes: {},
   setLanesBy: (lanesBy) => set((s) => ({ lanesBy, swimlanesBy: s.swimlanesBy === lanesBy ? "" : s.swimlanesBy })),
   setSwimlanesBy: (swimlanesBy) => set({ swimlanesBy }),
+  setHideDates: (hideDates) =>
+    set((s) => ({
+      hideDates,
+      sortBy: hideDates && (s.sortBy === "start" || s.sortBy === "finish") ? "sheet" : s.sortBy,
+    })),
   setSearch: (search) => set({ search }),
   setSortBy: (sortBy) => set({ sortBy }),
   setDensity: (density) => set({ density }),

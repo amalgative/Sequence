@@ -560,7 +560,7 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
     const critical = a.critical && b.critical && !l.through;
     ops.push({
       op: "polyline",
-      points: connectorPoints(a, b),
+      points: connectorPoints(a, b, map.connectorRouting),
       stroke: critical ? c.critical : c.logic,
       strokeWidth: critical ? 1.6 : 1,
       arrow: true,
@@ -576,7 +576,7 @@ export function milestoneMapPage(input: MilestoneMapInput): MilestoneMapLayout {
       connectorsOffMap += 1;
       continue;
     }
-    const pts = connectorPoints(a, b);
+    const pts = connectorPoints(a, b, map.connectorRouting);
     ops.push({ op: "polyline", points: pts, stroke: c.connector, strokeWidth: 2, arrow: true, from: `connector:${k.id}` });
     if (k.label) {
       const mx = (pts[0][0] + pts[pts.length - 1][0]) / 2;
@@ -686,9 +686,22 @@ function dateLabel(it: MapItem): string {
  * A connector's line: out of the source's right end, into the target's left end, stopped short of
  * the target's diamond so the arrowhead is not buried in it.
  */
-function connectorPoints(a: MapMarker, b: MapMarker): [number, number][] {
+function connectorPoints(
+  a: MapMarker,
+  b: MapMarker,
+  routing: "straight" | "elbow" = "straight",
+): [number, number][] {
   const sx = a.kind === "milestone" ? a.x + DIAMOND : a.x1;
   const tx = b.kind === "milestone" ? b.x - DIAMOND - 2 : b.x0 - 2;
+  if (routing === "elbow") {
+    const midX = Math.round((sx + tx) / 2);
+    return [
+      [sx, a.y],
+      [midX, a.y],
+      [midX, b.y],
+      [tx, b.y],
+    ];
+  }
   return [
     [sx, a.y],
     [tx, b.y],

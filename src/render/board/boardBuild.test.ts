@@ -51,3 +51,29 @@ test("⚠⚠ a board of every task reads each row a bounded number of times, not
   const only = doubled.swimlanes[0]!.lanes.flatMap((l) => l.cards);
   assert.deepEqual(only.map((c) => c.title), [String(original.cells[F.sheet.columns[0]!.id])]);
 });
+
+test("board supports hideDates mode, multi-select tags, and inline row checklists", () => {
+  const tagsCol = { ...stage, id: "col_tags" as Column["id"], name: "Tags", type: "dropdown", options: { multiSelect: true, values: ["Design", "Urgent"], colors: { Urgent: "#e05a47" } } } as Column;
+  const row0 = { ...base.rows[0]!, cells: { ...base.rows[0]!.cells, [stage.id]: "In progress", [tagsCol.id]: "Design, Urgent" } };
+  const sheetWithMeta: Sheet = {
+    ...base,
+    scheduleEnabled: false,
+    columns: [...base.columns, tagsCol],
+    rows: [row0, ...base.rows.slice(1)],
+    checklists: {
+      [row0.id]: [
+        { id: "c1", text: "Wire schema", done: true },
+        { id: "c2", text: "Test view", done: false },
+      ],
+    },
+  };
+  const board = buildBoard({ sheet: sheetWithMeta, groupByColumnId: stage.id, rowIds: [row0.id], hideDates: true })!;
+  const card = board.swimlanes[0]!.lanes.flatMap((l) => l.cards)[0]!;
+  assert.equal(card.startDate ?? null, null);
+  assert.equal(card.finishDate ?? null, null);
+  assert.equal(Boolean(card.isCritical), false);
+  assert.equal(Boolean(card.isMilestone), false);
+  assert.deepEqual(card.tags?.map((t) => t.label), ["Design", "Urgent"]);
+  assert.equal(card.tags?.[1]?.color, "#e05a47");
+  assert.deepEqual(card.checklist, { done: 1, total: 2 });
+});

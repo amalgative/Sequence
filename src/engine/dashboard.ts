@@ -1,6 +1,7 @@
 import type { Column, Row, Sheet } from "../model";
 import { formatCell } from "../model/coerce";
 import { currencySymbol } from "../model/costSettings";
+import { isMultiSelectDropdown, parseMultiDropdown } from "../model/dropdownValues";
 import type { ChartFn, ChartType, Dashboard, Widget } from "../model/dashboard";
 import { makeValueReader, type ValueReader } from "../model/formatting";
 import { columnByName, runReport, summarise, type ReportResult } from "../model/reportRun";
@@ -82,6 +83,8 @@ export interface DashboardInputs {
   sheets?: readonly Sheet[];
   /** Workspace cost codes for sheet-summary SOV evaluations. */
   costCodes?: readonly CostCode[];
+  /** Optional interactive cross-filter triggered by clicking a chart bar or slice. */
+  crossFilter?: { column: string; value: string; sourceWidgetId?: string } | null;
 }
 
 /** The most periods a resource-load widget lays across — past this it says so and stops. */
@@ -224,21 +227,43 @@ interface SourceEntry {
   colNamed: (colName: string) => Column | undefined;
 }
 
+function applyCrossFilter(
+  entries: SourceEntry[],
+  widgetId: string,
+  crossFilter: DashboardInputs["crossFilter"],
+): SourceEntry[] {
+  if (!crossFilter || (crossFilter.sourceWidgetId && crossFilter.sourceWidgetId === widgetId)) return entries;
+  const want = crossFilter.value.trim().toLowerCase();
+  return entries.filter((entry) => {
+    const col = entry.colNamed(crossFilter.column);
+    if (!col) return false;
+    const raw = entry.readCell(crossFilter.column);
+    if (col.type === "dropdown" && isMultiSelectDropdown(col) && typeof raw === "string") {
+      return parseMultiDropdown(raw).some((t) => t.trim().toLowerCase() === want);
+    }
+    const text = (formatCell((raw ?? null) as never, col) || "(blank)").trim().toLowerCase();
+    return text === want;
+  });
+}
+
 /** The rows a widget reads — the schedule's work rows, or a saved (single- or multi-sheet) report's rows. */
-function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[]): SourceEntry[] | null {
+function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[], widgetId?: string): SourceEntry[] | null {
   const { sheet, read } = inputs;
+  const filter = (list: SourceEntry[]) => (widgetId ? applyCrossFilter(list, widgetId, inputs.crossFilter) : list);
   if (!reportId) {
     const parents = new Set(sheet.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
-    return sheet.rows
-      .filter((r) => !parents.has(String(r.id)))
-      .map((row) => ({
-        row,
-        readCell: (colName) => {
-          const c = columnByName(sheet, colName);
-          return c ? read(row.id, c.id) : undefined;
-        },
-        colNamed: (colName) => columnByName(sheet, colName),
-      }));
+    return filter(
+      sheet.rows
+        .filter((r) => !parents.has(String(r.id)))
+        .map((row) => ({
+          row,
+          readCell: (colName) => {
+            const c = columnByName(sheet, colName);
+            return c ? read(row.id, c.id) : undefined;
+          },
+          colNamed: (colName) => columnByName(sheet, colName),
+        })),
+    );
   }
   const report = (sheet.reports ?? []).find((r) => r.id === reportId);
   if (!report) {
@@ -281,7 +306,7 @@ function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: str
         colNamed: (colName) => columnByName(origin, colName),
       });
     }
-    return entries;
+    return filter(entries);
   }
   const result = runReport(sheet, report, read);
   if (!result.ok) {
@@ -289,16 +314,18 @@ function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: str
     return null;
   }
   const ids = new Set(result.lines.flatMap((l) => (l.kind === "row" ? [l.rowId] : [])));
-  return sheet.rows
-    .filter((r) => ids.has(r.id))
-    .map((row) => ({
-      row,
-      readCell: (colName) => {
-        const c = columnByName(sheet, colName);
-        return c ? read(row.id, c.id) : undefined;
-      },
-      colNamed: (colName) => columnByName(sheet, colName),
-    }));
+  return filter(
+    sheet.rows
+      .filter((r) => ids.has(r.id))
+      .map((row) => ({
+        row,
+        readCell: (colName) => {
+          const c = columnByName(sheet, colName);
+          return c ? read(row.id, c.id) : undefined;
+        },
+        colNamed: (colName) => columnByName(sheet, colName),
+      })),
+  );
 }
 
 export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
@@ -309,7 +336,7 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
       const col =
         columnByName(sheet, w.column) ??
         inputs.sheets?.map((s) => columnByName(s, w.column)).find((c): c is Column => Boolean(c));
-      const rows = sourceRows(w.source.reportId, inputs, notes);
+      const rows = sourceRows(w.source.reportId, inputs, notes, w.id);
       if (!col) notes.push(`"${w.column}" is not a column in this schedule.`);
       if (!col || !rows) return { kind: "metric", value: "", raw: null, status: "neutral", label: labelOf(w.fn, w.column), trend: null, notes };
       const values = rows.map((entry) => entry.readCell(w.column));
@@ -623,7 +650,7 @@ export function statusOf(raw: number | null, good: number | null, bad: number | 
 function chartData(w: Extract<Widget, { kind: "chart" }>, inputs: DashboardInputs, notes: string[]): WidgetData {
   const { sheet } = inputs;
   const empty: WidgetData = { kind: "chart", chart: w.chart, labels: [], series: [], points: [], notes };
-  const rows = sourceRows(w.source.reportId, inputs, notes);
+  const rows = sourceRows(w.source.reportId, inputs, notes, w.id);
   const findCol = (name: string) =>
     columnByName(sheet, name) ??
     rows?.map((e) => e.colNamed(name)).find((c): c is Column => Boolean(c));

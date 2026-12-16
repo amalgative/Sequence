@@ -155,6 +155,7 @@ register({
     size: z.enum(MAP_PAGE_SIZES).optional(),
     phases: z.enum(MAP_PHASES).optional(),
     logic: z.enum(MAP_LOGIC).optional(),
+    connectorRouting: z.enum(["straight", "elbow"]).optional(),
     timescale: TimescalePairSchema.nullable().optional(),
     showMedia: z.boolean().optional(),
   }),

@@ -128,6 +128,8 @@ export const MilestoneMapSchema = z
     /** Rows this map leaves off, by id — a presentation choice, never a filter on the sheet. */
     hidden: z.array(z.string()).default([]),
     connectors: z.array(MapConnectorSchema).default([]),
+    /** Optional connector path style (`straight` or `elbow` 90°). */
+    connectorRouting: z.enum(["straight", "elbow"]).optional(),
     /** §12.9's annotation model, reused whole: a note anchored to a ROW moves with that marker. */
     annotations: z.array(AnnotationSchema).default([]),
     underlays: z.array(UnderlaySchema).default([]),

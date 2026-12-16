@@ -154,22 +154,128 @@ export const DashboardSchema = z
   .strict();
 export type Dashboard = z.infer<typeof DashboardSchema>;
 
-/** Build a pre-configured 4-widget Cost & Change Control starter dashboard draft with a unique name. */
-export function costAndChangesStarterDraft(existingNames: readonly string[]): {
-  name: string;
-  columns: number;
-  widgets: Record<string, unknown>[];
-} {
+export function uniqueDashboardName(base: string, existingNames: readonly string[]): string {
   const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
-  const base = "Cost & Change Control";
   let name = base;
   let suffix = 2;
   while (taken.has(name.toLowerCase())) {
     name = `${base} ${suffix}`;
     suffix += 1;
   }
+  return name;
+}
+
+export interface StarterSheetHint {
+  scheduleEnabled?: boolean;
+  columns: readonly { name: string; type: string; system?: string; options?: Record<string, unknown> }[];
+}
+
+function pickCategoryCol(sheet: StarterSheetHint): string {
+  // Inline check avoids a module cycle: sheet -> dashboard -> dropdownValues -> sheet.
+  const dropdown = sheet.columns.find((c) => c.type === "dropdown" && c.options?.multiSelect !== true);
+  if (dropdown) return dropdown.name;
+  const tag = sheet.columns.find((c) => c.type === "dropdown");
+  if (tag) return tag.name;
+  const contact = sheet.columns.find((c) => c.type === "contact");
+  if (contact) return contact.name;
+  const sym = sheet.columns.find((c) => c.type === "symbol");
+  if (sym) return sym.name;
+  return sheet.columns[0]?.name ?? "Task Name";
+}
+
+function pickColName(sheet: StarterSheetHint, predicate: (c: StarterSheetHint["columns"][number]) => boolean, fallback: string): string {
+  return sheet.columns.find(predicate)?.name ?? fallback;
+}
+
+export type DashboardDraftSpec = {
+  name: string;
+  columns: number;
+  widgets: Record<string, unknown>[];
+};
+
+/** Build a 1-click Executive Summary dashboard adapted to the active sheet's columns. */
+export function executiveSummaryStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const catCol = pickCategoryCol(sheet);
+  const pctCol = pickColName(sheet, (c) => c.system === "percentCompleteDuration" || c.type === "percent", titleCol);
+  const durCol = pickColName(sheet, (c) => c.system === "duration" || c.type === "duration", titleCol);
+  const budgetCol = sheet.columns.find((c) => c.type === "currency")?.name ?? null;
+
+  const widgets: Record<string, unknown>[] = [
+    { kind: "metric", title: "Total tasks", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "metric", title: "Average % Complete", span: 1, column: pctCol, fn: "average", source: { reportId: null }, good: 0.75, bad: 0.25 });
+    widgets.push({ kind: "metric", title: "Total Duration", span: 1, column: durCol, fn: "sum", source: { reportId: null }, good: null, bad: null });
+    widgets.push({ kind: "chart", title: `Tasks by ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null });
+    widgets.push({ kind: "quality", title: "Schedule quality", span: 1 });
+    widgets.push({ kind: "gantt", title: "Schedule overview", span: 3, templateId: null });
+  } else {
+    widgets.push({ kind: "metric", title: `Completed / ${catCol}`, span: 1, column: catCol, fn: "count", source: { reportId: null }, good: null, bad: null });
+    if (budgetCol) {
+      widgets.push({ kind: "metric", title: `Total ${budgetCol}`, span: 1, column: budgetCol, fn: "sum", source: { reportId: null }, good: null, bad: null });
+    }
+    widgets.push({ kind: "chart", title: `Items by ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null });
+    widgets.push({ kind: "text", title: "Summary notes", span: 1, text: "Click any bar in a chart to cross-filter matching items.", image: null });
+  }
+
   return {
-    name,
+    name: uniqueDashboardName("Executive Summary", existingNames),
+    columns: 3,
+    widgets,
+  };
+}
+
+/** Build a Schedule Health & Resource Utilization starter dashboard. */
+export function scheduleHealthStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const critCol = pickColName(sheet, (c) => c.system === "critical", pickCategoryCol(sheet));
+  const floatCol = pickColName(sheet, (c) => c.system === "totalFloat", pickCategoryCol(sheet));
+  return {
+    name: uniqueDashboardName("Schedule Health & Resources", existingNames),
+    columns: 3,
+    widgets: [
+      { kind: "quality", title: "Schedule quality checks", span: 1 },
+      { kind: "metric", title: "Minimum Total Float", span: 1, column: floatCol, fn: "min", source: { reportId: null }, good: 5, bad: 0 },
+      { kind: "chart", title: `Work by ${critCol}`, span: 1, chart: "donut", category: critCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+      { kind: "resourceLoad", title: "Resource workload", span: 3, unit: "week", resourceId: null },
+      { kind: "gantt", title: "Timeline snapshot", span: 3, templateId: null },
+    ],
+  };
+}
+
+/** Build an unscheduled Kanban / Tracker starter dashboard with zero schedule-only widgets. */
+export function trackerBoardStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Item";
+  const catCol = pickCategoryCol(sheet);
+  const secondaryCol =
+    sheet.columns.find((c) => c.name !== catCol && (c.type === "contact" || c.type === "dropdown" || c.type === "symbol"))?.name ??
+    catCol;
+  return {
+    name: uniqueDashboardName("Tracker Overview", existingNames),
+    columns: 3,
+    widgets: [
+      { kind: "metric", title: "Total items", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+      { kind: "chart", title: `By ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+      { kind: "chart", title: `By ${secondaryCol}`, span: 2, chart: "bar", category: secondaryCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+      { kind: "text", title: "Board notes", span: 1, text: "Click any bar to cross-filter matching cards across this dashboard.", image: null },
+    ],
+  };
+}
+
+/** Build a pre-configured 4-widget Cost & Change Control starter dashboard draft with a unique name. */
+export function costAndChangesStarterDraft(existingNames: readonly string[]): DashboardDraftSpec {
+  return {
+    name: uniqueDashboardName("Cost & Change Control", existingNames),
     columns: 3,
     widgets: [
       { kind: "costSummary", title: "Budget & Change Control", span: 2 },

@@ -175,6 +175,10 @@ export function SheetTabs() {
             onClick: () => void conductor.dispatch("project.duplicateSheet", { sheetId: target.id }),
           },
           {
+            label: "New Kanban board (no dates)",
+            onClick: () => void conductor.dispatch("project.addKanbanSheet", {}),
+          },
+          {
             label: "Move left",
             disabled: index <= 0,
             title: index <= 0 ? "Already the first sheet" : undefined,

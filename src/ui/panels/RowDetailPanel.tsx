@@ -28,6 +28,7 @@ import { activeBaseline } from "../../model/baseline";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { PICTURE_ACCEPT, usePictureChooser } from "../../render/milestoneMap/usePictureChooser";
 import { mediaSizeText } from "../../model/milestoneMap";
+import { addChecklistItem, checklistProgress, removeChecklistItem, toggleChecklistItem } from "../../model/checklist";
 import {
   attachmentsForRow,
   formatAttachmentBytes,
@@ -164,6 +165,7 @@ export function RowDetailFields() {
       ))}
       {/* Cross-sheet predecessors authoring & cross-sheet successors view */}
       <CrossSheetSuccessors rowId={String(row.id)} />
+      <RowChecklist rowId={String(row.id)} />
       {/* §6.6 — here, directly under the fields, so it is on BOTH of App's detail branches
           (scheduled and not) without either having to remember it. */}
       <RowPictures rowId={String(row.id)} />
@@ -1105,5 +1107,127 @@ export function RowHammock() {
         )}
       </div>
     </>
+  );
+}
+
+const EMPTY_CHECKLIST: readonly { id: string; text: string; done: boolean }[] = [];
+
+function RowChecklist({ rowId }: { rowId: string }) {
+  const checklists = useSheetStore((s) => s.sheet.checklists);
+  const items = checklists?.[rowId] ?? EMPTY_CHECKLIST;
+  const setRowChecklist = useSheetStore((s) => s.setRowChecklist);
+  const [draft, setDraft] = useState("");
+  const prog = checklistProgress(items);
+
+  useEffect(() => {
+    setDraft("");
+  }, [rowId]);
+
+  const addItem = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    setRowChecklist(rowId as never, addChecklistItem(items, trimmed));
+    setDraft("");
+  };
+
+  return (
+    <div
+      data-checklist-section
+      style={{
+        marginTop: 12,
+        padding: 10,
+        border: "1px solid var(--border)",
+        borderRadius: 6,
+        background: "var(--bg-panel)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600 }}>
+        <span>Checklist</span>
+        {prog && (
+          <span style={{ color: prog.percent === 100 ? "var(--ok, #16a34a)" : "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+            {prog.done}/{prog.total} ({prog.percent}%)
+          </span>
+        )}
+      </div>
+      {prog && (
+        <div style={{ height: 4, borderRadius: 2, background: "var(--border)", overflow: "hidden" }}>
+          <div style={{ width: `${prog.percent}%`, height: "100%", background: prog.percent === 100 ? "#16a34a" : "var(--accent)" }} />
+        </div>
+      )}
+      {items.map((item) => (
+        <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            aria-label={item.text}
+            checked={item.done}
+            onChange={(e) => setRowChecklist(rowId as never, toggleChecklistItem(items, item.id, e.target.checked))}
+          />
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              textDecoration: item.done ? "line-through" : "none",
+              color: item.done ? "var(--text-dim)" : "var(--text)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {item.text}
+          </span>
+          <button
+            type="button"
+            aria-label={`Remove ${item.text}`}
+            title="Remove checklist item"
+            onClick={() => setRowChecklist(rowId as never, removeChecklistItem(items, item.id))}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "var(--text-dim)",
+              cursor: "pointer",
+              fontSize: 11,
+              padding: "0 4px",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+        <input
+          type="text"
+          aria-label="Add checklist item"
+          placeholder="Add checklist step…"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addItem();
+            }
+          }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: 11,
+            padding: "4px 6px",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+          }}
+        />
+        <button
+          type="button"
+          className="tool"
+          onClick={addItem}
+          disabled={!draft.trim()}
+          style={{ fontSize: 11, padding: "4px 8px" }}
+        >
+          Add
+        </button>
+      </div>
+    </div>
   );
 }

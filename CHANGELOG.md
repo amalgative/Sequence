@@ -21,6 +21,22 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.8 — 2026-12-16
+### Added
+
+- **Non-Date Kanban Board Mode, Checklists & Multi-Select Tags:** Toggle **Dates: On / Off** right in the **Board** toolbar or create an unscheduled Kanban board sheet (`File` / sheet tab menu **New Kanban board (no dates)**). Add inline **Checklists** to any item inside **Row Detail** (with `✓ done/total` progress badges on Board and Network cards), compose new cards rapidly with tags and initial checklist items via **+ New card**, and add a multi-select **Tags** column in one click from the Column dialog.
+- **Dashboard Starters, Visual Layout Editor & Chart Cross-Filtering:** Create dashboards in one click from **Executive Summary**, **Schedule Health & Resources**, **Board & Tracker Overview**, and **Cost & Change Control** starters. Toggle **Edit layout** directly inside any open Dashboard to add widgets from the gallery, reorder cards by drag or keyboard, resize `1×–4×` spans, configure settings inline (`⚙ Configure`), and click any chart bar or slice to cross-filter the dashboard and jump to matching Grid rows.
+- **Interactive Network View & Milestone Map Routing Parity:** Freely drag cards on the **Network** canvas with optional `Snap 20px`, switch between **Schedule (CPM)**, **Flowchart**, **Hierarchy (WBS)**, and **Hybrid (CPM + Flow)** connection modes, toggle **Curved** or 90-degree **Elbow** connectors, apply **PDM**, **WBS Tree**, or **Status/Lane** auto-arrange presets, box-select cards to **Align** and **Distribute**, drag from card output ports to draw schedule links or custom flow connectors, click any connector to edit labels/styles/types/lags or delete with `Delete`/`Backspace`, and navigate large graphs with the corner mini-map. **Milestone Map** also adds **Straight / Elbow** connector routing and one-click vertical lane alignment buttons.
+- **Client Attachment Sync Outbox Bridge:** Added a coalescing offline outbox and capability detector (`capabilities.cloud.attachmentSync` / `productSchemaVersion >= 1.5.0`) ready to stream live attachment ops automatically once supported servers connect.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.7 — 2026-12-16
 ### Added
 

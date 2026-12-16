@@ -19,7 +19,6 @@ import type { PlottedPage } from "../../output/draw";
 import { z } from "zod";
 import { newId } from "../../model/ids";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
-import { openPanel } from "../../model/viewSurfaces";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
 
@@ -305,8 +304,8 @@ register({
       view.open(first.id);
       return { opened: "dashboard", name: first.name };
     }
-    openPanel("dashboards");
-    return { opened: "dashboards" };
+    view.open("__starter__");
+    return { opened: "starter" };
   },
 });
 

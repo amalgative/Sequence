@@ -33,6 +33,8 @@ import { NamedStyleSchema } from "./namedStyle";
 import { PeriodBandSchema } from "./periodBand";
 import { MediaSchema, MilestoneMapSchema } from "./milestoneMap";
 import { RowAttachmentSchema } from "./attachment";
+import { ChecklistItemSchema } from "./checklist";
+import { NetworkCanvasSchema } from "./networkCanvas";
 import { idSchema } from "./ids";
 import { LookaheadSettingsSchema } from "./lookAheadSettings";
 
@@ -338,6 +340,10 @@ export const SheetSchema = z
       .optional(),
     /** §13.2 general file attachments anchored to rows. */
     attachments: z.array(RowAttachmentSchema).optional(),
+    /** Per-row inline checklists (`checklists[rowId]`). */
+    checklists: z.record(z.array(ChecklistItemSchema)).optional(),
+    /** Interactive Network Diagram positions, connection mode, routing, and custom flow edges. */
+    networkLayout: NetworkCanvasSchema.optional(),
   })
   .strict();
 

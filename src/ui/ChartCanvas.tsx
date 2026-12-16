@@ -52,15 +52,45 @@ export function themeColour(token: string, fallback: string): string {
 /** A fixed, distinguishable series palette — in order, so a series keeps its colour. */
 export const SERIES_COLOURS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#9c755f"];
 
-export function ChartCanvas({ config, label }: { config: ChartConfiguration; label: string }) {
+export function ChartCanvas({
+  config,
+  label,
+  onElementClick,
+}: {
+  config: ChartConfiguration;
+  label: string;
+  onElementClick?: (index: number, elementLabel: string) => void;
+}) {
   const ref = useRef<HTMLCanvasElement | null>(null);
+  const clickRef = useRef(onElementClick);
+  clickRef.current = onElementClick;
+
   useEffect(() => {
     if (!ref.current) return;
     const text = themeColour("--text", "#ddd");
     const grid = themeColour("--border", "#444");
     Chart.defaults.color = text;
     Chart.defaults.borderColor = grid;
-    const chart = new Chart(ref.current, { ...config, options: { responsive: true, maintainAspectRatio: false, animation: false, ...config.options } });
+    const chart = new Chart(ref.current, {
+      ...config,
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        ...config.options,
+        onClick: (_evt, elements, ch) => {
+          const hit = elements?.[0];
+          if (!hit || !clickRef.current) return;
+          const rawLabel = ch.data.labels?.[hit.index];
+          const textLabel = Array.isArray(rawLabel) ? rawLabel.join(" ") : String(rawLabel ?? "");
+          clickRef.current(hit.index, textLabel);
+        },
+        onHover: (evt, elements) => {
+          const target = evt.native?.target as HTMLElement | null;
+          if (target) target.style.cursor = clickRef.current && elements.length > 0 ? "pointer" : "default";
+        },
+      },
+    });
     return () => chart.destroy();
   }, [config]);
   return (

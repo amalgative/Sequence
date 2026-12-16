@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isTopModalNow, useModalFocus } from "../common/modalFocus";
+import { Select } from "../common/Select";
 import { useSheetStore } from "../store/sheetStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
 import { useReportViewStore } from "../state/reportViewStore";
+import { useOutputStore } from "../state/outputStore";
+import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { conductor } from "../conductor/actions";
 import { dashboardInputsFor } from "../conductor/dashboardInputs";
 import { dashboardData, loadSeverity, type WidgetData } from "../engine/dashboard";
+import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, uniqueDashboardName, type Dashboard, type Widget } from "../model/dashboard";
+import { REPORT_SUMMARY_FNS } from "../model/report";
 import { sequenceHost } from "../licensing/sequenceHost";
 import { ChartCanvas, SERIES_COLOURS } from "./ChartCanvas";
 import { chartConfig, sCurveConfig } from "./dashboardCharts";
+import { DASHBOARD_STARTERS, defaultWidgetForKind, WIDGET_KIND_CATALOG } from "./dashboardWidgetHelper";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { fileStem } from "./resultSentence";
 import { hasTauri } from "../ipc/commands";
 import { TakeSnapshot } from "./SnapshotView";
+
+type CrossFilter = { column: string; value: string; sourceWidgetId: string };
 
 /**
  * §12.2 — a dashboard, open. Every number comes from `engine/dashboard.ts` through the same inputs
@@ -24,20 +32,59 @@ import { TakeSnapshot } from "./SnapshotView";
  */
 export function DashboardView() {
   const openId = useDashboardViewStore((s) => s.openId);
+  const open = useDashboardViewStore((s) => s.open);
   const close = useDashboardViewStore((s) => s.close);
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
-  const dashboard = (sheet.dashboards ?? []).find((d) => d.id === openId) ?? null;
+  const dashboards = sheet.dashboards ?? [];
+  const isStarterMode = openId === "__starter__";
+  const dashboard = !isStarterMode ? (dashboards.find((d) => d.id === openId) ?? null) : null;
+
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
-  const data = useMemo(() => (dashboard ? dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)) : null), [dashboard, sheet, derived, sheets]);
+  const [editing, setEditing] = useState(false);
+  const [showGallery, setShowGallery] = useState(false);
+  const [configIndex, setConfigIndex] = useState<number | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
+
+  useEffect(() => {
+    setCrossFilter(null);
+    setConfigIndex(null);
+    setShowGallery(false);
+    setNote(null);
+    setTitleDraft(dashboard?.name ?? "");
+  }, [openId, dashboard?.id]);
+
+  useEffect(() => {
+    if (dashboard && !editing) setTitleDraft(dashboard.name);
+  }, [dashboard?.name, editing]);
+
+  const data = useMemo(
+    () =>
+      dashboard
+        ? dashboardData(dashboard, { ...dashboardInputsFor(sheet, derived, dashboard.id, sheets), crossFilter })
+        : null,
+    [dashboard, sheet, derived, sheets, crossFilter],
+  );
 
   useEffect(() => {
     if (!openId) return;
     const before = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
       // ⚠ Only while it is the modal on top — `isTopModalNow`; else the key is left for the one that is.
-      if (e.key === "Escape" && isTopModalNow(dialogRef.current)) close();
+      if (e.key === "Escape" && isTopModalNow(dialogRef.current)) {
+        if (configIndex !== null) {
+          setConfigIndex(null);
+          return;
+        }
+        if (showGallery) {
+          setShowGallery(false);
+          return;
+        }
+        close();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -45,7 +92,7 @@ export function DashboardView() {
       const back = before && before !== document.body && document.contains(before) ? before : document.querySelector<HTMLElement>(".grid-root");
       back?.focus();
     };
-  }, [openId, close]);
+  }, [openId, close, configIndex, showGallery]);
 
   // ⚠ Focus in on open and kept in by Tab — the grid behind is live (`modalFocus.ts`).
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -53,41 +100,373 @@ export function DashboardView() {
 
   if (!openId) return null;
 
+  const persistDashboard = async (next: { id?: string; name: string; columns: number; widgets: Record<string, unknown>[] }) => {
+    const r = await conductor.dispatch("dashboard.save", next);
+    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+    if (res.error) {
+      setNote({ text: res.error, error: true });
+      return null;
+    }
+    setNote(null);
+    return res.saved ?? null;
+  };
+
+  const createFromStarter = async (spec: { name: string; columns: number; widgets: Record<string, unknown>[] }, startEditing = false) => {
+    const savedId = await persistDashboard(spec);
+    if (savedId) {
+      setEditing(startEditing);
+      setShowGallery(startEditing && spec.widgets.length === 0);
+      open(savedId);
+    }
+  };
+
+  const mutateWidgets = async (widgets: Record<string, unknown>[], columns = dashboard?.columns ?? 3, name = dashboard?.name ?? "Dashboard") => {
+    if (!dashboard) return;
+    await persistDashboard({ id: dashboard.id, name, columns, widgets });
+  };
+
+  const moveWidget = (from: number, to: number) => {
+    if (!dashboard || from === to || to < 0 || to >= dashboard.widgets.length) return;
+    const next = [...(dashboard.widgets as unknown as Record<string, unknown>[])];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    if (configIndex === from) setConfigIndex(to);
+    void mutateWidgets(next);
+  };
+
+  const toggleCrossFilter = (widgetId: string, rawWidget: Widget | undefined, clickedValue: string) => {
+    if (!rawWidget || rawWidget.kind !== "chart") return;
+    setCrossFilter((prev) =>
+      prev && prev.column === rawWidget.category && prev.value === clickedValue && prev.sourceWidgetId === widgetId
+        ? null
+        : { column: rawWidget.category, value: clickedValue, sourceWidgetId: widgetId },
+    );
+  };
+
+  const showStarterView = isStarterMode || (!dashboard && dashboards.length === 0);
+
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={dashboard ? `Dashboard: ${dashboard.name}` : "Dashboard"} data-dashboard-view style={backdrop} onClick={close}>
       <div style={frame} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <strong style={{ fontSize: 14 }}>{dashboard?.name ?? "Dashboard"}</strong>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
+          {dashboards.length > 0 && !showStarterView && dashboard ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {editing ? (
+                <input
+                  aria-label="Dashboard title"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => {
+                    const trimmed = titleDraft.trim();
+                    if (trimmed && trimmed !== dashboard.name) {
+                      void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], dashboard.columns, trimmed);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  }}
+                  style={{ ...inlineInput, fontSize: 14, fontWeight: 600, width: 220 }}
+                />
+              ) : (
+                <Select
+                  ariaLabel="Switch dashboard"
+                  value={dashboard.id}
+                  options={dashboards.map((d: Dashboard) => ({ value: d.id, label: d.name }))}
+                  onChange={(id) => id && open(id)}
+                />
+              )}
+            </div>
+          ) : (
+            <strong style={{ fontSize: 14 }}>{showStarterView ? "Create Dashboard" : dashboard?.name ?? "Dashboard"}</strong>
+          )}
+
           {data && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{data.scope}</span>}
+
+          {!showStarterView && (
+            <button className="tool" onClick={() => (setEditing(false), open("__starter__"))}>
+              + New
+            </button>
+          )}
+          {showStarterView && dashboards.length > 0 && (
+            <button className="tool" onClick={() => open(dashboards[0].id)}>
+              ← Back to dashboards
+            </button>
+          )}
+
           <span style={{ flex: 1 }} />
           {note && <span style={{ fontSize: 11, color: note.error ? "var(--danger)" : "var(--text-dim)" }}>{note.text}</span>}
-          {dashboard && <TakeSnapshot key={dashboard.id} source="dashboard" id={dashboard.id} sourceName={dashboard.name} />}
-          {dashboard && (
-            <button className="btn" onClick={() => void exportPdf(dashboard.id, dashboard.name, setNote)}>
-              Export as PDF…
-            </button>
+
+          {dashboard && !showStarterView && (
+            <>
+              <button
+                className={editing ? "btn" : "tool"}
+                aria-pressed={editing}
+                onClick={() => {
+                  setEditing((v) => !v);
+                  setConfigIndex(null);
+                }}
+              >
+                {editing ? "Done editing" : "Edit layout"}
+              </button>
+              {editing && (
+                <>
+                  <Select
+                    ariaLabel="Dashboard columns"
+                    value={String(dashboard.columns)}
+                    options={["1", "2", "3", "4"].map((c) => ({ value: c, label: `${c} col${c === "1" ? "" : "s"}` }))}
+                    onChange={(c) => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(c))}
+                  />
+                  <button className="btn" aria-expanded={showGallery} onClick={() => setShowGallery((v) => !v)}>
+                    + Add widget
+                  </button>
+                </>
+              )}
+              <TakeSnapshot key={dashboard.id} source="dashboard" id={dashboard.id} sourceName={dashboard.name} />
+              <button className="btn" onClick={() => void exportPdf(dashboard.id, dashboard.name, setNote)}>
+                Export as PDF…
+              </button>
+            </>
           )}
           <button className="tool" onClick={close}>
             Close
           </button>
         </div>
-        {!dashboard && <p style={{ padding: 14 }}>That dashboard is no longer on this schedule.</p>}
-        {data && (
-          <div style={{ overflow: "auto", flex: 1, padding: 12, display: "grid", gap: 12, gridTemplateColumns: `repeat(${data.columns}, minmax(0, 1fr))`, alignContent: "start" }}>
-            {data.widgets.length === 0 && <p style={{ color: "var(--text-dim)" }}>This dashboard has no widgets yet — Edit it from the Dashboards panel.</p>}
-            {data.widgets.map((w) => (
-              <section key={w.id} data-widget={w.data.kind} style={{ ...card, gridColumn: `span ${w.span}` }}>
-                {w.title && <h3 style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600 }}>{w.title}</h3>}
-                <WidgetBody data={w.data} />
-                {w.data.notes.length > 0 && (
-                  <ul style={{ margin: "8px 0 0", paddingLeft: 16, color: "var(--text-dim)", fontSize: 10 }}>
-                    {w.data.notes.map((n) => (
-                      <li key={n}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            ))}
+
+        {showStarterView && (
+          <div data-dashboard-starters tabIndex={0} role="region" aria-label="Dashboard starters" style={{ overflow: "auto", flex: 1, padding: 18, display: "grid", gap: 16, alignContent: "start" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 16 }}>Choose a 1-click starter or begin blank</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-dim)" }}>
+                  Starters auto-wire widgets to this sheet&rsquo;s existing columns and can be customized visually right on the canvas.
+                </p>
+              </div>
+              <button
+                className="tool"
+                onClick={() =>
+                  void createFromStarter(
+                    {
+                      name: uniqueDashboardName("Custom Dashboard", dashboards.map((d) => d.name)),
+                      columns: 3,
+                      widgets: [],
+                    },
+                    true,
+                  )
+                }
+              >
+                Start blank…
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+              {DASHBOARD_STARTERS.map((s) => (
+                <div key={s.id} data-starter-card={s.id} style={{ ...card, display: "flex", flexDirection: "column", gap: 8, padding: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>{s.title}</strong>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: "var(--text-dim)", flex: 1, lineHeight: 1.45 }}>{s.description}</p>
+                  <button
+                    className="btn"
+                    onClick={() => void createFromStarter(s.build({ columns: sheet.columns, scheduleEnabled: sheet.scheduleEnabled }, dashboards.map((d) => d.name)), false)}
+                  >
+                    Create &amp; open
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!showStarterView && !dashboard && <p style={{ padding: 14 }}>That dashboard is no longer on this schedule.</p>}
+
+        {!showStarterView && dashboard && editing && showGallery && (
+          <div data-widget-gallery tabIndex={0} role="region" aria-label="Widget gallery" style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", maxHeight: 220, overflowY: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <strong style={{ fontSize: 12 }}>Add a widget to “{dashboard.name}”</strong>
+              <button className="tool" onClick={() => setShowGallery(false)}>
+                Hide gallery
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8 }}>
+              {WIDGET_KIND_CATALOG.map((k) => (
+                <button
+                  key={k.kind}
+                  data-add-widget-kind={k.kind}
+                  className="tool"
+                  style={{ textAlign: "left", padding: "8px 10px", display: "grid", gap: 2, height: "auto", whiteSpace: "normal", border: "1px solid var(--border)", borderRadius: 4 }}
+                  onClick={() => {
+                    const nextWidget = defaultWidgetForKind(k.kind, { columns: sheet.columns, scheduleEnabled: sheet.scheduleEnabled });
+                    const nextWidgets = [...(dashboard.widgets as unknown as Record<string, unknown>[]), nextWidget];
+                    setShowGallery(false);
+                    setConfigIndex(nextWidgets.length - 1);
+                    void mutateWidgets(nextWidgets);
+                  }}
+                >
+                  <strong style={{ fontSize: 12 }}>{k.label}</strong>
+                  <span style={{ fontSize: 10, color: "var(--text-dim)", lineHeight: 1.35 }}>{k.summary}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!showStarterView && dashboard && crossFilter && (
+          <div
+            role="status"
+            data-cross-filter-bar
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              padding: "6px 14px",
+              borderBottom: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              fontSize: 12,
+            }}
+          >
+            <span>
+              Filtered by <strong>{crossFilter.column}</strong> = <strong>&ldquo;{crossFilter.value}&rdquo;</strong>
+            </span>
+            <button
+              className="btn"
+              onClick={() => {
+                void conductor.dispatch("view.filter", { search: crossFilter.value });
+                close();
+              }}
+            >
+              Show matching rows in Grid
+            </button>
+            <button className="tool" onClick={() => setCrossFilter(null)}>
+              Clear filter
+            </button>
+          </div>
+        )}
+
+        {!showStarterView && dashboard && data && (
+          <div tabIndex={0} role="region" aria-label="Dashboard widgets" style={{ overflow: "auto", flex: 1, padding: 12, display: "grid", gap: 12, gridTemplateColumns: `repeat(${data.columns}, minmax(0, 1fr))`, alignContent: "start" }}>
+            {data.widgets.length === 0 && (
+              <div style={{ gridColumn: `span ${data.columns}`, padding: 24, border: "1px dashed var(--border)", borderRadius: 6, textAlign: "center", color: "var(--text-dim)" }}>
+                <p style={{ margin: "0 0 10px" }}>This dashboard has no widgets yet.</p>
+                <button className="btn" onClick={() => (setEditing(true), setShowGallery(true))}>
+                  + Add your first widget
+                </button>
+              </div>
+            )}
+            {data.widgets.map((w, idx) => {
+              const rawWidget = dashboard.widgets[idx] as Widget | undefined;
+              const isConfigOpen = editing && configIndex === idx;
+              return (
+                <section
+                  key={w.id}
+                  data-widget={w.data.kind}
+                  draggable={editing && configIndex === null}
+                  onDragStart={() => setDragIndex(idx)}
+                  onDragOver={(e) => {
+                    if (editing && dragIndex !== null && dragIndex !== idx) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (editing && dragIndex !== null) moveWidget(dragIndex, idx);
+                    setDragIndex(null);
+                  }}
+                  onDragEnd={() => setDragIndex(null)}
+                  style={{
+                    ...card,
+                    gridColumn: `span ${Math.min(w.span, data.columns)}`,
+                    outline: isConfigOpen ? "2px solid var(--accent)" : undefined,
+                  }}
+                >
+                  {editing && (
+                    <div
+                      data-widget-edit-bar
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 4,
+                        paddingBottom: 6,
+                        marginBottom: 8,
+                        borderBottom: "1px solid var(--border)",
+                        fontSize: 11,
+                      }}
+                    >
+                      <span title="Drag card to reorder" style={{ cursor: "grab", color: "var(--text-dim)", paddingRight: 4 }}>
+                        ⋮⋮
+                      </span>
+                      <button className="tool" aria-label={`Move widget ${idx + 1} left`} disabled={idx === 0} onClick={() => moveWidget(idx, idx - 1)}>
+                        ←
+                      </button>
+                      <button className="tool" aria-label={`Move widget ${idx + 1} right`} disabled={idx === data.widgets.length - 1} onClick={() => moveWidget(idx, idx + 1)}>
+                        →
+                      </button>
+                      {[1, 2, 3, 4].map((span) => (
+                        <button
+                          key={span}
+                          className={w.span === span ? "btn" : "tool"}
+                          aria-label={`Set widget ${idx + 1} span ${span}`}
+                          aria-pressed={w.span === span}
+                          onClick={() => {
+                            const next = (dashboard.widgets as unknown as Record<string, unknown>[]).map((item, j) => (j === idx ? { ...item, span } : item));
+                            void mutateWidgets(next);
+                          }}
+                        >
+                          {span}×
+                        </button>
+                      ))}
+                      <span style={{ flex: 1 }} />
+                      <button
+                        className={isConfigOpen ? "btn" : "tool"}
+                        aria-label={`Configure widget ${idx + 1}`}
+                        aria-expanded={isConfigOpen}
+                        onClick={() => setConfigIndex(isConfigOpen ? null : idx)}
+                      >
+                        ⚙ Configure
+                      </button>
+                      <button
+                        className="tool"
+                        aria-label={`Remove widget ${idx + 1}`}
+                        onClick={() => {
+                          setConfigIndex(null);
+                          void mutateWidgets((dashboard.widgets as unknown as Record<string, unknown>[]).filter((_, j) => j !== idx));
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
+                  {isConfigOpen && rawWidget && (
+                    <WidgetConfigForm
+                      widget={rawWidget as unknown as Record<string, unknown>}
+                      sheetColumns={sheet.columns.map((c) => c.name)}
+                      reports={(sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }))}
+                      onApply={(updated) => {
+                        const next = (dashboard.widgets as unknown as Record<string, unknown>[]).map((item, j) => (j === idx ? updated : item));
+                        void mutateWidgets(next);
+                      }}
+                      onDone={() => setConfigIndex(null)}
+                    />
+                  )}
+
+                  {w.title && <h3 style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600 }}>{w.title}</h3>}
+                  <WidgetBody
+                    data={w.data}
+                    onChartElementClick={w.data.kind === "chart" ? (label) => toggleCrossFilter(w.id, rawWidget, label) : undefined}
+                  />
+                  {w.data.kind === "chart" && (
+                    <div style={{ marginTop: 4, fontSize: 10, color: "var(--text-dim)" }}>
+                      Click any bar or slice to filter the dashboard.
+                    </div>
+                  )}
+                  {w.data.notes.length > 0 && (
+                    <ul style={{ margin: "8px 0 0", paddingLeft: 16, color: "var(--text-dim)", fontSize: 10 }}>
+                      {w.data.notes.map((n) => (
+                        <li key={n}>{n}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>
@@ -99,7 +478,15 @@ export function DashboardView() {
  * One widget's body. ⚠ `frozenGanttSvg` is a §12.3 snapshot's own Gantt: a frozen dashboard must
  * show the plot it froze, never today's — so when it is given, the live Gantt is not drawn.
  */
-export function WidgetBody({ data, frozenGanttSvg }: { data: WidgetData; frozenGanttSvg?: string | null }) {
+export function WidgetBody({
+  data,
+  frozenGanttSvg,
+  onChartElementClick,
+}: {
+  data: WidgetData;
+  frozenGanttSvg?: string | null;
+  onChartElementClick?: (label: string) => void;
+}) {
   switch (data.kind) {
     case "metric":
       return (
@@ -119,7 +506,15 @@ export function WidgetBody({ data, frozenGanttSvg }: { data: WidgetData; frozenG
         </div>
       );
     case "chart":
-      return data.labels.length || data.points.length ? <ChartCanvas config={chartConfig(data, SERIES_COLOURS)} label={`${data.chart} chart`} /> : <Empty />;
+      return data.labels.length || data.points.length ? (
+        <ChartCanvas
+          config={chartConfig(data, SERIES_COLOURS)}
+          label={`${data.chart} chart`}
+          onElementClick={onChartElementClick ? (_idx, label) => label && onChartElementClick(label) : undefined}
+        />
+      ) : (
+        <Empty />
+      );
     case "sCurve":
       return data.data && data.data.periods.length ? <ChartCanvas config={sCurveConfig(data.data, SERIES_COLOURS)} label="S-curve" /> : <Empty />;
     case "costSummary":
@@ -393,6 +788,147 @@ function CostingOff({ text }: { text: string }) {
 function Empty() {
   return <div style={{ color: "var(--text-dim)", fontSize: 11 }}>Nothing to show.</div>;
 }
+
+function WidgetConfigForm({
+  widget,
+  sheetColumns,
+  reports,
+  onApply,
+  onDone,
+}: {
+  widget: Record<string, unknown>;
+  sheetColumns: string[];
+  reports: { value: string; label: string }[];
+  onApply: (updated: Record<string, unknown>) => void;
+  onDone: () => void;
+}) {
+  const templates = useOutputStore((s) => s.templates);
+  const pool = useResourcePoolStore((s) => s.pool);
+  const colOptions = sheetColumns.map((n) => ({ value: n, label: n }));
+  const sourceOptions = [{ value: "", label: "Whole sheet" }, ...reports];
+  const patch = (next: Record<string, unknown>) => onApply({ ...widget, ...next });
+
+  return (
+    <div
+      data-widget-config
+      style={{
+        display: "grid",
+        gap: 6,
+        padding: 8,
+        marginBottom: 8,
+        borderRadius: 4,
+        border: "1px solid var(--border)",
+        background: "var(--bg-app)",
+        fontSize: 11,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <strong>Widget settings</strong>
+        <button className="btn" onClick={onDone}>
+          Done
+        </button>
+      </div>
+      <input
+        aria-label="Widget title"
+        placeholder="Title (optional)"
+        value={String(widget.title ?? "")}
+        onChange={(e) => patch({ title: e.target.value })}
+        style={inlineInput}
+      />
+      {(widget.kind === "metric" || widget.kind === "chart") && (
+        <Select
+          ariaLabel="Widget data source"
+          value={String((widget.source as { reportId: string | null } | undefined)?.reportId ?? "")}
+          options={sourceOptions}
+          onChange={(v) => patch({ source: { reportId: v || null } })}
+        />
+      )}
+      {widget.kind === "metric" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+          <Select ariaLabel="Metric function" value={String(widget.fn ?? "count")} options={REPORT_SUMMARY_FNS.map((f) => ({ value: f, label: f }))} onChange={(v) => patch({ fn: v })} />
+          <Select ariaLabel="Metric column" value={String(widget.column ?? sheetColumns[0] ?? "")} options={colOptions} onChange={(v) => patch({ column: v })} />
+          <input
+            aria-label="Metric green threshold"
+            placeholder="Green at…"
+            value={widget.good == null ? "" : String(widget.good)}
+            onChange={(e) => patch({ good: e.target.value === "" ? null : Number(e.target.value) })}
+            style={inlineInput}
+          />
+          <input
+            aria-label="Metric red threshold"
+            placeholder="Red at…"
+            value={widget.bad == null ? "" : String(widget.bad)}
+            onChange={(e) => patch({ bad: e.target.value === "" ? null : Number(e.target.value) })}
+            style={inlineInput}
+          />
+        </div>
+      )}
+      {widget.kind === "chart" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+          <Select ariaLabel="Chart type" value={String(widget.chart ?? "column")} options={CHART_TYPES.map((t) => ({ value: t, label: t }))} onChange={(v) => patch({ chart: v })} />
+          <Select ariaLabel="Chart category column" value={String(widget.category ?? sheetColumns[0] ?? "")} options={colOptions} onChange={(v) => patch({ category: v })} />
+          <Select ariaLabel="Chart function" value={String(widget.fn ?? "count")} options={CHART_FNS.map((f) => ({ value: f, label: f }))} onChange={(v) => patch({ fn: v })} />
+          <Select ariaLabel="Chart value column" value={String(widget.value ?? sheetColumns[0] ?? "")} options={colOptions} onChange={(v) => patch({ value: v })} />
+          {widget.chart === "stacked" && (
+            <Select
+              ariaLabel="Chart stack series"
+              value={String(widget.series ?? "")}
+              options={[{ value: "", label: "No split" }, ...colOptions]}
+              onChange={(v) => patch({ series: v || null })}
+            />
+          )}
+        </div>
+      )}
+      {widget.kind === "sCurve" && (
+        <Select ariaLabel="S-curve period unit" value={String(widget.unit ?? "month")} options={PERIOD_UNITS.map((u) => ({ value: u, label: `By ${u}` }))} onChange={(v) => patch({ unit: v })} />
+      )}
+      {widget.kind === "resourceLoad" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+          <Select ariaLabel="Resource load period" value={String(widget.unit ?? "week")} options={RESOURCE_LOAD_UNITS.map((u) => ({ value: u, label: `By ${u}` }))} onChange={(v) => patch({ unit: v })} />
+          <Select
+            ariaLabel="Resource filter"
+            value={String(widget.resourceId ?? "")}
+            options={[{ value: "", label: "All resources" }, ...pool.map((r) => ({ value: r.id, label: r.name }))]}
+            onChange={(v) => patch({ resourceId: v || null })}
+          />
+        </div>
+      )}
+      {widget.kind === "report" && (
+        <Select
+          ariaLabel="Embedded report"
+          value={String(widget.reportId ?? "")}
+          options={reports.length ? reports : [{ value: "", label: "No reports saved yet" }]}
+          onChange={(v) => patch({ reportId: v })}
+        />
+      )}
+      {widget.kind === "gantt" && (
+        <Select
+          ariaLabel="Gantt template"
+          value={String(widget.templateId ?? "")}
+          options={[{ value: "", label: "Default output template" }, ...templates.map((t) => ({ value: t.id, label: t.name }))]}
+          onChange={(v) => patch({ templateId: v || null })}
+        />
+      )}
+      {widget.kind === "text" && (
+        <>
+          <textarea aria-label="Notes text" rows={3} value={String(widget.text ?? "")} onChange={(e) => patch({ text: e.target.value })} style={inlineInput} />
+          <input aria-label="Image URL" placeholder="Image URL (optional)" value={String(widget.image ?? "")} onChange={(e) => patch({ image: e.target.value || null })} style={inlineInput} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const inlineInput: React.CSSProperties = {
+  background: "var(--bg-panel)",
+  border: "1px solid var(--border)",
+  borderRadius: 4,
+  color: "var(--text)",
+  font: "inherit",
+  fontSize: 12,
+  padding: "4px 6px",
+  minWidth: 0,
+};
 
 const backdrop: React.CSSProperties = {
   position: "fixed",

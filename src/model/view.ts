@@ -281,6 +281,8 @@ export const BoardViewSettingsSchema = z.object({
   lanes: idSchema("column").nullable().optional().catch(undefined),
   /** §6.3's second axis. Absent means the view does not say. */
   swimlanes: SwimlanesSchema.optional().catch(undefined),
+  /** Simple Kanban mode: hide due dates, overdue/critical badges, and date sorts on this board view. */
+  hideDates: z.boolean().optional().catch(undefined),
 });
 export type BoardViewSettings = z.infer<typeof BoardViewSettingsSchema>;
 

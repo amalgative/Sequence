@@ -53,10 +53,12 @@ import {
 } from "./layout";
 import { Select } from "../../common/Select";
 import { ImageLightbox } from "../../common/ImageLightbox";
+import { Dialog, DialogField } from "../../common/Dialog";
 import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill } from "../../model/barFill";
-import { DROPDOWN_PILL_PALETTE, dropdownColorFor, dropdownColorsOf, valuesFor } from "../../model/dropdownValues";
+import { DROPDOWN_PILL_PALETTE, dropdownColorFor, dropdownColorsOf, isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
+import { addChecklistItem, type ChecklistItem } from "../../model/checklist";
 import { scenarioThreadId } from "../../model/scenarioShare";
 import { cellKey } from "../../model/boardLanes";
 import { validateAttachmentSize } from "../../model/attachment";
@@ -91,11 +93,14 @@ export function BoardView() {
   const setDensity = useBoardViewStore((s) => s.setDensity);
   const showCovers = useBoardViewStore((s) => s.showCovers);
   const setShowCovers = useBoardViewStore((s) => s.setShowCovers);
+  const hideDates = useBoardViewStore((s) => s.hideDates);
+  const setHideDates = useBoardViewStore((s) => s.setHideDates);
   const collapsedLanes = useBoardViewStore((s) => s.collapsedLanes);
   const toggleCollapsedLane = useBoardViewStore((s) => s.toggleCollapsedLane);
   const collapsedSwimlanes = useBoardViewStore((s) => s.collapsedSwimlanes);
   const toggleCollapsedSwimlane = useBoardViewStore((s) => s.toggleCollapsedSwimlane);
   const comments = useCommentsStore((s) => s.comments);
+  const effectiveHideDates = Boolean(hideDates || !sheet.scheduleEnabled);
 
   const groupable = sheet.columns.filter(canGroupBy);
   const axes = boardAxes(sheet, { lanesBy, swimlanesBy });
@@ -120,10 +125,19 @@ export function BoardView() {
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [cardTitleDraft, setCardTitleDraft] = useState("");
   const [previewCover, setPreviewCover] = useState<{ title: string; src: string } | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [compTitle, setCompTitle] = useState("");
+  const [compLaneKey, setCompLaneKey] = useState("");
+  const [compTags, setCompTags] = useState<string[]>([]);
+  const [compChecklist, setCompChecklist] = useState("");
   const refocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const keysHintId = useId();
 
+  const tagCol = useMemo(
+    () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,
+    [sheet.columns],
+  );
   const candidateFieldColumns = useMemo(
     () => sheet.columns.filter((c) => c.id !== effectiveGroupById && c.id !== sheet.columns[0]?.id),
     [sheet.columns, effectiveGroupById],
@@ -132,8 +146,16 @@ export function BoardView() {
     const valid = new Set(candidateFieldColumns.map((c) => String(c.id)));
     const configured = boardFieldColumnIds.filter((id) => valid.has(id));
     if (configured.length > 0) return configured;
-    return candidateFieldColumns.filter((c) => !c.hidden).slice(0, 2).map((c) => c.id);
-  }, [candidateFieldColumns, boardFieldColumnIds]);
+    return candidateFieldColumns
+      .filter((c) => {
+        if (c.hidden) return false;
+        if (tagCol && c.id === tagCol.id) return false;
+        if (effectiveHideDates && (c.type === "date" || c.type === "duration" || c.type === "predecessors")) return false;
+        return true;
+      })
+      .slice(0, 2)
+      .map((c) => c.id);
+  }, [candidateFieldColumns, boardFieldColumnIds, tagCol, effectiveHideDates]);
 
   const rowIds = useMemo(() => sheet.rows.map((r) => r.id), [sheet.rows]);
   const otherSheets = useMemo<SheetRef[]>(
@@ -225,8 +247,9 @@ export function BoardView() {
       assignments: sheet.assignments,
       assigneeNameOf,
       commentCountOf,
+      hideDates: effectiveHideDates,
     });
-  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, assigneeNameOf, commentCountOf, effectiveFieldColumnIds, boardWipLimits, cellText, todayIso]);
+  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, assigneeNameOf, commentCountOf, effectiveFieldColumnIds, boardWipLimits, cellText, todayIso, effectiveHideDates]);
 
   useEffect(() => {
     const want = refocus.current;
@@ -274,23 +297,42 @@ export function BoardView() {
         <div style={{ maxWidth: 420, lineHeight: 1.6 }}>
           A board groups cards by a dropdown, contact, symbol, or checkbox column{specRef("§6.3")}. Start with standard status lanes in one click, or add any dropdown column in the grid.
         </div>
-        <button
-          type="button"
-          data-testid="create-status-board-btn"
-          onClick={createStarterStatusBoard}
-          style={{
-            padding: "7px 14px",
-            borderRadius: 5,
-            border: "1px solid var(--accent)",
-            background: "var(--accent)",
-            color: "var(--accent-fg)",
-            fontWeight: 600,
-            fontSize: 12,
-            cursor: "pointer",
-          }}
-        >
-          Create Status Board (To Do · In Progress · Review · Done)
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          <button
+            type="button"
+            data-testid="create-status-board-btn"
+            onClick={createStarterStatusBoard}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 5,
+              border: "1px solid var(--accent)",
+              background: "var(--accent)",
+              color: "var(--accent-fg)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            Create Status Board (To Do · In Progress · Review · Done)
+          </button>
+          <button
+            type="button"
+            data-testid="create-kanban-sheet-btn"
+            onClick={() => void conductor.dispatch("project.addKanbanSheet", {})}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 5,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            New Kanban Sheet (no dates)
+          </button>
+        </div>
       </div>
     );
   }
@@ -595,16 +637,69 @@ export function BoardView() {
         />
         <Select
           ariaLabel="Sort cards"
-          value={sortBy}
+          value={effectiveHideDates && (sortBy === "start" || sortBy === "finish") ? "sheet" : sortBy}
           onChange={(v) => setSortBy(v as BoardSortBy)}
           options={[
             { value: "sheet", label: "Sort: Sheet order" },
-            { value: "start", label: "Sort: Start date" },
-            { value: "finish", label: "Sort: Finish date" },
+            ...(!effectiveHideDates
+              ? [
+                  { value: "start", label: "Sort: Start date" },
+                  { value: "finish", label: "Sort: Finish date" },
+                ]
+              : []),
             { value: "percent", label: "Sort: % Complete" },
             { value: "title", label: "Sort: Title" },
           ]}
         />
+        <button
+          type="button"
+          data-board-dates-toggle
+          disabled={!sheet.scheduleEnabled}
+          aria-pressed={!effectiveHideDates}
+          onClick={() => setHideDates(!hideDates)}
+          title={
+            !sheet.scheduleEnabled
+              ? "This sheet has scheduling turned off (no dates)"
+              : effectiveHideDates
+                ? "Simple Kanban mode: dates hidden (click to show due dates)"
+                : "Showing schedule dates (click to hide dates on cards)"
+          }
+          style={{
+            background: effectiveHideDates ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+            border: `1px solid ${effectiveHideDates ? "var(--accent)" : "var(--border)"}`,
+            borderRadius: 3,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 7px",
+            cursor: sheet.scheduleEnabled ? "pointer" : "default",
+            opacity: sheet.scheduleEnabled ? 1 : 0.72,
+          }}
+        >
+          {!sheet.scheduleEnabled ? "No dates" : effectiveHideDates ? "Dates: Off" : "Dates: On"}
+        </button>
+        <button
+          type="button"
+          data-board-new-card
+          onClick={() => {
+            setCompTitle("");
+            setCompLaneKey(board.laneKeys[0] ?? UNCATEGORIZED);
+            setCompTags([]);
+            setCompChecklist("");
+            setComposerOpen(true);
+          }}
+          style={{
+            background: "var(--accent)",
+            border: "1px solid var(--accent)",
+            borderRadius: 3,
+            color: "var(--accent-fg)",
+            fontSize: 11,
+            fontWeight: 600,
+            padding: "2px 8px",
+            cursor: "pointer",
+          }}
+        >
+          + New card
+        </button>
         <Select
           ariaLabel="Card density"
           value={density}
@@ -1053,7 +1148,9 @@ export function BoardView() {
                             card.isMilestone ||
                             (card.assignees && card.assignees.length > 0) ||
                             card.attachmentCount ||
-                            card.commentCount,
+                            card.commentCount ||
+                            card.checklist ||
+                            (card.tags && card.tags.length > 0),
                         );
                       return (
                       <div
@@ -1093,8 +1190,10 @@ export function BoardView() {
                         }}
                         style={{
                           background: cellFmt.background ?? "var(--bg-app)",
-                          border: baseBorder,
-                          ...(stripe ? { borderLeft: `4px solid ${stripe}` } : {}),
+                          borderTop: baseBorder,
+                          borderRight: baseBorder,
+                          borderBottom: baseBorder,
+                          borderLeft: stripe ? `4px solid ${stripe}` : baseBorder,
                           borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 6,
                           padding: density === "compact" ? "4px 6px" : density === "detailed" ? "8px 9px" : "6px 8px",
                           marginBottom: 6,
@@ -1222,6 +1321,31 @@ export function BoardView() {
                             />
                           </div>
                         )}
+                        {density !== "compact" && card.tags && card.tags.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
+                            {card.tags.map((tg) => {
+                              const bg = tg.color ?? "var(--bg-panel)";
+                              const fg = tg.color ? contrastColor(tg.color) : "var(--text-dim)";
+                              return (
+                                <span
+                                  key={tg.label}
+                                  data-board-tag={tg.label}
+                                  style={{
+                                    padding: "0 6px",
+                                    borderRadius: 9,
+                                    fontSize: 10,
+                                    fontWeight: 600,
+                                    background: bg,
+                                    color: fg,
+                                    border: tg.color ? "none" : "1px solid var(--border)",
+                                  }}
+                                >
+                                  {tg.label}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                         {density !== "compact" &&
                           card.fields.slice(0, density === "detailed" ? card.fields.length : 3).map((f) => (
                             <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 3 }}>
@@ -1270,6 +1394,26 @@ export function BoardView() {
                               </span>
                             )}
                             <span style={{ flex: 1 }} />
+                            {card.checklist && (
+                              <span
+                                data-board-checklist
+                                title={`Checklist: ${card.checklist.done} of ${card.checklist.total} done`}
+                                style={{
+                                  background:
+                                    card.checklist.done === card.checklist.total
+                                      ? "rgba(22, 163, 74, 0.16)"
+                                      : "var(--bg-panel)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: 4,
+                                  color: card.checklist.done === card.checklist.total ? "#16a34a" : "var(--text-dim)",
+                                  fontSize: 10,
+                                  fontVariantNumeric: "tabular-nums",
+                                  padding: "0 4px",
+                                }}
+                              >
+                                ✓ {card.checklist.done}/{card.checklist.total}
+                              </span>
+                            )}
                             {(card.attachmentCount ?? 0) > 0 && (
                               <button
                                 type="button"
@@ -1520,6 +1664,137 @@ export function BoardView() {
           );
         })}
       </div>
+      {composerOpen && (
+        <Dialog
+          title="New card"
+          confirmLabel="Create card"
+          error={!compTitle.trim() ? "Give the card a title." : null}
+          onCancel={() => setComposerOpen(false)}
+          onConfirm={() => {
+            const title = compTitle.trim();
+            if (!title) return;
+            const lines = compChecklist
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean);
+            useSheetStore.getState().runAsOneStep(() => {
+              const st = useSheetStore.getState();
+              const createdId = st.addRow(undefined, "below");
+              const titleCol = st.sheet.columns[0];
+              if (titleCol) st.setCell(createdId, titleCol.id, title);
+              const targetLane = compLaneKey || board.laneKeys[0] || UNCATEGORIZED;
+              st.setCell(createdId, board.groupBy.id, valueForLane(targetLane, board.groupBy));
+              if (tagCol && compTags.length > 0) {
+                st.setCell(createdId, tagCol.id, compTags.join(", "));
+              }
+              if (lines.length > 0) {
+                let items: ChecklistItem[] = [];
+                for (const line of lines) items = addChecklistItem(items, line);
+                st.setRowChecklist(createdId, items);
+              }
+              st.select(createdId, st.selection.columnId);
+            });
+            setComposerOpen(false);
+          }}
+        >
+          <DialogField label="Title">
+            <input
+              type="text"
+              aria-label="Card title"
+              placeholder="What needs to happen?"
+              value={compTitle}
+              onChange={(e) => setCompTitle(e.target.value)}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: "5px 8px",
+                background: "var(--bg-app)",
+                color: "var(--text)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+              }}
+            />
+          </DialogField>
+          <DialogField label={`Lane (${board.groupBy.name})`}>
+            <select
+              aria-label="Card lane"
+              value={compLaneKey || board.laneKeys[0] || UNCATEGORIZED}
+              onChange={(e) => setCompLaneKey(e.target.value)}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: "5px 8px",
+                background: "var(--bg-app)",
+                color: "var(--text)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+              }}
+            >
+              {(board.swimlanes[0]?.lanes ?? []).map((ln) => (
+                <option key={ln.key} value={ln.key}>
+                  {ln.label}
+                </option>
+              ))}
+            </select>
+          </DialogField>
+          {tagCol && valuesFor(tagCol).length > 0 && (
+            <DialogField label={tagCol.name}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {valuesFor(tagCol).map((tag) => {
+                  const checked = compTags.includes(tag);
+                  return (
+                    <label
+                      key={tag}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        fontSize: 11,
+                        padding: "2px 7px",
+                        borderRadius: 10,
+                        border: "1px solid var(--border)",
+                        background: checked ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "var(--bg-panel)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setCompTags((prev) =>
+                            e.target.checked ? [...prev, tag] : prev.filter((t) => t !== tag),
+                          )
+                        }
+                      />
+                      <span>{tag}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </DialogField>
+          )}
+          <DialogField label="Checklist steps (optional, one per line)">
+            <textarea
+              aria-label="Initial checklist steps"
+              rows={3}
+              placeholder="Verify dimensions&#10;Send for review"
+              value={compChecklist}
+              onChange={(e) => setCompChecklist(e.target.value)}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: "5px 8px",
+                background: "var(--bg-app)",
+                color: "var(--text)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                font: "inherit",
+                resize: "vertical",
+              }}
+            />
+          </DialogField>
+        </Dialog>
+      )}
       {previewCover && (
         <ImageLightbox
           title={previewCover.title}

@@ -2,6 +2,7 @@ import { NO_ARGS, register, selectedRowRange, store } from "./context";
 import { qualityCompleted } from "../automation";
 import { z } from "zod";
 import { CONSTRAINT_LABELS, CONSTRAINT_TYPES, type RowId } from "../../model";
+import { addChecklistItem, removeChecklistItem, toggleChecklistItem } from "../../model/checklist";
 import { findSystemColumn } from "../../model/column";
 import { applyLevelling, evaluateLevellingSelection, proposeLevelling, type LevellingOptions } from "../../engine/levelling";
 import { useLevellingReviewStore } from "../../state/levellingReviewStore";
@@ -690,6 +691,83 @@ register({
       ...(withinFloatOnly === false ? { withinFloatOnly: false } : {}),
     });
     return { opened: "levelling review", resourceIds, rowIds, ...levellingScope() };
+  },
+});
+
+register({
+  name: "row.checklist.list",
+  title: "List row checklist",
+  summary: "List checklist items for a row",
+  description: "List inline checklist items and completion counts for a row (defaults to the selected row).",
+  kind: "read",
+  params: z.object({ rowId: z.string().optional().describe("Row id; defaults to the selected row") }),
+  handler: ({ rowId }) => {
+    const s = store();
+    const id = rowId ?? s.selection.rowId;
+    if (!id) return { error: "Select a row first." };
+    const items = s.sheet.checklists?.[id] ?? [];
+    return { rowId: id, items };
+  },
+});
+
+register({
+  name: "row.checklist.add",
+  title: "Add checklist item",
+  summary: "Append a checklist item to a row",
+  description: "Append an inline checklist item to a row (defaults to the selected row). One undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Row id; defaults to the selected row"),
+    text: z.string().min(1).describe("Checklist item text"),
+  }),
+  handler: ({ rowId, text }) => {
+    const s = store();
+    const id = (rowId ?? s.selection.rowId) as RowId | null;
+    if (!id || !s.sheet.rows.some((r) => r.id === id)) return { error: "Row not found." };
+    const next = addChecklistItem(s.sheet.checklists?.[id], text);
+    s.setRowChecklist(id, next);
+    return { rowId: id, count: next.length, items: next };
+  },
+});
+
+register({
+  name: "row.checklist.toggle",
+  title: "Toggle checklist item",
+  summary: "Check or uncheck a checklist item on a row",
+  description: "Set or toggle a checklist item's completion state on a row. One undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Row id; defaults to the selected row"),
+    itemId: z.string().min(1).describe("Checklist item id"),
+    done: z.boolean().optional().describe("Explicit checked state; omit to toggle"),
+  }),
+  handler: ({ rowId, itemId, done }) => {
+    const s = store();
+    const id = (rowId ?? s.selection.rowId) as RowId | null;
+    if (!id || !s.sheet.rows.some((r) => r.id === id)) return { error: "Row not found." };
+    const next = toggleChecklistItem(s.sheet.checklists?.[id], itemId, done);
+    s.setRowChecklist(id, next);
+    return { rowId: id, items: next };
+  },
+});
+
+register({
+  name: "row.checklist.remove",
+  title: "Remove checklist item",
+  summary: "Remove a checklist item from a row",
+  description: "Delete an inline checklist item from a row. One undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Row id; defaults to the selected row"),
+    itemId: z.string().min(1).describe("Checklist item id"),
+  }),
+  handler: ({ rowId, itemId }) => {
+    const s = store();
+    const id = (rowId ?? s.selection.rowId) as RowId | null;
+    if (!id || !s.sheet.rows.some((r) => r.id === id)) return { error: "Row not found." };
+    const next = removeChecklistItem(s.sheet.checklists?.[id], itemId);
+    s.setRowChecklist(id, next);
+    return { rowId: id, count: next.length, items: next };
   },
 });
 

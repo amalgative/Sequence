@@ -40,6 +40,7 @@ import "./actions/permissionSettingsActions";
 import "./actions/workspaceCollabActions";
 import "./actions/historyCalendarActions";
 import "./actions/projectActions";
+import "./actions/networkActions";
 import "./actions/tailActions";
 
 import { conductor } from "./conductor";

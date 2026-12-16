@@ -128,6 +128,57 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
                 : `The board's swimlanes are now ${r.swimlanes}.`,
         }
       : null,
+  "board.setHideDates": (r) =>
+    typeof r.hideDates === "boolean"
+      ? { kind: "message", text: r.hideDates ? "Board dates are hidden (simple Kanban mode)." : "Board dates are shown." }
+      : null,
+  "row.checklist.list": (r) => {
+    const items = Array.isArray(r.items) ? (r.items as { text?: string; done?: boolean }[]) : [];
+    const done = items.filter((i) => i.done).length;
+    return {
+      kind: "message",
+      text: items.length ? `Checklist: ${done}/${items.length} complete.` : "Checklist is empty.",
+      lines: items.map((i) => `${i.done ? "✓" : "○"} ${i.text ?? ""}`),
+    };
+  },
+  "row.checklist.add": (r) => ({
+    kind: "message",
+    text: str(r.added) ? "Added checklist item." : "Checklist updated.",
+  }),
+  "row.checklist.toggle": (r) => ({
+    kind: "message",
+    text: typeof r.done === "boolean" ? (r.done ? "Checked item." : "Unchecked item.") : "Updated checklist item.",
+  }),
+  "row.checklist.remove": () => ({
+    kind: "message",
+    text: "Removed checklist item.",
+  }),
+  "network.setMode": (r) =>
+    str(r.mode) ? { kind: "message", text: `Network mode switched to ${str(r.mode)}.` } : null,
+  "network.setRouting": (r) => ({
+    kind: "message",
+    text: `Network canvas updated (${str(r.routing) ?? "curved"}, grid snap ${r.snapToGrid ? "on" : "off"}).`,
+  }),
+  "network.moveNodes": (r) => ({
+    kind: "message",
+    text: `Updated positions for ${plural(num(r.moved) ?? 0, "network card")}.`,
+  }),
+  "network.autoArrange": (r) => ({
+    kind: "message",
+    text: `Auto-arranged ${plural(num(r.arranged) ?? 0, "network card")} (${str(r.preset) ?? "pdm"}).`,
+  }),
+  "network.addFlowEdge": () => ({
+    kind: "message",
+    text: "Added flow connector on Network canvas.",
+  }),
+  "network.updateFlowEdge": () => ({
+    kind: "message",
+    text: "Updated flow connector on Network canvas.",
+  }),
+  "network.removeFlowEdge": () => ({
+    kind: "message",
+    text: "Removed flow connector from Network canvas.",
+  }),
   "calendar.showPerson": (r) =>
     typeof r.showing === "string"
       ? {
@@ -296,6 +347,10 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "project.addSovSheet": (r) => ({
     kind: "message",
     text: `Added ${r.direction === "incoming" ? "Subcontract Claim In" : "Owner Claim Out"} SOV sheet "${str(r.name) ?? "Schedule of Values"}".`,
+  }),
+  "project.addKanbanSheet": (r) => ({
+    kind: "message",
+    text: `Added Kanban board sheet "${str(r.name) ?? "Kanban Board"}" (no dates).`,
   }),
   "project.switchSheet": (r) => ({
     kind: "message",

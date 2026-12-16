@@ -136,6 +136,7 @@ export function ColumnDialog({
             apply: () => {
               setName("Status");
               setType("dropdown");
+              setMultiSelect(false);
               setDropdownValues(["To Do", "In Progress", "Review", "Done"]);
               setDropdownColors({ "To Do": "#475569", "In Progress": "#2563eb", Review: "#d97706", Done: "#16a34a" });
               setRefused(null);
@@ -146,8 +147,26 @@ export function ColumnDialog({
             apply: () => {
               setName("Priority");
               setType("dropdown");
+              setMultiSelect(false);
               setDropdownValues(["High", "Medium", "Low"]);
               setDropdownColors({ High: "#dc2626", Medium: "#d97706", Low: "#2563eb" });
+              setRefused(null);
+            },
+          },
+          {
+            label: "Tags",
+            apply: () => {
+              setName("Tags");
+              setType("dropdown");
+              setMultiSelect(true);
+              setDropdownValues(["Design", "Field", "Procurement", "Blocked", "RFI"]);
+              setDropdownColors({
+                Design: "#2563eb",
+                Field: "#16a34a",
+                Procurement: "#d97706",
+                Blocked: "#dc2626",
+                RFI: "#7c3aed",
+              });
               setRefused(null);
             },
           },

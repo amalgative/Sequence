@@ -309,8 +309,16 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
       // §6.3 / §6.4 — the board's axes and the calendar's person.
       const sheetNow = get().sheet;
       const board = useBoardViewStore.getState();
-      const nextBoard = boardChoiceFromView(sheetNow, v.board, { lanesBy: board.lanesBy, swimlanesBy: board.swimlanesBy });
-      useBoardViewStore.setState({ lanesBy: nextBoard.lanesBy, swimlanesBy: nextBoard.swimlanesBy });
+      const nextBoard = boardChoiceFromView(sheetNow, v.board, {
+        lanesBy: board.lanesBy,
+        swimlanesBy: board.swimlanesBy,
+        hideDates: board.hideDates,
+      });
+      useBoardViewStore.setState({
+        lanesBy: nextBoard.lanesBy,
+        swimlanesBy: nextBoard.swimlanesBy,
+        ...(nextBoard.hideDates !== undefined ? { hideDates: nextBoard.hideDates } : {}),
+      });
       const calendar = useCalendarViewStore.getState();
       calendar.setPerson(calendarPersonFromView(sheetNow, useResourcePoolStore.getState().pool, v.calendar, calendar.person));
 

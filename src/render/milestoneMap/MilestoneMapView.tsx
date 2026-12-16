@@ -319,6 +319,17 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
         <Select ariaLabel="Page size" value={map.size} options={MAP_PAGE_SIZES.map((s) => ({ value: s, label: s }))} onChange={(v: MapPageSize) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, size: v }, setNote)} />
         <Select ariaLabel="Phases" value={map.phases} options={MAP_PHASES.map((p) => ({ value: p, label: { top: "Top-level phases", all: "Every phase", none: "No phases" }[p] }))} onChange={(v: MapPhases) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, phases: v }, setNote)} />
         <Select ariaLabel="Logic" value={map.logic} options={MAP_LOGIC.map((p) => ({ value: p, label: { none: "No logic lines", direct: "Direct links", all: "Links, incl. through hidden rows" }[p] }))} onChange={(v: MapLogic) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, logic: v }, setNote)} />
+        <Select
+          ariaLabel="Connector routing"
+          value={map.connectorRouting ?? "straight"}
+          options={[
+            { value: "straight", label: "Lines: Straight" },
+            { value: "elbow", label: "Lines: Elbow" },
+          ]}
+          onChange={(v: "straight" | "elbow") =>
+            void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, connectorRouting: v }, setNote)
+          }
+        />
         <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
           <input type="checkbox" checked={map.showMedia} onChange={(e) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, showMedia: e.target.checked }, setNote)} />
           Media
@@ -368,6 +379,17 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
           <button className="tool" onClick={() => attachRef.current?.click()}>
             Attach picture…
           </button>
+          <span style={{ display: "inline-flex", gap: 3, alignItems: "center" }} aria-label="Align marker lane vertically">
+            <button className="tool" title="Snap marker to upper lane" onClick={() => place(selected.rowId, 0.15)}>
+              Lane Top
+            </button>
+            <button className="tool" title="Center marker in lane band" onClick={() => place(selected.rowId, 0.5)}>
+              Lane Mid
+            </button>
+            <button className="tool" title="Snap marker to lower lane" onClick={() => place(selected.rowId, 0.85)}>
+              Lane Bot
+            </button>
+          </span>
           <input ref={attachRef} type="file" accept={PICTURE_ACCEPT} hidden aria-label="Choose a picture to attach" onChange={(e) => void attach(e)} />
           {!selected.auto && (
             <button className="tool" onClick={() => void run("map.resetMarker", { ...mapParam, rowId: selected.rowId }, setNote)}>
