@@ -427,7 +427,7 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
   // timeline clip: a picture whose row's bar starts off this tile is that tile's to print.
   // ⚠ The THUMBNAIL is printed, as on the Milestone Map: ~400 dpi at this size, and a produced pack
   // freezes its pages, so printing the full copy would store every original again in every pack.
-  if ((input.sheet.media ?? []).length > 0) {
+  if (template.showMedia !== false && (input.sheet.media ?? []).length > 0) {
     const places = new Map<string, BarPlace>();
     pageRows.forEach((row, i) => {
       const bar = barBoxes.get(row.row.id);
@@ -438,7 +438,7 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
       //   the shared placement expects the day's start (`BarPlace.x`) plus the diamond's half-size.
       places.set(row.row.id, { x: r.role === "milestone" ? X(r.startDay) : bar.x, y: box.y, h: m.rowHeight, role: r.role, half: m.rowHeight * 0.3 });
     });
-    for (const b of mediaBadges(input.sheet.media, places, scale.pxPerDay, timelineX)) {
+    for (const b of mediaBadges(input.sheet.media, places, scale.pxPerDay, timelineX, template.mediaScale ?? 1, m.rowHeight / 28)) {
       body.push({ op: "rect", x: b.x - 1, y: b.y - 1, w: b.w + 2, h: b.h + 2, fill: "#ffffff", stroke: palette.grid, strokeWidth: 0.75, from: `media:${b.id}` });
       body.push({ op: "image", x: b.x, y: b.y, w: b.w, h: b.h, src: b.src, from: `media:${b.id}` });
     }

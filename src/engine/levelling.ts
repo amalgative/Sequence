@@ -588,6 +588,135 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
   const taskIdxById = baseInput ? new Map(baseInput.tasks.map((t, idx) => [t.id, idx])) : null;
   const workingTasks: TaskInput[] | null = baseInput ? baseInput.tasks.map((t) => ({ ...t })) : null;
 
+  // Connected-component index for fast incremental single-component rescheduling on large programmes.
+  const compPlan = (() => {
+    if (!baseInput || !workingTasks || !taskIdxById || baseInput.hourPrecision || baseInput.imposedFinish || baseInput.tasks.length < 2) {
+      return null;
+    }
+    const n = baseInput.tasks.length;
+    const parent = new Int32Array(n);
+    for (let i = 0; i < n; i++) parent[i] = i;
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]!]!;
+        x = parent[x]!;
+      }
+      return x;
+    };
+    const unite = (a: number, b: number | undefined) => {
+      if (b === undefined) return;
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    for (let i = 0; i < n; i++) {
+      const t = baseInput.tasks[i]!;
+      if (t.parentId) unite(i, taskIdxById.get(t.parentId));
+      for (const p of t.predecessors ?? []) {
+        if (!p.fromSheetId) unite(i, taskIdxById.get(p.from));
+      }
+      if (t.hammock) {
+        unite(i, taskIdxById.get(t.hammock.start.rowId));
+        unite(i, taskIdxById.get(t.hammock.finish.rowId));
+      }
+    }
+    const groups = new Map<number, number[]>();
+    const cidOfTask = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      let g = groups.get(r);
+      if (!g) {
+        g = [];
+        groups.set(r, g);
+      }
+      g.push(i);
+    }
+    if (groups.size < 2) return null;
+    const compIndices: number[][] = [];
+    const compLiveTasks: TaskInput[][] = [];
+    const compBaseTasks: TaskInput[][] = [];
+    const compCaches: ScheduleReuseCache[] = [];
+    const compInitialFinish: string[] = [];
+    const compLiveFinish: string[] = [];
+    const rootToCid = new Map<number, number>();
+    for (const [root, idxs] of groups) {
+      const cid = compIndices.length;
+      rootToCid.set(root, cid);
+      compIndices.push(idxs);
+      compLiveTasks.push(idxs.map((idx) => workingTasks[idx]!));
+      compBaseTasks.push(idxs.map((idx) => baseInput.tasks[idx]!));
+      compCaches.push({});
+      let maxF = "";
+      for (const idx of idxs) {
+        cidOfTask[idx] = cid;
+        const f = before.tasks.get(baseInput.tasks[idx]!.id)?.finish ?? "";
+        if (f > maxF) maxF = f;
+      }
+      compInitialFinish.push(maxF);
+      compLiveFinish.push(maxF);
+    }
+    const top2Of = (finishes: readonly string[]) => {
+      let t1Cid = -1;
+      let t1Date = "";
+      let t2Cid = -1;
+      let t2Date = "";
+      for (let cid = 0; cid < finishes.length; cid++) {
+        const d = finishes[cid]!;
+        if (!d) continue;
+        if (d > t1Date) {
+          t2Cid = t1Cid;
+          t2Date = t1Date;
+          t1Cid = cid;
+          t1Date = d;
+        } else if (d > t2Date) {
+          t2Cid = cid;
+          t2Date = d;
+        }
+      }
+      return { t1Cid, t1Date, t2Cid, t2Date };
+    };
+    const initialTop = top2Of(compInitialFinish);
+    let liveTop = { ...initialTop };
+    const syncCal = (cache: ScheduleReuseCache) => {
+      if (reuseCache.calendars) {
+        cache.calendars = reuseCache.calendars;
+        cache.calFrom = reuseCache.calFrom;
+        cache.calTo = reuseCache.calTo;
+      }
+    };
+    const captureCal = (cache: ScheduleReuseCache) => {
+      if (cache.calendars && (!reuseCache.calendars || (cache.calTo ?? -1) > (reuseCache.calTo ?? -1))) {
+        reuseCache.calendars = cache.calendars;
+        reuseCache.calFrom = cache.calFrom;
+        reuseCache.calTo = cache.calTo;
+      }
+    };
+    return {
+      cidOfTask,
+      compIndices,
+      compLiveTasks,
+      compBaseTasks,
+      compCaches,
+      compLiveFinish,
+      initialOtherFinish: (cid: number) => (cid === initialTop.t1Cid ? initialTop.t2Date : initialTop.t1Date),
+      liveOtherFinish: (cid: number) => (cid === liveTop.t1Cid ? liveTop.t2Date : liveTop.t1Date),
+      recordLiveFinish: (cid: number, finish: string) => {
+        if (!finish || finish <= compLiveFinish[cid]!) return;
+        compLiveFinish[cid] = finish;
+        if (cid === liveTop.t1Cid) {
+          liveTop.t1Date = finish;
+        } else if (finish > liveTop.t1Date) {
+          liveTop = { t1Cid: cid, t1Date: finish, t2Cid: liveTop.t1Cid, t2Date: liveTop.t1Date };
+        } else if (cid === liveTop.t2Cid || finish > liveTop.t2Date) {
+          liveTop.t2Cid = cid;
+          liveTop.t2Date = finish;
+        }
+      },
+      syncCal,
+      captureCal,
+    };
+  })();
+
   /** Current schedule result, advanced in-memory via `ScheduleReuseCache` without re-parsing rows or rebuilding the DAG. */
   let candidate = sheet;
   let result: ScheduleResult | null = before;
@@ -774,13 +903,55 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
     if (workingTasks && taskIdxById && baseInput) {
       const idx = taskIdxById.get(rowId);
       if (idx !== undefined) {
-        workingTasks[idx] = {
+        const updatedTask: TaskInput = {
           ...workingTasks[idx]!,
           constraint: "startNoEarlierThan",
           constraintDate: nextDay,
         };
+        workingTasks[idx] = updatedTask;
+        const cid = compPlan?.cidOfTask[idx];
+        const compList = cid !== undefined ? compPlan!.compLiveTasks[cid]! : null;
+        if (compPlan && cid !== undefined && compList && compList.length < baseInput.tasks.length && result) {
+          const localPos = compPlan.compIndices[cid]!.indexOf(idx);
+          compList[localPos] = updatedTask;
+          const compCache = compPlan.compCaches[cid]!;
+          compPlan.syncCal(compCache);
+          const otherFinish = compPlan.liveOtherFinish(cid);
+          const compRes = schedule(
+            {
+              ...baseInput,
+              tasks: compList,
+              ...(otherFinish ? { minProjectFinish: otherFinish } : {}),
+            },
+            compCache,
+          );
+          compPlan.captureCal(compCache);
+          if (compRes.cycles.length === 0 && compRes.projectFinish <= result.projectFinish) {
+            let compOwnFinish = "";
+            const prevTasks: ScheduleResult["tasks"] = result.tasks;
+            const nextTasks = new Map(prevTasks);
+            for (const [k, v] of compRes.tasks) {
+              nextTasks.set(k, v);
+              if (v.finish > compOwnFinish) compOwnFinish = v.finish;
+            }
+            compPlan.recordLiveFinish(cid, compOwnFinish);
+            result = { ...result, tasks: nextTasks };
+          } else {
+            result = schedule({ ...baseInput, tasks: workingTasks }, reuseCache);
+            if (compRes.cycles.length === 0) {
+              let compOwnFinish = "";
+              for (const v of compRes.tasks.values()) {
+                if (v.finish > compOwnFinish) compOwnFinish = v.finish;
+              }
+              compPlan.recordLiveFinish(cid, compOwnFinish);
+            }
+          }
+        } else {
+          result = schedule({ ...baseInput, tasks: workingTasks }, reuseCache);
+        }
+      } else {
+        result = schedule({ ...baseInput, tasks: workingTasks }, reuseCache);
       }
-      result = schedule({ ...baseInput, tasks: workingTasks }, reuseCache);
     } else {
       candidate = {
         ...candidate,
@@ -844,25 +1015,50 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
   });
   // §7.6's "knock-on effect on the project finish", per move: this move alone, applied.
   const settled = placed.map((m) => {
-    let alone: ScheduleResult | null;
+    let aloneFinishDay: number | null = null;
     if (baseInput && taskIdxById) {
       const idx = taskIdxById.get(m.rowId);
       if (idx !== undefined) {
-        const single = baseInput.tasks.slice();
-        single[idx] = {
-          ...single[idx]!,
-          constraint: "startNoEarlierThan",
-          constraintDate: m.after.start,
-        };
-        alone = schedule({ ...baseInput, tasks: single }, reuseCache);
+        const cid = compPlan?.cidOfTask[idx];
+        const compBase = cid !== undefined ? compPlan!.compBaseTasks[cid]! : null;
+        if (compPlan && cid !== undefined && compBase && compBase.length < baseInput.tasks.length) {
+          const localPos = compPlan.compIndices[cid]!.indexOf(idx);
+          const compSingle = compBase.slice();
+          compSingle[localPos] = {
+            ...compSingle[localPos]!,
+            constraint: "startNoEarlierThan",
+            constraintDate: m.after.start,
+          };
+          const compCache = compPlan.compCaches[cid]!;
+          compPlan.syncCal(compCache);
+          const compAlone = schedule({ ...baseInput, tasks: compSingle }, compCache);
+          compPlan.captureCal(compCache);
+          if (compAlone.tasks.size > 0) {
+            const otherFinish = compPlan.initialOtherFinish(cid);
+            aloneFinishDay = otherFinish
+              ? Math.max(toDayIndex(otherFinish), compAlone.projectFinishDay)
+              : compAlone.projectFinishDay;
+          }
+        } else {
+          const single = baseInput.tasks.slice();
+          single[idx] = {
+            ...single[idx]!,
+            constraint: "startNoEarlierThan",
+            constraintDate: m.after.start,
+          };
+          const alone = schedule({ ...baseInput, tasks: single }, reuseCache);
+          if (alone.tasks.size > 0) aloneFinishDay = alone.projectFinishDay;
+        }
       } else {
-        alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+        const alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+        if (alone && alone.tasks.size > 0) aloneFinishDay = alone.projectFinishDay;
       }
     } else {
-      alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+      const alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+      if (alone && alone.tasks.size > 0) aloneFinishDay = alone.projectFinishDay;
     }
-    const shift = alone && alone.tasks.size ? counter.finishShift(before.projectFinishDay, alone.projectFinishDay) : null;
-    return { ...m, finishImpactDays: shift ?? (alone ? alone.projectFinishDay - before.projectFinishDay : 0) };
+    const shift = aloneFinishDay !== null ? counter.finishShift(before.projectFinishDay, aloneFinishDay) : null;
+    return { ...m, finishImpactDays: shift ?? (aloneFinishDay !== null ? aloneFinishDay - before.projectFinishDay : 0) };
   });
 
   const limitWhy = {

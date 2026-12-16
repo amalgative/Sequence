@@ -86,6 +86,33 @@ export function estimateDataUrlBytes(dataUrl: string): number {
   }
 }
 
+/** Decode raw bytes from a `data:` URL (`;base64` or URL-encoded text), or null if malformed. */
+export function decodeDataUrlBytes(dataUrl: string): Uint8Array | null {
+  if (!dataUrl.startsWith("data:")) return null;
+  const comma = dataUrl.indexOf(",");
+  if (comma < 0) return null;
+  const header = dataUrl.slice(0, comma);
+  const body = dataUrl.slice(comma + 1);
+  if (/;base64$/i.test(header)) {
+    try {
+      if (typeof Buffer !== "undefined") {
+        return new Uint8Array(Buffer.from(body, "base64"));
+      }
+      const bin = atob(body);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return new TextEncoder().encode(decodeURIComponent(body));
+  } catch {
+    return null;
+  }
+}
+
 export function validateAttachmentSize(bytes: number): { ok: true } | { error: string } {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return { error: "Attachment byte count must be a non-negative number." };

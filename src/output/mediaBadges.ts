@@ -60,22 +60,27 @@ export function mediaBadges(
   pxPerDay: number,
   minX = -Infinity,
   scale = 1,
+  offsetScale = 1,
 ): MediaBadge[] {
   const out: MediaBadge[] = [];
   const nextRight = new Map<string, number>();
   const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const os = Number.isFinite(offsetScale) && offsetScale > 0 ? offsetScale : 1;
   for (const m of media ?? []) {
     const bar = bars.get(m.rowId);
     if (!bar) continue;
     const baseH = Math.max(8, bar.h - 6) * s;
-    const h = m.ganttHeight && Number.isFinite(m.ganttHeight) ? Math.max(10, Math.min(180, m.ganttHeight)) : baseH;
+    const h =
+      m.ganttHeight && Number.isFinite(m.ganttHeight)
+        ? Math.max(8, Math.min(180 * os, m.ganttHeight * os)) * s
+        : baseH;
     const w = Math.min(h * MAX_ASPECT, (h * m.width) / m.height);
     // A milestone's diamond is centred on its day and ~6px wide; a bar starts at its x.
     const barLeft = bar.role === "milestone" ? bar.x + pxPerDay / 2 - (bar.half ?? 6) - 1 : bar.x;
     const right = nextRight.get(m.rowId) ?? barLeft - GAP;
     const baseX = Math.max(minX, right - w);
-    const x = baseX + (m.ganttOffsetX ?? 0);
-    const y = bar.y + (bar.h - h) / 2 + (m.ganttOffsetY ?? 0);
+    const x = baseX + (m.ganttOffsetX ?? 0) * os;
+    const y = bar.y + (bar.h - h) / 2 + (m.ganttOffsetY ?? 0) * os;
     out.push({ id: m.id, rowId: m.rowId, x, y, w, h, src: m.thumb || m.src });
     if (m.ganttOffsetX === undefined) {
       nextRight.set(m.rowId, baseX - GAP);

@@ -28,10 +28,10 @@ export function SheetTabs() {
     setEditingId(null);
   };
 
+  const activeSheet = sheets.find((s) => s.id === activeId);
+
   return (
     <div
-      role="tablist"
-      aria-label="Project sheets"
       style={{
         display: "flex",
         alignItems: "center",
@@ -45,63 +45,50 @@ export function SheetTabs() {
         flexShrink: 0,
       }}
     >
-      {sheets.map((s) => {
-        const active = s.id === activeId;
-        if (editingId === s.id) {
+      <div role="tablist" aria-label="Project sheets" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+        {sheets.map((s) => {
+          const active = s.id === activeId;
+          if (editingId === s.id) {
+            return (
+              <span key={s.id} role="presentation" style={{ display: "inline-flex", alignItems: "center" }}>
+                <input
+                  autoFocus
+                  value={draftName}
+                  aria-label={`Rename sheet ${s.name}`}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitRename();
+                    else if (e.key === "Escape") setEditingId(null);
+                  }}
+                  style={{
+                    width: 110,
+                    font: "inherit",
+                    fontSize: 11,
+                    padding: "1px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--accent)",
+                    background: "var(--bg-app)",
+                    color: "var(--text)",
+                  }}
+                />
+              </span>
+            );
+          }
           return (
-            <input
-              key={s.id}
-              autoFocus
-              value={draftName}
-              aria-label={`Rename sheet ${s.name}`}
-              onChange={(e) => setDraftName(e.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitRename();
-                else if (e.key === "Escape") setEditingId(null);
-              }}
-              style={{
-                width: 110,
-                font: "inherit",
-                fontSize: 11,
-                padding: "1px 6px",
-                borderRadius: 3,
-                border: "1px solid var(--accent)",
-                background: "var(--bg-app)",
-                color: "var(--text)",
-              }}
-            />
-          );
-        }
-        return (
-          <div
-            key={s.id}
-            role="tab"
-            aria-selected={active}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setMenu({ x: e.clientX, y: e.clientY, sheetId: s.id });
-            }}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "2px 8px",
-              borderRadius: 4,
-              background: active ? "var(--bg-app)" : "transparent",
-              color: active ? "var(--text)" : "var(--text-dim)",
-              border: active ? "1px solid var(--border)" : "1px solid transparent",
-              fontWeight: active ? 600 : 400,
-              whiteSpace: "nowrap",
-              opacity: s.scheduleEnabled ? 1 : 0.72,
-            }}
-          >
             <button
+              key={s.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => void conductor.dispatch("project.switchSheet", { sheetId: s.id })}
               onDoubleClick={() => {
                 setEditingId(s.id);
                 setDraftName(s.name);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, sheetId: s.id });
               }}
               title={
                 s.scheduleEnabled
@@ -109,46 +96,51 @@ export function SheetTabs() {
                   : `${s.name} (scheduling disabled) — click to switch, right-click for actions`
               }
               style={{
-                background: "none",
-                border: 0,
-                padding: 0,
-                color: "inherit",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "2px 8px",
+                borderRadius: 4,
+                background: active ? "var(--bg-app)" : "transparent",
+                color: active ? "var(--text)" : "var(--text-dim)",
+                border: active ? "1px solid var(--border)" : "1px solid transparent",
+                fontWeight: active ? 600 : 400,
                 font: "inherit",
+                whiteSpace: "nowrap",
                 cursor: "pointer",
+                opacity: s.scheduleEnabled ? 1 : 0.72,
               }}
             >
-              {s.name}
+              <span>{s.name}</span>
               {!s.scheduleEnabled && (
                 <span style={{ marginLeft: 4, fontSize: 9, color: "var(--text-dim)" }}>
                   {s.sov ? (s.sov.direction === "incoming" ? "(SOV · in)" : "(SOV · out)") : "(unscheduled)"}
                 </span>
               )}
             </button>
-            {sheets.length > 1 && (
-              <button
-                type="button"
-                aria-label={`Delete sheet ${s.name}`}
-                title={`Remove ${s.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void conductor.dispatch("project.deleteSheet", { sheetId: s.id });
-                }}
-                style={{
-                  background: "none",
-                  border: 0,
-                  padding: "0 2px",
-                  color: "var(--text-dim)",
-                  font: "inherit",
-                  cursor: "pointer",
-                  lineHeight: 1,
-                }}
-              >
-                ×
-              </button>
-            )}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+      {sheets.length > 1 && activeSheet && (
+        <button
+          type="button"
+          aria-label={`Delete sheet ${activeSheet.name}`}
+          title={`Remove ${activeSheet.name}`}
+          onClick={() => void conductor.dispatch("project.deleteSheet", { sheetId: activeSheet.id })}
+          style={{
+            background: "none",
+            border: "1px solid transparent",
+            borderRadius: 4,
+            padding: "1px 5px",
+            color: "var(--text-dim)",
+            font: "inherit",
+            cursor: "pointer",
+            lineHeight: 1,
+          }}
+        >
+          ×
+        </button>
+      )}
       <button
         type="button"
         aria-label="Add project sheet"

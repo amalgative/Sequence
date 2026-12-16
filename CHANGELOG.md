@@ -21,6 +21,27 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.7 — 2026-12-16
+### Added
+
+- **Installable Web App (PWA):** Added `/manifest.webmanifest`, 192 px and 512 px application icons, `<meta name="theme-color">`, `.amsq` `file_handlers` (`launchQueue` open support), and a web-only **Install app** button on the Start Screen when supported by Chromium/Edge browsers.
+- **Delete Key on Board, Calendar & Gantt Views:** Pressing `Delete` or `Backspace` while a card, calendar task bar, or Gantt bar is selected deletes the selected item(s) cleanly with a one-click Undo notice (while keeping `Delete`/`Backspace` on the grid clearing cell contents and ignoring active text inputs or toolbar controls).
+- **Row Attachment Sync Foundation:** Added pure wire schemas and diff/apply helpers (`attachmentSync`, 256 KiB inline limit with automatic `blobRef` offload support) ready for Amalgative Server `1.5.0` real-time attachment sync.
+- **Automatic Cloud Blob Offload & Calendar File Drops:** `row.attachFile` now discovers `capabilities.cloud.blobOffload` from `useCollabStore.serverInfo` (populated via `collab.serverInfo` / `collab.connect`), uploads larger files to `/blobs` storing `blobRef`, and falls back inline automatically when offline or self-hosted; non-image files dropped onto Calendar task bars also attach via `row.attachFile`.
+- **Printed Gantt Task Image Controls & Scaling:** Added **Task images** (`showMedia`) and **Task image size** (`mediaScale`: Small / Medium / Large) options to **Output Settings**, scaling custom Gantt image offsets and heights proportionally on printed PDF/SVG/PNG pages (`mediaBadges` `offsetScale`), with `attachmentCount` columns printing cleanly in output tables.
+- **Large-Schedule Board & Levelling Optimization (`6k+` rows):** Indexed Board comment/resource lookups in `useMemo` and added connected-component incremental rescheduling (`minProjectFinish` in `schedule.ts` + component-isolated passes & single-move impact checks in `levelling.ts`), keeping 6,000-row Board builds + 6,700-row levelling proposals deterministic in under a second.
+- **Multi-Client Collaboration Loopback & Survivor Closure:** Added two-client concurrent edit, Lamport conflict, and remote `@mention` notification E2E loopback tests (`serverIntegration.test.ts`), and added `src/output/png.test.ts` closing the remaining two open `src/output/png.ts` mutation survivors (`38 -> 36` open in `MUTATION_SURVIVORS.json`).
+
+### Changed
+
+### Fixed
+
+- **Accessibility & Theme Polish (Light & Dark):** Fixed project sheet tab roles (`SheetTabs`), Board WIP badge accessible names and card semantics (`BoardView`), and Calendar mouse-down focus preservation (`CalendarView`) across Light and Dark themes.
+
+### Removed
+
+---
+
 ## 0.9.6 — 2026-12-16
 ### Added
 

@@ -85,3 +85,48 @@ test("scale: proposeLevelling resolves overlapping resource demand deterministic
   assert.equal(first.basis, second.basis, "repeated levelling proposal must be deterministic");
   assert.ok(elapsedMs < 5000, `proposeLevelling(1500) took ${elapsedMs.toFixed(1)}ms`);
 });
+
+test("scale: buildBoard 6,000 rows & proposeLevelling 6,700 rows stay fast and deterministic", () => {
+  const sheet = { ...createScheduleSheet("Scale 6.7k"), resourcingEnabled: true };
+  sheet.schedule = { ...sheet.schedule, projectStart: "2026-03-02" };
+  const statusCol = createColumn("Lane", "dropdown", {
+    options: { choices: ["To Do", "In Progress", "Done"] },
+  });
+  sheet.columns.push(statusCol);
+  const nameCol = sheet.columns[0]!;
+  const durCol = findSystemColumn(sheet.columns, "duration")!;
+  const res = ResourceSchema.parse({ id: "res_scale", kind: "person", name: "Scale Crew" });
+  const lanes = ["To Do", "In Progress", "Done"];
+
+  const assignments: AssignmentsByRow = {};
+  const rows = [];
+  for (let i = 0; i < 6700; i++) {
+    const r = createRow({
+      [nameCol.id]: `Item ${i + 1}`,
+      [durCol.id]: "2d",
+      [statusCol.id]: lanes[i % lanes.length]!,
+    });
+    rows.push(r);
+    if (i < 16) {
+      assignments[r.id] = [AssignmentSchema.parse({ id: newId("assignment"), resourceId: res.id, units: 100 })];
+    }
+  }
+  const populated = { ...sheet, rows: rows.slice(0, 6000) };
+  const b0 = performance.now();
+  const board = buildBoard({
+    sheet: populated,
+    groupByColumnId: statusCol.id,
+    fieldColumnIds: [nameCol.id],
+  });
+  const boardMs = performance.now() - b0;
+  assert.ok(board);
+  assert.ok(boardMs < 1500, `buildBoard(6000) took ${boardMs.toFixed(1)}ms`);
+
+  const levSheet = { ...sheet, rows, assignments };
+  const l0 = performance.now();
+  const proposal = proposeLevelling(levSheet, assignments, [res], { withinFloatOnly: false, maxPasses: 120 });
+  const levMs = performance.now() - l0;
+  assert.equal(proposal.unresolved.length, 0);
+  assert.equal(proposal.moves.length, 15);
+  assert.ok(levMs < 4000, `proposeLevelling(6700) took ${levMs.toFixed(1)}ms`);
+});

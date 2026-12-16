@@ -538,6 +538,14 @@ register({
       name: settings.displayName || effectiveIdentity || "Signed-in user",
       color: settings.color,
     });
+    const st = useCollabStore.getState();
+    if (!st.serverInfo || st.serverUrl !== serverUrl) {
+      void fetchServerInfo(serverUrl)
+        .then((res) => {
+          if ("info" in res) useCollabStore.getState().setServerInfo(res.info);
+        })
+        .catch(() => {});
+    }
     return { connected: true, room: roomId, url: serverUrl, vouched };
   },
 });
@@ -555,6 +563,7 @@ register({
     if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
     const res = await fetchServerInfo(serverUrl);
     if ("error" in res) return res;
+    useCollabStore.getState().setServerInfo(res.info);
     const serverSchema = res.info.schemas?.sequence ?? null;
     const redirect =
       appRedirect ??

@@ -13,6 +13,10 @@ import { CLIENT_PRODUCT, PRODUCT_SCHEMA_VERSION } from "./protocol";
 import { mentionsIn } from "../model/comment";
 import type { CommentOp } from "../model/commentWire";
 import type { SheetOp } from "../model/wire";
+import type { Conflict } from "./client";
+import { useCommentsStore } from "../state/commentsStore";
+import { useNotificationsStore } from "../state/notificationsStore";
+import { useSettingsStore } from "../state/settingsStore";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -566,5 +570,121 @@ test("live sibling Amalgative Server smoke check (skips cleanly if unavailable)"
     bob?.close();
     await handle?.close();
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("multi-client loopback: concurrent disjoint cells converge, same-cell race raises conflict, and remote @mention files notification", async () => {
+  const srv = createRfc6455LoopbackServer();
+  const port = await srv.start();
+  const wsUrl = `ws://127.0.0.1:${port}`;
+  const sheetId = "sht_collab_e2e";
+
+  const aliceCells = new Map<string, unknown>();
+  const bobCells = new Map<string, unknown>();
+  const aliceConflicts: Conflict[] = [];
+  const bobConflicts: Conflict[] = [];
+
+  useCommentsStore.getState().clear();
+  useNotificationsStore.getState().clear();
+  useSettingsStore.getState().update((s) => ({
+    ...s,
+    collab: { ...s.collab, identity: "bob@example.com" },
+    notifications: { ...s.notifications, digest: "immediate", quietHours: false, hourlyCap: 20 },
+  }));
+
+  let alicePeers = 0;
+  let bobPeers = 0;
+  const alice = new SheetTransport({
+    url: wsUrl,
+    room: "project:multi-e2e",
+    clientId: "cli_mc_a",
+    token: "room_tok_1",
+    identity: "alice@example.com",
+    author: "alice@example.com",
+    name: "Alice",
+    color: "#1b7837",
+    connect: nodeWebSocketLike,
+    apply: (op) => {
+      if (op.kind === "cell") aliceCells.set(`${op.rowId}:${op.columnId}`, op.value);
+    },
+    onPeers: (ps) => {
+      alicePeers = ps.length;
+    },
+    onConflicts: (cs) => {
+      aliceConflicts.length = 0;
+      aliceConflicts.push(...cs);
+    },
+  });
+
+  const bob = new SheetTransport({
+    url: wsUrl,
+    room: "project:multi-e2e",
+    clientId: "cli_mc_b",
+    token: "room_tok_1",
+    identity: "bob@example.com",
+    author: "bob@example.com",
+    name: "Bob",
+    color: "#2b83ba",
+    connect: nodeWebSocketLike,
+    apply: (op) => {
+      if (op.kind === "cell") bobCells.set(`${op.rowId}:${op.columnId}`, op.value);
+    },
+    applyComment: (op) => useCommentsStore.getState().applyRemote(op),
+    onPeers: (ps) => {
+      bobPeers = ps.length;
+    },
+    onConflicts: (cs) => {
+      bobConflicts.length = 0;
+      bobConflicts.push(...cs);
+    },
+  });
+
+  try {
+    alice.declareDerivedColumns(sheetId, []);
+    bob.declareDerivedColumns(sheetId, []);
+    alice.open();
+    bob.open();
+    await waitFor(() => alicePeers === 1 && bobPeers === 1, "both clients see each other in presence");
+
+    // Disjoint columns on row_mc converge without conflict
+    alice.client.localRow({ kind: "row", sheetId, rowId: "row_mc", parentId: null, order: "a0" });
+    alice.client.localCell(sheetId, "row_mc", "col_name", "Excavation");
+    bob.client.localCell(sheetId, "row_mc", "col_notes", "Permit approved");
+    await waitFor(
+      () => bobCells.get("row_mc:col_name") === "Excavation" && aliceCells.get("row_mc:col_notes") === "Permit approved",
+      "concurrent disjoint column edits converge",
+    );
+    assert.equal(aliceConflicts.length, 0);
+    assert.equal(bobConflicts.length, 0);
+
+    // Same-cell concurrent race over live WS raises a deterministic LWW conflict on the overwritten peer
+    bob.client.localCell(sheetId, "row_mc", "col_name", "Bob initial");
+    await waitFor(() => aliceCells.get("row_mc:col_name") === "Bob initial", "Alice receives Bob write");
+
+    // Alice's Lamport clock ticked past Bob's ts on receive, so Alice's reply strictly wins LWW
+    alice.client.localCell(sheetId, "row_mc", "col_name", "Alice wins race");
+    await waitFor(() => bobConflicts.length > 0, "overwritten write records conflict on Bob");
+    assert.equal(bobConflicts[0]!.mine, "Bob initial");
+    assert.equal(bobConflicts[0]!.theirs, "Alice wins race");
+    assert.equal(bobCells.get("row_mc:col_name"), "Alice wins race");
+
+    // Remote @bob@example.com comment delivers notification into useNotificationsStore
+    alice.comments.local({
+      kind: "post",
+      commentId: "cmt_mc_mention",
+      rowId: "row_mc",
+      parentId: null,
+      author: "alice@example.com",
+      at: Date.now(),
+      body: "Please inspect @bob@example.com before pour",
+    });
+    await waitFor(
+      () => useNotificationsStore.getState().notifications.some((n) => n.kind === "mention" && n.recipient === "bob@example.com"),
+      "remote @mention produces notification in notificationsStore",
+    );
+  } finally {
+    alice.close();
+    bob.close();
+    await srv.stop();
   }
 });

@@ -162,6 +162,8 @@ export interface ScheduleInput {
   progressBasis?: "remainingDuration" | "percentComplete";
   /** Impose a project finish for the backward pass. Defaults to the longest path. */
   imposedFinish?: DateStr;
+  /** Minimum project finish horizon (for component-level incremental rescheduling). */
+  minProjectFinish?: DateStr;
   /**
    * §4.2 — *"Hour precision is a per-sheet setting, off by default."*
    *

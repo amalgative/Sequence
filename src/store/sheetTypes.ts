@@ -1228,6 +1228,8 @@ export interface SheetState {
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
   openFile: () => Promise<void>;
+  /** Open an `.amsq` / `.json` document directly from in-memory bytes (e.g. PWA file handler launch). */
+  openWebBytes: (name: string, bytes: Uint8Array) => Promise<void>;
   /**
    * §19 — open a document as a NEW, UNSAVED one: a restored backup. No path, dirty, so nothing is
    * written anywhere until somebody chooses where — the file it was a backup of is never touched.

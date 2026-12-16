@@ -845,7 +845,9 @@ export function schedule(input: ScheduleInput, reuse?: ScheduleReuseCache): Sche
     const broken = !work.has(h.start.rowId) || !work.has(h.finish.rowId);
     if (broken && h.fallback) leafFinishes.push(axis.endOfDate(h.fallback.to));
   }
-  const computedFinish = leafFinishes.length > 0 ? Math.max(...leafFinishes) : projectStart;
+  const computedFromLeaves = leafFinishes.length > 0 ? Math.max(...leafFinishes) : projectStart;
+  const minFloor = input.minProjectFinish ? axis.endOfDate(input.minProjectFinish) : computedFromLeaves;
+  const computedFinish = Math.max(computedFromLeaves, minFloor);
   const projectFinish = input.imposedFinish ? axis.endOfDate(input.imposedFinish) : computedFinish;
 
   backwardPass(graph, work, projectFinish, axis);

@@ -83,6 +83,7 @@ import { describeChange } from "./offlineChanges";
 import { configLoad, configSave, hasTauri } from "../ipc/commands";
 import type { SheetOp } from "../model/wire";
 import type { CellValue, ColumnId, RowId } from "../model";
+import type { ServerInfo } from "../sync/serverInfo";
 
 /**
  * Where §15.4's outbox is written — the config directory on the desktop, local storage in a browser.
@@ -281,6 +282,8 @@ export interface CollabState {
   sheetId: string | null;
   workspaceRooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[];
   setWorkspaceRooms: (rooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[]) => void;
+  serverInfo: ServerInfo | null;
+  setServerInfo: (info: ServerInfo | null) => void;
 
   connect: (opts: ConnectOptions) => void;
   disconnect: () => void;
@@ -414,13 +417,19 @@ export const useCollabStore = create<CollabState>((set, get) => {
     sheetId: null,
     workspaceRooms: [],
     setWorkspaceRooms: (rooms) => set({ workspaceRooms: rooms }),
+    serverInfo: null,
+    setServerInfo: (info) => set({ serverInfo: info }),
 
     connect: (opts) => {
       // ⚠ Re-connecting tears the old session down first. Two live transports on
       // one store both diff every commit, so every local edit is sent twice — and
       // under LWW the second is a write that beats the first, which is this client
       // fighting itself.
+      const prevServerUrl = get().serverUrl;
       teardown();
+      if (prevServerUrl !== opts.url) {
+        set({ serverInfo: null });
+      }
 
       /**
        * ⚠ Held for `restore` below, which is a SEPARATE entry point called from

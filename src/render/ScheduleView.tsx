@@ -55,6 +55,7 @@ import { fromDayIndex, toDayIndex } from "../model/dates";
 import { isDesktopSurface } from "../state/surface";
 import { chordFromEvent, detectPlatform } from "../keys/chord";
 import { bindingFor } from "../keys";
+import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } from "./deleteSelectedItem";
 import { conductor } from "../conductor/actions";
 import { useNoticeStore } from "../state/noticeStore";
 // ⚠ For its EFFECT: loading it publishes the bar nudge `row.nudge` calls (`model/barNudgeSurface.ts`).
@@ -696,6 +697,16 @@ export function ScheduleView() {
 
       // ⚠ Bare only: Alt is the pan above, and Mod/Shift+Mod belong to the grid.
       if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      if (isDeleteItemKey(e) && !isEditableKeyTarget(e.target)) {
+        const ids = selectedRowIds(store.selection, order);
+        const toDelete = ids.length > 0 ? ids : current ? [current] : [];
+        if (toDelete.length > 0) {
+          e.preventDefault();
+          void deleteSelectedRowsWithNotice(toDelete);
+          return;
+        }
+      }
 
       // ⚠ From NO selection, Down lands on the first row rather than the second.
       if (e.key === "ArrowDown") return goTo(at < 0 ? 0 : at + 1);

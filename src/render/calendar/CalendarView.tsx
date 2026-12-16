@@ -36,6 +36,8 @@ import { LookAheadBanner } from "../LookAheadBanner";
 import { conductor } from "../../conductor/actions";
 import { calendarRowIds, ghostSegments, ownDaysOff, previewCalendarDrag, type CalendarDragZone } from "./calendarDrag";
 import { calendarKeyAction } from "./calendarKeys";
+import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
+import { selectedRowIds } from "../../store/rowSelection";
 import { liveSnapSay } from "../dragSnap";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { resolveResource } from "../../model/resource";
@@ -237,6 +239,7 @@ export function CalendarView() {
     if (from === null || !derived) return;
     e.preventDefault();
     e.stopPropagation();
+    el.focus({ preventScroll: true });
     select(rowId as never, selection.columnId);
     const held: HeldDrag = { rowId, zone, fromDay: from, overDay: from };
     setDrag(held);
@@ -350,6 +353,18 @@ export function CalendarView() {
   }, [grid, derived, lens]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (isDeleteItemKey(e.nativeEvent) && !useSheetStore.getState().editing && !isEditableKeyTarget(e.target, "[data-cal-row]")) {
+      const target = (e.target as HTMLElement).closest<HTMLElement>("[data-cal-row]");
+      const store = useSheetStore.getState();
+      const ids = target?.dataset.calRow
+        ? [target.dataset.calRow]
+        : selectedRowIds(store.selection, store.sheet.rows.map((r) => String(r.id)));
+      if (ids.length > 0) {
+        e.preventDefault();
+        void deleteSelectedRowsWithNotice(ids);
+        return;
+      }
+    }
     const k = calendarKeyAction(e.nativeEvent);
     if (!k) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>("[data-cal-row]");
@@ -394,7 +409,7 @@ export function CalendarView() {
   ].filter(Boolean).join("; ") + ".";
 
   return (
-    <div ref={rootRef} data-surface="calendar" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <div ref={rootRef} tabIndex={-1} data-surface="calendar" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, outline: "none" }}>
       {lens && <LookAheadBanner lens={lens} />}
       <div
         style={{
@@ -711,10 +726,28 @@ export function CalendarView() {
                   }}
                   onDrop={(e) => {
                     const file = e.dataTransfer?.files?.[0];
-                    if (file && (PICTURE_ACCEPT.split(",").some((t) => file.type === t) || /\.(png|jpe?g|gif|webp|pdf)$/i.test(file.name))) {
-                      e.preventDefault();
-                      e.stopPropagation();
+                    if (!file) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (PICTURE_ACCEPT.split(",").some((t) => file.type === t) || /\.(png|jpe?g|gif|webp|pdf)$/i.test(file.name)) {
                       void attachPictureToRow(s.rowId, file);
+                    } else {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result !== "string") return;
+                        void conductor.dispatch("row.attachFile", {
+                          rowId: s.rowId,
+                          name: file.name || "attachment",
+                          mime: file.type || "application/octet-stream",
+                          bytes: file.size,
+                          dataUrl: reader.result,
+                        }).then((res) => {
+                          const out = (res.ok ? res.result : { error: res.error }) as { error?: string; note?: string };
+                          if (out.error) useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+                          else if (out.note) useNoticeStore.getState().show(out.note);
+                        });
+                      };
+                      reader.readAsDataURL(file);
                     }
                   }}
                   style={{

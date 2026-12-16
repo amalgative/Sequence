@@ -1128,6 +1128,7 @@ export function OutputSettings({
             ["showNonWorking", "Non-working shading"],
             ["showDataDate", "Data date line"],
             ["showToday", "Today line"],
+            ["showMedia", "Task images"],
             ["showLegend", "Legend"],
             ["showTitleBlock", "Title block"],
           ] as const
@@ -1137,6 +1138,21 @@ export function OutputSettings({
             <Toggle label="" checked={t[key]} onChange={(v) => set({ [key]: v })} />
           </div>
         ))}
+        {t.showMedia && (
+          <div style={row}>
+            <span>Task image size</span>
+            <Select
+              ariaLabel="Task image size"
+              value={String(t.mediaScale ?? 1)}
+              onChange={(v) => set({ mediaScale: Number(v) })}
+              options={[
+                { value: "0.75", label: "Small" },
+                { value: "1", label: "Medium" },
+                { value: "1.4", label: "Large" },
+              ]}
+            />
+          </div>
+        )}
 
         {/* ---- §12.11's bands, sized ---- */}
         <div style={groupTitle}>Region heights</div>

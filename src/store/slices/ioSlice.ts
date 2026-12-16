@@ -27,6 +27,7 @@ type IoSlice = Pick<
   | "openRecent"
   | "openAsNew"
   | "openFile"
+  | "openWebBytes"
 >;
 
 /** Document lifecycle, file open/save, backup recovery, and transient IO state actions. */
@@ -38,6 +39,35 @@ export function createIoSlice(
   openNewDocument: (seeded: Sheet) => void,
   freshView: () => SheetState["view"],
 ): IoSlice {
+  const applyOpened = (opened: files.OpenedFile) => {
+    useHistoryStore.getState().load(opened.entries ?? [], opened.total ?? 0);
+    useCommentsStore.getState().load(opened.comments ?? []);
+    void useNotificationsStore.getState().hydrate(String(opened.sheet.id));
+    const openedSheets = opened.sheets ?? [opened.sheet];
+    const openedSettings = opened.projectSettings ?? {};
+    useSettingsStore.getState().applyProject(openedSettings);
+    replacingDocument(opened.sheet);
+    set({
+      sheet: opened.sheet,
+      documentOpen: true,
+      sheets: openedSheets,
+      projectSettings: openedSettings,
+      ...gated(opened.sheet, null, openedSheets),
+      formulas: recomputeFormulas(opened.sheet, openedSheets),
+      selection: {
+        rowId: opened.sheet.rows[0]?.id ?? null,
+        columnId: opened.sheet.columns[0]?.id ?? null,
+      },
+      path: opened.json && hasTauri() ? null : opened.path,
+      dirty: opened.json && hasTauri(),
+      past: [],
+      future: [],
+      lastPaste: null,
+      ioError: null,
+    });
+    if (!opened.json && opened.path) rememberFile(opened.path, opened.sheet);
+  };
+
   return {
     /**
      * `setSheet` is opening something — a file, a fixture, a scenario. A door that set the sheet and
@@ -259,54 +289,16 @@ export function createIoSlice(
       try {
         const opened = await files.open();
         if (!opened) return;
-        // ⚠ §13.4's log comes from the FILE, replacing whatever this session
-        // accumulated: the log belongs to the programme, not to the window. Merging
-        // them would attribute edits made to a DIFFERENT programme to this one.
-        useHistoryStore.getState().load(opened.entries ?? [], opened.total ?? 0);
-        // §13.1's threads, beside history rather than folded into it: the two
-        // have different lifetimes and a file may legitimately hold either alone.
-        useCommentsStore.getState().load(opened.comments ?? []);
-        // §13.5's centre, from WORKSPACE storage rather than from the file — a
-        // subscription is personal, and one carried in the `.ammg` would hand
-        // your follow list and your read state to everybody you send the
-        // programme to. Keyed by sheet, because a row id is stable but not
-        // unique across programmes.
-        void useNotificationsStore.getState().hydrate(String(opened.sheet.id));
-        const openedSheets = opened.sheets ?? [opened.sheet];
-        const openedSettings = opened.projectSettings ?? {};
-        useSettingsStore.getState().applyProject(openedSettings);
-        replacingDocument(opened.sheet);
-        set({
-          sheet: opened.sheet,
-          documentOpen: true,
-          sheets: openedSheets,
-          projectSettings: openedSettings,
-          // ⚠ `null` — an OPENED file computes once even in manual mode. See above:
-          // inheriting would put the previous project's dates on this one.
-          ...gated(opened.sheet, null, openedSheets),
-          formulas: recomputeFormulas(opened.sheet, openedSheets),
-          selection: {
-            rowId: opened.sheet.rows[0]?.id ?? null,
-            columnId: opened.sheet.columns[0]?.id ?? null,
-          },
-          // A JSON container opened on the desktop is dirty on arrival: saving it
-          // writes a real .amsq, and the user should be nudged to do that.
-          // ⚠ ON THE DESKTOP ONLY, as the line above always said. On the web EVERY file is
-          // the JSON container, so this marked every freshly opened file unsaved — and the
-          // leave-page prompt then fired for a file nobody had touched (WEB_PARITY.md #4).
-          // ⚠ And the web KEEPS the file's name as its path, as its Save does: with no path the
-          // status bar called a file just opened from disk "Unsaved schedule".
-          path: opened.json && hasTauri() ? null : opened.path,
-          dirty: opened.json && hasTauri(),
-          past: [],
-          future: [],
-          lastPaste: null,
-          ioError: null,
-        });
-        // Only a real path is worth remembering. A JSON container opened on the
-        // desktop has none yet, and an entry pointing nowhere is worse than a
-        // shorter list.
-        if (!opened.json && opened.path) rememberFile(opened.path, opened.sheet);
+        applyOpened(opened);
+      } catch (e) {
+        set({ ioError: e instanceof Error ? e.message : String(e) });
+      }
+    },
+
+    openWebBytes: async (name, bytes) => {
+      try {
+        const opened = await files.openWebFile(name, bytes);
+        applyOpened(opened);
       } catch (e) {
         set({ ioError: e instanceof Error ? e.message : String(e) });
       }

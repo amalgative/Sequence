@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import App from "./ui/App";
 import { hasTauri } from "./ipc/commands";
 import { startOffline } from "./platform/offline";
+import { startPwaInstall } from "./platform/pwaInstall";
+import { useSheetStore } from "./store/sheetStore";
 import { installNativeContextMenuSuppressor } from "./ui/nativeContextMenu";
 import { LicenseGate } from "./licensing/ui/LicenseGate";
 import { sequenceHost, primeLicenseHost } from "./licensing/sequenceHost";
@@ -21,6 +23,9 @@ import { LICENSING_HOST_STYLE, applyLicensingHostVars } from "./theme/licensingH
 if (!hasTauri()) document.documentElement.dataset.web = "true";
 // ⛔ WEB_PARITY.md #28 — the web version loads offline (a no-op on the desktop and in dev).
 startOffline();
+startPwaInstall({
+  onOpenWebFile: (name, bytes) => useSheetStore.getState().openWebBytes(name, bytes),
+});
 
 /**
  * ⚠ Before the first render, and never removed. A right-click on a surface with

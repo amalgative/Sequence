@@ -83,6 +83,9 @@ jobs:
           test -f dist/fonts/LiberationSans-Bold.ttf
           test -f dist/sw.js
           test -f dist/sw-manifest.json
+          test -f dist/manifest.webmanifest
+          test -f dist/icon.png
+          test -f dist/icon-192.png
           echo "entry=$entry" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-pages-artifact@v3

@@ -8,6 +8,7 @@ import { sheetBackedReader } from "./sheetBacked";
 import {
   attachmentCountForRow,
   attachmentsForRow,
+  decodeDataUrlBytes,
   estimateDataUrlBytes,
   formatAttachmentBytes,
   isImageAttachment,
@@ -26,6 +27,9 @@ test("row attachments validate schema, size limits, and image detection", () => 
   const sampleB64 = Buffer.from("hello sequence").toString("base64");
   const url = `data:text/plain;base64,${sampleB64}`;
   assert.equal(estimateDataUrlBytes(url), 14);
+  assert.deepEqual(Array.from(decodeDataUrlBytes(url) ?? []), Array.from(Buffer.from("hello sequence")));
+  assert.deepEqual(Array.from(decodeDataUrlBytes("data:text/plain,hi%20there") ?? []), Array.from(Buffer.from("hi there")));
+  assert.equal(decodeDataUrlBytes("https://example.com/a.png"), null);
 
   const imgAtt = RowAttachmentSchema.parse({
     id: "att_1",

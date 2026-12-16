@@ -7,7 +7,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { demoSheet } from "../model/factory";
+import { demoSheet, createColumn } from "../model/factory";
+import { RowAttachmentSchema } from "../model/attachment";
 import { scheduleSheet } from "../engine/bridge";
 import type { Sheet } from "../model";
 import { MediaSchema } from "../model/milestoneMap";
@@ -150,4 +151,63 @@ test("⚠ a picture that would start before the surface's left edge is HELD ther
   assert.ok(imageOf(pg, "media:med_p"), "the first task's picture was dropped from the printed page");
   const bars = new Map([["row_a", { x: 3, y: 0, h: 20, role: "task" as const }]]);
   assert.equal(mediaBadges([pic("row_a")], bars, 10, 0)[0].x, 0, "not held at the left edge");
+});
+
+test("printed templates honor showMedia, mediaScale, custom Gantt media offsets, and attachmentCount columns", () => {
+  const base = demoSheet();
+  const targetRow = base.rows.find((r, i) => i >= 2 && scheduleSheet(base)?.tasks.get(r.id)?.role === "task") ?? base.rows[2]!;
+  const pouring = String(targetRow.id);
+  const attCol = createColumn("Files", "attachmentCount");
+  const sheet: Sheet = {
+    ...base,
+    columns: [...base.columns, attCol],
+    media: [
+      MediaSchema.parse({
+        id: "med_scaled",
+        rowId: pouring,
+        name: "Pour",
+        src: PNG,
+        thumb: THUMB,
+        width: 4,
+        height: 4,
+        bytes: 80,
+        ganttOffsetX: 12,
+        ganttOffsetY: 0,
+        ganttHeight: 16,
+      }),
+    ],
+    attachments: [
+      RowAttachmentSchema.parse({
+        id: "att_1",
+        rowId: pouring,
+        name: "mix-ticket.pdf",
+        mime: "application/pdf",
+        bytes: 512,
+        dataUrl: "data:application/pdf;base64,AAAA",
+      }),
+    ],
+  };
+
+  const tHidden = createTemplate("Hidden media");
+  tHidden.showMedia = false;
+  const hiddenPg = plot({ template: tHidden, sheet, result: scheduleSheet(sheet)!, dataDate: "2026-01-12" }).pages[0]!;
+  assert.equal(imageOf(hiddenPg, "media:med_scaled"), undefined, "showMedia: false must omit printed task images");
+
+  const tSmall = createTemplate("Small media");
+  tSmall.columnIds = [base.columns[0]!.id, attCol.id];
+  tSmall.mediaScale = 0.75;
+  const tLarge = createTemplate("Large media");
+  tLarge.columnIds = [base.columns[0]!.id, attCol.id];
+  tLarge.mediaScale = 1.4;
+  const res = scheduleSheet(sheet)!;
+  const pgSmall = plot({ template: tSmall, sheet, result: res, dataDate: "2026-01-12" }).pages[0]!;
+  const pgLarge = plot({ template: tLarge, sheet, result: res, dataDate: "2026-01-12" }).pages[0]!;
+  const imgSmall = imageOf(pgSmall, "media:med_scaled")!;
+  const imgLarge = imageOf(pgLarge, "media:med_scaled")!;
+  assert.ok(imgSmall && imgLarge, "both scales render printed media images");
+  assert.ok(imgLarge.h > imgSmall.h * 1.5, "mediaScale scales printed media height cleanly");
+  assert.ok(
+    pgLarge.ops.some((o) => o.op === "text" && o.text === "2"),
+    "attachmentCount column prints total media + file attachments on table row",
+  );
 });

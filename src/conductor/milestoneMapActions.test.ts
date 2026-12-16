@@ -14,6 +14,10 @@ import { MAX_MEDIA_BYTES, MEDIA_EDGES, mediaSizeText } from "../model/milestoneM
 import { bytesToImageSrc, encodePng, imageByteLength } from "../output/image";
 import { prepareImage, type DecodedPicture } from "./milestoneMap";
 import type { PlottedPage } from "../output/draw";
+import { setAttachmentBlobFetcherForTests } from "./actions/mapReportPackActions";
+import { useCollabStore } from "../state/collabStore";
+import { useSettingsStore } from "../state/settingsStore";
+import { useSecretsStore } from "../state/secretsStore";
 
 const store = () => useSheetStore.getState();
 const reset = () => store().setSheet(demoSheet());
@@ -320,4 +324,76 @@ test("media.updatePlacement repositions, resizes, and resets Gantt picture overr
   await call("media.updatePlacement", { mediaId: attached.attached, ganttOffsetX: 12 });
   await call("media.updatePlacement", { mediaId: attached.attached, reset: true });
   assert.equal(store().sheet.media[0]!.ganttOffsetX, undefined);
+});
+
+test("row.attachFile offloads above cloud maxInlineBytes threshold and falls back inline on error or below threshold", async () => {
+  reset();
+  const rowId = idOf("Excavate");
+  const prevUrl = useSettingsStore.getState().settings.collab.serverUrl;
+  useSettingsStore.getState().update((s) => ({ ...s, collab: { ...s.collab, serverUrl: "wss://sync.example.com" } }));
+  useSecretsStore.getState().setKey("collab.sessionToken", "ams_test_tok");
+  useCollabStore.getState().setServerInfo({
+    name: "amalgative-server",
+    version: "0.2.5",
+    rooms: 1,
+    capabilities: { cloud: { blobOffload: { enabled: true, maxInlineBytes: 10, endpoint: "/blobs", provider: "r2" } } },
+  });
+
+  try {
+    // 1. Below threshold -> stays inline, never calls uploader
+    let calls = 0;
+    setAttachmentBlobFetcherForTests(async () => {
+      calls++;
+      return new Response("{}", { status: 201 });
+    });
+    const small = await call<{ offloaded?: boolean; attached: string }>("row.attachFile", {
+      rowId,
+      name: "tiny.txt",
+      mime: "text/plain",
+      dataUrl: `data:text/plain;base64,${Buffer.from("12345").toString("base64")}`,
+    });
+    assert.equal(small.offloaded, false);
+    assert.equal(calls, 0);
+    assert.ok(store().sheet.attachments?.find((a) => a.id === small.attached)?.dataUrl);
+
+    // 2. Above threshold -> uploads to /blobs and stores blobRef without inline dataUrl
+    setAttachmentBlobFetcherForTests(async (url) => {
+      calls++;
+      assert.equal(url, "https://sync.example.com/blobs");
+      return new Response(JSON.stringify({ url: "https://cdn.example.com/blobs/xyz", sha256: "abc", provider: "r2" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const large = await call<{ offloaded?: boolean; attached: string; note?: string; blobRef?: { url: string } }>("row.attachFile", {
+      rowId,
+      name: "spec-drawing.pdf",
+      mime: "application/pdf",
+      dataUrl: `data:application/pdf;base64,${Buffer.from("payload longer than 10 bytes").toString("base64")}`,
+    });
+    assert.equal(large.offloaded, true);
+    assert.equal(calls, 1);
+    assert.equal(large.blobRef?.url, "https://cdn.example.com/blobs/xyz");
+    assert.match(large.note ?? "", /offloaded to cloud storage/);
+    const storedLarge = store().sheet.attachments?.find((a) => a.id === large.attached);
+    assert.equal(storedLarge?.dataUrl, undefined);
+    assert.equal(storedLarge?.blobRef?.url, "https://cdn.example.com/blobs/xyz");
+
+    // 3. Upload failure -> graceful inline fallback with offloadFallback message
+    setAttachmentBlobFetcherForTests(async () => new Response("error", { status: 503 }));
+    const fallback = await call<{ offloaded?: boolean; attached: string; offloadFallback?: string }>("row.attachFile", {
+      rowId,
+      name: "backup.bin",
+      mime: "application/octet-stream",
+      dataUrl: `data:application/octet-stream;base64,${Buffer.from("more than 10 bytes here").toString("base64")}`,
+    });
+    assert.equal(fallback.offloaded, false);
+    assert.match(fallback.offloadFallback ?? "", /503/);
+    assert.ok(store().sheet.attachments?.find((a) => a.id === fallback.attached)?.dataUrl);
+  } finally {
+    setAttachmentBlobFetcherForTests(null);
+    useCollabStore.getState().setServerInfo(null);
+    useSecretsStore.getState().setKey("collab.sessionToken", "");
+    useSettingsStore.getState().update((s) => ({ ...s, collab: { ...s.collab, serverUrl: prevUrl } }));
+  }
 });

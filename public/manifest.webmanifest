@@ -1,0 +1,33 @@
+{
+  "name": "Amalgative Sequence",
+  "short_name": "Sequence",
+  "description": "Project scheduling and timeline planning for AEC and engineering teams",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1a1a1a",
+  "theme_color": "#22a06b",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/vnd.sqlite3": [".amsq"],
+        "application/vnd.amalgative.sequence+json": [".amsq"]
+      }
+    }
+  ]
+}

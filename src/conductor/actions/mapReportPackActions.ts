@@ -7,7 +7,12 @@ import type { PlottedPage } from "../../output/draw";
 import { bytesToBase64 } from "../../sync/publish";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { MediaSchema, MilestoneMapSchema, MAP_LOGIC, MAP_PAGE_SIZES, MAP_PHASES, MAX_MEDIA_BYTES, UnderlaySchema, mediaSizeText, type MilestoneMap, type Underlay } from "../../model/milestoneMap";
-import { BlobRefSchema, RowAttachmentSchema, attachmentsForRow, estimateDataUrlBytes, formatAttachmentBytes, validateAttachmentSize } from "../../model/attachment";
+import { BlobRefSchema, RowAttachmentSchema, attachmentsForRow, decodeDataUrlBytes, estimateDataUrlBytes, formatAttachmentBytes, validateAttachmentSize } from "../../model/attachment";
+import { parseBlobOffloadCapability, shouldOffloadAttachment, uploadAttachmentBlob } from "../../sync/blobOffload";
+import type { Fetcher } from "../../sync/serverAdmin";
+import { useCollabStore } from "../../state/collabStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { useSecretsStore } from "../../state/secretsStore";
 import { createAnnotation } from "../../model/annotation";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { TimescalePairSchema } from "../../model/view";
@@ -696,12 +701,17 @@ register({
   },
 });
 
+let attachmentBlobFetcherForTests: Fetcher | null = null;
+export function setAttachmentBlobFetcherForTests(fn: Fetcher | null): void {
+  attachmentBlobFetcherForTests = fn;
+}
+
 register({
   name: "row.attachFile",
   title: "Attach file to a row…",
   summary: "Attach any file to a row (or the selected row), stored inline or by cloud ref",
   description:
-    "Attach an arbitrary file (PDF, spreadsheet, drawing, spec, photo) to a row on this schedule. Supply either an inline dataUrl (up to 10 MB) or a blobRef returned by blob upload. One undo step.",
+    "Attach an arbitrary file (PDF, spreadsheet, drawing, spec, photo) to a row on this schedule. Supply either an inline dataUrl (up to 10 MB) or a blobRef returned by blob upload, or automatically offload when connected to a blobOffload-capable cloud server. One undo step.",
   kind: "mutate",
   params: z.object({
     rowId: z.string().optional(),
@@ -713,14 +723,49 @@ register({
     caption: z.string().optional(),
     addedBy: z.string().optional(),
   }),
-  handler: ({ rowId, name, mime, bytes, dataUrl, blobRef, caption, addedBy }) => {
+  handler: async ({ rowId, name, mime, bytes, dataUrl, blobRef, caption, addedBy }) => {
     const { sheet, selection } = store();
     const target = rowId ?? selection.rowId ?? undefined;
     if (!target) return { error: "Select a row first, or name one (rowId)." };
     if (!sheet.rows.some((r) => String(r.id) === target)) return { error: `No row ${target} on this schedule.` };
     if (!dataUrl && !blobRef) return { error: "Provide file data (dataUrl) or a cloud blobRef." };
     const actualBytes = bytes ?? (dataUrl ? estimateDataUrlBytes(dataUrl) : 0);
-    if (dataUrl) {
+
+    let resolvedDataUrl = dataUrl;
+    let resolvedBlobRef = blobRef;
+    let offloaded = Boolean(blobRef && !dataUrl);
+    let offloadFallback: string | undefined;
+
+    if (resolvedDataUrl && !resolvedBlobRef) {
+      const caps = useCollabStore.getState().serverInfo?.capabilities;
+      const cfg = parseBlobOffloadCapability(caps);
+      if (cfg && shouldOffloadAttachment(actualBytes, caps)) {
+        const serverUrl = useSettingsStore.getState().settings.collab.serverUrl;
+        const secrets = useSecretsStore.getState().apiKeys;
+        const token = secrets["collab.sessionToken"] || secrets["collab.joinCode"] || "";
+        const rawBytes = decodeDataUrlBytes(resolvedDataUrl);
+        if (serverUrl && token && rawBytes) {
+          const uploaded = await uploadAttachmentBlob({
+            serverUrl,
+            token,
+            bytes: rawBytes,
+            mime: mime || "application/octet-stream",
+            filename: name.trim(),
+            endpoint: cfg.endpoint,
+            ...(attachmentBlobFetcherForTests ? { fetcher: attachmentBlobFetcherForTests } : {}),
+          });
+          if ("blobRef" in uploaded) {
+            resolvedBlobRef = uploaded.blobRef;
+            resolvedDataUrl = undefined;
+            offloaded = true;
+          } else {
+            offloadFallback = uploaded.error;
+          }
+        }
+      }
+    }
+
+    if (resolvedDataUrl) {
       const check = validateAttachmentSize(actualBytes);
       if ("error" in check) return check;
     }
@@ -730,8 +775,8 @@ register({
       name: name.trim(),
       mime: mime || "application/octet-stream",
       bytes: actualBytes,
-      ...(dataUrl ? { dataUrl } : {}),
-      ...(blobRef ? { blobRef } : {}),
+      ...(resolvedDataUrl ? { dataUrl: resolvedDataUrl } : {}),
+      ...(resolvedBlobRef ? { blobRef: resolvedBlobRef } : {}),
       caption: caption ?? "",
       addedAt: new Date().toISOString(),
       addedBy: addedBy ?? "",
@@ -745,7 +790,12 @@ register({
       name: attachment.name,
       bytes: attachment.bytes,
       mime: attachment.mime,
-      note: `Attached “${attachment.name}” (${formatAttachmentBytes(attachment.bytes)}) to ${row}.`,
+      offloaded,
+      ...(resolvedBlobRef ? { blobRef: resolvedBlobRef } : {}),
+      ...(offloadFallback ? { offloadFallback } : {}),
+      note: offloaded
+        ? `Attached “${attachment.name}” (${formatAttachmentBytes(attachment.bytes)}) to ${row} (offloaded to cloud storage).`
+        : `Attached “${attachment.name}” (${formatAttachmentBytes(attachment.bytes)}) to ${row}.`,
     };
   },
 });

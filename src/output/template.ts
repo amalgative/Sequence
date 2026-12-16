@@ -508,6 +508,8 @@ export const OutputTemplateSchema = z
     showNonWorking: z.boolean().default(true),
     showDataDate: z.boolean().default(true),
     showToday: z.boolean().default(false),
+    showMedia: z.boolean().default(true),
+    mediaScale: z.number().min(0.5).max(2.5).default(1),
     /**
      * §12.8's progress line, drawn through the rows from the data date.
      *

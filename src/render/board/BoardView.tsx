@@ -22,7 +22,6 @@ import { derivedCellText, summaryDurationText } from "../../model/derived";
 import { formatHammockRaw } from "../../model/hammockCell";
 import { formatPredecessorCell, readLinks, type SheetRef } from "../../model/predecessorCell";
 import { sheetBackedReader } from "../../model/sheetBacked";
-import { resolveResource } from "../../model/resource";
 import { costOfFor } from "../../engine/cost";
 import { formulaError, formulaValue } from "../../engine/formula/evaluate";
 import { formulaSource } from "../../engine/formula/parse";
@@ -33,6 +32,8 @@ import { sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
 import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
 import { boardAxes } from "../../state/savedViewSettings";
 import { boardKeyAction } from "../calendar/calendarKeys";
+import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
+import { selectedRowIds } from "../../store/rowSelection";
 import { conductor } from "../../conductor/actions";
 import { useNoticeStore } from "../../state/noticeStore";
 import { shortcutLabel } from "../../keys";
@@ -56,7 +57,6 @@ import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill } from "../../model/barFill";
 import { DROPDOWN_PILL_PALETTE, dropdownColorFor, dropdownColorsOf, valuesFor } from "../../model/dropdownValues";
-import { commentCount } from "../../model/comment";
 import { scenarioThreadId } from "../../model/scenarioShare";
 import { cellKey } from "../../model/boardLanes";
 import { validateAttachmentSize } from "../../model/attachment";
@@ -177,17 +177,30 @@ export function BoardView() {
     [backedText, derived, displayFormat, primaryBaseline, costOf, rowIds, otherSheets, formulas],
   );
 
+  const resourceNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of pool) map.set(String(r.id), r.name);
+    return map;
+  }, [pool]);
   const assigneeNameOf = useCallback(
-    (id: string) => resolveResource(pool, id)?.name ?? "Unknown resource",
-    [pool],
+    (id: string) => resourceNameById.get(id) ?? "Unknown resource",
+    [resourceNameById],
   );
   const sharedScen = useSheetStore(sharedScenarioOnScreen);
+  const commentCountByThread = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of comments) {
+      if (c.deletedAt !== null || !c.rowId) continue;
+      counts.set(c.rowId, (counts.get(c.rowId) ?? 0) + 1);
+    }
+    return counts;
+  }, [comments]);
   const commentCountOf = useCallback(
     (rowId: string) => {
       const tid = sharedScen ? scenarioThreadId(sharedScen, rowId) : rowId;
-      return commentCount(comments, tid);
+      return commentCountByThread.get(tid) ?? 0;
     },
-    [comments, sharedScen],
+    [commentCountByThread, sharedScen],
   );
 
   const board = useMemo(() => {
@@ -412,6 +425,17 @@ export function BoardView() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (isDeleteItemKey(e.nativeEvent) && !useSheetStore.getState().editing && !isEditableKeyTarget(e.target, "[data-card]")) {
+      const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
+      const cardRowId = card?.dataset.card?.split("|")[1];
+      const store = useSheetStore.getState();
+      const ids = cardRowId ? [cardRowId] : selectedRowIds(store.selection, store.sheet.rows.map((r) => String(r.id)));
+      if (ids.length > 0) {
+        e.preventDefault();
+        void deleteSelectedRowsWithNotice(ids);
+        return;
+      }
+    }
     const k = boardKeyAction(e.nativeEvent);
     if (!k) return;
     const card = (e.target as HTMLElement).closest<HTMLElement>("[data-card]");
@@ -936,43 +960,49 @@ export function BoardView() {
                           borderRadius: 3,
                         }}
                       />
-                    ) : (
-                      <button
-                        type="button"
-                        title={
-                          lane.wipExceeded
-                            ? `WIP limit exceeded (${visibleCards.length} of ${lane.wipLimit}) — click to change`
-                            : lane.wipLimit !== null
-                              ? `WIP limit ${lane.wipLimit} — click to change`
-                              : "Click to set soft WIP limit"
-                        }
-                        aria-label={`Set WIP limit for ${lane.label}`}
-                        onClick={() => {
-                          setWipDraft(lane.wipLimit !== null ? String(lane.wipLimit) : "");
-                          setEditingWipLane(lane.key);
-                        }}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          background: "transparent",
-                          border: "none",
-                          padding: 0,
-                          fontSize: 11,
-                          fontVariantNumeric: "tabular-nums",
-                          cursor: "pointer",
-                          color: lane.wipExceeded ? "var(--warn, #d97706)" : "var(--text-dim)",
-                          fontWeight: lane.wipExceeded ? 600 : 400,
-                        }}
-                      >
-                        {lane.wipExceeded && (
-                          <span aria-label="WIP limit exceeded" style={{ fontSize: 10 }}>
-                            WIP
-                          </span>
-                        )}
-                        <span>{lane.wipLimit !== null ? `${visibleCards.length}/${lane.wipLimit}` : visibleCards.length}</span>
-                      </button>
-                    )}
+                    ) : (() => {
+                      const countText = lane.wipLimit !== null ? `${visibleCards.length}/${lane.wipLimit}` : String(visibleCards.length);
+                      const wipAria = lane.wipExceeded
+                        ? `WIP ${countText} — Set WIP limit for ${lane.label}`
+                        : `${countText} — Set WIP limit for ${lane.label}`;
+                      return (
+                        <button
+                          type="button"
+                          title={
+                            lane.wipExceeded
+                              ? `WIP limit exceeded (${visibleCards.length} of ${lane.wipLimit}) — click to change`
+                              : lane.wipLimit !== null
+                                ? `WIP limit ${lane.wipLimit} — click to change`
+                                : "Click to set soft WIP limit"
+                          }
+                          aria-label={wipAria}
+                          onClick={() => {
+                            setWipDraft(lane.wipLimit !== null ? String(lane.wipLimit) : "");
+                            setEditingWipLane(lane.key);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            background: "transparent",
+                            border: "none",
+                            padding: 0,
+                            fontSize: 11,
+                            fontVariantNumeric: "tabular-nums",
+                            cursor: "pointer",
+                            color: lane.wipExceeded ? "var(--warn, #d97706)" : "var(--text-dim)",
+                            fontWeight: lane.wipExceeded ? 600 : 400,
+                          }}
+                        >
+                          {lane.wipExceeded && (
+                            <span style={{ fontSize: 10 }}>
+                              WIP
+                            </span>
+                          )}
+                          <span>{countText}</span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       title={`Collapse ${lane.label}`}
@@ -1030,7 +1060,7 @@ export function BoardView() {
                         key={card.rowId}
                         data-card={`${swim.key}|${card.rowId}`}
                         data-board-card={card.rowId}
-                        role="button"
+                        role="group"
                         tabIndex={0}
                         aria-describedby={keysHintId}
                         draggable
@@ -1048,7 +1078,12 @@ export function BoardView() {
                         }}
                         onDragLeave={() => setFileDropCardId((prev) => (prev === card.rowId ? null : prev))}
                         onDrop={(e) => dropFilesOnCard(e, card.rowId)}
-                        onClick={() => select(card.rowId as never, selection.columnId)}
+                        onClick={(e) => {
+                          select(card.rowId as never, selection.columnId);
+                          if (!(e.target instanceof Element && e.target.closest("button, input, a"))) {
+                            e.currentTarget.focus({ preventScroll: true });
+                          }
+                        }}
                         onDoubleClick={() => {
                           select(card.rowId as never, selection.columnId);
                           openPanel("detail");

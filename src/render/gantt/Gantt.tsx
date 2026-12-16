@@ -2730,6 +2730,9 @@ export function Gantt({
         window.addEventListener("mouseup", onUp);
         return;
       }
+      if (e.button === 0 && wrapRef.current && document.activeElement !== wrapRef.current) {
+        wrapRef.current.focus({ preventScroll: true });
+      }
       const hit = probe(e);
       const columnId = selection.columnId ?? sheet.columns[0].id;
       // Copy formatting is armed: a click on a row's bar (or its lane) applies it there, and drags nothing.

@@ -3,6 +3,7 @@ import { conductor } from "../conductor/actions";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { useUpdaterStore } from "../state/updaterStore";
+import { usePwaInstallStore } from "../platform/pwaInstall";
 import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
 import { showUpdatePanel } from "./updatePanelSurface";
 import { VERSION } from "../version";
@@ -36,6 +37,8 @@ export function StartScreen() {
   const clear = useRecentFilesStore((s) => s.clear);
   const remove = useRecentFilesStore((s) => s.remove);
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
+  const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
+  const installingPwa = usePwaInstallStore((s) => s.installing);
 
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -125,6 +128,16 @@ export function StartScreen() {
         <button type="button" onClick={() => run("file.openDemo")}>
           Worked example
         </button>
+        {canInstallPwa && (
+          <button
+            type="button"
+            data-pwa-install
+            disabled={installingPwa}
+            onClick={() => void usePwaInstallStore.getState().promptInstall()}
+          >
+            Install app
+          </button>
+        )}
         {updateLabel !== null && (
           /*
            * ⛔ Decided 2026-10-01: the update offer is a BLUE button beside New / Open when there is a
