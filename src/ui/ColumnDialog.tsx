@@ -15,9 +15,12 @@
 
 import { useState } from "react";
 import { Dialog, DialogField } from "../common/Dialog";
+import { DropdownListEditor } from "../common/DropdownListEditor";
 import { Select } from "../common/Select";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
+import { parseValues } from "../model/columnRules";
+import { cleanDropdownValues } from "../model/dropdownValues";
 import { placementParams, useColumnDialogStore, type ColumnPlacementRequest } from "../state/columnDialogStore";
 import { CREATABLE_COLUMN_TYPES } from "../model/column";
 import type { ColumnType } from "../model";
@@ -66,6 +69,9 @@ export function ColumnDialog({
   const [type, setType] = useState<ColumnType>("text");
   /** §2.1's icon set — asked only when the type is symbol. */
   const [symbolSet, setSymbolSet] = useState<SymbolSetId>(DEFAULT_SYMBOL_SET);
+  const [dropdownValues, setDropdownValues] = useState<string[]>([]);
+  const [dropdownDraft, setDropdownDraft] = useState("");
+  const [restrictToList, setRestrictToList] = useState(false);
 
   const trimmed = name.trim();
   /**
@@ -92,11 +98,17 @@ export function ColumnDialog({
      * column, which is where "Insert" means on a grid; with nothing selected, last
      * — never at index 0, because §2.1's first column is the row's own name.
      */
+    const finalValues =
+      type === "dropdown"
+        ? cleanDropdownValues(dropdownDraft.trim() ? [...dropdownValues, ...parseValues(dropdownDraft)] : dropdownValues)
+        : [];
     const r = await conductor.dispatch("column.insert", {
       name: trimmed,
       type,
       ...place,
       ...(type === "symbol" ? { symbolSet } : {}),
+      ...(type === "dropdown" && finalValues.length > 0 ? { values: finalValues } : {}),
+      ...(type === "dropdown" && restrictToList ? { restrictToListValues: true } : {}),
     });
     const refusal = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
     if (refusal) {
@@ -161,6 +173,30 @@ export function ColumnDialog({
             }))}
           />
         </DialogField>
+      )}
+
+      {type === "dropdown" && (
+        <>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "4px 0", fontSize: 11 }}>
+            <span style={{ flex: "0 0 120px", color: "var(--text-dim)", paddingTop: 4 }}>List values</span>
+            <DropdownListEditor
+              values={dropdownValues}
+              onChange={setDropdownValues}
+              draft={dropdownDraft}
+              onDraftChange={setDropdownDraft}
+              ariaPrefix="New dropdown"
+              normalize={cleanDropdownValues}
+            />
+          </div>
+          <DialogField label="Restrict to list">
+            <input
+              type="checkbox"
+              aria-label="Restrict to list values"
+              checked={restrictToList}
+              onChange={(e) => setRestrictToList(e.target.checked)}
+            />
+          </DialogField>
+        </>
       )}
 
       {/*

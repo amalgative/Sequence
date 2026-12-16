@@ -75,6 +75,8 @@ import { conductor } from "../conductor/actions";
 import { askConsent } from "./consent";
 import { useSheetStore } from "../store/sheetStore";
 import { useRecentFilesStore } from "../state/recentFilesStore";
+import { useSettingsStore } from "../state/settingsStore";
+import { DATE_FORMAT_CHOICES, columnDateFormat, type DateFormat } from "../model/displayFormat";
 import { useOutputStore } from "../state/outputStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 import { PANELS, type PanelId } from "../panels/panels";
@@ -506,6 +508,25 @@ export const MENUS: Menu[] = [
           { action: "column.convertType", params: { to: "dropdown" }, label: "Dropdown" },
           { action: "column.convertType", params: { to: "checkbox" }, label: "Checkbox" },
           { action: "column.convertType", params: { to: "contact" }, label: "Contact" },
+        ],
+      },
+      {
+        action: null,
+        label: "Column date format",
+        items: [
+          ...DATE_FORMAT_CHOICES.map((opt) => ({
+            action: "column.setDateFormat",
+            params: { format: opt.value },
+            label: opt.label,
+            tooltip: `Display dates in the selected date column as ${opt.label}.`,
+          })),
+          { action: null },
+          {
+            action: "column.setDateFormat",
+            params: { clear: true },
+            label: "Use global default",
+            tooltip: "Clear the selected column's date format override so it follows the global setting.",
+          },
         ],
       },
       { action: null },
@@ -977,6 +998,7 @@ export const MENUS: Menu[] = [
        */
       { action: "panel.views", label: "Saved views…" },
       { action: "panel.views", label: "Columns…" },
+      { action: "panel.rules", label: "Item & bar style…" },
       { action: null },
       // Rendered FROM the activity bar's own list, so the rail and the menu can
       // never disagree about which panels exist.
@@ -1013,6 +1035,16 @@ export const MENUS: Menu[] = [
             label: p.label,
           })),
         ],
+      },
+      {
+        action: null,
+        label: "Date format",
+        items: DATE_FORMAT_CHOICES.map((opt) => ({
+          action: "settings.set",
+          params: { path: "grid.dateFormat", value: opt.value },
+          label: opt.label,
+          tooltip: `Display dates globally as ${opt.label}.`,
+        })),
       },
       // The two fits (2026-10-06) — the toolbar's buttons. Zoom to selection greys, saying why, with
       // nothing selected; the chords are the timeline's own (`Mod+0`, `Mod+Shift+0`).
@@ -1233,8 +1265,10 @@ export function visibleMenuTree(
   recent: { path: string; name: string }[],
   rail: Workspace["rail"],
   menuVis: Workspace["menus"],
+  globalFormat?: DateFormat,
+  columnFormat?: DateFormat | null,
 ): Menu[] {
-  return filterVisibleMenuTree(MENUS, recent, rail, menuVis);
+  return filterVisibleMenuTree(MENUS, recent, rail, menuVis, globalFormat, columnFormat);
 }
 
 /**
@@ -1336,6 +1370,11 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
   // ⚠ The rail's own hidden/order list — the same one `ActivityBar` resolves
   // through, so the two surfaces finally agree about which panels exist.
   const rail = useWorkspaceStore((s) => s.workspace.rail);
+  const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
+  const selectedColDateFormat = useSheetStore((s) => {
+    const col = s.sheet.columns.find((c) => c.id === s.selection.columnId);
+    return col?.type === "date" ? columnDateFormat(col) : undefined;
+  });
   /**
    * ⚠ §18.3's "a hidden panel hides its menu too" comes from
    * `resolveVisibleMenus`, NOT from a second filter here — `workspace.menu`
@@ -1346,7 +1385,7 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
    * gives: a menu with no id in `MENU_IDS` is a list that has drifted, and
    * hiding it would make the drift invisible.
    */
-  const menus = visibleMenuTree(recent, rail, menuVis);
+  const menus = visibleMenuTree(recent, rail, menuVis, dateFormat, selectedColDateFormat);
 
   /*
    * ## ⚠ THE macOS SYSTEM BAR GETS THE SAME TREE, EVERY TIME IT CHANGES

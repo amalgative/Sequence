@@ -97,12 +97,21 @@ export function zoneAt(
   // A milestone is a point: it can only move.
   if (bar.role === "milestone") return "move";
 
-  // Edges win over the body, but only if the bar is wide enough that a body
-  // drag is still possible. Below ~3 grab zones the whole bar is a move target,
-  // because otherwise a 1-day bar can be resized and never moved.
+  // Edges win over the body. Wide bars keep full EDGE (5px) grips; narrow bars
+  // (such as unset or 1-day bars at default 14px/day zoom) scale the inner grip
+  // down so both edges remain resizable while keeping the middle grabbable to move.
   if (bar.width >= EDGE * 3) {
     if (px <= bar.x + EDGE) return "resize-start";
     if (px >= right - EDGE) return "resize-finish";
+  } else {
+    const inner = Math.min(EDGE, Math.floor(bar.width / 4));
+    if (inner > 0) {
+      if (px <= bar.x + inner) return "resize-start";
+      if (px >= right - inner) return "resize-finish";
+    } else {
+      if (px < bar.x) return "resize-start";
+      if (px === right) return "resize-finish";
+    }
   }
 
   const handleX = bar.x + bar.width * progressAt;

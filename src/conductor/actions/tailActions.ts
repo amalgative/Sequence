@@ -6,6 +6,7 @@ import { valuesFor } from "../../model/dropdownValues";
 import { choiceContext, choicesFor, visibleChoices } from "../../model/cellChoices";
 import { DEFAULT_SYMBOL_SET } from "../../model/symbols";
 import { checkColumnRules } from "../../model/columnRules";
+import { DATE_FORMATS, columnDateFormat } from "../../model/displayFormat";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { serializeScheduleStatus } from "../../model/scheduleStatus";
 import { buildScheduleStatusDocument } from "../../model/scheduleStatusExport";
@@ -586,6 +587,35 @@ register({
     store().setColumnHeaderStyle(id as never, { angle, align });
     const now = store().sheet.columns.find((c) => c.id === id)!;
     return { columnId: id, angle: now.headerAngle ?? null, align: now.headerAlign ?? null };
+  },
+});
+
+register({
+  name: "column.setDateFormat",
+  title: "Set a column's date format",
+  summary: "Override how dates display in one date column, or use the global date format",
+  description:
+    "Sets or clears a per-column display date format (`iso`, `mdy`, `dmy`, `medium`) on a `date` column. Pass `format: null` or `clear: true` to fall back to the global setting.",
+  kind: "mutate",
+  params: z
+    .object({
+      columnId: z.string().optional().describe("Defaults to the selected column"),
+      format: z.enum(DATE_FORMATS).nullable().optional(),
+      clear: z.boolean().optional().describe("Clear the column override so the global date format applies"),
+    })
+    .strict(),
+  handler: ({ columnId, format, clear }) => {
+    const id = columnId ?? store().selection.columnId;
+    if (!id) return { error: "No column given and none selected." };
+    const col = store().sheet.columns.find((c) => c.id === id);
+    if (!col) return { error: `No such column: ${id}` };
+    if (col.type !== "date") return { error: `“${col.name}” is not a date column.` };
+    if (!clear && format === undefined) {
+      return { error: "Nothing to set — give a date format, or clear: true." };
+    }
+    store().setColumnDateFormat(id as never, clear ? null : (format ?? null));
+    const updated = store().sheet.columns.find((c) => c.id === id);
+    return { columnId: id, format: columnDateFormat(updated) };
   },
 });
 

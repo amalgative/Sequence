@@ -47,6 +47,7 @@ export interface GridRowHandlers {
   gripMouseDown: (e: React.MouseEvent, rowId: RowId) => void;
   cellMouseDown: (e: React.MouseEvent, rowId: RowId, columnId: ColumnId) => void;
   cellDoubleClick: () => void;
+  openCellPicker: (rowId: RowId, columnId: ColumnId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
   fillMouseDown: (e: React.MouseEvent, ri: number, ci: number) => void;
 }
@@ -510,6 +511,34 @@ export const GridRow = memo(function GridRow({
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
                   {text}
                 </span>
+                {col.type === "dropdown" && !engine && (
+                  <button
+                    type="button"
+                    data-dropdown-trigger
+                    aria-label={`Open ${col.name} list`}
+                    tabIndex={-1}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      on().openCellPicker(view.rowId, col.id);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    style={{
+                      marginLeft: "auto",
+                      marginRight: cell.fillOrigin ? 6 : 0,
+                      padding: "0 3px",
+                      border: 0,
+                      background: "transparent",
+                      color: "var(--text-dim)",
+                      fontSize: 10,
+                      lineHeight: 1,
+                      cursor: "pointer",
+                      flex: "0 0 auto",
+                    }}
+                  >
+                    ▾
+                  </button>
+                )}
                 {cell.fillOrigin && (
                   <span
                     aria-label="Fill handle"

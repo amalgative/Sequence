@@ -222,3 +222,100 @@ test("⚠ a LOCKED row: the notice says nothing was changed, and arms no Undo", 
   assert.equal(n.undoAfter, null, "an Undo here would reverse somebody's PREVIOUS edit");
   assert.match(n.text, /locked/);
 });
+
+test("⛔ bidirectional resize: start-edge drag extends left and shrinks right while keeping finish anchored", () => {
+  useSettingsStore.getState().setSettings(DEFAULT_SETTINGS);
+  const { sheet: base, ids } = site();
+  // Pin Fence with a constraint later in the month so it has room to extend leftwards cleanly.
+  const cCol = col(base, "constraint");
+  const dCol = col(base, "constraintDate");
+  const pinned = withWrites(base, [
+    { rowId: ids.fence, columnId: cCol, value: "startNoEarlierThan" },
+    { rowId: ids.fence, columnId: dCol, value: "2026-01-12" },
+  ]);
+  const res0 = scheduleSheet(pinned)!;
+  const f0 = res0.tasks.get(ids.fence)!;
+  assert.equal(f0.start, "2026-01-12");
+  assert.equal(f0.finish, "2026-01-14"); // 3d (Mon-Wed)
+
+  // Dragging START edge LEFT (-3 calendar days across Sat/Sun -> Fri 2026-01-09) extends duration to 4d and anchors finish at 2026-01-14.
+  const extendLeft = planBarDrag({
+    sheet: pinned,
+    result: res0,
+    drag: { rowId: ids.fence, zone: "resize-start", dxDays: -3 },
+    earliest: logicEarliest(pinned, ids.fence),
+    nameOf: rowNameOf(pinned),
+  })!;
+  assert.ok(extendLeft);
+  const pvLeft = previewDrag(pinned, res0, extendLeft);
+  const gLeft = pvLeft.ghosts.get(ids.fence)!;
+  assert.equal(gLeft.start, "2026-01-09");
+  assert.equal(gLeft.finish, "2026-01-14", "finish stays anchored when left edge extends");
+  assert.equal(extendLeft.writes.find((w) => w.columnId === col(pinned, "duration"))?.value, "4d");
+
+  // Commit in ONE undo step, then drag START edge RIGHT (+4 days clamped against finish) to shrink while finish remains anchored.
+  const deps = installed(pinned);
+  const pastBefore = useSheetStore.getState().past.length;
+  assert.equal(commitDragPlan(extendLeft, deps), true);
+  assert.equal(useSheetStore.getState().past.length, pastBefore + 1);
+
+  const curSheet = useSheetStore.getState().sheet;
+  const curRes = scheduleSheet(curSheet)!;
+  const shrinkRight = planBarDrag({
+    sheet: curSheet,
+    result: curRes,
+    drag: { rowId: ids.fence, zone: "resize-start", dxDays: 10 },
+    earliest: logicEarliest(curSheet, ids.fence),
+    nameOf: rowNameOf(curSheet),
+  })!;
+  assert.ok(shrinkRight);
+  const pvRight = previewDrag(curSheet, curRes, shrinkRight);
+  const gRight = pvRight.ghosts.get(ids.fence)!;
+  assert.equal(gRight.start, "2026-01-14", "clamps at 1d without crossing finish");
+  assert.equal(gRight.finish, "2026-01-14");
+  assert.equal(shrinkRight.writes.find((w) => w.columnId === col(curSheet, "duration"))?.value, "1d");
+});
+
+test("⛔ start-edge drag earlier than logic allows stops at predecessor/project limit and writes nothing", () => {
+  const { sheet, ids } = site();
+  const res = scheduleSheet(sheet)!;
+  const blocked = planBarDrag({
+    sheet,
+    result: res,
+    drag: { rowId: ids.blinding, zone: "resize-start", dxDays: -2 },
+    earliest: logicEarliest(sheet, ids.blinding),
+    nameOf: rowNameOf(sheet),
+  })!;
+  assert.ok(blocked);
+  assert.deepEqual(blocked.writes, []);
+  assert.equal(blocked.tone, "refusal");
+  assert.match(blocked.limitNote ?? "", /waiting on Excavate/);
+});
+
+test("start-edge drag works on manual rows and elapsed durations", () => {
+  const { sheet: base, ids } = site();
+  const sCol = col(base, "scheduling");
+  const stCol = col(base, "start");
+  const dCol = col(base, "duration");
+  const manualElapsed = withWrites(base, [
+    { rowId: ids.fence, columnId: sCol, value: "manual" },
+    { rowId: ids.fence, columnId: stCol, value: "2026-01-10" },
+    { rowId: ids.fence, columnId: dCol, value: "3ed" },
+  ]);
+  const res = scheduleSheet(manualElapsed)!;
+  const f0 = res.tasks.get(ids.fence)!;
+  assert.equal(f0.start, "2026-01-10");
+  assert.equal(f0.finish, "2026-01-12");
+
+  const p = planBarDrag({
+    sheet: manualElapsed,
+    result: res,
+    drag: { rowId: ids.fence, zone: "resize-start", dxDays: -2 },
+    earliest: null,
+    nameOf: rowNameOf(manualElapsed),
+  })!;
+  assert.deepEqual(p.writes, [
+    { rowId: ids.fence, columnId: stCol, value: "2026-01-08" },
+    { rowId: ids.fence, columnId: dCol, value: "5ed" },
+  ]);
+});

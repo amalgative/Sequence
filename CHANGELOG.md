@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.2 — 2026-12-15
+### Added
+
+- **Rich item & bar appearance customization across views.** Open **Style** from the toolbar, **View ▸ Item & bar style…**, Grid's **Style this row…**, Board's **Style…**, Calendar's **Style…**, or a Gantt bar's right-click menu to customize selected items (`format.setRowStyle`) or conditional formatting rules (`rules.setFormat`) with one-click presets, fill patterns (`Solid`, `Gradient` with angle, `Hatch`, `Cross-hatch`, `Dots`), bar shapes, corner radius, borders/dashes, shadows, progress fill colour, start/end caps, milestone shapes, bar labels and label colours, label slots, and row/card typography (`bold`, `italic`, background, text colour) reflected across Gantt, Grid, Board, Calendar, and Output Plot.
+- **Bidirectional duration dragging on Gantt and Calendar.** Drag either the **start (left)** or **finish (right)** edge of a task bar in Gantt view or Calendar view to resize duration while keeping the opposite edge anchored and respecting schedule constraints; tasks with `1d` or unset durations also show resize handles and resize smoothly.
+- **Dropdown list authoring and inline cell picker controls.** Define, reorder, bulk-edit, and restrict dropdown options directly when creating a column (**Insert ▸ Column…**), via **Edit dropdown list…** from the column header menu or cell picker, or inline with `+ Add "…" to list` when typing a new choice into an unrestricted dropdown cell; open any dropdown cell picker in one click via its `▾` button, and retain distinct values when converting existing columns to Dropdown.
+- **Grid date input, calendar picker, and global/column date format menus.** Edit dates directly by typing or picking from an inline calendar popover, toggle global date formats (**View ▸ Date format**) or per-column formats (**Data ▸ Column date format** and column header menus), and append new tasks directly from the `+` control at the bottom of the Grid.
+
+### Changed
+
+### Fixed
+
+- **Dropdown and context menu scrolling.** Keep long context menus scrollable within the viewport without dismiss-on-internal-scroll glitches.
+
+### Removed
+
+---
+
 ## 0.9.1 — 2026-12-15
 ### Added
 

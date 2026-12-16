@@ -381,19 +381,34 @@ register({
         "For a symbol column only: which icon set it draws — ryg (red, yellow, green), rygb (and blue), " +
           "stars, effort (bars), flags or priority (arrows). Omitted, the traffic light.",
       ),
+    values: z
+      .array(z.string())
+      .optional()
+      .describe("For a dropdown column only: initial list of choices in display order."),
+    restrictToListValues: z
+      .boolean()
+      .optional()
+      .describe("For a dropdown column only: reject cell values outside the dropdown list."),
   }),
-  handler: ({ name, type, after, before, symbolSet }) => {
+  handler: ({ name, type, after, before, symbolSet, values, restrictToListValues }) => {
     // ⚠ Refused rather than ignored: a set named for a text column is a caller
     // who meant a different type, and quietly dropping it would hide that.
     if (symbolSet && type !== "symbol") {
       return { error: `A symbol set applies to a symbol column, and this one is "${type}".` };
+    }
+    if ((values !== undefined || restrictToListValues !== undefined) && type !== "dropdown") {
+      return { error: `Dropdown list options apply to a dropdown column, and this one is "${type}".` };
     }
     const s = store();
     // ⚠ One rule for where it lands — the header menu greys "Insert column left…" with the same sentence.
     const place = resolveInsertAfter(s.sheet.columns, { after, before });
     if ("error" in place) return { error: place.error };
     const frozenBefore = s.view.frozenColumnCount;
-    const id = s.addColumn(name, type as ColumnType, place.after as ColumnId | null, { symbolSet });
+    const id = s.addColumn(name, type as ColumnType, place.after as ColumnId | null, {
+      symbolSet,
+      values,
+      restrictToListValues,
+    });
     if (!id) return { error: `Refused: a column cannot be created as "${type}", or the name was blank.` };
     const sheet = store().sheet;
     const made = sheet.columns.find((c) => c.id === id);
@@ -402,6 +417,7 @@ register({
       name,
       type,
       ...(type === "symbol" ? { symbolSet: made?.options.symbolSet } : {}),
+      ...(type === "dropdown" && Array.isArray(made?.options.values) ? { values: made.options.values } : {}),
       /** Invariant 8 — where it landed, because "added" does not say that. */
       index: sheet.columns.findIndex((c) => c.id === id),
       columns: sheet.columns.length,

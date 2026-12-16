@@ -424,42 +424,46 @@ export function barOps(
       // ⚠ Fill only — the rect below draws the stroke and dash. Passing the
       // stroke to both would double it, which reads as a heavier bar rather
       // than as a bug.
+      const radius = ruleFormat.barCornerRadius ?? (shape === "rounded" ? h * 0.3 : undefined);
       ops.push(
         ...fillOps({ x, y: top, w, h }, fill, {
-          radius: shape === "rounded" ? h * 0.3 : undefined,
+          radius,
           opacity,
         }),
       );
-      ops.push({
-        op: "rect",
-        x,
-        y: top,
-        w,
-        h,
-        stroke,
-        strokeWidth,
-        radius: shape === "rounded" ? h * 0.3 : undefined,
-        dash,
-        cap,
-        opacity,
-      });
+      if (strokeWidth > 0) {
+        ops.push({
+          op: "rect",
+          x,
+          y: top,
+          w,
+          h,
+          stroke,
+          strokeWidth,
+          radius,
+          dash,
+          cap,
+          opacity,
+        });
+      }
     }
 
     // ---- progress (§12.7) ----
     const pct = Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
+    const progressFill = ruleFormat.barProgressColor ?? solidFill;
     if (pct > 0 && style.progress !== "none") {
       const done: Rect = { x, y: top, w: w * pct, h };
       if (style.progress === "hatch") {
         ops.push(
           ...hatchLines(done, {
             spacing: Math.max(2, m.rowHeight * 0.22),
-            stroke: palette.background,
+            stroke: ruleFormat.barProgressColor ?? palette.background,
             strokeWidth: Math.max(0.5, m.rowHeight * 0.05),
             opacity: 0.9,
           }),
         );
       } else if (style.progress === "darken") {
-        ops.push({ op: "rect", ...rectOf(done), fill: "#000000", opacity: 0.28 });
+        ops.push({ op: "rect", ...rectOf(done), fill: ruleFormat.barProgressColor ?? "#000000", opacity: 0.28 });
       } else {
         // overlay — a thinner solid bar inside the outline
         ops.push({
@@ -468,10 +472,22 @@ export function barOps(
           y: done.y + h * 0.25,
           w: done.w,
           h: h * 0.5,
-          fill: solidFill,
+          fill: progressFill,
           opacity: Math.min(1, opacity + 0.2),
         });
       }
+    }
+    const capSize = Math.max(2, h * 0.38);
+    const capFill = stroke ?? solidFill;
+    if (ruleFormat.barStartCap) {
+      const g = milestoneShape(ruleFormat.barStartCap, x, top + h / 2, capSize);
+      if (g.circle) ops.push(...circleFillOps(x, top + h / 2, capSize, capFill, { opacity }));
+      else ops.push(...polygonFillOps(g.points!, capFill, { opacity }));
+    }
+    if (ruleFormat.barEndCap) {
+      const g = milestoneShape(ruleFormat.barEndCap, x + w, top + h / 2, capSize);
+      if (g.circle) ops.push(...circleFillOps(x + w, top + h / 2, capSize, capFill, { opacity }));
+      else ops.push(...polygonFillOps(g.points!, capFill, { opacity }));
     }
   }
 
@@ -502,7 +518,7 @@ export function barOps(
   }
 
   // ---- label slots (§12.7) ----
-  ops.push(...barLabels(ctx, row, r, { x, y: top, w, h }, clip, ruleFormat.barLabel, solidFill));
+  ops.push(...barLabels(ctx, row, r, { x, y: top, w, h }, clip, ruleFormat.barLabel, solidFill, ruleFormat.barLabelColor));
   return ops;
 }
 
@@ -533,6 +549,7 @@ export function barLabels(
    * draw: absent, `inside` falls back to `palette.text` exactly as before.
    */
   barColor?: string,
+  labelColorOverride?: string,
 ): DrawOp[] {
   const { input, palette, m } = ctx;
   const { template, sheet } = input;
@@ -582,7 +599,7 @@ export function barLabels(
       text,
       size,
       family,
-      fill: slot.color ?? unsetColor ?? palette.text,
+      fill: labelColorOverride ?? slot.color ?? unsetColor ?? palette.text,
       anchor,
       baseline: "middle",
       opacity: row.contextOnly ? 0.45 : 1,

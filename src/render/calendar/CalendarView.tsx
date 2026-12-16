@@ -43,6 +43,26 @@ import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewS
 import { Select } from "../../common/Select";
 import { occurrenceRowIds, recurringTaskReader } from "../../model/recurrence";
 import { shortcutLabel } from "../../keys";
+import { activeBaseline } from "../../model/baseline";
+import { makeValueReader, resolveFormat } from "../../model/formatting";
+import { flattenFill, isSolidFill, type BarFill } from "../../model/barFill";
+import { openPanel } from "../../model/viewSurfaces";
+import { contrastColor } from "../../theme/themes";
+import type { MilestoneShape } from "../../model/barShape";
+
+const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
+  diamond: "◆",
+  triangle: "▲",
+  circle: "●",
+  square: "■",
+  flag: "⚑",
+};
+
+function calendarFillCss(fill: BarFill): string {
+  if (isSolidFill(fill)) return fill;
+  if (fill.kind === "gradient") return `linear-gradient(${fill.angleDeg + 90}deg, ${fill.from}, ${fill.to})`;
+  return flattenFill(fill);
+}
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -76,6 +96,12 @@ export function CalendarView() {
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const select = useSheetStore((s) => s.select);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const primaryBaseline = useMemo(() => activeBaseline(sheet), [sheet]);
+  const readFormat = useMemo(
+    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline),
+    [sheet.columns, sheet.rows, derived, primaryBaseline],
+  );
   const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
   const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);
   const pool = useResourcePoolStore((s) => s.pool);
@@ -151,7 +177,7 @@ export function CalendarView() {
       const st = useSheetStore.getState();
       if (!st.derived) return;
       const days = held.overDay - held.fromDay;
-      if (zone === "move" && days < 0 && earliest === undefined && st.derived.tasks.get(rowId)?.status === "notStarted") {
+      if ((zone === "move" || zone === "start") && days < 0 && earliest === undefined && st.derived.tasks.get(rowId)?.status === "notStarted") {
         earliest = logicEarliest(st.sheet, rowId);
       }
       current = previewCalendarDrag(
@@ -396,6 +422,9 @@ export function CalendarView() {
           Agenda
         </button>
         </>)}
+        <button type="button" onClick={() => openPanel("rules")} style={btn}>
+          Style…
+        </button>
       </div>
       {(preview || ownOff.size > 0) && mode !== "agenda" && (
         <div
@@ -514,6 +543,15 @@ export function CalendarView() {
             {week.segments.map((s) => {
               const selected = s.rowId === selection.rowId;
               const label = nameOf(s.rowId);
+              const own = sheet.barOverrides[s.rowId];
+              const rowFmt =
+                sheet.formatRules.length || own
+                  ? resolveFormat(sheet.formatRules, s.rowId, readFormat, undefined, own, activeViewId).format
+                  : {};
+              const cellFmt =
+                sheet.formatRules.length || own
+                  ? resolveFormat(sheet.formatRules, s.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
+                  : {};
               const task = derived.tasks.get(s.rowId);
               const dragging = drag?.rowId === s.rowId;
               const holdingUp = lens?.rows.predecessors.has(s.rowId) ?? false;
@@ -529,6 +567,31 @@ export function CalendarView() {
                 occurrence ? `repeats — one occurrence of ${series || "a recurring task"}` : "",
                 off ? `not worked on ${[...off.days].map((d) => fmt(fromDayIndex(d))).join(", ")} (${off.words})` : "",
               ].filter(Boolean).join(", ");
+              const customFill = rowFmt.barFill ?? (!s.milestone && cellFmt.background ? cellFmt.background : undefined);
+              const bgCss = s.milestone
+                ? "transparent"
+                : customFill
+                  ? calendarFillCss(customFill)
+                  : s.critical
+                    ? "var(--danger, #c0392b)"
+                    : "var(--accent, #22c55e)";
+              const fgCss =
+                rowFmt.barLabelColor ??
+                cellFmt.textColor ??
+                (s.milestone
+                  ? "var(--text)"
+                  : customFill
+                    ? contrastColor(flattenFill(customFill))
+                    : s.critical
+                      ? "var(--danger-fg)"
+                      : "var(--accent-fg)");
+              const borderStyle = rowFmt.barDash?.length
+                ? rowFmt.barDash[0] <= 2
+                  ? "dotted"
+                  : "dashed"
+                : "solid";
+              const radiusPx = rowFmt.barCornerRadius !== undefined ? Math.min(8, rowFmt.barCornerRadius) : rowFmt.barShape === "rounded" ? 8 : 3;
+              const startEdge = !s.continuesLeft && !s.milestone;
               const edge = !s.continuesRight && !s.milestone;
               return (
                 <button
@@ -554,26 +617,41 @@ export function CalendarView() {
                     gap: 4,
                     padding: "0 5px",
                     fontSize: 11,
+                    fontWeight: cellFmt.bold ? 700 : 400,
+                    fontStyle: cellFmt.italic ? "italic" : "normal",
                     textAlign: "left",
-                    color: s.critical ? "var(--danger-fg)" : "var(--accent-fg)",
-                    background: s.milestone
-                      ? "transparent"
-                      : s.critical
-                        ? "var(--danger, #c0392b)"
-                        : "var(--accent, #22c55e)",
-                    border: selected ? "1px solid var(--text)" : "1px solid transparent",
-                    boxShadow: holdingUp ? "0 0 0 2px var(--danger, #c0392b)" : undefined,
-                    borderTopLeftRadius: s.continuesLeft ? 0 : 3,
-                    borderBottomLeftRadius: s.continuesLeft ? 0 : 3,
-                    borderTopRightRadius: s.continuesRight ? 0 : 3,
-                    borderBottomRightRadius: s.continuesRight ? 0 : 3,
+                    color: fgCss,
+                    background: bgCss,
+                    border: selected
+                      ? "1px solid var(--text)"
+                      : rowFmt.barStroke
+                        ? `${rowFmt.barStrokeWidth ?? 1}px ${borderStyle} ${rowFmt.barStroke}`
+                        : "1px solid transparent",
+                    boxShadow: holdingUp
+                      ? "0 0 0 2px var(--danger, #c0392b)"
+                      : rowFmt.barShadow
+                        ? "0 1px 4px rgba(0,0,0,0.3)"
+                        : undefined,
+                    borderTopLeftRadius: s.continuesLeft ? 0 : radiusPx,
+                    borderBottomLeftRadius: s.continuesLeft ? 0 : radiusPx,
+                    borderTopRightRadius: s.continuesRight ? 0 : radiusPx,
+                    borderBottomRightRadius: s.continuesRight ? 0 : radiusPx,
                     cursor: dragging ? "grabbing" : "grab",
                     pointerEvents: dragging ? "none" : "auto",
-                    opacity: dragging ? 0.45 : 1,
+                    opacity: dragging ? 0.45 : (rowFmt.barOpacity ?? 1),
                     overflow: "hidden",
                     whiteSpace: "nowrap",
                   }}
                 >
+                  {startEdge && (
+                    <span
+                      aria-hidden
+                      data-cal-start={s.rowId}
+                      title="Drag to change where it starts"
+                      onMouseDown={(e) => beginDrag(s.rowId, "start", e)}
+                      style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 7, cursor: "ew-resize", borderLeft: "2px solid rgba(var(--wash-rgb), 0.35)" }}
+                    />
+                  )}
                   {offHere.map((d) => {
                     const i = week.days.indexOf(d) - s.fromCol;
                     const n = s.toCol - s.fromCol + 1;
@@ -587,7 +665,9 @@ export function CalendarView() {
                     );
                   })}
                   {s.milestone && (
-                    <span style={{ color: s.critical ? "var(--danger, #c0392b)" : "var(--text)" }}>◆</span>
+                    <span style={{ color: rowFmt.barFill ? flattenFill(rowFmt.barFill) : s.critical ? "var(--danger, #c0392b)" : "var(--text)" }}>
+                      {MILESTONE_GLYPHS[rowFmt.barMilestoneShape ?? "diamond"]}
+                    </span>
                   )}
                   {occurrence && <span aria-hidden>↻</span>}
                   <span
@@ -595,14 +675,10 @@ export function CalendarView() {
                       position: "relative",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
-                      color: s.milestone
-                        ? "var(--text)"
-                        : s.critical
-                          ? "var(--danger-fg)"
-                          : "var(--accent-fg)",
+                      color: fgCss,
                     }}
                   >
-                    {label}
+                    {rowFmt.barLabel !== undefined ? rowFmt.barLabel : label}
                   </span>
                   {edge && (
                     <span

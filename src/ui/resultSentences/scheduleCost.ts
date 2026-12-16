@@ -176,6 +176,10 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: r.angle === null && r.align === null ? "Header style cleared." : "Header style updated.",
   }),
+  "column.setDateFormat": (r) => ({
+    kind: "message",
+    text: r.format === null ? "Column date format reset to global default." : "Column date format updated.",
+  }),
   "column.setValidation": (r) => ({ kind: "message", text: r.validation === null ? "Validation removed." : "Validation updated." }),
   /**
    * §2.1's picker list, read from the palette: one line per choice, drawn as the picker draws

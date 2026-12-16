@@ -32,7 +32,7 @@ import type { DisplayModel } from "../rowModel";
 import { COMMANDS } from "./gridCommands";
 export { COMMANDS };
 import { GroupHeaderRow, readQuantityFile, stickyStyleFor } from "./GroupHeaderRow";
-import { ColumnRulesDialog, ColumnFormulaDialog, HeaderAngleDialog } from "./ColumnDialogs";
+import { ColumnRulesDialog, ColumnFormulaDialog, DropdownValuesDialog, HeaderAngleDialog } from "./ColumnDialogs";
 import { PasteReportStrip } from "./GridSubcomponents";
 import { encodeLink, formatPredecessorCell, parsePredecessorCell, readLinks, type SheetRef } from "../../model/predecessorCell";
 import { formatHammockRaw, isHammockRow, parseHammockCell } from "../../model/hammockCell";
@@ -53,15 +53,21 @@ import { rowBackground, isBanded } from "./rowChrome";
 import { type GridCellView, type GridRowView } from "./gridRowView";
 import { GridRow, GRIP_WIDTH, GUTTER_WIDTH, cellDomId, type GridRowHandlers } from "./GridRow";
 import { choiceContext, choicesFor, highlightFor, resolveTyped, stepHighlight, visibleChoices, withChoice } from "../../model/cellChoices";
+import { cleanDropdownValues, valuesFor } from "../../model/dropdownValues";
 import { symbolFor } from "../../model/symbols";
 import { usePermissionsStore } from "../../state/permissionsStore";
+import type { DateStr } from "../../model/dates";
+import { DATE_FORMAT_CHOICES, columnDateFormat, formatDate, resolveDateFormat } from "../../model/displayFormat";
 import { CellPicker, choiceDomId } from "./CellPicker";
+import { DateCellPicker } from "./DateCellPicker";
+import { isEditableScheduleDateCell, planGridScheduleDateEdit } from "./dateCellEdit";
+import { rowNameOf } from "../scheduleMove";
 import { Tooltip } from "../../common/Tooltip";
 import { isFormula } from "../../engine/formula/parse";
 import { formulaError, formulaValue } from "../../engine/formula/evaluate";
 import { formulaSource, overridesColumnFormula } from "../../engine/formula/parse";
 
-import { HEADER_CELL_PAD_X, HEADER_FONT, HEADER_HEIGHT, HEADER_PAD, lineAt } from "../layout";
+import { ADD_ROW_HEIGHT, HEADER_CELL_PAD_X, HEADER_FONT, HEADER_HEIGHT, HEADER_PAD, lineAt } from "../layout";
 import { defaultHeaderAlign, headerAnchor, headerTextRoom } from "../../model/headerAngle";
 import { measureScreenText } from "../textMetrics";
 import { boundaryFor, canReorderRows, moveActionParams, rowDropAt, type RowDrop } from "./rowDrag";
@@ -254,6 +260,7 @@ export function Grid({
    * the menu that opened it went away.
    */
   const [rulesFor, setRulesFor] = useState<ColumnId | null>(null);
+  const [dropdownListFor, setDropdownListFor] = useState<ColumnId | null>(null);
   /** §3.6's column formula — the door a PERSON uses. `column.setFormula` is the agent's. */
   const [formulaFor, setFormulaFor] = useState<ColumnId | null>(null);
   const [angleFor, setAngleFor] = useState<ColumnId | null>(null);
@@ -502,7 +509,7 @@ export function Grid({
         return formatHammockRaw(row.cells[col.id], rowIds);
       }
       if (
-        isManualEditableDateCell(sheet.columns, row, col, derived?.tasks.get(row.id)?.role) &&
+        isEditableScheduleDateCell(col, derived?.tasks.get(row.id)?.role) &&
         (row.cells[col.id] === undefined || row.cells[col.id] === null || row.cells[col.id] === "")
       ) {
         const task = derived?.tasks.get(row.id);
@@ -556,27 +563,11 @@ export function Grid({
     [picker, pickSeed],
   );
 
-  const beginEdit = useCallback(
-    (seed?: string) => {
-      const row = rows[rowIndex];
-      const col = columns[colIndex];
-      /**
-       * ⚠ **Two different "derived", and a column needs to fail BOTH.**
-       * `isDerivedColumn` asks whether the ENGINE owns the value (keyed on
-       * `col.system`); `isDerived` asks whether the column's TYPE is one the user
-       * never authors — `commentCount`, `attachmentCount`, `formula`, `autoNumber`,
-       * `createdBy`/`createdAt`/`modifiedBy`/`modifiedAt` (§2.1 marks all of them
-       * read-only).
-       *
-       * ⚠ The second check was MISSING, and `DERIVED_COLUMN_TYPES` was reachable from
-       * nothing but its own unit test. A `commentCount` column therefore opened for
-       * editing and accepted a value that then rendered underneath the real count —
-       * the A5 shape this codebase keeps rediscovering, where a write appears to work
-       * and is silently discarded by whatever recomputes.
-       */
-      const manualDate =
-        row && col ? isManualEditableDateCell(sheet.columns, row, col, derived?.tasks.get(row.id)?.role) : false;
-      if (!row || !col || (isDerivedColumn(col) && !manualDate) || isDerived(col.type)) return;
+  const beginEditCell = useCallback(
+    (row: Row | undefined, col: Column | undefined, seed?: string) => {
+      const editableDate =
+        row && col ? isEditableScheduleDateCell(col, derived?.tasks.get(row.id)?.role) : false;
+      if (!row || !col || (isDerivedColumn(col) && !editableDate) || isDerived(col.type)) return;
       // §4.8 — a summary's Duration is derived too. Typing into it would write a cell
       // the display then ignores: A5's shape, where a write appears to work.
       if (summaryDurationText(col, derived?.tasks.get(row.id)) !== null) return;
@@ -596,7 +587,14 @@ export function Grid({
       store.setEditing(true);
       requestAnimationFrame(() => inputRef.current?.focus());
     },
-    [rows, rowIndex, columns, colIndex, editSeed, store, sheet.columns, sheet.lockedRows, derived, choiceCtx],
+    [editSeed, store, sheet.lockedRows, derived, choiceCtx],
+  );
+
+  const beginEdit = useCallback(
+    (seed?: string) => {
+      beginEditCell(rows[rowIndex], columns[colIndex], seed);
+    },
+    [beginEditCell, rows, rowIndex, columns, colIndex],
   );
 
   /*
@@ -713,21 +711,64 @@ export function Grid({
           // Coerce, then validate. A rejected value is reported and NOT written —
           // §2.2 rejects at commit with an inline message rather than storing
           // something the column cannot mean.
-          const result = coerce(text, col);
+          const result = coerce(text, col, displayFormat.dateFormat);
           if (!result.ok) {
             setCellError(result.reason);
             store.setEditing(false);
             return;
           }
-          const others = sheet.rows.filter((r) => r.id !== row.id).map((r) => r.cells[col.id] ?? null);
-          const invalid = validate(result.value, col, { others });
-          if (invalid) {
-            setCellError(invalid);
-            store.setEditing(false);
-            return;
+          const role = derived?.tasks.get(row.id)?.role;
+          if (
+            isDerivedColumn(col) &&
+            isEditableScheduleDateCell(col, role) &&
+            !isManualEditableDateCell(sheet.columns, row, col, role)
+          ) {
+            if (!derived) {
+              store.setEditing(false);
+              return;
+            }
+            const plan = planGridScheduleDateEdit({
+              sheet,
+              derived,
+              rowId: row.id,
+              field: col.system as "start" | "finish",
+              targetDate: (result.value as DateStr | null) ?? null,
+              nameOf: rowNameOf(sheet),
+              fmt: (d) => formatDate(d, displayFormat.dateFormat),
+            });
+            if (plan.error) {
+              setCellError(plan.error);
+              store.setEditing(false);
+              return;
+            }
+            setCellError(null);
+            if (plan.writes.length > 0) {
+              const before = useSheetStore.getState().sheet;
+              store.setCells(plan.writes as never);
+              const after = useSheetStore.getState().sheet;
+              if (plan.notice) {
+                useNoticeStore.getState().show(plan.notice, {
+                  tone: after !== before ? (plan.tone ?? "info") : "refusal",
+                  undoAfter: after !== before ? after : null,
+                });
+              }
+            } else if (plan.notice) {
+              useNoticeStore.getState().show(plan.notice, {
+                tone: plan.tone ?? "refusal",
+                undoAfter: null,
+              });
+            }
+          } else {
+            const others = sheet.rows.filter((r) => r.id !== row.id).map((r) => r.cells[col.id] ?? null);
+            const invalid = validate(result.value, col, { others });
+            if (invalid) {
+              setCellError(invalid);
+              store.setEditing(false);
+              return;
+            }
+            setCellError(null);
+            store.setCell(row.id, col.id, result.value);
           }
-          setCellError(null);
-          store.setCell(row.id, col.id, result.value);
         }
       }
       store.setEditing(false);
@@ -737,7 +778,7 @@ export function Grid({
       const c = columns[Math.min(columns.length - 1, Math.max(0, colIndex + dc))];
       if (r && c) store.select(r.id, c.id);
     },
-    [rows, rowIndex, columns, colIndex, draft, rowIds, store, sheet, pool, choiceCtx],
+    [rows, rowIndex, columns, colIndex, draft, rowIds, store, sheet, pool, choiceCtx, derived, displayFormat.dateFormat],
   );
 
   /**
@@ -1428,6 +1469,14 @@ export function Grid({
   // wide enough to bring the button into view at the far right.
   const totalWidth = columns.reduce((n, c) => n + (c.width ?? 120), GUTTER_WIDTH) + ADD_COLUMN_WIDTH;
 
+  const addRowAtEnd = useCallback(() => {
+    const live = useSheetStore.getState();
+    const id = live.addRow(undefined, "below");
+    const firstCol = columns[0]?.id ?? live.sheet.columns[0]?.id;
+    if (firstCol) live.select(id, firstCol);
+    rootRef.current?.focus({ preventScroll: true });
+  }, [columns]);
+
   /**
    * The handlers `GridRow` calls, refreshed after every commit and read at EVENT time — see
    * `GridRowHandlers`. ⚠ A layout effect, so no event can arrive between a commit and the refresh.
@@ -1495,6 +1544,13 @@ export function Grid({
         // Clear any browser word-selection from the double-click before replacing the cell text with <input>.
         if (typeof window !== "undefined") window.getSelection()?.removeAllRanges();
         beginEdit();
+      },
+      openCellPicker: (rowId, columnId) => {
+        store.select(rowId, columnId);
+        beginEditCell(
+          rows.find((r) => r.id === rowId),
+          columns.find((c) => c.id === columnId),
+        );
       },
       toggleCollapsed: (e, rowId) => {
         e.stopPropagation();
@@ -1582,6 +1638,44 @@ export function Grid({
           onPick={(value) => {
             refocusAfterEdit.current = true;
             commitEdit("none", withChoice(draft, value, picker.many));
+          }}
+          {...(col.type === "dropdown"
+            ? (() => {
+                const trimmed = draft.trim();
+                const isNew =
+                  trimmed !== "" &&
+                  !col.validation?.restrictToListValues &&
+                  !picker.choices.some((c) => c.value.toLowerCase() === trimmed.toLowerCase());
+                return {
+                  emptyMessage: "No list values yet",
+                  canAddValue: isNew ? trimmed : null,
+                  onAddValue: (val: string) => {
+                    void conductor.dispatch("column.setValues", {
+                      columnId: col.id,
+                      values: cleanDropdownValues([...valuesFor(col), val]),
+                    });
+                    refocusAfterEdit.current = true;
+                    commitEdit("none", val);
+                  },
+                  onEditList: () => {
+                    editCommittedRef.current = true;
+                    store.setEditing(false);
+                    setDropdownListFor(col.id);
+                  },
+                };
+              })()
+            : {})}
+        />
+      )}
+      {col.type === "date" && !picker && (
+        <DateCellPicker
+          anchor={editorEl}
+          value={draft}
+          weekStart={displayFormat.firstDayOfWeek}
+          dateFormat={resolveDateFormat(col, displayFormat.dateFormat)}
+          onPick={(value) => {
+            refocusAfterEdit.current = true;
+            commitEdit("none", value);
           }}
         />
       )}
@@ -2148,7 +2242,8 @@ export function Grid({
               // so on that row it is an engine cell: read-only, and drawn like one.
               const summarySpan = summaryDurationText(col, result, displayFormat.durationDisplay);
               const manualDate = isManualEditableDateCell(sheet.columns, row, col, result?.role);
-              const engine = (isDerivedColumn(col) && !manualDate) || summarySpan !== null;
+              const editableDate = isEditableScheduleDateCell(col, result?.role);
+              const engine = (isDerivedColumn(col) && !editableDate) || summarySpan !== null;
               /**
                * §2.1's symbol, DRAWN from the stored name — the same mark the
                * palette shows, so what was picked is what the cell shows.
@@ -2171,7 +2266,7 @@ export function Grid({
               const text = summarySpan !== null
                 ? summarySpan
                 : isDerivedColumn(col)
-                ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id)) ?? (manualDate ? cellText(row, col) : ""))
+                ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id), displayFormat.dateFormat) ?? (manualDate ? cellText(row, col) : ""))
                 : col.type === "commentCount"
                   ? (commentCount(comments, threadOf(row.id)) || "")
                   : cellText(row, col);
@@ -2225,6 +2320,10 @@ export function Grid({
                   ? "Computed by the engine — not editable"
                   : manualDate
                   ? "Manual date — double-click to edit"
+                  : editableDate
+                  ? col.system === "start"
+                    ? "Double-click or press Enter to edit Start date (sets a constraint)"
+                    : "Double-click or press Enter to edit Finish date (updates duration)"
                   : (formulas && formulaError(formulas, row.id, col.id)) ||
                     /*
                      * ⚠⚠ §3.6's *"permitted and FLAGGED"*. A cell that overrides its
@@ -2318,6 +2417,59 @@ export function Grid({
             );
           })}
         </div>
+        {/*
+          The "+" at the bottom of the rows — append a top-level row at the end of the sheet.
+          ⚠ Uses `addRow(undefined, "below")` rather than `row.insert` so an earlier or indented
+          selection never inserts mid-sheet, and mirrors `data-add-column-end` (`role="presentation"`,
+          `aria-hidden="true"`, `tabIndex={-1}`) so the `role="grid"` accessibility tree and Tab
+          order stay clean (keyboard/screen-reader users use Mod+Enter / Insert ▸ Row).
+        */}
+        <div
+          role="presentation"
+          style={{
+            height: ADD_ROW_HEIGHT,
+            minWidth: totalWidth,
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              width: GUTTER_WIDTH,
+              height: "100%",
+              flex: "0 0 auto",
+              position: "sticky",
+              left: 0,
+              display: "grid",
+              placeItems: "center",
+              background: "var(--bg-app)",
+            }}
+          >
+            <button
+              type="button"
+              aria-hidden="true"
+              tabIndex={-1}
+              aria-label="Add a row at the bottom"
+              title="Add a row at the bottom"
+              data-add-row-end
+              onClick={addRowAtEnd}
+              style={{
+                width: 20,
+                height: 20,
+                padding: 0,
+                border: "1px solid var(--border)",
+                borderRadius: 3,
+                background: "transparent",
+                color: "var(--text-dim)",
+                fontSize: 14,
+                lineHeight: "16px",
+                cursor: "pointer",
+              }}
+            >
+              +
+            </button>
+          </div>
+        </div>
       </div>
 
       {/*
@@ -2370,8 +2522,12 @@ export function Grid({
              * take it from here too.
              */
             {
-              label: "Copy formatting",
+              label: "Style this row…",
               separatorBefore: true,
+              onClick: () => void conductor.dispatch("panel.rules", {}),
+            },
+            {
+              label: "Copy formatting",
               onClick: () =>
                 void conductor.dispatch("format.copy", {
                   row: rowMenu.rowId,
@@ -2512,11 +2668,15 @@ export function Grid({
               ...structure,
               { ...toggle("required", "Required"), separatorBefore: true },
               toggle("unique", "Must be unique"),
-              // ⚠ Only meaningful on a dropdown — `validate()` reads it against
-              // the column's `choices`. Shown always rather than hidden, so the
-              // rule is discoverable on the column type it applies to.
               ...(col?.type === "dropdown"
-                ? [toggle("restrictToListValues", "Restrict to list values")]
+                ? [
+                    {
+                      label: "Edit dropdown list…",
+                      separatorBefore: true,
+                      onClick: () => setDropdownListFor(colMenu.columnId),
+                    },
+                    toggle("restrictToListValues", "Restrict to list values"),
+                  ]
                 : []),
               {
                 // ⚠ The ellipsis is load-bearing: it says this one opens
@@ -2601,6 +2761,30 @@ export function Grid({
                     clear: true,
                   }),
               },
+              ...(col?.type === "date"
+                ? (() => {
+                    const activeFmt = columnDateFormat(col);
+                    return [
+                      ...DATE_FORMAT_CHOICES.map((opt, i) => ({
+                        label: `${activeFmt === opt.value ? "✓ " : "   "}Date format: ${opt.label}`,
+                        ...(i === 0 ? { separatorBefore: true } : {}),
+                        onClick: () =>
+                          void conductor.dispatch("column.setDateFormat", {
+                            columnId: colMenu.columnId,
+                            format: opt.value,
+                          }),
+                      })),
+                      {
+                        label: `${activeFmt === null ? "✓ " : "   "}Date format: Use global default`,
+                        onClick: () =>
+                          void conductor.dispatch("column.setDateFormat", {
+                            columnId: colMenu.columnId,
+                            clear: true,
+                          }),
+                      },
+                    ];
+                  })()
+                : []),
             ];
           })()}
         />
@@ -2645,6 +2829,12 @@ export function Grid({
         <ColumnRulesDialog
           column={sheet.columns.find((c) => c.id === rulesFor)!}
           onClose={() => setRulesFor(null)}
+        />
+      )}
+      {dropdownListFor && sheet.columns.some((c) => c.id === dropdownListFor) && (
+        <DropdownValuesDialog
+          column={sheet.columns.find((c) => c.id === dropdownListFor)!}
+          onClose={() => setDropdownListFor(null)}
         />
       )}
       {angleFor && (

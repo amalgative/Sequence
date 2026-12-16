@@ -116,3 +116,43 @@ test("⚠ setting a list is undoable, like any other edit", async () => {
   useSheetStore.getState().undo();
   assert.deepEqual(valuesFor(col("Trade")), [], "authoring a list was not undoable");
 });
+
+test("column.insert accepts initial dropdown values and restrictToListValues, and refuses them on non-dropdowns", async () => {
+  reset();
+  const created = await conductor.dispatch("column.insert", {
+    name: "Phase",
+    type: "dropdown",
+    values: [" Concept ", "Concept", "", "Design", "Delivery"],
+    restrictToListValues: true,
+  });
+  assert.equal(created.ok, true);
+  const phase = col("Phase");
+  assert.deepEqual(valuesFor(phase), ["Concept", "Design", "Delivery"]);
+  assert.equal(phase.validation?.restrictToListValues, true);
+  assert.equal(coerce("Design", phase).ok, true);
+  assert.equal(coerce("Other", phase).ok, false);
+
+  const rejected = await conductor.dispatch("column.insert", {
+    name: "BadText",
+    type: "text",
+    values: ["A", "B"],
+  });
+  assert.equal(rejected.ok, true);
+  assert.match(String((rejected.result as { error?: string }).error ?? ""), /dropdown/);
+});
+
+test("convertColumnType to dropdown preserves distinct cell values as initial choices", async () => {
+  reset();
+  const created = await conductor.dispatch("column.insert", { name: "Category", type: "text" });
+  assert.equal(created.ok, true);
+  const cat = col("Category");
+  const rows = useSheetStore.getState().sheet.rows;
+  useSheetStore.getState().setCell(rows[0]!.id, cat.id, "Structural");
+  useSheetStore.getState().setCell(rows[1]!.id, cat.id, "MEP");
+  useSheetStore.getState().setCell(rows[2]!.id, cat.id, "structural");
+
+  useSheetStore.getState().convertColumnType(cat.id, "dropdown");
+  const converted = col("Category");
+  assert.equal(converted.type, "dropdown");
+  assert.deepEqual(valuesFor(converted), ["Structural", "MEP"]);
+});

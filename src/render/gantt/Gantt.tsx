@@ -45,8 +45,8 @@ import { ganttEmphasis, linkEmphasisAlpha, rowEmphasisAlpha } from "./emphasis";
 import { barLabelPlacements } from "./barLabels";
 import { labelledBars, labelReaches, labelRightEdges as labelRightEdgesAt, type LabelReach } from "./labelEdges";
 import { BarFormatMemo } from "./barFormats";
-import { contrastBand, fillSegments, flattenFill, gradientEndpoints, isSolidFill } from "../../model/barFill";
-import { bandRect, barPolygon, hairlineRect, splitBands } from "../../model/barShape";
+import { contrastBand, fillSegments, flattenFill, gradientEndpoints, isSolidFill, type BarFill } from "../../model/barFill";
+import { bandRect, barPolygon, hairlineRect, milestonePoints, splitBands, type MilestoneShape } from "../../model/barShape";
 import {
   HIDDEN_END_DASH,
   lagLabel,
@@ -91,7 +91,7 @@ import { findSystemColumn } from "../../model";
 import { readLinks } from "../../model/predecessorCell";
 import { varianceFor } from "../../model/baseline";
 
-import { HEADER_HEIGHT, barGeometry, lineAt } from "../layout";
+import { ADD_ROW_HEIGHT, HEADER_HEIGHT, barGeometry, lineAt } from "../layout";
 import type { DisplayModel } from "../rowModel";
 import { drawnWindow, timelineWindow, todayLocal } from "./viewport";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
@@ -143,6 +143,127 @@ function palette(el: HTMLElement): Palette {
  * preference [OPEN] to match.
  */
 const BASE_LINK_WEIGHT = 1;
+
+function roundedRectPath(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  c.beginPath();
+  if (r <= 0) {
+    c.rect(x, y, w, h);
+    return;
+  }
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function paintFillInPath(
+  c: CanvasRenderingContext2D,
+  fill: BarFill,
+  barRect: { x: number; y: number; w: number; h: number },
+  pathOf: () => void,
+  alpha: number,
+  shadow?: boolean,
+): void {
+  c.save();
+  c.globalAlpha = alpha;
+  if (shadow) {
+    c.shadowColor = "rgba(0, 0, 0, 0.32)";
+    c.shadowBlur = 5;
+    c.shadowOffsetX = 0;
+    c.shadowOffsetY = 2;
+  }
+  if (isSolidFill(fill)) {
+    c.fillStyle = fill;
+    pathOf();
+    c.fill();
+  } else if (fill.kind === "gradient") {
+    const g = gradientEndpoints(fill, barRect);
+    const ramp = c.createLinearGradient(g.x0, g.y0, g.x1, g.y1);
+    ramp.addColorStop(0, fill.from);
+    ramp.addColorStop(1, fill.to);
+    c.fillStyle = ramp;
+    pathOf();
+    c.fill();
+  } else {
+    if (fill.background) {
+      c.fillStyle = fill.background;
+      pathOf();
+      c.fill();
+    } else if (shadow) {
+      c.fillStyle = "rgba(0, 0, 0, 0.08)";
+      pathOf();
+      c.fill();
+    }
+    c.shadowColor = "transparent";
+    c.shadowBlur = 0;
+    c.shadowOffsetY = 0;
+    c.save();
+    pathOf();
+    c.clip();
+    c.strokeStyle = fill.color;
+    c.lineWidth = fill.weight;
+    c.lineCap = "round";
+    c.beginPath();
+    for (const [x1, y1, x2, y2] of fillSegments(fill, barRect)) {
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+    }
+    c.stroke();
+    c.restore();
+    c.lineCap = "butt";
+  }
+  c.restore();
+}
+
+function drawMilestoneGlyph(
+  c: CanvasRenderingContext2D,
+  kind: MilestoneShape,
+  cx: number,
+  cy: number,
+  s: number,
+  fill: BarFill,
+  opts: { opacity: number; stroke?: string; strokeWidth?: number; dash?: number[]; shadow?: boolean },
+): void {
+  const glyph = milestonePoints(kind, cx, cy, s);
+  const pathOf = () => {
+    c.beginPath();
+    if (glyph.circle) {
+      c.arc(cx, cy, s, 0, Math.PI * 2);
+      c.closePath();
+    } else if (glyph.points) {
+      glyph.points.forEach(([px, py], idx) => (idx === 0 ? c.moveTo(px, py) : c.lineTo(px, py)));
+      c.closePath();
+    }
+  };
+  paintFillInPath(
+    c,
+    fill,
+    { x: cx - s, y: cy - s, w: s * 2, h: s * 2 },
+    pathOf,
+    opts.opacity,
+    opts.shadow,
+  );
+  if (opts.stroke || (opts.strokeWidth && opts.strokeWidth > 0)) {
+    c.save();
+    c.globalAlpha = opts.opacity;
+    c.strokeStyle = opts.stroke ?? flattenFill(fill);
+    c.lineWidth = opts.strokeWidth ?? 1;
+    if (opts.dash?.length) c.setLineDash(opts.dash);
+    pathOf();
+    c.stroke();
+    c.restore();
+  }
+}
 
 /**
  * §6.2's arrowhead: a small filled triangle at the SUCCESSOR end, and nothing at
@@ -1098,18 +1219,18 @@ export function Gantt({
       let insideLabel = p.dim;
 
       if (r.role === "milestone") {
-        // A diamond, centred on the day (§6.2).
+        // An endpoint glyph centred on the day (§6.2, §12.7).
         const cx = x + ts.pxPerDay / 2;
         const cy = y + hOf(i) / 2;
-        const s = 6;
-        c.fillStyle = r.critical ? p.danger : p.text;
-        c.beginPath();
-        c.moveTo(cx, cy - s);
-        c.lineTo(cx + s, cy);
-        c.lineTo(cx, cy + s);
-        c.lineTo(cx - s, cy);
-        c.closePath();
-        c.fill();
+        const s = Math.max(4, Math.round(6 * (fmt.barHeight ? Math.min(1.5, Math.max(0.6, fmt.barHeight / 0.55)) : 1)));
+        const mFill: BarFill = fmt.barFill ?? (r.critical ? p.danger : p.text);
+        drawMilestoneGlyph(c, fmt.barMilestoneShape ?? "diamond", cx, cy, s, mFill, {
+          opacity: rowAlpha * (fmt.barOpacity ?? 1),
+          stroke: fmt.barStroke,
+          strokeWidth: fmt.barStrokeWidth,
+          dash: fmt.barDash,
+          shadow: fmt.barShadow,
+        });
       } else if (r.role === "summary" && recurring.has(a.row.id)) {
         // A recurring task: a hairline across its span and a mark on each occurrence, so a weekly
         // meeting reads as the days it happens rather than as one long activity (`./recurringBar.ts`).
@@ -1134,20 +1255,55 @@ export function Gantt({
         // Distinct from a task: a thin spine with end caps, so a phase never
         // looks like a very long activity.
         const top = y + hOf(i) / 2 - 3;
-        c.fillStyle = p.dim;
-        c.fillRect(x, top, width, 5);
-        c.beginPath();
-        c.moveTo(x, top);
-        c.lineTo(x + 6, top + 10);
-        c.lineTo(x, top + 10);
-        c.closePath();
-        c.fill();
-        c.beginPath();
-        c.moveTo(x + width, top);
-        c.lineTo(x + width - 6, top + 10);
-        c.lineTo(x + width, top + 10);
-        c.closePath();
-        c.fill();
+        const sumFill: BarFill = fmt.barFill ?? p.dim;
+        const sumFlat = flattenFill(sumFill);
+        const sumAlpha = rowAlpha * (fmt.barOpacity ?? 1);
+        paintFillInPath(
+          c,
+          sumFill,
+          { x, y: top, w: width, h: 5 },
+          () => {
+            c.beginPath();
+            c.rect(x, top, width, 5);
+          },
+          sumAlpha,
+          fmt.barShadow,
+        );
+        if (fmt.barStroke || (fmt.barStrokeWidth && fmt.barStrokeWidth > 0)) {
+          c.save();
+          c.globalAlpha = sumAlpha;
+          c.strokeStyle = fmt.barStroke ?? sumFlat;
+          c.lineWidth = fmt.barStrokeWidth ?? 1;
+          if (fmt.barDash?.length) c.setLineDash(fmt.barDash);
+          c.strokeRect(Math.round(x) + 0.5, Math.round(top) + 0.5, Math.max(1, Math.round(width) - 1), 4);
+          c.restore();
+        }
+        const capInk = fmt.barStroke ?? sumFlat;
+        if (fmt.barStartCap) {
+          drawMilestoneGlyph(c, fmt.barStartCap, x, top + 2.5, 5, capInk, { opacity: sumAlpha });
+        } else {
+          c.fillStyle = sumFlat;
+          c.globalAlpha = sumAlpha;
+          c.beginPath();
+          c.moveTo(x, top);
+          c.lineTo(x + 6, top + 10);
+          c.lineTo(x, top + 10);
+          c.closePath();
+          c.fill();
+        }
+        if (fmt.barEndCap) {
+          drawMilestoneGlyph(c, fmt.barEndCap, x + width, top + 2.5, 5, capInk, { opacity: sumAlpha });
+        } else {
+          c.fillStyle = sumFlat;
+          c.globalAlpha = sumAlpha;
+          c.beginPath();
+          c.moveTo(x + width, top);
+          c.lineTo(x + width - 6, top + 10);
+          c.lineTo(x + width, top + 10);
+          c.closePath();
+          c.fill();
+        }
+        c.globalAlpha = rowAlpha;
       } else if (r.role === "hammock") {
         // §4.11: slender level-of-effort span bar with diamond anchor caps at both endpoints.
         // Broken hammocks outline solidly in danger colour (dash is reserved for hidden logic).
@@ -1238,55 +1394,39 @@ export function Gantt({
         const band = shape === "banded" ? bandRect(x, top, width, barH) : null;
         const barRect = hair ?? split?.upper ?? { x, y: top, w: width, h: barH };
         const outline = hair ?? { x, y: top, w: width, h: barH };
+        const radius =
+          poly || hair
+            ? 0
+            : (fmt.barCornerRadius ?? (shape === "rounded" ? Math.min(barH / 2, 5) : 0));
 
-        // The path the fill is clipped to — a chevron fills its own outline
+        // The path the fill is clipped to — a chevron or rounded bar fills its own outline
         // rather than the bounding box it happens to sit in.
         const pathOf = () => {
-          c.beginPath();
           if (poly) {
+            c.beginPath();
             poly.forEach(([px, py], i) => (i === 0 ? c.moveTo(px, py) : c.lineTo(px, py)));
             c.closePath();
           } else {
-            c.rect(barRect.x, barRect.y, barRect.w, barRect.h);
+            roundedRectPath(c, barRect.x, barRect.y, barRect.w, barRect.h, radius);
           }
         };
-        c.globalAlpha = rowAlpha * 0.55 * (fmt.barOpacity ?? 1);
-
-        if (isSolidFill(fill)) {
-          c.fillStyle = fill;
-          pathOf();
-          c.fill();
-        } else if (fill.kind === "gradient") {
-          const g = gradientEndpoints(fill, barRect);
-          const ramp = c.createLinearGradient(g.x0, g.y0, g.x1, g.y1);
-          ramp.addColorStop(0, fill.from);
-          ramp.addColorStop(1, fill.to);
-          c.fillStyle = ramp;
-          pathOf();
-          c.fill();
-        } else {
-          if (fill.background) {
-            c.fillStyle = fill.background;
+        const outlinePathOf = () => {
+          if (poly) {
             pathOf();
-            c.fill();
+          } else {
+            roundedRectPath(
+              c,
+              Math.round(outline.x) + 0.5,
+              Math.round(outline.y) + 0.5,
+              Math.max(1, Math.round(outline.w) - 1),
+              Math.max(1, outline.h - 1),
+              radius,
+            );
           }
-          c.save();
-          pathOf();
-          c.clip();
-          c.strokeStyle = fill.color;
-          c.lineWidth = fill.weight;
-          // Round caps so a dot pattern's near-zero-length segment draws as a
-          // dot rather than as nothing.
-          c.lineCap = "round";
-          c.beginPath();
-          for (const [x1, y1, x2, y2] of fillSegments(fill, barRect)) {
-            c.moveTo(x1, y1);
-            c.lineTo(x2, y2);
-          }
-          c.stroke();
-          c.restore();
-          c.lineCap = "butt";
-        }
+        };
+
+        paintFillInPath(c, fill, barRect, pathOf, rowAlpha * 0.55 * (fmt.barOpacity ?? 1), fmt.barShadow);
+
         // §12.7's second band, drawn at the same reduced emphasis the plotter uses
         // when a template supplies no second colour. Never left empty: page
         // showing through half a bar reads as a rendering fault, not as a style.
@@ -1307,23 +1447,30 @@ export function Gantt({
           drag?.zone === "progress" && drag.rowId === a.row.id && width > 0
             ? Math.max(0, Math.min(1, (drag.startX + drag.dx - x) / width))
             : Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
-        if (pct > 0) c.fillRect(x, top, width * pct, barH);
+        if (pct > 0) {
+          c.save();
+          roundedRectPath(c, outline.x, outline.y, outline.w, outline.h, radius);
+          c.clip();
+          c.fillStyle = fmt.barProgressColor ?? flattenFill(fill);
+          c.fillRect(x, top, width * pct, barH);
+          c.restore();
+        }
         c.strokeStyle = fmt.barStroke ?? flattenFill(fill);
-        if (fmt.barStrokeWidth) c.lineWidth = fmt.barStrokeWidth;
+        if (fmt.barStrokeWidth !== undefined) c.lineWidth = fmt.barStrokeWidth;
         if (fmt.barDash?.length) c.setLineDash(fmt.barDash);
-        if (poly) {
-          pathOf();
+        if (fmt.barStrokeWidth !== 0) {
+          outlinePathOf();
           c.stroke();
-        } else {
-          // ⚠ `outline`, not `barRect`: for a split bar the fill used the upper
-          // half, and stroking that would draw a line through the bar's middle and
-          // make one activity read as two.
-          c.strokeRect(
-            Math.round(outline.x) + 0.5,
-            Math.round(outline.y) + 0.5,
-            Math.round(outline.w) - 1,
-            outline.h - 1,
-          );
+        }
+        if (fmt.barStartCap) {
+          drawMilestoneGlyph(c, fmt.barStartCap, x, top + barH / 2, Math.max(3, Math.min(6, barH * 0.42)), fmt.barStroke ?? flattenFill(fill), {
+            opacity: rowAlpha * (fmt.barOpacity ?? 1),
+          });
+        }
+        if (fmt.barEndCap) {
+          drawMilestoneGlyph(c, fmt.barEndCap, x + width, top + barH / 2, Math.max(3, Math.min(6, barH * 0.42)), fmt.barStroke ?? flattenFill(fill), {
+            opacity: rowAlpha * (fmt.barOpacity ?? 1),
+          });
         }
         if (pieces) {
           c.restore();
@@ -1428,7 +1575,7 @@ export function Gantt({
         read: readValue,
         ...(fmt.barLabel !== undefined ? { ruleLabel: fmt.barLabel } : {}),
       })) {
-        c.fillStyle = label.slot === "inside" ? insideLabel : p.dim;
+        c.fillStyle = fmt.barLabelColor ?? (label.slot === "inside" ? insideLabel : p.dim);
         c.textAlign = label.align === "center" ? "center" : label.align === "right" ? "right" : "left";
         if (label.maxWidth !== null) {
           // ⚠ maxWidth of 0 is a real answer — a bar with no room either side —
@@ -1988,9 +2135,9 @@ export function Gantt({
       },
       styledBy: () => openPanel("rules"),
       override: () => {
-        // The override starts from what the bar already shows, so opening it
-        // never changes the bar — it only makes the styling editable here.
-        store.setBarOverride(rowId as never, { ...store.sheet.barOverrides[rowId], barFill: fmt.format.barFill ?? "#c0392b" });
+        if (useSheetStore.getState().selection.rowId !== rowId) {
+          select(rowId as never, useSheetStore.getState().selection.columnId ?? store.sheet.columns[0]?.id ?? null);
+        }
         openPanel("rules");
       },
       revert: () => store.setBarOverride(rowId as never, null),
@@ -2523,7 +2670,7 @@ export function Gantt({
         } else {
           // ⚠ Not for a started or finished row: logic does not hold an actual, so its answer is unused.
           const unstarted = st.derived.tasks.get(base.rowId)?.status === "notStarted";
-          if (base.zone === "move" && unstarted && Math.round(dxDays) < 0 && earliest === undefined) {
+          if ((base.zone === "move" || base.zone === "resize-start") && unstarted && Math.round(dxDays) < 0 && earliest === undefined) {
             earliest = logicEarliest(st.sheet, base.rowId);
           }
           plan = planBarDrag({
@@ -2716,7 +2863,7 @@ export function Gantt({
           if (e.button === 0 && pressOnBareSurface(e)) startBand(e, null);
         }}
         className="timeline-surface"
-        style={{ flex: "1 1 auto", overflow: "auto", background: "var(--bg-app)" }}
+        style={{ flex: "1 1 auto", overflow: "auto", background: "var(--bg-app)", paddingBottom: ADD_ROW_HEIGHT }}
       >
         <div ref={contentRef} style={{ position: "relative", width: contentW, height: contentH }}>
         <canvas

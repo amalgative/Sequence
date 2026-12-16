@@ -6,6 +6,7 @@ import { type Workspace } from "../model/workspace";
 import { PANELS } from "../panels/panels";
 import { VERSION, type Channel } from "../version";
 import type { NavItem } from "./menuNav";
+import type { DateFormat } from "../model/displayFormat";
 
 export interface Item {
   /** A registered action name, or `null` for a separator. */
@@ -204,6 +205,53 @@ export function withRecentFiles(menus: Menu[], recent: { path: string; name: str
   );
 }
 
+export function withDateFormatChecks(
+  menus: Menu[],
+  globalFormat?: DateFormat,
+  columnFormat?: DateFormat | null,
+): Menu[] {
+  if (globalFormat === undefined && columnFormat === undefined) return menus;
+  return menus.map((menu) => {
+    if (menu.label === "View" && globalFormat !== undefined) {
+      return {
+        ...menu,
+        items: menu.items.map((item) =>
+          item.label !== "Date format" || !item.items
+            ? item
+            : {
+                ...item,
+                items: item.items.map((c) =>
+                  c.action === "settings.set" && c.params?.path === "grid.dateFormat"
+                    ? { ...c, label: `${c.params.value === globalFormat ? "✓ " : "   "}${c.label ?? ""}` }
+                    : c,
+                ),
+              },
+        ),
+      };
+    }
+    if (menu.label === "Data" && columnFormat !== undefined) {
+      return {
+        ...menu,
+        items: menu.items.map((item) =>
+          item.label !== "Column date format" || !item.items
+            ? item
+            : {
+                ...item,
+                items: item.items.map((c) => {
+                  if (c.action !== "column.setDateFormat") return c;
+                  const checked = c.params?.clear
+                    ? columnFormat === null
+                    : c.params?.format === columnFormat;
+                  return { ...c, label: `${checked ? "✓ " : "   "}${c.label ?? ""}` };
+                }),
+              },
+        ),
+      };
+    }
+    return menu;
+  });
+}
+
 /**
  * Filter and transform a menu tree according to recent files, visible panels, build channel, and workspace profile.
  */
@@ -212,9 +260,16 @@ export function filterVisibleMenuTree(
   recent: { path: string; name: string }[],
   rail: Workspace["rail"],
   menuVis: Workspace["menus"],
+  globalFormat?: DateFormat,
+  columnFormat?: DateFormat | null,
 ): Menu[] {
   const visibleIds = new Set(resolveVisibleMenus(menuVis, rail.hidden).map((m) => m.id));
-  return withBuiltOnly(withVisiblePanels(withRecentFiles(menus, recent), rail)).filter((m) => {
+  const checked = withDateFormatChecks(
+    withBuiltOnly(withVisiblePanels(withRecentFiles(menus, recent), rail)),
+    globalFormat,
+    columnFormat,
+  );
+  return checked.filter((m) => {
     const id = menuIdFor(m.label);
     return id === undefined || visibleIds.has(id);
   });

@@ -54,10 +54,19 @@ export function resizedDuration(req: ResizeRequest): string | null {
   const { cell, dxDays, hoursPerDay, edge, hourPrecision } = req;
   const direction = edge === "finish" ? 1 : -1;
 
-  const current = parseDuration(
-    typeof cell === "number" ? cell : String(cell ?? "1d"),
-    hoursPerDay,
-  );
+  let current = { days: 1, elapsed: false };
+  if (typeof cell === "number") {
+    current = parseDuration(cell, hoursPerDay);
+  } else {
+    const trimmed = String(cell ?? "").trim();
+    if (trimmed) {
+      try {
+        current = parseDuration(trimmed, hoursPerDay);
+      } catch {
+        current = { days: 1, elapsed: false };
+      }
+    }
+  }
   // ⚠ An ELAPSED duration stays elapsed: `3ed` is a cure time, and turning it
   // into working days because somebody nudged its edge would silently move the
   // task off the calendar it was deliberately kept away from.

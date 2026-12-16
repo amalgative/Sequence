@@ -68,6 +68,12 @@ export const RowFormatSchema = z
      */
     barShape: z.enum(BAR_SHAPES).optional(),
     barMilestoneShape: z.enum(MILESTONE_SHAPES).optional(),
+    barCornerRadius: z.number().min(0).max(20).optional(),
+    barProgressColor: z.string().optional(),
+    barLabelColor: z.string().optional(),
+    barShadow: z.boolean().optional(),
+    barStartCap: z.enum(MILESTONE_SHAPES).optional(),
+    barEndCap: z.enum(MILESTONE_SHAPES).optional(),
   })
   .strict();
 

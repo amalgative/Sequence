@@ -55,7 +55,7 @@ function rulesFor(sheet: Sheet, nameCol: string): FormatRule[] {
     rule("rul_float", when(sys(sheet, "totalFloat"), "lessThan", 5), { barLabel: "near", barDash: [4, 2], barFill: "#e67e22" }),
     // A percent threshold: "50" means 50 %, read through the column's type.
     rule("rul_pct", when(sys(sheet, "percentCompleteDuration"), "greaterThan", "50"), { barOpacity: 0.5, barHeight: 0.6 }),
-    rule("rul_one", { combinator: "or", conditions: [{ columnId: nameCol, op: "contains", value: "1" }, { columnId: nameCol, op: "contains", value: "ur" }] } as FormatRule["condition"], { barHeight: 0.8, barMilestoneShape: "circle", barStrokeWidth: 2 } as RowFormat),
+    rule("rul_one", { combinator: "or", conditions: [{ columnId: nameCol, op: "contains", value: "1" }, { columnId: nameCol, op: "contains", value: "ur" }] } as FormatRule["condition"], { barHeight: 0.8, barMilestoneShape: "circle", barStrokeWidth: 2, barCornerRadius: 4, barProgressColor: "#15803d", barLabelColor: "#ffffff", barShadow: true, barStartCap: "diamond", barEndCap: "flag" } as RowFormat),
     // An empty condition matches every row: the floor every property falls back to.
     rule("rul_all", { combinator: "and", conditions: [] }, { barOpacity: 0.9, barLabel: "all" }),
   ];
@@ -75,9 +75,9 @@ function worldOf(sheet: Sheet): World {
 function overridesFor(sheet: Sheet): Record<string, RowFormat> {
   const out: Record<string, RowFormat> = {};
   sheet.rows.forEach((r, i) => {
-    if (i % 11 === 0) out[r.id] = { barHeight: 1.25, barLabel: "MINE" };
-    else if (i % 11 === 4) out[r.id] = { barFill: "#00ff00", bold: true };
-    else if (i % 11 === 7) out[r.id] = { textColor: "#0000ff" };
+    if (i % 11 === 0) out[r.id] = { barHeight: 1.25, barLabel: "MINE", barCornerRadius: 6 };
+    else if (i % 11 === 4) out[r.id] = { barFill: "#00ff00", bold: true, barShadow: true, barStartCap: "triangle" };
+    else if (i % 11 === 7) out[r.id] = { textColor: "#0000ff", barProgressColor: "#166534", barLabelColor: "#ffffff", barEndCap: "circle" };
   });
   return out;
 }

@@ -65,3 +65,12 @@ test("⚠ the working day's length is the calendar's, not eight", () => {
   assert.equal(req({ cell: "1d", dxDays: 1, hoursPerDay: 10, hourPrecision: true }), "2d");
   assert.equal(req({ cell: "1d", dxDays: 0.5, hoursPerDay: 10, hourPrecision: true }), "15h");
 });
+
+test("unset, null, or blank duration cells treat the starting duration as 1d and resize cleanly", () => {
+  assert.equal(req({ cell: undefined, dxDays: 3 }), "4d");
+  assert.equal(req({ cell: null, dxDays: 1 }), "2d");
+  assert.equal(req({ cell: "", dxDays: 2 }), "3d");
+  assert.equal(req({ cell: "   ", dxDays: 1, edge: "start" }), "1d");
+  assert.equal(req({ cell: "", dxDays: -1, edge: "start" }), "2d");
+  assert.equal(req({ cell: "1d", dxDays: 3 }), "4d");
+});

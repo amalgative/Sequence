@@ -6,7 +6,9 @@ import type { Column } from "../../model";
 import { formatCell } from "../../model/coerce";
 import { valuesFor } from "../../model/dropdownValues";
 import { hideRefusal } from "../../model/columnPlacement";
-import { makeValueReader, matchCounts, ruleAppliesToView, shadowSources, OVERRIDE, UNSCOPED } from "../../model/formatting";
+import { BarFillSchema } from "../../model/barFill";
+import { BAR_SHAPES, MILESTONE_SHAPES } from "../../model/barShape";
+import { makeValueReader, matchCounts, ruleAppliesToView, shadowSources, FORMAT_PROPERTIES, OVERRIDE, UNSCOPED, type RowFormat } from "../../model/formatting";
 import { paintFormat, pickUpFormat, wholeRowsSelected } from "../../model/formatPainter";
 import { useFormatPainterStore } from "../../state/formatPainterStore";
 import { BAR_LABEL_SLOTS, NAME_COLUMN, TIER_UNITS } from "../../model/view";
@@ -198,12 +200,21 @@ register({
     textColor: z.string().nullable().optional(),
     bold: z.boolean().nullable().optional(),
     italic: z.boolean().nullable().optional(),
-    barFill: z.string().nullable().optional().describe("A colour; the gradient and hatch fills are panel-only"),
+    barFill: BarFillSchema.nullable().optional().describe("A solid colour string or a gradient/hatch/pattern fill object"),
     barStroke: z.string().nullable().optional(),
     barStrokeWidth: z.number().nullable().optional(),
+    barDash: z.array(z.number()).nullable().optional(),
     barHeight: z.number().nullable().optional().describe("A FRACTION of the row; above 1 grows the row"),
     barOpacity: z.number().nullable().optional(),
     barLabel: z.string().nullable().optional(),
+    barShape: z.enum(BAR_SHAPES).nullable().optional(),
+    barMilestoneShape: z.enum(MILESTONE_SHAPES).nullable().optional(),
+    barCornerRadius: z.number().min(0).max(20).nullable().optional(),
+    barProgressColor: z.string().nullable().optional(),
+    barLabelColor: z.string().nullable().optional(),
+    barShadow: z.boolean().nullable().optional(),
+    barStartCap: z.enum(MILESTONE_SHAPES).nullable().optional(),
+    barEndCap: z.enum(MILESTONE_SHAPES).nullable().optional(),
   }),
   handler: ({ rule, ...props }) => {
     const found = findRule(rule);
@@ -485,7 +496,106 @@ const PAINT_PROPERTY_WORDS: Partial<Record<string, string>> = {
   barLabel: "bar label",
   barShape: "bar shape",
   barMilestoneShape: "milestone shape",
+  barCornerRadius: "corner radius",
+  barProgressColor: "progress colour",
+  barLabelColor: "label colour",
+  barShadow: "bar shadow",
+  barStartCap: "start cap",
+  barEndCap: "end cap",
 };
+
+register({
+  name: "format.setRowStyle",
+  title: "Set item and bar style",
+  summary: "Customize bar, row, and card styling for one or more rows (override over rules)",
+  description:
+    "Set or clear per-row styling properties (bar fill/gradient/hatch/pattern, shape, corner radius, border stroke/width/dash, height, opacity, shadow, progress colour, start/end caps, milestone shape, label, label colour, row background, text colour, bold, italic). Pass null for a property to clear it; pass clear: true to reset all overrides back to conditional rules. Defaults to the selected rows when `rows` is omitted.",
+  kind: "mutate",
+  params: z.object({
+    rows: z.array(z.string()).optional().describe("Rows to style; defaults to the current selection"),
+    clear: z.boolean().optional().describe("Reset all manual overrides on the target rows back to conditional rules"),
+    background: z.string().nullable().optional(),
+    textColor: z.string().nullable().optional(),
+    bold: z.boolean().nullable().optional(),
+    italic: z.boolean().nullable().optional(),
+    barFill: BarFillSchema.nullable().optional(),
+    barStroke: z.string().nullable().optional(),
+    barStrokeWidth: z.number().nullable().optional(),
+    barDash: z.array(z.number()).nullable().optional(),
+    barHeight: z.number().nullable().optional(),
+    barOpacity: z.number().nullable().optional(),
+    barLabel: z.string().nullable().optional(),
+    barShape: z.enum(BAR_SHAPES).nullable().optional(),
+    barMilestoneShape: z.enum(MILESTONE_SHAPES).nullable().optional(),
+    barCornerRadius: z.number().min(0).max(20).nullable().optional(),
+    barProgressColor: z.string().nullable().optional(),
+    barLabelColor: z.string().nullable().optional(),
+    barShadow: z.boolean().nullable().optional(),
+    barStartCap: z.enum(MILESTONE_SHAPES).nullable().optional(),
+    barEndCap: z.enum(MILESTONE_SHAPES).nullable().optional(),
+  }),
+  handler: ({ rows, clear, ...props }) => {
+    const { sheet } = store();
+    const targets: string[] = rows ?? selectedRowRange();
+    if (targets.length === 0) return { error: "Select one or more rows to style." };
+    const known = new Set(sheet.rows.map((r) => r.id as string));
+    const unknown = targets.filter((id: string) => !known.has(id));
+    if (unknown.length) return { error: `No row ${unknown[0]} on this sheet.` };
+    const locked = new Set((sheet.lockedRows ?? []) as string[]);
+    const nextOverrides: Record<string, RowFormat> = { ...sheet.barOverrides };
+    let updated = 0;
+    let lockedCount = 0;
+    const set: string[] = [];
+    const cleared: string[] = [];
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined) continue;
+      if (v === null) cleared.push(k);
+      else set.push(k);
+    }
+    if (!clear && set.length === 0 && cleared.length === 0) {
+      return { error: "Specify at least one style property to set or clear, or pass clear: true." };
+    }
+    for (const id of new Set(targets)) {
+      if (locked.has(id)) {
+        lockedCount++;
+        continue;
+      }
+      if (clear && set.length === 0) {
+        if (id in nextOverrides) {
+          delete nextOverrides[id];
+          updated++;
+        }
+        continue;
+      }
+      const base: Record<string, unknown> = clear ? {} : { ...(nextOverrides[id] ?? {}) };
+      for (const p of FORMAT_PROPERTIES) {
+        const val = (props as Record<string, unknown>)[p];
+        if (val === undefined) continue;
+        if (val === null) delete base[p];
+        else base[p] = val;
+      }
+      if (Object.keys(base).length === 0) delete nextOverrides[id];
+      else nextOverrides[id] = base as RowFormat;
+      updated++;
+    }
+    if (updated === 0 && lockedCount > 0) {
+      return {
+        error:
+          lockedCount === 1
+            ? "That row is locked — unlock it to change its style."
+            : "Those rows are locked — unlock them to change their style.",
+      };
+    }
+    store().setBarOverrides(nextOverrides);
+    return {
+      updated,
+      locked: lockedCount,
+      clearedAll: Boolean(clear && set.length === 0),
+      set,
+      cleared,
+    };
+  },
+});
 
 register({
   name: "format.copy",

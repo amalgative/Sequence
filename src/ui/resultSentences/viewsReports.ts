@@ -298,6 +298,13 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     text: `"${str(r.rule) ?? ""}" now has ${plural(num(r.conditions) ?? 0, "condition")}${r.matchesEveryRow === true ? " — so it matches every row" : ""}.`,
   }),
   "rules.setFormat": (r) => ({ kind: "message", text: `Updated the format of "${str(r.rule) ?? ""}".` }),
+  "format.setRowStyle": (r) => ({
+    kind: "message",
+    text:
+      r.clearedAll === true
+        ? `Cleared custom style on ${plural(num(r.updated) ?? 0, "row")}.`
+        : `Updated custom style on ${plural(num(r.updated) ?? 0, "row")}.`,
+  }),
 
   "output.newTemplate": (r) => ({
     kind: "message",

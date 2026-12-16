@@ -28,10 +28,13 @@ import { parseNumber, parsePercent } from "./parseNumeric";
  * header records.
  */
 import {
+  columnDateFormat,
   DEFAULT_DISPLAY_FORMAT,
   formatDate,
   formatNumber,
   formatStoredDuration,
+  resolveDateFormat,
+  type DateFormat,
   type DisplayFormat,
 } from "./displayFormat";
 export { parseNumber, parsePercent } from "./parseNumeric";
@@ -61,7 +64,7 @@ function pad(n: number): string {
  * both valid and only one is right, so the ambiguous forms return a `note`
  * saying how they were read. **[OPEN]** — a per-workspace locale setting.
  */
-export function parseDate(raw: string): CoerceResult {
+export function parseDate(raw: string, preferFormat?: DateFormat): CoerceResult {
   const s = raw.trim();
   if (!s) return { ok: true, value: null };
 
@@ -75,8 +78,18 @@ export function parseDate(raw: string): CoerceResult {
   if (slash) {
     const [, a, b, y] = slash;
     const year = y.length === 2 ? 2000 + Number(y) : Number(y);
-    const day = Number(a);
-    const month = Number(b);
+    const n1 = Number(a);
+    const n2 = Number(b);
+    if (preferFormat === "mdy") {
+      if (n1 > 12 && n2 <= 12) {
+        return checkReal(year, n2, n1, s, `read as ${pad(n1)}/${pad(n2)} day-first`);
+      }
+      const note =
+        n1 <= 12 && n2 <= 12 ? `read month-first — ${n2} ${MONTHS[n1 - 1] ?? n1}` : undefined;
+      return checkReal(year, n1, n2, s, note);
+    }
+    const day = n1;
+    const month = n2;
     if (month > 12 && day <= 12) {
       // Unambiguously month-first — the writer clearly meant m/d.
       return checkReal(year, day, month, s, `read as ${pad(month)}/${pad(day)} month-first`);
@@ -157,7 +170,7 @@ export function parseCheckbox(raw: string): CoerceResult {
 }
 
 /** Coerce a typed-or-pasted string into a cell value for `col`. */
-export function coerce(raw: string, col: Column): CoerceResult {
+export function coerce(raw: string, col: Column, preferDateFormat?: DateFormat): CoerceResult {
   switch (col.type) {
     case "number":
     case "currency":
@@ -165,7 +178,7 @@ export function coerce(raw: string, col: Column): CoerceResult {
     case "percent":
       return parsePercent(raw);
     case "date":
-      return parseDate(raw);
+      return parseDate(raw, resolveDateFormat(col, preferDateFormat));
     case "duration":
       return parseDurationCell(raw);
     case "checkbox":
@@ -227,8 +240,10 @@ export function formatCell(
       return value === true ? "✓" : "";
     case "number":
       return formatNumber(Number(value), fmt.numberGrouping);
-    case "date":
-      return formatDate(String(value), fmt.dateFormat);
+    case "date": {
+      const override = columnDateFormat(col);
+      return override ? formatDate(String(value), override) : formatDate(String(value), fmt.dateFormat);
+    }
     case "duration":
       return formatStoredDuration(String(value), fmt.durationDisplay);
     default:

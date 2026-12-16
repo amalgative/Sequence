@@ -15,10 +15,13 @@
 
 import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
+import { selectedRowIds } from "../../store/rowSelection";
 import { useRuleSetsStore } from "../../state/ruleSetsStore";
+import { activeBaseline } from "../../model/baseline";
 import {
   makeValueReader,
   matchCounts,
+  resolveFormat,
   ruleAppliesToView,
   shadowSources,
   isBarProperty,
@@ -27,64 +30,12 @@ import {
   type FormatRule,
   type RowFormat,
 } from "../../model/formatting";
+import { BAR_LABEL_SLOTS, NAME_COLUMN } from "../../model/view";
 import { Select } from "../../common/Select";
 import { Toggle } from "../../common/Toggle";
-import { flattenFill, isSolidFill, type BarFill, type GradientFill } from "../../model/barFill";
-import { BAR_SHAPES, MILESTONE_SHAPES, type BarShape, type MilestoneShape } from "../../model/barShape";
+import { conductor } from "../../conductor/actions";
 import { specRef } from "../../specRef";
-
-/**
- * The fill-kind vocabulary the PANEL offers.
- *
- * ⚠ Flatter than the model's: §12.7's "pattern" carries a `style`, and offering
- * "pattern" and then a second dropdown for crosshatch-or-dots is two decisions
- * where a person is making one. The two styles are listed directly.
- */
-type FillKind = "solid" | "gradient" | "hatch" | "crosshatch" | "dots";
-
-function fillKind(fill: BarFill | undefined): FillKind {
-  if (!fill || isSolidFill(fill)) return "solid";
-  if (fill.kind === "gradient") return "gradient";
-  if (fill.kind === "hatch") return "hatch";
-  return fill.style;
-}
-
-function isGradient(fill: BarFill | undefined): fill is GradientFill {
-  return !!fill && !isSolidFill(fill) && fill.kind === "gradient";
-}
-
-/** The colour the single well edits, whatever kind is selected. */
-function primaryFillColor(fill: BarFill | undefined): string {
-  if (!fill) return "#c0392b";
-  if (isSolidFill(fill)) return fill;
-  return fill.kind === "gradient" ? fill.from : fill.color;
-}
-
-function withPrimaryColor(fill: BarFill | undefined, color: string): BarFill {
-  if (!fill || isSolidFill(fill)) return color;
-  return fill.kind === "gradient" ? { ...fill, from: color } : { ...fill, color };
-}
-
-/**
- * Switch kind, carrying the colour across.
- *
- * ⚠ Changing kind must not silently reset what the author already picked —
- * losing a chosen red because you tried "hatch" is the kind of thing that makes
- * people stop exploring a control.
- */
-function fillOfKind(kind: FillKind, current: BarFill | undefined): BarFill {
-  const color = primaryFillColor(current);
-  switch (kind) {
-    case "solid":
-      return color;
-    case "gradient":
-      return { kind: "gradient", from: color, to: isGradient(current) ? current.to : flattenFill(color), angleDeg: 0 };
-    case "hatch":
-      return { kind: "hatch", color, angleDeg: 45, spacing: 4, weight: 1 };
-    default:
-      return { kind: "pattern", style: kind, color, spacing: 5, weight: 1 };
-  }
-}
+import { FormatStyleEditor } from "./FormatStyleEditor";
 
 
 const OPS = [
@@ -131,6 +82,12 @@ const PROPERTY_LABELS: Record<keyof RowFormat, string> = {
   barLabel: "bar label",
   barShape: "bar shape",
   barMilestoneShape: "bar ends",
+  barCornerRadius: "corner radius",
+  barProgressColor: "progress colour",
+  barLabelColor: "label colour",
+  barShadow: "bar shadow",
+  barStartCap: "start cap",
+  barEndCap: "end cap",
 };
 
 const field: React.CSSProperties = {
@@ -219,7 +176,9 @@ export function RulesPanel() {
 
   return (
     <div style={{ padding: "10px 12px", overflow: "auto", height: "100%", fontSize: 12 }}>
-      <div style={{ color: "var(--text)", fontSize: 13, marginBottom: 2 }}>
+      <SelectedItemStyleSection />
+
+      <div style={{ color: "var(--text)", fontSize: 13, marginTop: 12, marginBottom: 2, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
         Conditional formatting
       </div>
       <p style={{ color: "var(--text-dim)", lineHeight: 1.45, margin: "0 0 10px" }}>
@@ -404,93 +363,8 @@ export function RulesPanel() {
             </button>
 
             {/* format */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                Row
-                <input
-                  aria-label={`Rule ${i + 1} background`}
-                  type="color"
-                  value={rule.format.background ?? "#f5b301"}
-                  onChange={(e) => updateRule(rule.id, { format: { ...rule.format, background: e.target.value } })}
-                  style={{ ...field, width: 32, padding: 1 }}
-                />
-              </label>
-              {/*
-                §12.7's "solid, gradient, hatch, pattern, or none". The colour
-                well always edits the PRIMARY colour of whichever kind is
-                selected, so switching kind never loses the colour already
-                chosen.
-              */}
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                Bar
-                <input
-                  aria-label={`Rule ${i + 1} bar fill`}
-                  type="color"
-                  value={primaryFillColor(rule.format.barFill)}
-                  onChange={(e) =>
-                    updateRule(rule.id, {
-                      format: { ...rule.format, barFill: withPrimaryColor(rule.format.barFill, e.target.value) },
-                    })
-                  }
-                  style={{ ...field, width: 32, padding: 1 }}
-                />
-                <Select
-                  ariaLabel={`Rule ${i + 1} fill style`}
-                  value={fillKind(rule.format.barFill)}
-                  onChange={(v) =>
-                    updateRule(rule.id, {
-                      format: { ...rule.format, barFill: fillOfKind(v as FillKind, rule.format.barFill) },
-                    })
-                  }
-                  options={[
-                    { value: "solid", label: "Solid" },
-                    { value: "gradient", label: "Gradient" },
-                    { value: "hatch", label: "Hatch" },
-                    { value: "crosshatch", label: "Cross-hatch" },
-                    { value: "dots", label: "Dots" },
-                  ]}
-                />
-              </label>
-              {isGradient(rule.format.barFill) && (
-                <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                  to
-                  <input
-                    aria-label={`Rule ${i + 1} gradient end colour`}
-                    type="color"
-                    value={rule.format.barFill.to}
-                    onChange={(e) =>
-                      updateRule(rule.id, {
-                        format: {
-                          ...rule.format,
-                          barFill: { ...(rule.format.barFill as GradientFill), to: e.target.value },
-                        },
-                      })
-                    }
-                    style={{ ...field, width: 32, padding: 1 }}
-                  />
-                </label>
-              )}
-              <button
-                aria-label={`Rule ${i + 1} bold`}
-                title="Bold the matching cells"
-                onClick={() => updateRule(rule.id, { format: { ...rule.format, bold: !rule.format.bold } })}
-                style={{ ...btn, fontWeight: rule.format.bold ? 700 : 400 }}
-              >
-                B
-              </button>
-              {/*
-                ⚠ The label goes THROUGH `Toggle`, not in a wrapper around it.
-                `Toggle` renders a `<button>`, and a button inside a `<label>`
-                takes no accessible name from it — this switch announced as
-                "switch" and nothing else. It also had no visible text at all, so
-                the one control that decides whether the rule does anything was
-                the only one you had to guess at.
-
-                ⚠ `inline` because `.ui-toggle` is `width: 100%` (see the
-                component). Without it the switch ate the rest of the row and
-                wrapped itself onto a line of its own, which is exactly what made
-                it look like an unrelated stray control.
-              */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Appearance</span>
               <Toggle
                 inline
                 label={rule.enabled ? "Enabled" : "Disabled"}
@@ -499,124 +373,12 @@ export function RulesPanel() {
                 onChange={(v) => updateRule(rule.id, { enabled: v })}
               />
             </div>
-
-            {/*
-              §3.5's remaining bar properties — §6.2's "data-driven bar height"
-              among them.
-
-              ⚠ `barHeight`, `barLabel` and `barDash` were all declared in
-              `RowFormatSchema` and authored by nothing. `barDash` was at least
-              drawn by the Gantt; the other two were read by nobody at either
-              end. A format a rule can hold and no one can set or see is a
-              promise the panel makes and the product does not keep.
-            */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                Height
-                <input
-                  aria-label={`Rule ${i + 1} bar height`}
-                  type="number"
-                  min={0.1}
-                  step={0.1}
-                  placeholder="auto"
-                  value={rule.format.barHeight ?? ""}
-                  onChange={(e) =>
-                    updateRule(rule.id, {
-                      format: {
-                        ...rule.format,
-                        // ⚠ A FRACTION of the row, not pixels — so it means the
-                        // same on a 16px screen row and on an A3 at 150dpi.
-                        // Above 1 is allowed and grows the row to fit.
-                        //
-                        // Empty clears the property rather than storing 0:
-                        // per-PROPERTY resolution (§3.5) means an absent height
-                        // lets a later rule set one, while a stored 0 would win
-                        // and collapse the bar.
-                        barHeight: e.target.value === "" ? undefined : Number(e.target.value),
-                      },
-                    })
-                  }
-                  style={{ ...field, width: 56 }}
-                />
-              </label>
-              {/* Same reasoning as the enabled switch: the text was in a
-                  wrapping `<label>`, which gives a `<button>` no accessible name
-                  — it read as "Dashed" on screen and as an anonymous switch to
-                  anything not looking at the screen. */}
-              <Toggle
-                inline
-                label="Dashed bar"
-                title="Draw the bar's outline as a dashed line"
-                checked={Boolean(rule.format.barDash?.length)}
-                onChange={(v) =>
-                  updateRule(rule.id, {
-                    format: { ...rule.format, barDash: v ? [5, 3] : undefined },
-                  })
-                }
-              />
-              {/*
-                §12.7's bar SHAPE and endpoint, per rule — the two properties a
-                phase ribbon needs and the ones §3.5 could not reach until now.
-                "Default" leaves the template's choice alone rather than forcing
-                every rule to restate it.
-              */}
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                Shape
-                <Select
-                  ariaLabel={`Rule ${i + 1} bar shape`}
-                  value={rule.format.barShape ?? ""}
-                  onChange={(v) =>
-                    updateRule(rule.id, {
-                      format: { ...rule.format, barShape: v === "" ? undefined : (v as BarShape) },
-                    })
-                  }
-                  options={[
-                    { value: "", label: "Default" },
-                    ...BAR_SHAPES.map((sh) => ({ value: sh, label: sh[0].toUpperCase() + sh.slice(1) })),
-                  ]}
-                />
-              </label>
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)" }}>
-                Ends
-                <Select
-                  ariaLabel={`Rule ${i + 1} milestone shape`}
-                  value={rule.format.barMilestoneShape ?? ""}
-                  onChange={(v) =>
-                    updateRule(rule.id, {
-                      format: {
-                        ...rule.format,
-                        barMilestoneShape: v === "" ? undefined : (v as MilestoneShape),
-                      },
-                    })
-                  }
-                  options={[
-                    { value: "", label: "Default" },
-                    ...MILESTONE_SHAPES.map((sh) => ({ value: sh, label: sh[0].toUpperCase() + sh.slice(1) })),
-                  ]}
-                />
-              </label>
-              <label style={{ display: "flex", gap: 3, alignItems: "center", color: "var(--text-dim)", flex: 1, minWidth: 120 }}>
-                Label
-                <input
-                  aria-label={`Rule ${i + 1} bar label`}
-                  placeholder="task name"
-                  value={rule.format.barLabel ?? ""}
-                  onChange={(e) =>
-                    updateRule(rule.id, {
-                      format: {
-                        ...rule.format,
-                        // ⚠ Empty means ABSENT, which falls back to the task
-                        // name. A rule that wants no label at all sets a single
-                        // space — an empty string here would be indistinguishable
-                        // from "I did not set this".
-                        barLabel: e.target.value === "" ? undefined : e.target.value,
-                      },
-                    })
-                  }
-                  style={{ ...field, flex: 1, minWidth: 0 }}
-                />
-              </label>
-            </div>
+            <FormatStyleEditor
+              compact
+              idPrefix={`Rule ${i + 1}`}
+              value={rule.format}
+              onChange={(format) => updateRule(rule.id, { format })}
+            />
 
             {/*
               §3.5's "scoped to the whole row or named columns".
@@ -800,8 +562,197 @@ export function RulesPanel() {
         Add a rule
       </button>
 
+      <BarLabelSlotsSection />
       <StandardsSection />
     </div>
+  );
+}
+
+function SelectedItemStyleSection() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const derived = useSheetStore((s) => s.derived);
+  const selection = useSheetStore((s) => s.selection);
+  const select = useSheetStore((s) => s.select);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const setBarOverrides = useSheetStore((s) => s.setBarOverrides);
+
+  const rowOrder = sheet.rows.map((r) => String(r.id));
+  const picked = selectedRowIds(selection, rowOrder);
+  const targets = picked.length > 0 ? picked : selection.rowId ? [String(selection.rowId)] : [];
+  const primaryId = targets[0] ?? null;
+  const nameCol = sheet.columns[0];
+  const rowName = (id: string) => {
+    const raw = sheet.rows.find((r) => String(r.id) === id)?.cells[nameCol?.id ?? ""];
+    return raw !== undefined && raw !== null && String(raw).trim() ? String(raw) : "Untitled item";
+  };
+
+  const overrideEntries = Object.entries(sheet.barOverrides).filter(([id, fmt]) => fmt && Object.keys(fmt).length > 0 && rowOrder.includes(id));
+
+  if (!primaryId) {
+    return (
+      <div style={{ marginBottom: 8 }}>
+        <div style={{ color: "var(--text)", fontSize: 13, marginBottom: 2 }}>Item &amp; bar style</div>
+        <p style={{ color: "var(--text-dim)", margin: "0 0 8px", lineHeight: 1.4 }}>
+          Select a task, milestone, or summary row to customize its bar shape, fill, gradient, hatch, border, caps, label, or row colour.
+        </p>
+      </div>
+    );
+  }
+
+  const primaryOverride = sheet.barOverrides[primaryId] ?? {};
+  const hasAnyOverride = targets.some((id) => Boolean(sheet.barOverrides[id] && Object.keys(sheet.barOverrides[id]).length > 0));
+  const primaryBaseline = activeBaseline(sheet);
+  const read = makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline);
+  const resolved = resolveFormat(sheet.formatRules, primaryId, read, undefined, sheet.barOverrides[primaryId], activeViewId);
+  const ruleSource = Object.values(resolved.sourceByProperty).find((s) => s && s !== OVERRIDE);
+  const ruleName = ruleSource ? sheet.formatRules.find((r) => r.id === ruleSource)?.name || "an unnamed rule" : null;
+  const taskResult = derived?.tasks.get(primaryId);
+  const isMilestone = taskResult?.role === "milestone";
+
+  const applyToTargets = (next: RowFormat) => {
+    const nextOverrides = { ...sheet.barOverrides };
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(next)) {
+      if (v !== undefined) clean[k] = v;
+    }
+    for (const id of targets) {
+      if (Object.keys(clean).length === 0) delete nextOverrides[id];
+      else nextOverrides[id] = clean as RowFormat;
+    }
+    setBarOverrides(nextOverrides);
+  };
+
+  const resetTargets = () => {
+    const nextOverrides = { ...sheet.barOverrides };
+    for (const id of targets) delete nextOverrides[id];
+    setBarOverrides(nextOverrides);
+  };
+
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+        <div style={{ color: "var(--text)", fontSize: 13 }}>Item &amp; bar style</div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            title="Copy this item's style so you can click other items to paste it"
+            onClick={() => void conductor.dispatch("format.copy", { row: primaryId, wholeRow: true })}
+            style={btn}
+          >
+            Copy style
+          </button>
+          <button
+            type="button"
+            disabled={!hasAnyOverride}
+            title={hasAnyOverride ? "Clear custom override and revert to conditional formatting rules" : "No custom override on the selected item"}
+            onClick={resetTargets}
+            style={{ ...btn, opacity: hasAnyOverride ? 1 : 0.4 }}
+          >
+            Reset to rules
+          </button>
+        </div>
+      </div>
+
+      <div style={{ color: "var(--text-dim)", fontSize: 11, marginBottom: 6 }}>
+        <strong style={{ color: "var(--text)" }}>
+          {targets.length > 1 ? `${targets.length} selected items` : rowName(primaryId)}
+        </strong>
+        {hasAnyOverride
+          ? " · custom style override active"
+          : ruleName
+            ? ` · styled by “${ruleName}”`
+            : " · default appearance"}
+      </div>
+
+      <FormatStyleEditor
+        idPrefix="Selected item"
+        showPresets
+        isMilestone={isMilestone}
+        value={primaryOverride}
+        previewFallback={resolved.format}
+        onChange={applyToTargets}
+      />
+
+      {overrideEntries.length > 0 && (
+        <details style={{ marginTop: 6 }}>
+          <summary style={{ color: "var(--text-dim)", cursor: "pointer", fontSize: 10 }}>
+            Custom-styled items ({overrideEntries.length})
+          </summary>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
+            {overrideEntries.map(([id]) => (
+              <div key={id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}>
+                <button
+                  type="button"
+                  onClick={() => select(id as never, selection.columnId ?? nameCol?.id ?? null)}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: id === primaryId ? "var(--accent)" : "var(--text)",
+                    cursor: "pointer",
+                    font: "inherit",
+                    textAlign: "left",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {rowName(id)}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Reset custom style for ${rowName(id)}`}
+                  title="Reset to rules"
+                  onClick={() => {
+                    const next = { ...sheet.barOverrides };
+                    delete next[id];
+                    setBarOverrides(next);
+                  }}
+                  style={{ ...btn, padding: "0 4px", fontSize: 10 }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function BarLabelSlotsSection() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const barLabels = useSheetStore((s) => s.view.barLabels);
+  const setBarLabelSlot = useSheetStore((s) => s.setBarLabelSlot);
+
+  const options = [
+    { value: "", label: "— none —" },
+    { value: NAME_COLUMN, label: "Task name" },
+    ...sheet.columns.filter((c) => !c.hidden).map((c) => ({ value: c.id, label: c.name })),
+  ];
+
+  return (
+    <details style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+      <summary style={{ color: "var(--text)", cursor: "pointer", fontSize: 12 }}>
+        Gantt bar labels (all bars)
+      </summary>
+      <div style={{ marginTop: 6 }}>
+        {BAR_LABEL_SLOTS.map((slot) => (
+          <div key={slot} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
+            <span style={{ width: 46, color: "var(--text-dim)", textTransform: "capitalize", fontSize: 11 }}>
+              {slot}
+            </span>
+            <Select
+              ariaLabel={`Style panel bar label ${slot}`}
+              value={barLabels[slot] ?? ""}
+              onChange={(v) => setBarLabelSlot(slot, v === "" ? null : v)}
+              options={options}
+            />
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 

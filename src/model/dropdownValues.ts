@@ -54,6 +54,22 @@ export const SYSTEM_DROPDOWN_VALUES: Readonly<Record<string, readonly string[]>>
  * restricts `scheduling` to `auto` means the row cannot be manual, and offering
  * `manual` back alongside it answers a question nobody asked.
  */
+/**
+ * Trim entries, drop blanks, and deduplicate case-insensitively while
+ * preserving display order.
+ */
+export function cleanDropdownValues(values: readonly string[]): string[] {
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const v = raw.trim();
+    if (v === "" || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    clean.push(v);
+  }
+  return clean;
+}
+
 export function valuesFor(column: {
   type?: string;
   system?: string | null;

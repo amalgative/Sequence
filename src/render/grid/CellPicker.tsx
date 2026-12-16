@@ -49,6 +49,10 @@ export function CellPicker({
   highlight,
   onHighlight,
   onPick,
+  emptyMessage,
+  canAddValue,
+  onAddValue,
+  onEditList,
 }: {
   /** The editor the list hangs from. */
   anchor: HTMLElement | null;
@@ -58,6 +62,10 @@ export function CellPicker({
   highlight: number;
   onHighlight: (i: number) => void;
   onPick: (value: string) => void;
+  emptyMessage?: string;
+  canAddValue?: string | null;
+  onAddValue?: (value: string) => void;
+  onEditList?: () => void;
 }) {
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
 
@@ -73,7 +81,7 @@ export function CellPicker({
       width: r.width,
       ...(openUp ? { bottom: window.innerHeight - r.top + 2 } : { top: r.bottom + 2 }),
     });
-  }, [anchor, shown.length]);
+  }, [anchor, shown.length, canAddValue, onEditList]);
 
   // Keep the highlighted choice in view as the arrows walk past the list's edge.
   useLayoutEffect(() => {
@@ -81,7 +89,7 @@ export function CellPicker({
     document.getElementById(choiceDomId(listId, highlight))?.scrollIntoView({ block: "nearest" });
   }, [highlight, listId]);
 
-  if (shown.length === 0) return null;
+  if (shown.length === 0 && !emptyMessage && !canAddValue && !onEditList) return null;
   return createPortal(
     <div
       id={listId}
@@ -95,11 +103,19 @@ export function CellPicker({
         left: pos?.left ?? -9999,
         top: pos?.top,
         bottom: pos?.bottom,
-        minWidth: Math.max(pos?.width ?? 0, 160),
+        minWidth: Math.max(pos?.width ?? 0, 180),
         visibility: pos ? "visible" : "hidden",
       }}
     >
       <div role="presentation" className="uisel-scale">
+        {shown.length === 0 && emptyMessage && !canAddValue && (
+          <div
+            data-picker-empty
+            style={{ padding: "5px 8px", fontSize: 11, color: "var(--text-dim)" }}
+          >
+            {emptyMessage}
+          </div>
+        )}
         {shown.map((c, i) => (
           <div
             key={c.value}
@@ -126,6 +142,55 @@ export function CellPicker({
             )}
           </div>
         ))}
+        {canAddValue && onAddValue && (
+          <div
+            role="option"
+            aria-selected={false}
+            data-picker-add-value={canAddValue}
+            className="uisel-option"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              fontSize: 11,
+              color: "var(--accent)",
+              borderTop: shown.length > 0 ? "1px solid var(--border)" : "none",
+              fontWeight: 600,
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onAddValue(canAddValue);
+            }}
+          >
+            + Add &ldquo;{canAddValue}&rdquo; to list
+          </div>
+        )}
+        {onEditList && (
+          <button
+            type="button"
+            data-picker-edit-list
+            style={{
+              display: "block",
+              width: "100%",
+              textAlign: "left",
+              padding: "5px 8px",
+              fontSize: 11,
+              color: "var(--text-dim)",
+              background: "transparent",
+              border: 0,
+              borderTop: "1px solid var(--border)",
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onEditList();
+            }}
+          >
+            Edit dropdown list…
+          </button>
+        )}
       </div>
     </div>,
     document.body,

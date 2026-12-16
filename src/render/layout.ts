@@ -68,6 +68,13 @@ export {
 export const HEADER_HEIGHT = 40;
 
 /**
+ * Height of the grid's bottom "+" add-row strip (matching `ADD_COLUMN_WIDTH` = 28).
+ * Shared with the Gantt scroller's `paddingBottom` so both panels keep the same
+ * vertical scroll extent at the foot of tall schedules without growing canvas bounds.
+ */
+export const ADD_ROW_HEIGHT = 28;
+
+/**
  * §12.7's *"stated maximum"* for the on-screen band.
  *
  * ⚠ A CONSTANT, where the plotter uses a third of the page. The band has to be

@@ -77,7 +77,7 @@ function site(opts: { alice?: string[]; cells?: (col: (k: string) => string) => 
 
 const say = (sheet: Sheet) => ({ nameOf: rowNameOf(sheet), personName: (id: string) => (id === ALICE ? "Alice" : undefined) });
 
-function input(sheet: Sheet, rowId: string, zone: "move" | "finish", from: string, over: string, extra: Partial<CalendarDragInput> = {}): CalendarDragInput {
+function input(sheet: Sheet, rowId: string, zone: "move" | "start" | "finish", from: string, over: string, extra: Partial<CalendarDragInput> = {}): CalendarDragInput {
   return { sheet, result: scheduleSheet(sheet)!, rowId, zone, fromDay: D(from), overDay: D(over), today: "2026-03-31", ...extra };
 }
 
@@ -332,4 +332,24 @@ test("the person filter keeps one person's tasks, or nobody's", () => {
   assert.deepEqual(calendarRowIds(sheet, result, ALICE, "@nobody"), [ids.wall]);
   assert.deepEqual(calendarRowIds(sheet, result, "@nobody", "@nobody"), [ids.dig, ids.pour, ids.cure, ids.handover]);
   assert.equal(calendarRowIds(sheet, result, null, "@nobody").length, 5);
+});
+
+test("start edge on Calendar shrinks from the left and extends left while anchoring finish", () => {
+  const { sheet, col, ids } = site({
+    cells: (c) => ({
+      Wall: { [c("constraint")]: "startNoEarlierThan", [c("constraintDate")]: "2026-03-04" },
+    }),
+  });
+  const pvExtend = previewCalendarDrag(input(sheet, ids.wall, "start", "2026-03-04", "2026-03-02", { earliest: logicEarliest(sheet, ids.wall) }), say(sheet))!;
+  assert.equal(pvExtend.ghosts.get(ids.wall)?.start, "2026-03-02");
+  assert.equal(pvExtend.ghosts.get(ids.wall)?.finish, "2026-03-10", "finish remains anchored");
+  assert.equal(pvExtend.plan.writes.find((w) => w.columnId === col("duration"))?.value, "7d");
+
+  const pvShrink = previewCalendarDrag(input(sheet, ids.wall, "start", "2026-03-04", "2026-03-06"), say(sheet))!;
+  assert.equal(pvShrink.ghosts.get(ids.wall)?.start, "2026-03-06");
+  assert.equal(pvShrink.ghosts.get(ids.wall)?.finish, "2026-03-10", "finish remains anchored on shrink");
+  assert.equal(pvShrink.plan.writes.find((w) => w.columnId === col("duration"))?.value, "3d");
+
+  const m = planCalendarDrag(input(sheet, ids.handover, "start", "2026-03-12", "2026-03-10"), say(sheet))!;
+  assert.equal(m.text, MILESTONE_RESIZE_REFUSAL);
 });

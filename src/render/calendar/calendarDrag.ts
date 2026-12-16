@@ -43,8 +43,8 @@ import { MILESTONE_RESIZE_REFUSAL } from "../gantt/nudge";
 import { calendarWords, finishSnapSentence, rowCalendars, type SnapSay } from "../dragSnap";
 import type { CalendarGrid } from "./layout";
 
-/** What a calendar drag holds: the whole span (or milestone), or the span's finish edge. */
-export type CalendarDragZone = "move" | "finish";
+/** What a calendar drag holds: the whole span (or milestone), or either edge. */
+export type CalendarDragZone = "move" | "start" | "finish";
 
 export interface CalendarDragInput {
   sheet: Sheet;
@@ -94,6 +94,14 @@ export function planCalendarDrag(input: CalendarDragInput, say: SnapSay): DragPl
 
   if (task.role === "summary") return refusal(SUMMARY_REFUSAL);
   if (task.role === "milestone") return refusal(MILESTONE_RESIZE_REFUSAL);
+  if (zone === "start") {
+    const unstarted = task.status === "notStarted";
+    return planBarDrag({
+      ...common,
+      drag: { rowId, zone: "resize-start", dxDays: days },
+      earliest: days < 0 && unstarted ? (input.earliest ?? null) : null,
+    });
+  }
   // A FINISHED row's finish edge is its Actual finish — a date, moved by calendar days.
   if (proposeActualMove(sheet, result, rowId, days, "finish", input.today) !== null) {
     return planBarDrag({ ...common, drag: { rowId, zone: "resize-finish", dxDays: days } });

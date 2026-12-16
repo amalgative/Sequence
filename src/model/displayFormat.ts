@@ -35,6 +35,27 @@ import type { Duration } from "./duration";
 export const DATE_FORMATS = ["iso", "dmy", "mdy", "medium"] as const;
 export type DateFormat = (typeof DATE_FORMATS)[number];
 
+export const DATE_FORMAT_CHOICES: readonly { value: DateFormat; label: string }[] = [
+  { value: "iso", label: "YYYY-MM-DD (2026-01-05)" },
+  { value: "mdy", label: "MM/DD/YYYY (01/05/2026)" },
+  { value: "dmy", label: "DD/MM/YYYY (05/01/2026)" },
+  { value: "medium", label: "D Mon YYYY (5 Jan 2026)" },
+];
+
+export function columnDateFormat(col?: { options?: Record<string, unknown> }): DateFormat | null {
+  const raw = col?.options?.dateFormat;
+  return typeof raw === "string" && (DATE_FORMATS as readonly string[]).includes(raw)
+    ? (raw as DateFormat)
+    : null;
+}
+
+export function resolveDateFormat(
+  col?: { options?: Record<string, unknown> },
+  globalFormat: DateFormat = "iso",
+): DateFormat {
+  return columnDateFormat(col) ?? globalFormat;
+}
+
 export const DURATION_DISPLAYS = ["short", "long"] as const;
 export type DurationDisplay = (typeof DURATION_DISPLAYS)[number];
 

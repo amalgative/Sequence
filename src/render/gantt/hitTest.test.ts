@@ -19,12 +19,23 @@ test("the body moves, the edges resize", () => {
   assert.equal(zoneAt(b, 299, 58, 0), "resize-finish");
 });
 
-test("a bar too narrow to grab in the middle is all move", () => {
-  // Otherwise a one-day bar can be resized and never moved, which reads as the
-  // application being broken rather than fiddly.
-  const narrow = bar({ width: EDGE * 2 });
-  assert.equal(zoneAt(narrow, narrow.x + 1, 58, 0), "move");
-  assert.equal(zoneAt(narrow, narrow.x + narrow.width - 1, 58, 0), "move");
+test("narrow bars (including unset / 1-day bars at 14px/day) scale inner edge grips while keeping center movable", () => {
+  // Default zoom (14px/day) produces a 14px bar for 1d / unset duration (under EDGE * 3 = 15px).
+  const oneDayDefault = bar({ width: 14 });
+  assert.equal(zoneAt(oneDayDefault, oneDayDefault.x + 1, 58, 0), "resize-start");
+  assert.equal(zoneAt(oneDayDefault, oneDayDefault.x + 7, 58, 0), "move");
+  assert.equal(zoneAt(oneDayDefault, oneDayDefault.x + oneDayDefault.width - 1, 58, 0), "resize-finish");
+
+  const tenPx = bar({ width: 10 });
+  assert.equal(zoneAt(tenPx, tenPx.x + 1, 58, 0), "resize-start");
+  assert.equal(zoneAt(tenPx, tenPx.x + 5, 58, 0), "move");
+  assert.equal(zoneAt(tenPx, tenPx.x + tenPx.width - 1, 58, 0), "resize-finish");
+
+  // Ultra-narrow 2px bar keeps middle as move and outer right/left edges resizable
+  const twoPx = bar({ width: 2 });
+  assert.equal(zoneAt(twoPx, twoPx.x - 1, 58, 0), "resize-start");
+  assert.equal(zoneAt(twoPx, twoPx.x + 1, 58, 0), "move");
+  assert.equal(zoneAt(twoPx, twoPx.x + twoPx.width, 58, 0), "resize-finish");
 });
 
 test("the progress handle is only grabbable where it actually is", () => {
@@ -204,18 +215,19 @@ test("⛔⛔ the finish grip INCLUDES its inner edge", () => {
   assert.equal(zoneAt(BAR, RIGHT - EDGE - 1, 20, 0), "move", "the grip reaches further in than EDGE");
 });
 
-test("⛔⛔ a bar exactly three grips wide still offers its edges", () => {
-  // `bar.width >= EDGE * 3` — the rule that a bar too narrow to grab in the
-  // middle is all move. At EXACTLY three grips the edges must still win;
-  // weakened to `>`, a 15px bar silently loses both resize handles.
+test("⛔⛔ a bar exactly three grips wide keeps full EDGE grips, and 1px narrower scales inner grips to 3px", () => {
+  // At `bar.width >= EDGE * 3` (15px) the full 5px EDGE grip applies; 1px narrower (14px, matching 1d at default zoom)
+  // scales inner grip to Math.floor(14 / 4) = 3px so edges remain resizable while the center stays movable.
   const narrow: BarBox = { x: 100, width: EDGE * 3, y: 10, height: 20, role: "task" };
   assert.equal(zoneAt(narrow, narrow.x, 20, 0), "resize-start", "a 3-grip bar lost its start handle");
+  assert.equal(zoneAt(narrow, narrow.x + EDGE, 20, 0), "resize-start");
   assert.equal(zoneAt(narrow, narrow.x + narrow.width, 20, 0), "resize-finish", "a 3-grip bar lost its finish handle");
 
-  // ⚠ The control: one pixel narrower and the whole bar IS a move, so the rule
-  // is a threshold rather than "edges always win".
   const narrower: BarBox = { ...narrow, width: EDGE * 3 - 1 };
-  assert.equal(zoneAt(narrower, narrower.x, 20, 0), "move", "a bar below the threshold still resized");
+  assert.equal(zoneAt(narrower, narrower.x + 3, 20, 0), "resize-start");
+  assert.equal(zoneAt(narrower, narrower.x + 4, 20, 0), "move");
+  assert.equal(zoneAt(narrower, narrower.x + narrower.width - 3, 20, 0), "resize-finish");
+  assert.equal(zoneAt(narrower, narrower.x + narrower.width - 4, 20, 0), "move");
 });
 
 test("⛔⛔ the progress handle's grab radius INCLUDES its edge", () => {

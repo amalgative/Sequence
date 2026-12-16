@@ -15,7 +15,7 @@
 
 import { BASELINE_COLUMNS, baselineCellValue, type Baseline } from "./baseline";
 import type { TaskResult } from "../engine/schedule/types";
-import { formatStoredDuration, type DurationDisplay } from "./displayFormat";
+import { formatDate, formatStoredDuration, resolveDateFormat, type DateFormat, type DurationDisplay } from "./displayFormat";
 
 /**
  * §4.8's summary Duration and §4.11's hammock Duration — *"working days between,
@@ -52,7 +52,7 @@ function roundMoney(n: number): number {
 }
 
 export function derivedCellText(
-  col: { system?: string | null },
+  col: { system?: string | null; options?: Record<string, unknown> },
   result: TaskResult | undefined,
   rowId: string,
   baseline: Baseline | undefined,
@@ -70,7 +70,9 @@ export function derivedCellText(
    * blank-is-not-zero rule applied to money.
    */
   cost?: number | null,
+  dateFormat?: DateFormat,
 ): string | null {
+  const effectiveDateFmt = resolveDateFormat(col, dateFormat ?? "iso");
   if (col.system && (BASELINE_COLUMNS as readonly string[]).includes(col.system)) {
     // ⚠ `cost` is passed through for §8.4's Cost variance, which needs BOTH the
     // baseline figure and the current one — and renders blank without either.
@@ -82,7 +84,7 @@ export function derivedCellText(
       // four days late, and a bare "4" makes the reader look for a legend.
       return n > 0 ? `+${n}` : String(n);
     }
-    return v;
+    return formatDate(v, effectiveDateFmt);
   }
   /**
    * ⚠ Checked BEFORE the `!result` guard below, because a cost does not need a
@@ -98,9 +100,9 @@ export function derivedCellText(
   if (span !== null) return span;
   switch (col.system) {
     case "start":
-      return result.start;
+      return formatDate(result.start, effectiveDateFmt);
     case "finish":
-      return result.finish;
+      return formatDate(result.finish, effectiveDateFmt);
     // ⚠⚠ BLANK on a finished row — `null` from the engine, which `String()`
     // would have printed as the word "null". Ruled 2026-10-02 (blank,
     // as the established schedulers show it); it read `0`. Every surface that shows the cell — grid, row

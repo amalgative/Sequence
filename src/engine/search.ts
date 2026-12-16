@@ -155,7 +155,15 @@ export function rowTexts(
     const backed = src.backed?.(String(row.id), String(col.id)) ?? null;
     if (backed !== null) text = backed;
     else if (isDerivedColumn(col)) {
-      text = derivedCellText(col, result, String(row.id), src.baseline, src.costOf?.(String(row.id))) ?? "";
+      text =
+        derivedCellText(
+          col,
+          result,
+          String(row.id),
+          src.baseline,
+          src.costOf?.(String(row.id)),
+          src.displayFormat?.dateFormat,
+        ) ?? "";
     } else if (col.type === "predecessors") {
       text = formatPredecessorCell(readLinks(row.cells[col.id]), rowIds);
     } else {

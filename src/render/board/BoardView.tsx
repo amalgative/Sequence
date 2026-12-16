@@ -37,6 +37,9 @@ import { shortcutLabel } from "../../keys";
 import { buildBoard, canGroupBy, NOBODY, resolveBoardColumnSelection, valueForLane, UNCATEGORIZED } from "./layout";
 import { Select } from "../../common/Select";
 import { specRef } from "../../specRef";
+import { makeValueReader, resolveFormat } from "../../model/formatting";
+import { flattenFill } from "../../model/barFill";
+import { openPanel } from "../../model/viewSurfaces";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -93,6 +96,11 @@ export function BoardView() {
   const backedText = useMemo(() => sheetBackedReader(sheet, pool), [sheet, pool]);
   const primaryBaseline = useMemo(() => activeBaseline(sheet), [sheet]);
   const costOf = useMemo(() => costOfFor(sheet, derived, pool), [sheet, derived, pool]);
+  const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const readFormat = useMemo(
+    () => makeValueReader(sheet.columns, sheet.rows, derived, primaryBaseline),
+    [sheet.columns, sheet.rows, derived, primaryBaseline],
+  );
 
   const cellText = useCallback(
     (row: Row, col: Column): string => {
@@ -102,7 +110,7 @@ export function BoardView() {
       const summarySpan = summaryDurationText(col, result, displayFormat.durationDisplay);
       if (summarySpan !== null) return summarySpan;
       if (isDerivedColumn(col)) {
-        return derivedCellText(col, result, row.id, primaryBaseline, costOf(row.id)) ?? "";
+        return derivedCellText(col, result, row.id, primaryBaseline, costOf(row.id), displayFormat.dateFormat) ?? "";
       }
       if (col.type === "predecessors") {
         return formatPredecessorCell(readLinks(row.cells[col.id]), rowIds, otherSheets);
@@ -340,6 +348,22 @@ export function BoardView() {
           </div>
         </details>
         <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          onClick={() => openPanel("rules")}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            cursor: "pointer",
+            font: "inherit",
+            fontSize: 11,
+            padding: "2px 7px",
+          }}
+        >
+          Style…
+        </button>
         <span>
           Dragging a card changes its {board.groupBy.name.toLowerCase()} — never its dates
           {byPeople ? ", and never who is on it" : ""}.{moveKeys ? ` ${moveKeys} moves the focused card.` : ""}
@@ -459,7 +483,24 @@ export function BoardView() {
                     )}
                   </div>
 
-                  {lane.cards.map((card) => (
+                  {lane.cards.map((card) => {
+                    const own = sheet.barOverrides[card.rowId];
+                    const rowFmt =
+                      sheet.formatRules.length || own
+                        ? resolveFormat(sheet.formatRules, card.rowId, readFormat, undefined, own, activeViewId).format
+                        : {};
+                    const cellFmt =
+                      sheet.formatRules.length || own
+                        ? resolveFormat(sheet.formatRules, card.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
+                        : {};
+                    const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : null;
+                    const baseBorder =
+                      card.rowId === selection.rowId
+                        ? "1px solid var(--text)"
+                        : rowFmt.barStroke
+                          ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
+                          : "1px solid var(--border)";
+                    return (
                     <div
                       key={card.rowId}
                       data-card={`${swim.key}|${card.rowId}`}
@@ -474,19 +515,27 @@ export function BoardView() {
                         if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
                       }}
                       style={{
-                        background: "var(--bg-app)",
-                        border:
-                          card.rowId === selection.rowId
-                            ? "1px solid var(--text)"
-                            : "1px solid var(--border)",
-                        borderRadius: 4,
+                        background: cellFmt.background ?? "var(--bg-app)",
+                        border: baseBorder,
+                        ...(stripe ? { borderLeft: `4px solid ${stripe}` } : {}),
+                        borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 4,
                         padding: "5px 7px",
                         marginBottom: 5,
                         cursor: "grab",
-                        opacity: dragging === card.rowId ? 0.5 : 1,
+                        opacity: dragging === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
+                        boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : undefined,
                       }}
                     >
-                      <div style={{ fontSize: 12, color: "var(--text)" }}>{card.title || <span style={HIDDEN}>Untitled task</span>}</div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: cellFmt.textColor ?? "var(--text)",
+                          fontWeight: cellFmt.bold ? 700 : 400,
+                          fontStyle: cellFmt.italic ? "italic" : "normal",
+                        }}
+                      >
+                        {card.title || <span style={HIDDEN}>Untitled task</span>}
+                      </div>
                       <span data-card-where style={HIDDEN}>
                         {`, in ${lane.label}${swim.label ? `, ${swim.label}` : ""}.`}
                       </span>
@@ -499,7 +548,8 @@ export function BoardView() {
                         <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>Also with: {card.alsoWith.join(", ")}</div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   {addingLane && addingLane.swimKey === swim.key && addingLane.laneKey === lane.key ? (
                     <input
                       type="text"

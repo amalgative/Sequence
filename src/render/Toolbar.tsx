@@ -16,6 +16,7 @@ import { Select } from "../common/Select";
 import { Tooltip } from "../common/Tooltip";
 import { UnderlayControl } from "./gantt/UnderlayControl";
 import { useResourceLoadStore } from "../state/resourceLoadStore";
+import { openPanel } from "../model/viewSurfaces";
 
 export function Toolbar({
   shown,
@@ -202,6 +203,11 @@ export function Toolbar({
       />
       {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
       <UnderlayControl />
+      <Tooltip content="Customize bar colors, shapes, fills, borders, labels, and formatting rules">
+        <button type="button" onClick={() => openPanel("rules")} style={btn} aria-label="Customize item and bar style">
+          Style
+        </button>
+      </Tooltip>
       {/* §7.5 for this schedule — the load chart under the Gantt (`ResourceLoadPane`). A switch,
           by `Toggle`'s own rule: it is a mode of the view, not an input to an action. */}
       <Tooltip content="Show each resource's load under the Gantt, with over-allocation in red">

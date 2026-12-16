@@ -1,4 +1,5 @@
 import type { ProjectCalendar } from "../model/scheduleSettings";
+import type { DateFormat } from "../model/displayFormat";
 import type { TimescalePair, BarLabels, BarLabelSlot, Filter, LinkMode } from "../model/view";
 import type { Report } from "../model/report";
 import type { Dashboard } from "../model/dashboard";
@@ -581,7 +582,7 @@ export interface SheetState {
     name: string,
     type: ColumnType,
     after?: ColumnId | null,
-    extra?: { symbolSet?: SymbolSetId },
+    extra?: { symbolSet?: SymbolSetId; values?: string[]; restrictToListValues?: boolean },
   ) => ColumnId | null;
   /**
    * §2.1 — the values a dropdown column OFFERS. Empty clears the authored list.
@@ -744,6 +745,8 @@ export interface SheetState {
     columnId: ColumnId,
     style: { angle?: number | null; align?: "start" | "middle" | "end" | null },
   ) => void;
+  /** Per-column display date format override (`null` clears back to the global setting). */
+  setColumnDateFormat: (columnId: ColumnId, format: DateFormat | null) => void;
   setEditing: (editing: boolean) => void;
   /**
    * A cell editor is open AND its text differs from what the cell holds.

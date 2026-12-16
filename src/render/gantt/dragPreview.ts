@@ -20,10 +20,12 @@
  */
 
 import { findSystemColumn, type Sheet } from "../../model";
-import type { DateStr } from "../../model/dates";
+import { toDayIndex, type DateStr } from "../../model/dates";
+import { parseDuration } from "../../model/duration";
 import { hoursPerDayOf } from "../../model/scheduleSettings";
 import type { ScheduleResult, TaskResult } from "../../engine/schedule/types";
-import { scheduleSheet } from "../../engine/bridge";
+import { rowCalendarResolver, scheduleSheet } from "../../engine/bridge";
+import { compileCalendars } from "../../engine/calendar/calendar";
 import {
   actualLimitText,
   limitText,
@@ -123,6 +125,83 @@ export function planBarDrag(input: PlanInput): DragPlan | null {
   const task = result.tasks.get(drag.rowId);
   const durCol = findSystemColumn(sheet.columns, "duration");
   if (!task || !durCol) return null;
+
+  if (edge === "start" && !(task.startAt && task.finishAt && days === 0)) {
+    const clampedDays = Math.min(days, task.finishDay - task.startDay);
+    if (clampedDays === 0) return null;
+    const move = proposeMove(
+      sheet,
+      result,
+      drag.rowId,
+      clampedDays,
+      clampedDays < 0 ? input.earliest : null,
+      input.today,
+    );
+    if (move.kind !== "manual" && move.kind !== "constraint") return planOf(move, nameOf, fmt);
+
+    const row = sheet.rows.find((x) => String(x.id) === drag.rowId);
+    const durCell = row?.cells[durCol.id];
+    const hoursPerDay = hoursPerDayOf(sheet.schedule);
+    let parsed = { days: 1, elapsed: false };
+    if (typeof durCell === "number") {
+      parsed = parseDuration(durCell, hoursPerDay);
+    } else {
+      const trimmed = String(durCell ?? "").trim();
+      if (trimmed) {
+        try {
+          parsed = parseDuration(trimmed, hoursPerDay);
+        } catch {
+          parsed = { days: 1, elapsed: false };
+        }
+      }
+    }
+
+    const targetStartDay = toDayIndex(move.date);
+    let nextDur: string;
+    if (parsed.elapsed) {
+      const nextDays = Math.max(1, task.finishDay - targetStartDay + 1);
+      nextDur = `${nextDays}ed`;
+    } else if (row) {
+      const resolver = rowCalendarResolver(sheet);
+      const calId = task.explanation.calendar.id || resolver.idOf(row);
+      const def = resolver.defs.find((d) => d.id === calId) ?? resolver.defs[0]!;
+      const cal = compileCalendars(
+        [def],
+        Math.min(targetStartDay, task.finishDay) - 7,
+        Math.max(targetStartDay, task.finishDay) + 7,
+      ).get(def.id)!;
+      let effectiveStart = targetStartDay;
+      while (!cal.isWorking(effectiveStart) && effectiveStart < task.finishDay) effectiveStart++;
+      if (move.kind === "constraint" && effectiveStart === task.startDay) return null;
+      const workingDays = Math.max(1, cal.countWorkingDays(effectiveStart, task.finishDay));
+      nextDur = `${workingDays}d`;
+    } else {
+      return null;
+    }
+
+    const startWrites: MoveWrite[] =
+      move.kind === "constraint" && input.earliest && targetStartDay === input.earliest.day && !move.limit && row?.cells[move.constraintColumnId]
+        ? [
+            { rowId: drag.rowId, columnId: move.constraintColumnId, value: "" },
+            { rowId: drag.rowId, columnId: move.dateColumnId, value: "" },
+          ]
+        : moveWrites(move);
+
+    const writes: MoveWrite[] = [
+      ...startWrites,
+      { rowId: drag.rowId, columnId: durCol.id, value: nextDur },
+    ];
+    const name = nameOf(drag.rowId) || "The row";
+    const said = `${name}: start ${fmt(move.date)}, duration ${nextDur}.`;
+    const limit = move.kind === "constraint" ? move.limit : undefined;
+    return {
+      writes,
+      text: limit ? `${limitText(limit, nameOf, fmt)} ${said}` : said,
+      tone: limit ? "refusal" : "info",
+      ...(limit ? { limit, limitNote: limitText(limit, nameOf, fmt) } : {}),
+    };
+  }
+
   /**
    * ⚠⚠ The duration arithmetic is `resize.ts`'s — it once read whole days off the bar and turned
    * every `4h` into `1d` on any drag. ⚠ `hourPrecision` from the row's OWN moments: hour precision

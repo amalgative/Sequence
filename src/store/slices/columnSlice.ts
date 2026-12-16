@@ -4,6 +4,7 @@ import { planApplyColumnSet } from "../../model/columnSet";
 import { insertColumnAfter } from "../../model/columnPlacement";
 import { convertCells } from "../../model/convert";
 import { createColumn } from "../../model/factory";
+import { cleanDropdownValues } from "../../model/dropdownValues";
 import { DEFAULT_SYMBOL_SET, isSymbolSetId } from "../../model/symbols";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet, type SheetSet } from "./artifactsSlice";
@@ -18,6 +19,7 @@ type ColumnSlice = Pick<
   | "setColumnValidation"
   | "setColumnFormula"
   | "setColumnHeaderStyle"
+  | "setColumnDateFormat"
   | "setColumnWidth"
   | "applyColumnSet"
 >;
@@ -36,6 +38,18 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
 
         const to = { ...column, type };
         const converted = convertCells(sheet.rows, column, to);
+        // Converting an existing column to dropdown preserves its distinct values as initial choices.
+        if (type === "dropdown" && (!Array.isArray(column.options?.values) || column.options.values.length === 0)) {
+          const harvested = cleanDropdownValues(
+            sheet.rows.map((r) => {
+              const v = converted.has(r.id) ? converted.get(r.id) : r.cells[columnId];
+              return typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+            }),
+          );
+          if (harvested.length > 0) {
+            to.options = { ...to.options, values: harvested };
+          }
+        }
         return {
           ...sheet,
           columns: sheet.columns.map((c) => (c.id === columnId ? to : c)),
@@ -65,13 +79,17 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
       if (!isCreatable(type)) return null;
       const label = name.trim();
       if (label === "") return null;
-      const column = createColumn(
-        label,
-        type,
+      const cleanValues = type === "dropdown" && extra?.values ? cleanDropdownValues(extra.values) : [];
+      const columnOpts =
         type === "symbol"
           ? { options: { symbolSet: isSymbolSetId(extra?.symbolSet) ? extra.symbolSet : DEFAULT_SYMBOL_SET } }
-          : {},
-      );
+          : type === "dropdown"
+            ? {
+                ...(cleanValues.length > 0 ? { options: { values: cleanValues } } : {}),
+                ...(extra?.restrictToListValues === true ? { validation: { restrictToListValues: true } } : {}),
+              }
+            : {};
+      const column = createColumn(label, type, columnOpts);
       const before = get().sheet;
       // ⚠ Never at index 0 — §2.1's first column is the row's own name (`insertColumnAfter`).
       commit((sheet) => ({ ...sheet, columns: insertColumnAfter(sheet.columns, column, after) }));
@@ -90,14 +108,7 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
            * matches an empty cell against, and "Steel"/"steel" as two entries
            * makes a board with two lanes for one thing.
            */
-          const clean: string[] = [];
-          const seen = new Set<string>();
-          for (const raw of values) {
-            const v = raw.trim();
-            if (v === "" || seen.has(v.toLowerCase())) continue;
-            seen.add(v.toLowerCase());
-            clean.push(v);
-          }
+          const clean = cleanDropdownValues(values);
           // ⚠ An empty list REMOVES the key rather than storing `[]`, so
           // `valuesFor` falls back to a system vocabulary as it would have
           // before anybody authored one.
@@ -179,6 +190,18 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
             else next.headerAlign = style.align;
           }
           return next;
+        }),
+      })),
+
+    setColumnDateFormat: (columnId, format) =>
+      commit((sheet) => ({
+        ...sheet,
+        columns: sheet.columns.map((c) => {
+          if (c.id !== columnId || c.type !== "date") return c;
+          const options = { ...c.options };
+          if (format === null) delete options.dateFormat;
+          else options.dateFormat = format;
+          return { ...c, options };
         }),
       })),
 

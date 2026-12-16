@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Dialog, DialogField } from "../../common/Dialog";
+import { DropdownListEditor } from "../../common/DropdownListEditor";
 import { conductor } from "../../conductor/actions";
 import type { Column } from "../../model";
 import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
-import { valuesFor } from "../../model/dropdownValues";
+import { cleanDropdownValues, valuesFor } from "../../model/dropdownValues";
 import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
 import { useSheetStore } from "../../store/sheetStore";
 
@@ -295,6 +296,77 @@ export function HeaderAngleDialog({ column, onClose }: { column: Column; onClose
           <option value="middle">Middle</option>
           <option value="end">End</option>
         </select>
+      </DialogField>
+    </Dialog>
+  );
+}
+
+/**
+ * Dedicated editor for a dropdown column's ordered list of choices and list-restriction rule.
+ */
+export function DropdownValuesDialog({ column, onClose }: { column: Column; onClose: () => void }) {
+  const current = Array.isArray(column.options.values) ? column.options.values.map(String) : [];
+  const [values, setValues] = useState<string[]>(current);
+  const [draft, setDraft] = useState("");
+  const [restrictToList, setRestrictToList] = useState(column.validation?.restrictToListValues ?? false);
+  const [error, setError] = useState<string | null>(null);
+  const inherited = column.type === "dropdown" ? valuesFor({ ...column, options: {} }) : [];
+
+  const confirm = async () => {
+    const finalValues = cleanDropdownValues(draft.trim() ? [...values, ...parseValues(draft)] : values);
+    if (finalValues.join("\n") !== current.join("\n")) {
+      const v = await conductor.dispatch("column.setValues", { columnId: column.id, values: finalValues });
+      if (!v.ok) {
+        setError(v.error);
+        return;
+      }
+      const refused = (v.result as { error?: string } | null)?.error;
+      if (refused) {
+        setError(refused);
+        return;
+      }
+    }
+    const hadRestrict = column.validation?.restrictToListValues ?? false;
+    if (restrictToList !== hadRestrict) {
+      const res = await conductor.dispatch("column.setValidation", {
+        columnId: column.id,
+        restrictToListValues: restrictToList,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+    }
+    onClose();
+  };
+
+  return (
+    <Dialog
+      title={`Dropdown list — ${column.name}`}
+      confirmLabel="Save"
+      onConfirm={() => void confirm()}
+      onCancel={onClose}
+      error={error}
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "4px 0", fontSize: 11 }}>
+        <span style={{ flex: "0 0 120px", color: "var(--text-dim)", paddingTop: 4 }}>List values</span>
+        <DropdownListEditor
+          values={values}
+          onChange={setValues}
+          draft={draft}
+          onDraftChange={setDraft}
+          inherited={inherited}
+          ariaPrefix={column.name}
+          normalize={cleanDropdownValues}
+        />
+      </div>
+      <DialogField label="Restrict to list">
+        <input
+          type="checkbox"
+          aria-label={`Restrict ${column.name} to list values`}
+          checked={restrictToList}
+          onChange={(e) => setRestrictToList(e.target.checked)}
+        />
       </DialogField>
     </Dialog>
   );

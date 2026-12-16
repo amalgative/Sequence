@@ -43,6 +43,12 @@ const PROPERTY_LABELS: Record<string, string> = {
   barLabel: "Bar label",
   barShape: "Bar shape",
   barMilestoneShape: "Bar ends",
+  barCornerRadius: "Corner radius",
+  barProgressColor: "Progress colour",
+  barLabelColor: "Label colour",
+  barShadow: "Bar shadow",
+  barStartCap: "Start cap",
+  barEndCap: "End cap",
 };
 
 /** A colour value gets a swatch; everything else says what it is. */

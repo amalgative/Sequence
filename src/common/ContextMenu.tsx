@@ -57,7 +57,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
     setPos({ left, top });
   }, [x, y]);
 
-  // Dismiss on Escape or any scroll; click-away is handled by the backdrop.
+  // Dismiss on Escape or any external scroll; click-away is handled by the backdrop.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -65,11 +65,17 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
         onClose();
       }
     };
+    const onScroll = (e: Event) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onClose, true);
+    // Defer attaching the capture scroll listener past any scroll event triggered by the opening click.
+    const timer = window.setTimeout(() => window.addEventListener("scroll", onScroll, true), 50);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onClose, true);
+      window.clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [onClose]);
 
@@ -123,6 +129,8 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
           position: "fixed",
           left: pos?.left ?? -9999,
           top: pos?.top ?? -9999,
+          maxHeight: "calc(100vh - 12px)",
+          overflowY: "auto",
           zIndex: 10002,
           visibility: pos ? "visible" : "hidden",
         }}
