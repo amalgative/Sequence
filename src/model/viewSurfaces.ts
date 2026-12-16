@@ -52,13 +52,61 @@ export function openCalendar(): SurfaceResult {
  * the toggle's surprise in a place nobody expects a toggle.
  */
 let showCalendarImpl: (() => SurfaceResult) | null = null;
+let showBoardImpl: (() => SurfaceResult) | null = null;
+let showNetworkImpl: (() => SurfaceResult) | null = null;
+let showGridImpl: (() => SurfaceResult) | null = null;
 
 export function setShowCalendar(fn: (() => SurfaceResult) | null): void {
   showCalendarImpl = fn;
 }
 
+export type InitialDockView = "grid" | "board" | "network" | "calendar";
+let pendingInitialView: InitialDockView | null = null;
+
+export function setPendingInitialView(view: InitialDockView | null): void {
+  pendingInitialView = view;
+}
+
+export function consumePendingInitialView(): InitialDockView | null {
+  const v = pendingInitialView;
+  pendingInitialView = null;
+  return v;
+}
+
 export function showCalendar(): SurfaceResult {
-  return showCalendarImpl ? showCalendarImpl() : null;
+  const res = showCalendarImpl ? showCalendarImpl() : null;
+  if (res === null) pendingInitialView = "calendar";
+  return res;
+}
+
+export function setShowBoard(fn: (() => SurfaceResult) | null): void {
+  showBoardImpl = fn;
+}
+
+export function showBoard(): SurfaceResult {
+  const res = showBoardImpl ? showBoardImpl() : null;
+  if (res === null) pendingInitialView = "board";
+  return res;
+}
+
+export function setShowNetwork(fn: (() => SurfaceResult) | null): void {
+  showNetworkImpl = fn;
+}
+
+export function showNetwork(): SurfaceResult {
+  const res = showNetworkImpl ? showNetworkImpl() : null;
+  if (res === null) pendingInitialView = "network";
+  return res;
+}
+
+export function setShowGrid(fn: (() => SurfaceResult) | null): void {
+  showGridImpl = fn;
+}
+
+export function showGrid(): SurfaceResult {
+  const res = showGridImpl ? showGridImpl() : null;
+  if (res === null) pendingInitialView = "grid";
+  return res;
 }
 
 export function openBoard(): SurfaceResult {

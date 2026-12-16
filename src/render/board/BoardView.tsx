@@ -57,7 +57,14 @@ import { Dialog, DialogField } from "../../common/Dialog";
 import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill } from "../../model/barFill";
-import { DROPDOWN_PILL_PALETTE, dropdownColorFor, dropdownColorsOf, isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
+import {
+  DROPDOWN_PILL_PALETTE,
+  dropdownColorFor,
+  dropdownColorsOf,
+  isMultiSelectDropdown,
+  parseMultiDropdown,
+  valuesFor,
+} from "../../model/dropdownValues";
 import { addChecklistItem, type ChecklistItem } from "../../model/checklist";
 import { scenarioThreadId } from "../../model/scenarioShare";
 import { cellKey } from "../../model/boardLanes";
@@ -130,9 +137,18 @@ export function BoardView() {
   const [compLaneKey, setCompLaneKey] = useState("");
   const [compTags, setCompTags] = useState<string[]>([]);
   const [compChecklist, setCompChecklist] = useState("");
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const shiftAnchorRef = useRef<string | null>(null);
   const refocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const keysHintId = useId();
+
+  const validSelectedIds = useMemo(() => {
+    if (selectedCardIds.length === 0) return selectedCardIds;
+    const valid = new Set(sheet.rows.map((r) => String(r.id)));
+    return selectedCardIds.filter((id) => valid.has(id));
+  }, [selectedCardIds, sheet.rows]);
 
   const tagCol = useMemo(
     () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,
@@ -276,6 +292,26 @@ export function BoardView() {
     }
   };
 
+  const createDesignPhaseBoard = () => {
+    const phaseValues = ["Pre-Design", "SD (30%)", "DD (60%)", "CD (90%)", "IFC (100%)", "CA / Field"];
+    const phaseColors: Record<string, string> = {
+      "Pre-Design": "#64748b",
+      "SD (30%)": "#2563eb",
+      "DD (60%)": "#7c3aed",
+      "CD (90%)": "#d97706",
+      "IFC (100%)": "#16a34a",
+      "CA / Field": "#0d9488",
+    };
+    const colId = useSheetStore.getState().addColumn("Phase", "dropdown", null, {
+      values: phaseValues,
+      colors: phaseColors,
+    });
+    if (colId) {
+      setLanesBy(colId);
+      useNoticeStore.getState().show("Created Design Phase lanes (Pre-Design · 30% SD · 60% DD · 90% CD · 100% IFC · CA).");
+    }
+  };
+
   if (groupable.length === 0) {
     return (
       <div
@@ -314,6 +350,23 @@ export function BoardView() {
             }}
           >
             Create Status Board (To Do · In Progress · Review · Done)
+          </button>
+          <button
+            type="button"
+            data-testid="create-design-board-btn"
+            onClick={createDesignPhaseBoard}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 5,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            Create Design Phase Board (SD · DD · CD · IFC · CA)
           </button>
           <button
             type="button"
@@ -747,7 +800,122 @@ export function BoardView() {
         <span style={{ fontSize: 10 }}>
           Drag cards to move lanes (dates stay unchanged){moveKeys ? ` · ${moveKeys}` : ""}
         </span>
+        {activeTagFilter && (
+          <button
+            type="button"
+            data-board-active-tag-filter
+            aria-label={`Clear tag filter ${activeTagFilter}`}
+            onClick={() => setActiveTagFilter(null)}
+            style={{
+              background: "color-mix(in srgb, var(--accent) 16%, transparent)",
+              border: "1px solid var(--accent)",
+              borderRadius: 999,
+              color: "var(--text)",
+              cursor: "pointer",
+              fontSize: 11,
+              padding: "1px 8px",
+            }}
+          >
+            Tag: {activeTagFilter} ✕
+          </button>
+        )}
       </div>
+
+      {validSelectedIds.length >= 2 && (
+        <div
+          data-board-bulk-bar
+          role="region"
+          aria-label="Bulk card actions"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+            padding: "5px 10px",
+            borderBottom: "1px solid var(--border)",
+            background: "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))",
+            fontSize: 11,
+          }}
+        >
+          <span style={{ fontWeight: 600 }}>{validSelectedIds.length} cards selected</span>
+          <Select
+            ariaLabel="Bulk move to lane"
+            value=""
+            onChange={(laneKey) => {
+              if (!laneKey) return;
+              const nextVal = valueForLane(laneKey, board.groupBy);
+              useSheetStore.getState().runAsOneStep(() => {
+                const st = useSheetStore.getState();
+                for (const id of validSelectedIds) {
+                  st.setCell(id as never, board.groupBy.id as never, nextVal);
+                }
+              });
+            }}
+            options={[
+              { value: "", label: "Move to lane…" },
+              ...board.laneKeys.map((k) => ({ value: k, label: k === UNCATEGORIZED ? "Uncategorized" : k })),
+            ]}
+          />
+          {tagCol && valuesFor(tagCol).length > 0 && (
+            <Select
+              ariaLabel="Bulk add tag"
+              value=""
+              onChange={(tag) => {
+                if (!tag) return;
+                useSheetStore.getState().runAsOneStep(() => {
+                  const st = useSheetStore.getState();
+                  for (const id of validSelectedIds) {
+                    const row = st.sheet.rows.find((r) => String(r.id) === id);
+                    if (!row) continue;
+                    const existing = parseMultiDropdown(String(row.cells[tagCol.id] ?? ""));
+                    if (!existing.includes(tag)) {
+                      st.setCell(row.id, tagCol.id, [...existing, tag].join(", "));
+                    }
+                  }
+                });
+              }}
+              options={[
+                { value: "", label: "Add tag…" },
+                ...valuesFor(tagCol).map((tag) => ({ value: tag, label: tag })),
+              ]}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const ids = [...validSelectedIds];
+              setSelectedCardIds([]);
+              void deleteSelectedRowsWithNotice(ids);
+            }}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--danger, #c0392b)",
+              borderRadius: 4,
+              color: "var(--danger, #c0392b)",
+              cursor: "pointer",
+              fontSize: 11,
+              padding: "2px 8px",
+            }}
+          >
+            Delete selected
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedCardIds([])}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text-dim)",
+              cursor: "pointer",
+              fontSize: 11,
+              padding: "2px 8px",
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: 10 }}>
         {board.swimlanes.map((swim) => {
@@ -782,7 +950,10 @@ export function BoardView() {
             {!swimCollapsed && (
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
               {swim.lanes.map((lane) => {
-                const visibleCards = sortBoardCards(filterBoardCards(lane.cards, search), sortBy);
+                const tagFiltered = activeTagFilter
+                  ? lane.cards.filter((c) => c.tags?.some((t) => t.label === activeTagFilter))
+                  : lane.cards;
+                const visibleCards = sortBoardCards(filterBoardCards(tagFiltered, search), sortBy);
                 const isCollapsed = Boolean(collapsedLanes[lane.key]);
                 const isDropTarget = dragOverTarget?.swimKey === swim.key && dragOverTarget?.laneKey === lane.key;
                 const laneColor =
@@ -1133,10 +1304,11 @@ export function BoardView() {
                           ? resolveFormat(sheet.formatRules, card.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
                           : {};
                       const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : laneColor;
+                      const isBulkSelected = validSelectedIds.length >= 2 && validSelectedIds.includes(card.rowId);
                       const baseBorder =
                         fileDropCardId === card.rowId
                           ? "1.5px dashed var(--accent)"
-                          : card.rowId === selection.rowId
+                          : card.rowId === selection.rowId || isBulkSelected
                             ? "1.5px solid var(--accent)"
                             : rowFmt.barStroke
                               ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
@@ -1175,8 +1347,28 @@ export function BoardView() {
                         }}
                         onDragLeave={() => setFileDropCardId((prev) => (prev === card.rowId ? null : prev))}
                         onDrop={(e) => dropFilesOnCard(e, card.rowId)}
+                        onMouseDown={(e) => {
+                          if (e.shiftKey) {
+                            shiftAnchorRef.current = String(useSheetStore.getState().selection.rowId ?? "") || null;
+                          }
+                        }}
                         onClick={(e) => {
-                          select(card.rowId as never, selection.columnId);
+                          if (e.shiftKey) {
+                            const anchor = shiftAnchorRef.current;
+                            shiftAnchorRef.current = null;
+                            setSelectedCardIds((prev) => {
+                              const base =
+                                prev.length === 0 && anchor && anchor !== card.rowId
+                                  ? [anchor]
+                                  : prev;
+                              return base.includes(card.rowId)
+                                ? base.filter((id) => id !== card.rowId)
+                                : [...base, card.rowId];
+                            });
+                          } else {
+                            setSelectedCardIds([card.rowId]);
+                            select(card.rowId as never, selection.columnId);
+                          }
                           if (!(e.target instanceof Element && e.target.closest("button, input, a"))) {
                             e.currentTarget.focus({ preventScroll: true });
                           }
@@ -1189,7 +1381,9 @@ export function BoardView() {
                           if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
                         }}
                         style={{
-                          background: cellFmt.background ?? "var(--bg-app)",
+                          background:
+                            cellFmt.background ??
+                            (isBulkSelected ? "color-mix(in srgb, var(--accent) 10%, var(--bg-app))" : "var(--bg-app)"),
                           borderTop: baseBorder,
                           borderRight: baseBorder,
                           borderBottom: baseBorder,
@@ -1326,10 +1520,18 @@ export function BoardView() {
                             {card.tags.map((tg) => {
                               const bg = tg.color ?? "var(--bg-panel)";
                               const fg = tg.color ? contrastColor(tg.color) : "var(--text-dim)";
+                              const isActiveTag = activeTagFilter === tg.label;
                               return (
-                                <span
+                                <button
                                   key={tg.label}
+                                  type="button"
                                   data-board-tag={tg.label}
+                                  aria-pressed={isActiveTag}
+                                  title={isActiveTag ? `Clear filter "${tg.label}"` : `Filter board by tag "${tg.label}"`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveTagFilter((prev) => (prev === tg.label ? null : tg.label));
+                                  }}
                                   style={{
                                     padding: "0 6px",
                                     borderRadius: 9,
@@ -1337,11 +1539,16 @@ export function BoardView() {
                                     fontWeight: 600,
                                     background: bg,
                                     color: fg,
-                                    border: tg.color ? "none" : "1px solid var(--border)",
+                                    border: isActiveTag
+                                      ? "1.5px solid var(--accent)"
+                                      : tg.color
+                                        ? "none"
+                                        : "1px solid var(--border)",
+                                    cursor: "pointer",
                                   }}
                                 >
                                   {tg.label}
-                                </span>
+                                </button>
                               );
                             })}
                           </div>

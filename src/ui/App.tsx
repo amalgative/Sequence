@@ -180,7 +180,20 @@ const shellContext = () => {
  * of assuming there is.
  */
 const VIEW_CHORD_COMMANDS = ["view.splitRatio", "view.board", "view.calendar", "view.network", "view.dashboard", "view.milestoneMap"];
-import { openPanel, setDockBridge, setOpenBoard, setOpenCalendar, setOpenMilestoneMap, setOpenNetwork, setOpenPanel, setShowCalendar } from "../model/viewSurfaces";
+import {
+  consumePendingInitialView,
+  openPanel,
+  setDockBridge,
+  setOpenBoard,
+  setOpenCalendar,
+  setOpenMilestoneMap,
+  setOpenNetwork,
+  setOpenPanel,
+  setShowBoard,
+  setShowCalendar,
+  setShowGrid,
+  setShowNetwork,
+} from "../model/viewSurfaces";
 import { describe } from "./resultSentence";
 import { selectionChordFor } from "./selectionChords";
 import { undoChordFor } from "./undoChords";
@@ -1105,7 +1118,22 @@ export default function App() {
       return "opened";
     });
     setOpenBoard(toggler("board"));
+    setShowBoard(() => {
+      if (!dockApi.current) return null;
+      showDockPanel("board");
+      return "opened";
+    });
     setOpenNetwork(toggler("network"));
+    setShowNetwork(() => {
+      if (!dockApi.current) return null;
+      showDockPanel("network");
+      return "opened";
+    });
+    setShowGrid(() => {
+      if (!dockApi.current) return null;
+      showDockPanel("schedule");
+      return "opened";
+    });
     // §6.5 — the same toggle, plus a non-toggling `show` for `map.open`.
     setOpenMilestoneMap((mode) => {
       if (mode === "toggle") return toggler("map")();
@@ -1142,7 +1170,10 @@ export default function App() {
       setOpenCalendar(null);
       setShowCalendar(null);
       setOpenBoard(null);
+      setShowBoard(null);
       setOpenNetwork(null);
+      setShowNetwork(null);
+      setShowGrid(null);
       setOpenMilestoneMap(null);
       setOpenPanel(null);
     };
@@ -1523,6 +1554,10 @@ export default function App() {
     event.api.onDidRemovePanel((p) => {
       if (p.id === "map") useMilestoneMapViewStore.getState().setPresenting(false);
     });
+    const wantedView = consumePendingInitialView();
+    if (wantedView && wantedView !== "grid") {
+      showDockPanel(wantedView);
+    }
   };
 
   return (

@@ -153,6 +153,12 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: "Removed checklist item.",
   }),
+  "row.checklist.applyTemplate": (r) => ({
+    kind: "message",
+    text: str(r.templateName)
+      ? `Applied "${str(r.templateName)}" checklist template (${plural(num(r.added) ?? 0, "new step")}).`
+      : "Applied checklist template.",
+  }),
   "network.setMode": (r) =>
     str(r.mode) ? { kind: "message", text: `Network mode switched to ${str(r.mode)}.` } : null,
   "network.setRouting": (r) => ({
@@ -178,6 +184,38 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "network.removeFlowEdge": () => ({
     kind: "message",
     text: "Removed flow connector from Network canvas.",
+  }),
+  "network.setNodeColor": (r) => ({
+    kind: "message",
+    text: r.color
+      ? `Updated color on ${plural(num(r.updated) ?? 0, "network card")}.`
+      : `Reset color on ${plural(num(r.updated) ?? 0, "network card")}.`,
+  }),
+  "interop.importRedlineMarkups": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "Redline markup")} into "${str(r.sheetName) ?? "sheet"}".`,
+  }),
+  "interop.importRedlineTakeoff": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "Redline takeoff item")}.`,
+  }),
+  "interop.importDraftPublishList": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "Draft sheet")} from "${str(r.listName) ?? "publish list"}".`,
+  }),
+  "interop.exportDraftPublishList": (r) => ({
+    kind: "message",
+    text: `Built Draft publish list (${plural(num(r.count) ?? 0, "sheet")}).`,
+  }),
+  "project.listPresets": (r) => ({
+    kind: "message",
+    text: `Listed ${plural(Array.isArray(r.presets) ? r.presets.length : 0, "project preset")}.`,
+  }),
+  "project.newFromPreset": (r) => ({
+    kind: "message",
+    text: str(r.created)
+      ? `Created "${str(r.created)}" (${plural(num(r.sheets) ?? 1, "sheet")}, ${str(r.view) ?? "grid"} view).`
+      : "Created project from preset.",
   }),
   "calendar.showPerson": (r) =>
     typeof r.showing === "string"

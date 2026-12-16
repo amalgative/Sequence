@@ -368,14 +368,15 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
    * into the new file — another job's conversation, attached to row ids that do not exist on this
    * one. A schedule made from a template must start with neither (§18.4, `scheduleTemplate.ts`).
    */
-  const openNewDocument = (seeded: Sheet) => {
+  const openNewDocument = (seeded: Sheet, allSheets?: Sheet[]) => {
+    const projectSheets = allSheets && allSheets.length > 0 ? allSheets : [seeded];
     useHistoryStore.getState().load([], 0);
     useCommentsStore.getState().load([]);
     useSettingsStore.getState().applyProject({});
     replacingDocument(seeded);
     set({
       sheet: seeded,
-      sheets: [seeded],
+      sheets: projectSheets,
       projectSettings: {},
       // ⚠ File ▸ New opens a document — the start screen must go.
       documentOpen: true,
@@ -387,8 +388,8 @@ export const useSheetStore = create<SheetState>((rawSet, get) => {
        * that matters, because a stored `.ammg` CAN be in manual mode and
        * inheriting there would put the previous project's dates on it.
        */
-      ...gated(seeded, null),
-      formulas: recomputeFormulas(seeded),
+      ...gated(seeded, null, projectSheets),
+      formulas: recomputeFormulas(seeded, projectSheets),
       /**
        * ⚠ The FIRST seeded row, not nothing. A new schedule with ten rows and no selection still
        * makes you click before you can type — which is most of the friction reported. With

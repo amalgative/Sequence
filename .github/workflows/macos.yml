@@ -5,7 +5,7 @@
 # ## Unsigned Apple Silicon build for GitHub Releases
 #
 # Signed macOS builds are distributed separately through the Mac App Store. This workflow produces
-# the unsigned Apple Silicon (`aarch64` on `macos-latest`) bundle for GitHub Releases and signs
+# the unsigned Apple Silicon (`aarch64` on `macos-14`) bundle for GitHub Releases and signs
 # only the in-app updater payload (`TAURI_SIGNING_PRIVATE_KEY` + password).
 #
 # ## Two jobs, so the write token never meets the build
@@ -42,7 +42,7 @@ jobs:
   build:
     name: build .app and .dmg (unsigned)
     if: github.repository == 'amalgative/Sequence' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 90
 
     steps:

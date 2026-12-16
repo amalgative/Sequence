@@ -41,6 +41,10 @@ export interface NetworkNode {
   readonly h: number;
   readonly tags?: readonly { label: string; color?: string }[];
   readonly checklist?: { done: number; total: number } | null;
+  readonly sheetId?: string;
+  readonly sheetName?: string;
+  readonly nodeColor?: string;
+  readonly statusGroup?: string;
 }
 
 export interface NetworkEdge {
@@ -52,6 +56,7 @@ export interface NetworkEdge {
   readonly lagDays: number;
   readonly driving: boolean;
   readonly critical: boolean;
+  readonly crossSheet?: boolean;
   readonly flowEdgeId?: string;
   readonly style?: FlowEdgeStyle;
   readonly label?: string;
@@ -79,6 +84,7 @@ export interface NetworkLayoutOptions {
   readonly routing?: NetworkRouting;
   readonly positions?: Readonly<Record<string, NodePosition>>;
   readonly flowEdges?: readonly FlowEdge[];
+  readonly nodeColors?: Readonly<Record<string, string>>;
 }
 
 /** Build an SVG path `d` string for an edge using either `curved` Bezier or `orthogonal` 90° elbow routing. */
@@ -287,6 +293,9 @@ export function buildNetworkLayout(
         }
       }
       const checklist = checklistProgress(sheet.checklists?.[String(a.row.id)]);
+      const statusCol = sheet.columns.find((c) => c.type === "dropdown" || c.type === "contact" || c.type === "symbol");
+      const statusGroup = statusCol ? String(a.row.cells[statusCol.id] ?? "").trim() || "Uncategorized" : "Uncategorized";
+      const nodeColor = opts.nodeColors?.[String(a.row.id)];
 
       const node: NetworkNode = {
         rowId: String(a.row.id),
@@ -307,6 +316,8 @@ export function buildNetworkLayout(
         h: NODE_HEIGHT,
         ...(tags && tags.length > 0 ? { tags } : {}),
         ...(checklist ? { checklist } : {}),
+        ...(nodeColor ? { nodeColor } : {}),
+        statusGroup,
       };
       nodes.push(node);
       nodeById.set(node.rowId, node);
@@ -371,6 +382,115 @@ export function buildNetworkLayout(
     height: Math.max(320, maxBottom),
     criticalCount,
     cycleCount: derived?.cycles.length ?? 0,
+  };
+}
+
+export interface SheetBand {
+  readonly sheetId: string;
+  readonly sheetName: string;
+  readonly y: number;
+  readonly height: number;
+}
+
+export interface ProjectNetworkLayout extends NetworkLayout {
+  readonly sheetBands: readonly SheetBand[];
+}
+
+/** Combine multiple sheets into horizontal bands and render cross-sheet predecessor links. */
+export function buildProjectNetworkLayout(
+  sheets: readonly Sheet[],
+  activeSheetId: string,
+  activeDerived: ScheduleResult | null,
+  opts: NetworkLayoutOptions = {},
+): ProjectNetworkLayout {
+  const bands: SheetBand[] = [];
+  const allNodes: NetworkNode[] = [];
+  const allEdges: NetworkEdge[] = [];
+  const nodeBySheetRow = new Map<string, NetworkNode>();
+  let bandY = 0;
+  let maxWidth = 480;
+  let criticalCount = 0;
+  let cycleCount = 0;
+  const HEADER_H = 26;
+
+  for (const sh of sheets) {
+    const isActive = String(sh.id) === String(activeSheetId);
+    const sub = buildNetworkLayout(sh, isActive ? activeDerived : null, {
+      ...opts,
+      mode: sh.networkLayout?.mode ?? opts.mode,
+      positions: sh.networkLayout?.positions,
+      flowEdges: sh.networkLayout?.flowEdges,
+      nodeColors: sh.networkLayout?.nodeColors ?? (isActive ? opts.nodeColors : undefined),
+    });
+    const bandHeight = Math.max(160, sub.height + HEADER_H);
+    bands.push({
+      sheetId: String(sh.id),
+      sheetName: sh.name || "Untitled",
+      y: bandY,
+      height: bandHeight,
+    });
+
+    for (const n of sub.nodes) {
+      const shifted: NetworkNode = {
+        ...n,
+        y: n.y + bandY + HEADER_H,
+        sheetId: String(sh.id),
+        sheetName: sh.name || "Untitled",
+      };
+      allNodes.push(shifted);
+      nodeBySheetRow.set(`${sh.id}::${n.rowId}`, shifted);
+    }
+
+    for (const e of sub.edges) {
+      allEdges.push({
+        ...e,
+        id: `${sh.id}::${e.id}`,
+        y1: e.y1 + bandY + HEADER_H,
+        y2: e.y2 + bandY + HEADER_H,
+      });
+    }
+
+    if (sub.width > maxWidth) maxWidth = sub.width;
+    criticalCount += sub.criticalCount;
+    cycleCount += sub.cycleCount;
+    bandY += bandHeight + 12;
+  }
+
+  for (const sh of sheets) {
+    const predCol = findSystemColumn(sh.columns, "predecessors");
+    if (!predCol) continue;
+    for (const row of sh.rows) {
+      const toNode = nodeBySheetRow.get(`${sh.id}::${row.id}`);
+      if (!toNode) continue;
+      for (const link of readLinks(row.cells[predCol.id])) {
+        if (!link.fromSheetId || String(link.fromSheetId) === String(sh.id)) continue;
+        const fromNode = nodeBySheetRow.get(`${link.fromSheetId}::${link.from}`);
+        if (!fromNode) continue;
+        const pts = edgeEndpoints(fromNode, toNode);
+        allEdges.push({
+          id: `xs:${link.fromSheetId}:${fromNode.rowId}->${sh.id}:${toNode.rowId}`,
+          kind: "schedule",
+          fromRowId: fromNode.rowId,
+          toRowId: toNode.rowId,
+          type: link.type,
+          lagDays: link.lagDays,
+          driving: false,
+          critical: fromNode.critical && toNode.critical,
+          crossSheet: true,
+          ...pts,
+        });
+      }
+    }
+  }
+
+  return {
+    nodes: allNodes,
+    edges: allEdges,
+    sheetBands: bands,
+    width: Math.max(480, maxWidth),
+    height: Math.max(320, bandY),
+    criticalCount,
+    cycleCount,
   };
 }
 

@@ -120,7 +120,7 @@ export function StartScreen() {
           Still a door onto a registered action, one step later; a second chooser here would drift.
         */}
         <button type="button" data-start-new onClick={() => (setFailure(null), useTemplateDialogStore.getState().show("new"))}>
-          New schedule…
+          New project / schedule…
         </button>
         <button type="button" onClick={() => run("file.open")}>
           Open…
@@ -149,6 +149,90 @@ export function StartScreen() {
             {updateLabel}
           </button>
         )}
+      </div>
+
+      <div data-start-quickstart style={{ width: "min(620px, 90vw)" }}>
+        <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6, fontWeight: 600 }}>
+          Quick start presets
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+          <button
+            type="button"
+            data-quickstart-preset="preset-aec-full-system"
+            onClick={() => run("project.newFromPreset", { preset: "preset-aec-full-system" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Design-to-Construction System</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              4 sheets · SD 30% · DD 60% · CD 90% · IFC · CA
+            </div>
+          </button>
+          <button
+            type="button"
+            data-quickstart-preset="preset-design-board"
+            onClick={() => run("project.newFromPreset", { preset: "preset-design-board" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Design Phase Board</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              Kanban · No dates · Phase lanes &amp; checklists
+            </div>
+          </button>
+          <button
+            type="button"
+            data-quickstart-preset="preset-design-network"
+            onClick={() => run("project.newFromPreset", { preset: "preset-design-network" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Phase-Gate Network</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              Flowchart · Architect → DD → CD → CA
+            </div>
+          </button>
+          <button
+            type="button"
+            data-quickstart-preset="preset-blank-board"
+            onClick={() => run("project.newFromPreset", { preset: "preset-blank-board" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Blank Kanban Board</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              Simple unscheduled lanes &amp; tags
+            </div>
+          </button>
+        </div>
       </div>
 
       <div style={{ minWidth: 380, maxWidth: 560 }}>

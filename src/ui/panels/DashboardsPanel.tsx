@@ -34,7 +34,11 @@ export function DashboardsPanel() {
   const names = sheet.columns.map((c) => c.name);
   const nameOptions = names.map((n) => ({ value: n, label: n }));
   const reportOptions = (sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }));
-  const sourceOptions = [{ value: "", label: "The whole schedule" }, ...reportOptions];
+  const sourceOptions = [
+    { value: "", label: "The whole schedule" },
+    { value: "__all_sheets__", label: "All project sheets" },
+    ...reportOptions,
+  ];
 
   const save = async () => {
     if (!draft) return;
@@ -156,7 +160,23 @@ export function DashboardsPanel() {
                 <input aria-label={`Widget ${i + 1} title`} placeholder="Title (optional)" value={String(w.title ?? "")} onChange={(e) => setWidget(i, { title: e.target.value })} style={field} />
                 <Select ariaLabel={`Widget ${i + 1} width`} value={String(w.span ?? 1)} options={["1", "2", "3", "4"].map((v) => ({ value: v, label: `${v} column${v === "1" ? "" : "s"} wide` }))} onChange={(v) => setWidget(i, { span: Number(v) })} />
                 {(w.kind === "metric" || w.kind === "chart") && (
-                  <Select ariaLabel={`Widget ${i + 1} rows`} value={String((w.source as { reportId: string | null })?.reportId ?? "")} options={sourceOptions} onChange={(v) => setWidget(i, { source: { reportId: v || null } })} />
+                  <Select
+                    ariaLabel={`Widget ${i + 1} rows`}
+                    value={
+                      (w.source as { reportId: string | null; allProjectSheets?: boolean } | undefined)?.allProjectSheets
+                        ? "__all_sheets__"
+                        : String((w.source as { reportId: string | null } | undefined)?.reportId ?? "")
+                    }
+                    options={sourceOptions}
+                    onChange={(v) =>
+                      setWidget(i, {
+                        source:
+                          v === "__all_sheets__"
+                            ? { reportId: null, allProjectSheets: true }
+                            : { reportId: v || null },
+                      })
+                    }
+                  />
                 )}
                 {w.kind === "metric" && (
                   <>

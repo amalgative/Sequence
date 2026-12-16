@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createKanbanSheet, demoSheet } from "../../model/factory";
 import { scheduleSheet } from "../../engine/bridge";
 import { computeArrangePositions, createFlowEdge, NETWORK_MODES } from "../../model/networkCanvas";
-import { buildNetworkLayout, buildNetworkSvg, edgeSvgPath } from "./networkLayout";
+import { encodeLink } from "../../model/predecessorCell";
+import { buildNetworkLayout, buildNetworkSvg, buildProjectNetworkLayout, edgeSvgPath } from "./networkLayout";
 
 test("NETWORK_MODES and buildNetworkLayout support schedule, flow, hierarchy, and hybrid modes", () => {
   assert.deepEqual(NETWORK_MODES, ["schedule", "flow", "hierarchy", "hybrid"]);
@@ -69,4 +70,19 @@ test("computeArrangePositions supports pdm, tree, and status presets", () => {
   assert.ok(tree.r2!.y > tree.r1!.y);
   assert.equal(status.r1!.x, status.r3!.x);
   assert.ok(status.r2!.x > status.r1!.x);
+});
+
+test("buildProjectNetworkLayout combines multi-sheet bands and renders cross-sheet predecessor links", () => {
+  const s1 = createKanbanSheet("Design");
+  const s2 = createKanbanSheet("Field");
+  const pred2 = { id: "col_pred" as never, name: "Predecessors", type: "predecessors" as const, system: "predecessors" as const, hidden: false, width: 120, options: {} };
+  s2.columns.push(pred2);
+  s2.rows[0]!.cells[pred2.id] = [encodeLink({ fromSheetId: s1.id, from: s1.rows[0]!.id, type: "FS", lagDays: 0 })];
+
+  const proj = buildProjectNetworkLayout([s1, s2], String(s1.id), null, {
+    nodeColors: { [String(s1.rows[0]!.id)]: "#16a34a" },
+  });
+  assert.equal(proj.sheetBands.length, 2);
+  assert.ok(proj.edges.some((e) => e.crossSheet === true && e.fromRowId === String(s1.rows[0]!.id) && e.toRowId === String(s2.rows[0]!.id)));
+  assert.equal(proj.nodes.find((n) => n.rowId === String(s1.rows[0]!.id))?.nodeColor, "#16a34a");
 });

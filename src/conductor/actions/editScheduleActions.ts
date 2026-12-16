@@ -2,7 +2,13 @@ import { NO_ARGS, register, selectedRowRange, store } from "./context";
 import { qualityCompleted } from "../automation";
 import { z } from "zod";
 import { CONSTRAINT_LABELS, CONSTRAINT_TYPES, type RowId } from "../../model";
-import { addChecklistItem, removeChecklistItem, toggleChecklistItem } from "../../model/checklist";
+import {
+  CHECKLIST_TEMPLATES,
+  addChecklistItem,
+  applyChecklistTemplate,
+  removeChecklistItem,
+  toggleChecklistItem,
+} from "../../model/checklist";
 import { findSystemColumn } from "../../model/column";
 import { applyLevelling, evaluateLevellingSelection, proposeLevelling, type LevellingOptions } from "../../engine/levelling";
 import { useLevellingReviewStore } from "../../state/levellingReviewStore";
@@ -768,6 +774,37 @@ register({
     const next = removeChecklistItem(s.sheet.checklists?.[id], itemId);
     s.setRowChecklist(id, next);
     return { rowId: id, count: next.length, items: next };
+  },
+});
+
+register({
+  name: "row.checklist.applyTemplate",
+  title: "Apply checklist template",
+  summary: "Append reusable inspection, review, handoff, or closeout checklist steps to a row",
+  description:
+    "Appends a named reusable checklist template to a row (deduplicating items already present, case-insensitively). One undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Row id; defaults to the selected row"),
+    templateId: z.string().min(1).describe("Checklist template id (site-inspection, submittal-review, design-handoff, closeout-punch)"),
+  }),
+  handler: ({ rowId, templateId }) => {
+    const s = store();
+    const id = (rowId ?? s.selection.rowId) as RowId | null;
+    if (!id || !s.sheet.rows.some((r) => r.id === id)) return { error: "Row not found." };
+    const tpl = CHECKLIST_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return { error: `Unknown checklist template "${templateId}".` };
+    const before = s.sheet.checklists?.[id] ?? [];
+    const next = applyChecklistTemplate(before, templateId);
+    s.setRowChecklist(id, next);
+    return {
+      rowId: id,
+      templateId,
+      templateName: tpl.name,
+      added: next.length - before.length,
+      count: next.length,
+      items: next,
+    };
   },
 });
 

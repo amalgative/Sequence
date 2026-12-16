@@ -1230,7 +1230,7 @@ export interface SheetState {
    * `newSheet` (no path, no undo, a fresh view, no comments or history); only the sheet differs.
    * The sheet comes from `model/scheduleTemplate.ts`'s `instantiateTemplate`.
    */
-  newFromTemplate: (sheet: Sheet) => void;
+  newFromTemplate: (sheet: Sheet, allSheets?: Sheet[]) => void;
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
   openFile: () => Promise<void>;

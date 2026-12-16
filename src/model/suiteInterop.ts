@@ -1,0 +1,400 @@
+/**
+ * Native Amalgative Redline & Amalgative Draft interop helpers (§10.3+).
+ *
+ * Pure module (`model/`): imports ONLY `zod`. No store, engine, UI, or Node APIs.
+ */
+
+import { z } from "zod";
+
+export type SuiteCompanionApp = "redline" | "draft";
+
+export interface CompanionAppLink {
+  app: SuiteCompanionApp;
+  label: string;
+  url: string;
+}
+
+export interface RedlineMarkupItem {
+  id: string;
+  type: string;
+  subject: string;
+  author: string;
+  date: string;
+  page: number | null;
+  color: string;
+  status: string;
+  comments: string;
+}
+
+export interface RedlineTakeoffItem {
+  subject: string;
+  space: string;
+  metric: string;
+  value: number;
+  unit: string;
+  document: string;
+}
+
+export const DraftPublishEntrySchema = z.object({
+  drawing: z.string().min(1),
+  sheetId: z.string().default(""),
+  sheet: z.string().min(1),
+  enabled: z.boolean().default(true),
+});
+
+export type DraftPublishEntry = z.infer<typeof DraftPublishEntrySchema>;
+
+export const DraftPublishListSchema = z.object({
+  format: z.literal("amalgative-draft-publish-list"),
+  version: z.literal(1),
+  name: z.string().min(1),
+  entries: z.array(DraftPublishEntrySchema),
+  settings: z
+    .object({
+      kind: z.enum(["each", "override"]),
+    })
+    .passthrough()
+    .default({ kind: "each" }),
+  output: z
+    .object({
+      kind: z.enum(["pdf", "dxf", "svg"]),
+      pdf: z.enum(["combined", "per-sheet"]).optional(),
+      path: z.string().optional(),
+    })
+    .passthrough()
+    .default({ kind: "pdf", pdf: "combined" }),
+});
+
+export type DraftPublishList = z.infer<typeof DraftPublishListSchema>;
+
+/** Minimal RFC-4180 CSV parser supporting quoted commas, doubled quotes, and CRLF/LF. */
+export function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  const src = text.replace(/^\uFEFF/, "");
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r") {
+      if (src[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
+}
+
+export function normalizeMarkupStatusToLane(rawStatus: string | undefined | null): string {
+  const s = (rawStatus ?? "").trim().toLowerCase();
+  if (!s || s === "open" || s === "new" || s === "to do" || s === "todo") return "To Do";
+  if (s === "in progress" || s === "progress" || s === "working") return "In Progress";
+  if (s === "review" || s === "in review" || s === "pending") return "Review";
+  if (s === "resolved" || s === "accepted" || s === "done" || s === "closed" || s === "complete" || s === "completed") {
+    return "Done";
+  }
+  return (rawStatus ?? "").trim() || "To Do";
+}
+
+function pageNumber(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim()) {
+    const n = Number(v.trim());
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+export function parseRedlineMarkupsInput(
+  text: string,
+  fallbackDocName?: string,
+):
+  | { ok: true; format: "json" | "csv"; sourceDoc?: string; items: RedlineMarkupItem[] }
+  | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: "Redline markups input is empty." };
+
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: "Redline markups JSON could not be parsed." };
+    }
+    const obj = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    const arr = Array.isArray(raw) ? raw : obj && Array.isArray(obj.markups) ? obj.markups : null;
+    if (!arr) return { ok: false, error: "Redline markups JSON must contain a `markups` array." };
+
+    const items: RedlineMarkupItem[] = [];
+    for (let i = 0; i < arr.length; i++) {
+      const m = arr[i];
+      if (!m || typeof m !== "object") continue;
+      const rec = m as Record<string, unknown>;
+      const type = String(rec.type ?? rec.kind ?? "Markup").trim() || "Markup";
+      const subject = String(rec.subject ?? rec.title ?? rec.comments ?? rec.text ?? `${type} #${i + 1}`).trim();
+      const comments = Array.isArray(rec.comments)
+        ? rec.comments.map((c) => String(c)).filter(Boolean).join("; ")
+        : String(rec.comments ?? rec.text ?? "").trim();
+      items.push({
+        id: String(rec.id ?? `mk_${i + 1}`),
+        type,
+        subject,
+        author: String(rec.author ?? "").trim(),
+        date: String(rec.createdAt ?? rec.date ?? "").trim(),
+        page: pageNumber(rec.page),
+        color: String(rec.strokeColor ?? rec.color ?? "").trim(),
+        status: normalizeMarkupStatusToLane(String(rec.status ?? "")),
+        comments,
+      });
+    }
+    if (items.length === 0) return { ok: false, error: "No markups found in the Redline JSON payload." };
+    const doc = typeof obj?.document === "string" && obj.document.trim() ? obj.document.trim() : fallbackDocName?.trim();
+    return { ok: true, format: "json", ...(doc ? { sourceDoc: doc } : {}), items };
+  }
+
+  const csvRows = parseCsvRows(trimmed);
+  if (csvRows.length < 2) {
+    return { ok: false, error: "Redline markups CSV needs a header row and at least one markup row." };
+  }
+  const headers = csvRows[0]!.map((h) => h.trim().toLowerCase());
+  const colIndex = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+  const idIdx = colIndex("#", "id");
+  const typeIdx = colIndex("type");
+  const subjectIdx = colIndex("subject", "title");
+  const authorIdx = colIndex("author");
+  const dateIdx = colIndex("date", "createdat");
+  const pageIdx = colIndex("page");
+  const colorIdx = colIndex("color", "strokecolor");
+  const statusIdx = colIndex("status");
+  const commentsIdx = colIndex("comments", "comment", "notes");
+
+  if (subjectIdx === -1 && typeIdx === -1 && commentsIdx === -1) {
+    return { ok: false, error: "Redline markups CSV is missing expected columns (Type, Subject, Status, Comments)." };
+  }
+
+  const items: RedlineMarkupItem[] = [];
+  for (let r = 1; r < csvRows.length; r++) {
+    const cells = csvRows[r]!;
+    const cell = (idx: number) => (idx >= 0 && idx < cells.length ? (cells[idx] ?? "").trim() : "");
+    const type = cell(typeIdx) || "Markup";
+    const comments = cell(commentsIdx);
+    const subject = cell(subjectIdx) || comments || `${type} #${r}`;
+    items.push({
+      id: cell(idIdx) || `mk_${r}`,
+      type,
+      subject,
+      author: cell(authorIdx),
+      date: cell(dateIdx),
+      page: pageNumber(cell(pageIdx)),
+      color: cell(colorIdx),
+      status: normalizeMarkupStatusToLane(cell(statusIdx)),
+      comments,
+    });
+  }
+  if (items.length === 0) return { ok: false, error: "No markup rows found in the CSV file." };
+  const doc = fallbackDocName?.trim();
+  return { ok: true, format: "csv", ...(doc ? { sourceDoc: doc } : {}), items };
+}
+
+export function parseRedlineTakeoffInput(
+  text: string,
+):
+  | { ok: true; format: "json" | "csv"; items: RedlineTakeoffItem[] }
+  | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: "Redline takeoff input is empty." };
+
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: "Redline takeoff JSON could not be parsed." };
+    }
+    const obj = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    const arr = Array.isArray(raw)
+      ? raw
+      : obj && Array.isArray(obj.items)
+        ? obj.items
+        : obj && Array.isArray(obj.takeoff)
+          ? obj.takeoff
+          : null;
+    if (!arr) return { ok: false, error: "Redline takeoff JSON must be an array or have an `items` array." };
+
+    const items: RedlineTakeoffItem[] = [];
+    for (const entry of arr) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      const val = Number(rec.value ?? rec.quantity ?? rec.qty);
+      if (!Number.isFinite(val)) continue;
+      const subject = String(rec.subject ?? rec.name ?? rec.item ?? "").trim();
+      if (!subject) continue;
+      items.push({
+        subject,
+        space: String(rec.space ?? rec.zone ?? rec.room ?? "").trim(),
+        metric: String(rec.metric ?? "count").trim() || "count",
+        value: val,
+        unit: String(rec.unit ?? "").trim(),
+        document: String(rec.document ?? rec.docName ?? "").trim(),
+      });
+    }
+    if (items.length === 0) return { ok: false, error: "No valid numeric takeoff items found in JSON." };
+    return { ok: true, format: "json", items };
+  }
+
+  const csvRows = parseCsvRows(trimmed);
+  if (csvRows.length < 2) {
+    return { ok: false, error: "Redline takeoff CSV needs a header row and at least one item row." };
+  }
+  const headers = csvRows[0]!.map((h) => h.trim().toLowerCase());
+  const colIndex = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+  const subjectIdx = colIndex("subject", "item", "name", "description");
+  const spaceIdx = colIndex("space", "room", "zone", "area/space");
+  const metricIdx = colIndex("metric", "measure");
+  const valueIdx = colIndex("value", "quantity", "qty", "amount");
+  const unitIdx = colIndex("unit", "uom");
+  const docIdx = colIndex("document", "doc", "source", "drawing");
+
+  if (subjectIdx === -1 || valueIdx === -1) {
+    return { ok: false, error: "Redline takeoff CSV must include Subject and Value (or Quantity) columns." };
+  }
+
+  const items: RedlineTakeoffItem[] = [];
+  for (let r = 1; r < csvRows.length; r++) {
+    const cells = csvRows[r]!;
+    const cell = (idx: number) => (idx >= 0 && idx < cells.length ? (cells[idx] ?? "").trim() : "");
+    const subject = cell(subjectIdx);
+    const val = Number(cell(valueIdx).replace(/,/g, ""));
+    if (!subject || !Number.isFinite(val)) continue;
+    items.push({
+      subject,
+      space: cell(spaceIdx),
+      metric: cell(metricIdx) || "count",
+      value: val,
+      unit: cell(unitIdx),
+      document: cell(docIdx),
+    });
+  }
+  if (items.length === 0) return { ok: false, error: "No valid takeoff items found in CSV." };
+  return { ok: true, format: "csv", items };
+}
+
+export function parseDraftPublishList(
+  jsonText: string,
+): { ok: true; data: DraftPublishList } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: "Draft publish list (.amdpub) is not valid JSON." };
+  }
+  const parsed = DraftPublishListSchema.safeParse(raw);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return {
+      ok: false,
+      error: `Invalid .amdpub publish list (${first?.path.join(".") || "root"}: ${first?.message ?? "schema mismatch"}).`,
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
+export function buildDraftPublishList(input: {
+  name: string;
+  entries: ReadonlyArray<{ drawing: string; sheetId?: string; sheet: string; enabled?: boolean }>;
+  pdfPath?: string;
+}): string {
+  const cleanName = input.name.trim() || "Sequence Drawing Set";
+  const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "drawing-set";
+  const payload: DraftPublishList = {
+    format: "amalgative-draft-publish-list",
+    version: 1,
+    name: cleanName,
+    entries: input.entries.map((e) => ({
+      drawing: e.drawing.trim(),
+      sheetId: (e.sheetId ?? e.sheet).trim(),
+      sheet: e.sheet.trim(),
+      enabled: e.enabled ?? true,
+    })),
+    settings: { kind: "each" },
+    output: {
+      kind: "pdf",
+      pdf: "combined",
+      path: input.pdfPath?.trim() || `${slug}.pdf`,
+    },
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function companionAppFor(ref: {
+  name?: string | null;
+  url?: string | null;
+  mime?: string | null;
+}): CompanionAppLink | null {
+  const name = (ref.name ?? "").trim();
+  const url = (ref.url ?? "").trim();
+  const mime = (ref.mime ?? "").trim().toLowerCase();
+  const lowerUrl = url.toLowerCase();
+  const lowerName = name.toLowerCase();
+
+  if (lowerUrl.startsWith("amalgative-draft://") || lowerUrl.includes("draft.amalgative.com")) {
+    return { app: "draft", label: "Open in Draft", url };
+  }
+  if (lowerUrl.startsWith("amalgative-redline://") || lowerUrl.includes("redline.amalgative.com")) {
+    return { app: "redline", label: "Open in Redline", url };
+  }
+
+  const isDraftFile = /\.(amdr|amdpub|dxf|dwg)(?:$|\?)/i.test(lowerName) || /\.(amdr|amdpub|dxf|dwg)(?:$|\?)/i.test(lowerUrl);
+  if (isDraftFile) {
+    const safeDoc = url && !lowerUrl.startsWith("data:") && !lowerUrl.startsWith("blob:") ? url : name;
+    return {
+      app: "draft",
+      label: "Open in Draft",
+      url: safeDoc ? `https://draft.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://draft.amalgative.com",
+    };
+  }
+
+  const isPdf = mime === "application/pdf" || /\.pdf(?:$|\?)/i.test(lowerName) || /\.pdf(?:$|\?)/i.test(lowerUrl);
+  if (isPdf) {
+    const safeDoc = url && !lowerUrl.startsWith("data:") && !lowerUrl.startsWith("blob:") ? url : name;
+    return {
+      app: "redline",
+      label: "Open in Redline",
+      url: safeDoc ? `https://redline.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://redline.amalgative.com",
+    };
+  }
+
+  return null;
+}

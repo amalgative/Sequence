@@ -1,5 +1,6 @@
 import {
   costAndChangesStarterDraft,
+  designPhaseStarterDraft,
   executiveSummaryStarterDraft,
   scheduleHealthStarterDraft,
   trackerBoardStarterDraft,
@@ -56,7 +57,7 @@ export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Rec
 }
 
 export interface StarterOption {
-  id: "executive" | "health" | "tracker" | "cost";
+  id: "executive" | "health" | "tracker" | "cost" | "designPhase";
   title: string;
   description: string;
   build: (sheet: StarterSheetHint, existingNames: readonly string[]) => DashboardDraftSpec;
@@ -68,6 +69,12 @@ export const DASHBOARD_STARTERS: readonly StarterOption[] = [
     title: "Executive Summary",
     description: "Key metrics, status breakdown chart, quality summary, and timeline snapshot.",
     build: (sheet, names) => executiveSummaryStarterDraft(sheet, names),
+  },
+  {
+    id: "designPhase",
+    title: "Design Phase Gate (30% · 60% · 90% · IFC)",
+    description: "Phase deliverables, discipline split, schedule quality, and design-to-build timeline.",
+    build: (sheet, names) => designPhaseStarterDraft(sheet, names),
   },
   {
     id: "health",

@@ -172,3 +172,26 @@ register({
     return { removed: edgeId };
   },
 });
+
+register({
+  name: "network.setNodeColor",
+  title: "Color network cards",
+  summary: "Apply or clear a color accent on one or more Network cards",
+  description: "Set or clear an accent colour for selected row cards on the Network canvas in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).min(1),
+    color: z.string().nullable(),
+  }),
+  handler: ({ rowIds, color }) => {
+    store().setNetworkLayout((prev) => {
+      const nextColors = { ...(prev.nodeColors ?? {}) };
+      for (const id of rowIds) {
+        if (!color) delete nextColors[id];
+        else nextColors[id] = color;
+      }
+      return { ...prev, nodeColors: nextColors };
+    });
+    return { colored: rowIds.length, color };
+  },
+});

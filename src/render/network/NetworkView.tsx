@@ -20,9 +20,12 @@ import { deleteSelectedRowsWithNotice } from "../deleteSelectedItem";
 import {
   buildNetworkLayout,
   buildNetworkSvg,
+  buildProjectNetworkLayout,
   edgeSvgPath,
   nextNetworkNodeId,
+  NODE_WIDTH,
   type NetworkEdge,
+  type ProjectNetworkLayout,
 } from "./networkLayout";
 
 export type NetworkSaveFn = (
@@ -84,6 +87,8 @@ const DEFAULT_CANVAS = defaultNetworkCanvas();
  */
 export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
+  const switchSheet = useSheetStore((s) => s.switchSheet);
   const derived = useSheetStore((s) => s.derived);
   const selectedRowId = useSheetStore((s) => s.selection.rowId);
   const select = useSheetStore((s) => s.select);
@@ -96,6 +101,8 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const [zoom, setZoom] = useState(1);
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
+  const [allSheets, setAllSheets] = useState(false);
+  const [showStatusLanes, setShowStatusLanes] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -117,19 +124,39 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     [canvasCfg.positions, dragMove],
   );
 
-  const layout = useMemo(
-    () =>
-      buildNetworkLayout(sheet, derived, {
-        criticalOnly,
-        includeSummaries: mode === "hierarchy" ? true : includeSummaries,
-        search,
-        mode,
-        routing,
-        positions: mergedPositions,
-        flowEdges: canvasCfg.flowEdges,
-      }),
-    [sheet, derived, criticalOnly, includeSummaries, search, mode, routing, mergedPositions, canvasCfg.flowEdges],
-  );
+  const layout = useMemo(() => {
+    const opts = {
+      criticalOnly,
+      includeSummaries: mode === "hierarchy" ? true : includeSummaries,
+      search,
+      mode,
+      routing,
+      positions: mergedPositions,
+      flowEdges: canvasCfg.flowEdges,
+      nodeColors: canvasCfg.nodeColors,
+    };
+    if (allSheets && sheets.length > 1) {
+      return buildProjectNetworkLayout(sheets, String(sheet.id), derived, opts);
+    }
+    return buildNetworkLayout(sheet, derived, opts);
+  }, [sheet, sheets, allSheets, derived, criticalOnly, includeSummaries, search, mode, routing, mergedPositions, canvasCfg.flowEdges, canvasCfg.nodeColors]);
+
+  const sheetBands = (layout as Partial<ProjectNetworkLayout>).sheetBands ?? [];
+  const statusLaneCols = useMemo(() => {
+    if (!showStatusLanes) return [];
+    const byStatus = new Map<string, { minX: number; maxX: number }>();
+    for (const n of layout.nodes) {
+      const k = n.statusGroup || "Uncategorized";
+      const cur = byStatus.get(k);
+      if (!cur) byStatus.set(k, { minX: n.x, maxX: n.x + n.w });
+      else byStatus.set(k, { minX: Math.min(cur.minX, n.x), maxX: Math.max(cur.maxX, n.x + n.w) });
+    }
+    return [...byStatus.entries()].map(([label, b]) => ({
+      label,
+      x: Math.max(8, b.minX - 12),
+      width: Math.max(NODE_WIDTH + 24, b.maxX - b.minX + 24),
+    }));
+  }, [showStatusLanes, layout.nodes]);
 
   const selectedId = selectedRowId ? String(selectedRowId) : null;
   const activeSelection = useMemo(() => {
@@ -527,6 +554,60 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         >
           Summaries
         </button>
+        {sheets.length > 1 && (
+          <button
+            type="button"
+            className="tool"
+            aria-pressed={allSheets}
+            onClick={() => setAllSheets((v) => !v)}
+            style={{
+              borderColor: allSheets ? "var(--accent)" : undefined,
+              color: allSheets ? "var(--accent)" : undefined,
+            }}
+          >
+            All sheets
+          </button>
+        )}
+        <button
+          type="button"
+          className="tool"
+          aria-pressed={showStatusLanes}
+          onClick={() => setShowStatusLanes((v) => !v)}
+          style={{
+            borderColor: showStatusLanes ? "var(--accent)" : undefined,
+            color: showStatusLanes ? "var(--accent)" : undefined,
+          }}
+        >
+          Status lanes
+        </button>
+
+        {!allSheets && activeSelection.size >= 1 && (
+          <div data-network-color-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+            <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Color:</span>
+            {FLOW_COLOR_SWATCHES.map((sw) => (
+              <button
+                key={sw.label}
+                type="button"
+                aria-label={`Card color ${sw.label}`}
+                title={`Color selected card(s): ${sw.label}`}
+                onClick={() =>
+                  void conductor.dispatch("network.setNodeColor", {
+                    rowIds: [...activeSelection],
+                    color: sw.value || null,
+                  })
+                }
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: "50%",
+                  padding: 0,
+                  background: sw.value || "var(--bg-app)",
+                  border: "1px solid var(--border)",
+                }}
+              />
+            ))}
+          </div>
+        )}
 
         {activeSelection.size >= 2 && (
           <div data-network-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
@@ -566,7 +647,13 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         <button type="button" className="tool" aria-label="Zoom out network" onClick={() => setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100))}>
           −
         </button>
-        <button type="button" className="tool" aria-label="Reset network zoom" onClick={() => setZoom(1)}>
+        <button
+          type="button"
+          className="tool"
+          title="Reset network zoom"
+          aria-label={`${Math.round(zoom * 100)}% — Reset network zoom`}
+          onClick={() => setZoom(1)}
+        >
           {Math.round(zoom * 100)}%
         </button>
         <button type="button" className="tool" aria-label="Zoom in network" onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}>
@@ -650,6 +737,53 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                 transformOrigin: "top left",
               }}
             >
+              {sheetBands.map((b) => (
+                <div
+                  key={b.sheetId}
+                  data-network-sheet-band={b.sheetId}
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: b.y,
+                    width: layout.width,
+                    height: b.height,
+                    borderBottom: "1px dashed var(--border)",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: String(sheet.id) === b.sheetId ? "var(--accent)" : "var(--text-dim)",
+                    }}
+                  >
+                    {b.sheetName}
+                  </div>
+                </div>
+              ))}
+              {statusLaneCols.map((lane) => (
+                <div
+                  key={lane.label}
+                  data-network-status-lane={lane.label}
+                  style={{
+                    position: "absolute",
+                    left: lane.x,
+                    top: 6,
+                    width: lane.width,
+                    height: Math.max(120, layout.height - 12),
+                    border: "1px dashed var(--border)",
+                    borderRadius: 6,
+                    background: "color-mix(in srgb, var(--bg-panel) 32%, transparent)",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <div style={{ padding: "4px 8px", fontSize: 10, fontWeight: 600, color: "var(--text-dim)" }}>
+                    {lane.label}
+                  </div>
+                </div>
+              ))}
               <svg
                 width={layout.width}
                 height={layout.height}
@@ -681,11 +815,13 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       : "url(#net-arrow)";
                   const markerStart = e.style === "bidirectional" ? markerEnd : undefined;
                   const dash =
-                    e.style === "dashed"
-                      ? "6 4"
-                      : e.style === "decision"
-                        ? "3 3"
-                        : undefined;
+                    e.crossSheet
+                      ? "6 3"
+                      : e.style === "dashed"
+                        ? "6 4"
+                        : e.style === "decision"
+                          ? "3 3"
+                          : undefined;
                   const pathD = edgeSvgPath(e, routing);
                   const edgeLabel =
                     e.label ||
@@ -764,15 +900,19 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
               </svg>
 
               {layout.nodes.map((node) => {
-                const isSelected = activeSelection.has(node.rowId);
+                const isOtherSheet = Boolean(allSheets && node.sheetId && node.sheetId !== String(sheet.id));
+                const isSelected = !isOtherSheet && activeSelection.has(node.rowId);
                 const borderColor = isSelected
                   ? "var(--accent)"
-                  : node.critical
-                    ? "var(--danger)"
-                    : "var(--border)";
+                  : node.nodeColor
+                    ? node.nodeColor
+                    : node.critical
+                      ? "var(--danger)"
+                      : "var(--border)";
+                const nodeKey = node.sheetId ? `${node.sheetId}::${node.rowId}` : node.rowId;
                 return (
                   <div
-                    key={node.rowId}
+                    key={nodeKey}
                     data-network-node={node.rowId}
                     role="group"
                     aria-label={`${node.code} ${node.name}`}
@@ -787,9 +927,8 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                     <button
                       type="button"
                       aria-pressed={isSelected}
-                      aria-label={`${node.code} ${node.name}`}
                       onPointerDown={(e) => {
-                        if (e.button !== 0) return;
+                        if (isOtherSheet || e.button !== 0) return;
                         e.stopPropagation();
                         const already = activeSelection.has(node.rowId);
                         let nextIds: string[];
@@ -806,7 +945,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
 
                         const initial: Record<string, NodePosition> = {};
                         for (const id of nextIds) {
-                          const n = layout.nodes.find((item) => item.rowId === id);
+                          const n = layout.nodes.find((item) => item.rowId === id && (!item.sheetId || item.sheetId === String(sheet.id)));
                           if (n) initial[id] = { x: n.x, y: n.y };
                         }
                         setDragMove({
@@ -820,6 +959,12 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (isOtherSheet && node.sheetId) {
+                          switchSheet(node.sheetId as never);
+                          select(node.rowId as never, null);
+                          setSelectedIds([node.rowId]);
+                          return;
+                        }
                         select(node.rowId as never, null);
                         if (!e.shiftKey && !dragMove?.moved) setSelectedIds([node.rowId]);
                       }}
@@ -830,13 +975,16 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         padding: "7px 10px",
                         boxSizing: "border-box",
                         borderRadius: node.role === "milestone" ? 12 : 5,
-                        border: `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderTop: node.nodeColor ? `4px solid ${node.nodeColor}` : `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderRight: `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderBottom: `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderLeft: `${isSelected ? 2 : 1}px solid ${borderColor}`,
                         background: "var(--bg-panel)",
                         color: "var(--text)",
                         display: "flex",
                         flexDirection: "column",
                         justifyContent: "space-between",
-                        cursor: dragMove?.anchorRowId === node.rowId && dragMove.moved ? "grabbing" : "grab",
+                        cursor: isOtherSheet ? "pointer" : dragMove?.anchorRowId === node.rowId && dragMove.moved ? "grabbing" : "grab",
                         userSelect: "none",
                         boxShadow: isSelected
                           ? "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)"
@@ -844,7 +992,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 10, color: "var(--text-dim)", width: "100%" }}>
-                        <span>{node.code || node.role}</span>
+                        <span>{allSheets && node.sheetName ? `${node.sheetName} · ${node.code}` : node.code || node.role}</span>
                         <span>
                           {node.role === "milestone" ? "Milestone" : sheet.scheduleEnabled ? `${node.durationDays}d · ${node.percentComplete}%` : node.role}
                         </span>

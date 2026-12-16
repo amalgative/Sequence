@@ -1,0 +1,126 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildDraftPublishList,
+  companionAppFor,
+  normalizeMarkupStatusToLane,
+  parseCsvRows,
+  parseDraftPublishList,
+  parseRedlineMarkupsInput,
+  parseRedlineTakeoffInput,
+} from "./suiteInterop";
+
+test("parseCsvRows handles quoted commas, escaped quotes, and CRLF", () => {
+  const rows = parseCsvRows('#,Subject,Comments\r\n1,"Door, Type A","Check ""fire"" rating"\r\n2,Window,Clear\n');
+  assert.equal(rows.length, 3);
+  assert.deepStrictEqual(rows[1], ["1", "Door, Type A", 'Check "fire" rating']);
+});
+
+test("parseRedlineMarkupsInput parses JSON MarkupsPayload v2 and CSV markups", () => {
+  const json = JSON.stringify({
+    formatVersion: 2,
+    document: "A-101.pdf",
+    markups: [
+      {
+        id: "m1",
+        type: "Cloud",
+        subject: "Verify header depth",
+        author: "A. Morgan",
+        page: 2,
+        strokeColor: "#dc2626",
+        status: "Open",
+        comments: ["Align with S-201"],
+      },
+      {
+        id: "m2",
+        type: "Callout",
+        subject: "Update door swing",
+        author: "J. Lee",
+        page: 3,
+        status: "Resolved",
+        comments: "Fixed in rev 2",
+      },
+    ],
+  });
+  const pj = parseRedlineMarkupsInput(json);
+  assert.equal(pj.ok, true);
+  if (pj.ok) {
+    assert.equal(pj.format, "json");
+    assert.equal(pj.sourceDoc, "A-101.pdf");
+    assert.equal(pj.items.length, 2);
+    assert.equal(pj.items[0]!.status, "To Do");
+    assert.equal(pj.items[1]!.status, "Done");
+    assert.equal(pj.items[0]!.comments, "Align with S-201");
+  }
+
+  const csv = [
+    "#,Type,Subject,Author,Date,Page,Color,Status,Comments",
+    '1,Arrow,"Stair tread width",S. Chen,2026-10-12,4,#2563eb,In Review,"Check code 11 inches"',
+  ].join("\n");
+  const pc = parseRedlineMarkupsInput(csv, "Stairs.pdf");
+  assert.equal(pc.ok, true);
+  if (pc.ok) {
+    assert.equal(pc.format, "csv");
+    assert.equal(pc.sourceDoc, "Stairs.pdf");
+    assert.equal(pc.items[0]!.subject, "Stair tread width");
+    assert.equal(pc.items[0]!.status, "Review");
+    assert.equal(pc.items[0]!.page, 4);
+  }
+});
+
+test("parseRedlineTakeoffInput parses JSON and CSV takeoff quantities", () => {
+  const json = JSON.stringify({
+    items: [
+      { subject: "Concrete Slab", space: "Level 1", metric: "area", value: 1450.5, unit: "sqft", document: "S-101.pdf" },
+      { subject: "Duplex Outlets", space: "Level 2", metric: "count", value: 24, unit: "ea", document: "E-102.pdf" },
+    ],
+  });
+  const pj = parseRedlineTakeoffInput(json);
+  assert.equal(pj.ok, true);
+  if (pj.ok) {
+    assert.equal(pj.items.length, 2);
+    assert.equal(pj.items[0]!.value, 1450.5);
+    assert.equal(pj.items[1]!.space, "Level 2");
+  }
+
+  const csv = "Subject,Space,Metric,Value,Unit,Document\nPartition Wall,Corridor A,length,\"125.5\",ft,A-102.pdf";
+  const pc = parseRedlineTakeoffInput(csv);
+  assert.equal(pc.ok, true);
+  if (pc.ok) {
+    assert.equal(pc.format, "csv");
+    assert.equal(pc.items[0]!.value, 125.5);
+    assert.equal(pc.items[0]!.unit, "ft");
+  }
+});
+
+test("parseDraftPublishList and buildDraftPublishList round-trip .amdpub v1", () => {
+  const built = buildDraftPublishList({
+    name: "Permit Submittal",
+    entries: [
+      { drawing: "plans/A-101.amdr", sheetId: "A-101", sheet: "Floor Plan Level 1", enabled: true },
+      { drawing: "plans/A-102.amdr", sheetId: "A-102", sheet: "Roof Plan", enabled: false },
+    ],
+    pdfPath: "permit-submittal.pdf",
+  });
+  const parsed = parseDraftPublishList(built);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.data.format, "amalgative-draft-publish-list");
+    assert.equal(parsed.data.version, 1);
+    assert.equal(parsed.data.entries.length, 2);
+    assert.equal(parsed.data.entries[0]!.drawing, "plans/A-101.amdr");
+    assert.equal(parsed.data.entries[1]!.enabled, false);
+  }
+
+  const bad = parseDraftPublishList('{"format":"wrong"}');
+  assert.equal(bad.ok, false);
+});
+
+test("companionAppFor matches Redline PDFs and Draft drawings safely", () => {
+  assert.equal(companionAppFor({ name: "S-101.pdf", mime: "application/pdf" })?.app, "redline");
+  assert.equal(companionAppFor({ name: "details.amdr" })?.app, "draft");
+  assert.equal(companionAppFor({ name: "submittal.amdpub" })?.app, "draft");
+  assert.equal(companionAppFor({ url: "https://draft.amalgative.com/open/123" })?.app, "draft");
+  assert.equal(companionAppFor({ name: "photo.png", mime: "image/png" }), null);
+  assert.equal(normalizeMarkupStatusToLane("Accepted"), "Done");
+});

@@ -39,8 +39,8 @@ const base = {
   span: z.number().int().min(1).max(4).default(1),
 };
 
-/** Where a widget's rows come from: the whole schedule, or a saved report's rows. */
-const Source = z.object({ reportId: z.string().nullable().default(null) }).strict();
+/** Where a widget's rows come from: the whole schedule, a saved report's rows, or all project sheets. */
+const Source = z.object({ reportId: z.string().nullable().default(null), allProjectSheets: z.boolean().optional() }).strict();
 
 export const WidgetSchema = z.discriminatedUnion("kind", [
   z
@@ -283,5 +283,50 @@ export function costAndChangesStarterDraft(existingNames: readonly string[]): Da
       { kind: "sCurve", title: "Cost S-curve", span: 2, unit: "month" },
       { kind: "quality", title: "Schedule quality", span: 1 },
     ],
+  };
+}
+
+/** Build a Design Phase Gate (30% SD · 60% DD · 90% CD · 100% IFC) dashboard draft. */
+export function designPhaseStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+  opts?: { allProjectSheets?: boolean },
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const phaseCol =
+    sheet.columns.find((c) => /^phase$/i.test(c.name.trim()))?.name ??
+    pickCategoryCol(sheet);
+  const disciplineCol =
+    sheet.columns.find((c) => /^(discipline|trade|status|owner)$/i.test(c.name.trim()) && c.name !== phaseCol)?.name ??
+    pickCategoryCol(sheet);
+  const pctCol = pickColName(sheet, (c) => c.system === "percentCompleteDuration" || c.type === "percent", titleCol);
+  const source = opts?.allProjectSheets ? { reportId: null, allProjectSheets: true } : { reportId: null };
+
+  const widgets: Record<string, unknown>[] = [
+    { kind: "metric", title: "Total Deliverables", span: 1, column: titleCol, fn: "count", source, good: null, bad: null },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "metric", title: "Average % Complete", span: 1, column: pctCol, fn: "average", source, good: 0.75, bad: 0.25 });
+    widgets.push({ kind: "quality", title: "Schedule Health", span: 1 });
+  } else {
+    widgets.push({ kind: "metric", title: "Phases Tracked", span: 1, column: phaseCol, fn: "count", source, good: null, bad: null });
+    widgets.push({
+      kind: "text",
+      title: "Phase Gates",
+      span: 1,
+      text: "30% SD · 60% DD · 90% CD · 100% IFC · CA — click any chart bar to cross-filter matching items.",
+      image: null,
+    });
+  }
+  widgets.push({ kind: "chart", title: "Deliverables by Phase", span: 2, chart: "column", category: phaseCol, value: titleCol, fn: "count", source, series: null });
+  widgets.push({ kind: "chart", title: "By Discipline", span: 1, chart: "bar", category: disciplineCol, value: titleCol, fn: "count", source, series: null });
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "gantt", title: "Design & Build Timeline", span: 3, templateId: null });
+  }
+
+  return {
+    name: uniqueDashboardName("Design Phase Gate (30% · 60% · 90% · IFC)", existingNames),
+    columns: 3,
+    widgets,
   };
 }

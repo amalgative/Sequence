@@ -108,7 +108,6 @@ export function SheetTabs() {
                 font: "inherit",
                 whiteSpace: "nowrap",
                 cursor: "pointer",
-                opacity: s.scheduleEnabled ? 1 : 0.72,
               }}
             >
               <span>{s.name}</span>

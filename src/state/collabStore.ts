@@ -84,6 +84,8 @@ import { configLoad, configSave, hasTauri } from "../ipc/commands";
 import type { SheetOp } from "../model/wire";
 import type { CellValue, ColumnId, RowId } from "../model";
 import type { ServerInfo } from "../sync/serverInfo";
+import { serverSupportsAttachmentSync } from "../sync/attachmentBridge";
+import { createExtendedSyncBridge, type ExtendedSyncBridge } from "../sync/extendedSyncBridge";
 
 /**
  * Where §15.4's outbox is written — the config directory on the desktop, local storage in a browser.
@@ -284,6 +286,8 @@ export interface CollabState {
   setWorkspaceRooms: (rooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[]) => void;
   serverInfo: ServerInfo | null;
   setServerInfo: (info: ServerInfo | null) => void;
+  /** Live sync readiness & outbox depth for 1.5.0+ attachments, checklists, and network canvas ops. */
+  extendedSyncStatus: { supported: boolean; pendingCount: number };
 
   connect: (opts: ConnectOptions) => void;
   disconnect: () => void;
@@ -348,6 +352,8 @@ export const useCollabStore = create<CollabState>((set, get) => {
   let detach: (() => void) | null = null;
   let detachComments: (() => void) | null = null;
   let detachLifecycle: (() => void) | null = null;
+  let detachExtended: (() => void) | null = null;
+  let extendedBridge: ExtendedSyncBridge | null = null;
   /**
    * ⚠ The sheet store, kept for `restore` — see `connect`.
    *
@@ -394,6 +400,9 @@ export const useCollabStore = create<CollabState>((set, get) => {
     // programme's id and leave the room the moment the new one differed from it.
     detachLifecycle?.();
     detachLifecycle = null;
+    detachExtended?.();
+    detachExtended = null;
+    extendedBridge = null;
     transport?.close();
     transport = null;
   };
@@ -418,7 +427,28 @@ export const useCollabStore = create<CollabState>((set, get) => {
     workspaceRooms: [],
     setWorkspaceRooms: (rooms) => set({ workspaceRooms: rooms }),
     serverInfo: null,
-    setServerInfo: (info) => set({ serverInfo: info }),
+    extendedSyncStatus: { supported: false, pendingCount: 0 },
+    setServerInfo: (info) => {
+      extendedBridge?.setServerInfo(info);
+      set({
+        serverInfo: info,
+        extendedSyncStatus: {
+          supported: serverSupportsAttachmentSync(info),
+          pendingCount: extendedBridge?.pendingCount() ?? 0,
+        },
+      });
+      if (info && serverSupportsAttachmentSync(info) && get().status === "live") {
+        void extendedBridge?.flush().then(() => {
+          if (!extendedBridge) return;
+          set({
+            extendedSyncStatus: {
+              supported: extendedBridge.isSupported(),
+              pendingCount: extendedBridge.pendingCount(),
+            },
+          });
+        });
+      }
+    },
 
     connect: (opts) => {
       // ⚠ Re-connecting tears the old session down first. Two live transports on
@@ -673,6 +703,34 @@ export const useCollabStore = create<CollabState>((set, get) => {
       // while emitting is only worth starting once there is a socket to fill.
       detachComments = commentBridge.attach(transport);
 
+      extendedBridge = createExtendedSyncBridge({
+        clientId: opts.author,
+        actor: opts.identity ?? identityOf(opts.author),
+        isOnline: () => get().status === "live",
+        serverInfo: get().serverInfo,
+        sendOps: () => {
+          // 1.4.0 servers keep extended ops coalesced safely in the bridge until 1.5.0+ room relay ships.
+        },
+      });
+      set({
+        extendedSyncStatus: {
+          supported: extendedBridge.isSupported(),
+          pendingCount: extendedBridge.pendingCount(),
+        },
+      });
+      detachExtended = opts.store.subscribe((state, prev) => {
+        if (state.sheet === prev.sheet || !bridge.holdsOurSheet() || bridge.isApplyingRemote() || !extendedBridge) return;
+        void extendedBridge.syncSliceDelta(prev.sheet, state.sheet).then(() => {
+          if (!extendedBridge) return;
+          set({
+            extendedSyncStatus: {
+              supported: extendedBridge.isSupported(),
+              pendingCount: extendedBridge.pendingCount(),
+            },
+          });
+        });
+      });
+
       /**
        * ⚠⚠ **Opening a programme LEAVES the room** — the session-lifecycle half of
        * the data-loss fix, and deliberately not part of it.
@@ -731,7 +789,16 @@ export const useCollabStore = create<CollabState>((set, get) => {
       // make "close the session" the fastest way to lose an edit for good.
       // ⚠ Nor is the outbox (§15.4): what was waiting is on disk and still counted, and goes the next
       // time this person joins this room — leaving is not a reason to say it is gone.
-      set({ status: "idle", peers: [], sending: false, allSent: false, serverUrl: null, room: null, sheetId: null });
+      set({
+        status: "idle",
+        peers: [],
+        sending: false,
+        allSent: false,
+        serverUrl: null,
+        room: null,
+        sheetId: null,
+        extendedSyncStatus: { supported: false, pendingCount: 0 },
+      });
     },
 
     restore: (conflict) => {

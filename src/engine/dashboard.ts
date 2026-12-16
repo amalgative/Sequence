@@ -186,10 +186,16 @@ export interface DashboardData {
 
 export function dashboardData(dashboard: Dashboard, inputs: DashboardInputs): DashboardData {
   const previousById = new Map((inputs.previous?.data.widgets ?? []).map((w) => [w.id, w.data]));
+  const usesAllSheets = dashboard.widgets.some(
+    (w) => (w.kind === "metric" || w.kind === "chart") && w.source.allProjectSheets === true,
+  );
+  const sheetCount = inputs.sheets?.length ?? 1;
   return {
     name: dashboard.name,
     columns: dashboard.columns,
-    scope: `This schedule only (${inputs.sheet.name || "untitled"}).`,
+    scope: usesAllSheets
+      ? `All project sheets (${sheetCount}).`
+      : `This schedule only (${inputs.sheet.name || "untitled"}).`,
     widgets: dashboard.widgets.map((w) => ({ id: w.id, title: w.title || defaultTitle(w), span: Math.min(w.span, dashboard.columns), data: withTrend(widgetData(w, inputs), previousById.get(w.id), inputs.previous?.name) })),
   };
 }
@@ -246,10 +252,36 @@ function applyCrossFilter(
   });
 }
 
-/** The rows a widget reads — the schedule's work rows, or a saved (single- or multi-sheet) report's rows. */
-function sourceRows(reportId: string | null, inputs: DashboardInputs, notes: string[], widgetId?: string): SourceEntry[] | null {
+/** The rows a widget reads — the schedule's work rows, all project sheets, or a saved report's rows. */
+function sourceRows(
+  source: { reportId: string | null; allProjectSheets?: boolean },
+  inputs: DashboardInputs,
+  notes: string[],
+  widgetId?: string,
+): SourceEntry[] | null {
   const { sheet, read } = inputs;
   const filter = (list: SourceEntry[]) => (widgetId ? applyCrossFilter(list, widgetId, inputs.crossFilter) : list);
+  if (!source.reportId && source.allProjectSheets) {
+    const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [sheet];
+    const entries: SourceEntry[] = [];
+    for (const sh of projectSheets) {
+      const shParents = new Set(sh.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
+      const shRead = sh.id === sheet.id ? read : makeValueReader(sh.columns, sh.rows, null);
+      for (const row of sh.rows) {
+        if (shParents.has(String(row.id))) continue;
+        entries.push({
+          row,
+          readCell: (colName) => {
+            const c = columnByName(sh, colName);
+            return c ? shRead(row.id, c.id) : undefined;
+          },
+          colNamed: (colName) => columnByName(sh, colName),
+        });
+      }
+    }
+    return filter(entries);
+  }
+  const reportId = source.reportId;
   if (!reportId) {
     const parents = new Set(sheet.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
     return filter(
@@ -336,7 +368,7 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
       const col =
         columnByName(sheet, w.column) ??
         inputs.sheets?.map((s) => columnByName(s, w.column)).find((c): c is Column => Boolean(c));
-      const rows = sourceRows(w.source.reportId, inputs, notes, w.id);
+      const rows = sourceRows(w.source, inputs, notes, w.id);
       if (!col) notes.push(`"${w.column}" is not a column in this schedule.`);
       if (!col || !rows) return { kind: "metric", value: "", raw: null, status: "neutral", label: labelOf(w.fn, w.column), trend: null, notes };
       const values = rows.map((entry) => entry.readCell(w.column));
@@ -650,7 +682,7 @@ export function statusOf(raw: number | null, good: number | null, bad: number | 
 function chartData(w: Extract<Widget, { kind: "chart" }>, inputs: DashboardInputs, notes: string[]): WidgetData {
   const { sheet } = inputs;
   const empty: WidgetData = { kind: "chart", chart: w.chart, labels: [], series: [], points: [], notes };
-  const rows = sourceRows(w.source.reportId, inputs, notes, w.id);
+  const rows = sourceRows(w.source, inputs, notes, w.id);
   const findCol = (name: string) =>
     columnByName(sheet, name) ??
     rows?.map((e) => e.colNamed(name)).find((c): c is Column => Boolean(c));

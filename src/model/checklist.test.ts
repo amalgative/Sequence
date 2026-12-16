@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CHECKLIST_TEMPLATES,
   ChecklistItemSchema,
   addChecklistItem,
+  applyChecklistTemplate,
   checklistProgress,
   removeChecklistItem,
   renameChecklistItem,
@@ -32,4 +34,20 @@ test("checklist CRUD and progress calculations", () => {
   items = removeChecklistItem(items, "chk_1");
   assert.equal(items.length, 1);
   assert.deepStrictEqual(checklistProgress(items), { done: 1, total: 1, percent: 100 });
+});
+
+test("applyChecklistTemplate appends template steps and dedupes case-insensitively", () => {
+  const tpl = CHECKLIST_TEMPLATES[0]!;
+  const initial = addChecklistItem([], tpl.items[0]!.toLowerCase(), "chk_existing");
+  const applied = applyChecklistTemplate(initial, tpl.id);
+  assert.equal(applied.length, tpl.items.length);
+  assert.equal(applied[0]!.id, "chk_existing");
+
+  // Re-applying same template produces zero duplicates
+  const reapplied = applyChecklistTemplate(applied, tpl.id);
+  assert.equal(reapplied.length, tpl.items.length);
+
+  // Unknown template returns copy unchanged
+  const unknown = applyChecklistTemplate(applied, "no-such-template");
+  assert.deepStrictEqual(unknown, applied);
 });

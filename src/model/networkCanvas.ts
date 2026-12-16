@@ -46,6 +46,7 @@ export const NetworkCanvasSchema = z
     snapToGrid: z.boolean().default(true),
     positions: z.record(NodePositionSchema).default({}),
     flowEdges: z.array(FlowEdgeSchema).default([]),
+    nodeColors: z.record(z.string()).default({}),
   })
   .strict();
 export type NetworkCanvas = z.infer<typeof NetworkCanvasSchema>;
@@ -57,6 +58,7 @@ export function defaultNetworkCanvas(): NetworkCanvas {
     snapToGrid: true,
     positions: {},
     flowEdges: [],
+    nodeColors: {},
   };
 }
 

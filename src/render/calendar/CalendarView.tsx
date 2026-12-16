@@ -180,6 +180,26 @@ export function CalendarView() {
     st.select(createdId, st.selection.columnId);
     await attachPictureToRow(String(createdId), file);
   };
+  const quickAddOnDay = (dayIndex: DayIndex) => {
+    const iso = fromDayIndex(dayIndex);
+    let createdId: ReturnType<ReturnType<typeof useSheetStore.getState>["addRow"]> | null = null;
+    useSheetStore.getState().runAsOneStep(() => {
+      const st = useSheetStore.getState();
+      createdId = st.addRow(undefined, "below");
+      const next = useSheetStore.getState();
+      const titleCol = next.sheet.columns[0];
+      const startCol = next.sheet.columns.find((c) => c.system === "start");
+      const durCol = next.sheet.columns.find((c) => c.system === "duration");
+      if (titleCol) next.setCell(createdId, titleCol.id, "New task");
+      if (startCol) next.setCell(createdId, startCol.id, iso);
+      if (durCol) next.setCell(createdId, durCol.id, 1);
+    });
+    if (createdId) {
+      const next = useSheetStore.getState();
+      const titleCol = next.sheet.columns[0];
+      next.select(createdId, titleCol?.id ?? next.selection.columnId);
+    }
+  };
   const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
   const fmt = (d: string) => formatDate(d, dateFormat);
   /**
@@ -647,6 +667,28 @@ export function CalendarView() {
                         {exc.note}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      data-cal-quick-add={fromDayIndex(d)}
+                      aria-label={`Add task on ${fromDayIndex(d)}`}
+                      title={`Add task on ${fromDayIndex(d)}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        quickAddOnDay(d);
+                      }}
+                      style={{
+                        marginLeft: "auto",
+                        fontSize: 11,
+                        lineHeight: 1,
+                        padding: "0 4px",
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-dim)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      +
+                    </button>
                   </div>
                 </div>
               );

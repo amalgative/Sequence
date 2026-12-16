@@ -1,12 +1,19 @@
 import { z } from "zod";
 import { register, store } from "./context";
 import { findSystemColumn, newId, type ColumnId, type RowId } from "../../model";
+import { isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import {
   ChangeFragnetPayloadSchema,
   DocumentLinkSchema,
   RECORD_TIME_FEED_MODES,
   RecordApprovedHoursPayloadSchema,
 } from "../../model/interop";
+import {
+  buildDraftPublishList,
+  parseDraftPublishList,
+  parseRedlineMarkupsInput,
+  parseRedlineTakeoffInput,
+} from "../../model/suiteInterop";
 import {
   auditInteropLinks,
   buildRecordSovHandoff,
@@ -333,5 +340,332 @@ register({
     }
     s.removeDocumentLink(rowId as RowId, linkId);
     return { rowId, removed: linkId, title: existing.title };
+  },
+});
+
+function ensureSheetColumn(
+  name: string,
+  type: "text" | "number" | "dropdown",
+  extra?: Parameters<ReturnType<typeof store>["addColumn"]>[3],
+): ColumnId | null {
+  const st = store();
+  const lower = name.trim().toLowerCase();
+  const found = st.sheet.columns.find((c) => c.name.trim().toLowerCase() === lower);
+  if (found) return found.id;
+  return st.addColumn(name, type, null, extra);
+}
+
+register({
+  name: "interop.importRedlineMarkups",
+  title: "Import Redline markups",
+  summary: "Import Amalgative Redline JSON or CSV markups into a punch-list sheet or active sheet",
+  description:
+    "Parses Amalgative Redline markups (JSON MarkupsPayload or CSV export) and creates tracked punch-list rows with status, tags, author, page, and comments.",
+  kind: "mutate",
+  params: z.object({
+    payload: z.string().min(1).describe("Redline markups JSON or CSV string"),
+    sourceDoc: z.string().optional().describe("Source PDF filename or URL"),
+    target: z.enum(["newKanbanSheet", "active"]).default("newKanbanSheet").describe("Create a new Kanban Punch List sheet or append to the active sheet"),
+    sheetName: z.string().optional().describe("Optional sheet name when creating a new Kanban sheet"),
+  }),
+  handler: ({ payload, sourceDoc, target, sheetName }) => {
+    const parsed = parseRedlineMarkupsInput(payload, sourceDoc);
+    if (!parsed.ok) return { error: parsed.error };
+
+    const s = store();
+    if (target === "newKanbanSheet") {
+      s.addKanbanSheet(sheetName?.trim() || "Redline Punch List", true);
+      const afterCreate = store();
+      if (afterCreate.sheet.rows.length > 0) {
+        afterCreate.deleteRows(afterCreate.sheet.rows.map((r) => r.id));
+      }
+    }
+
+    let imported = 0;
+    store().runAsOneStep(() => {
+      let st = store();
+      const titleCol = st.sheet.columns[0]?.id ?? null;
+      const statusCol =
+        st.sheet.columns.find((c) => c.type === "dropdown" && !isMultiSelectDropdown(c) && !c.system)?.id ??
+        ensureSheetColumn("Status", "dropdown", {
+          values: ["To Do", "In Progress", "Review", "Done"],
+          colors: { "To Do": "#475569", "In Progress": "#2563eb", Review: "#d97706", Done: "#16a34a" },
+        });
+      const tagsCol =
+        st.sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c))?.id ??
+        ensureSheetColumn("Tags", "dropdown", { multiSelect: true });
+      const authorCol = ensureSheetColumn("Author", "text");
+      const pageCol = ensureSheetColumn("Page", "text");
+      const notesCol =
+        st.sheet.columns.find((c) => /^(notes|comments)$/i.test(c.name.trim()))?.id ??
+        ensureSheetColumn("Notes", "text");
+
+      // Add any custom markup statuses/tags to dropdown options
+      st = store();
+      if (statusCol) {
+        const colObj = st.sheet.columns.find((c) => c.id === statusCol);
+        if (colObj) {
+          const existingVals = valuesFor(colObj);
+          const extraStatuses = parsed.items
+            .map((m) => m.status)
+            .filter((v) => v && !existingVals.includes(v));
+          if (extraStatuses.length > 0) {
+            st.setColumnValues(statusCol, [...existingVals, ...new Set(extraStatuses)]);
+          }
+        }
+      }
+      if (tagsCol) {
+        const colObj = st.sheet.columns.find((c) => c.id === tagsCol);
+        if (colObj) {
+          const existingTags = valuesFor(colObj);
+          const extraTags = parsed.items
+            .map((m) => m.type)
+            .filter((v) => v && !existingTags.includes(v));
+          if (extraTags.length > 0) {
+            st.setColumnValues(tagsCol, [...existingTags, ...new Set(extraTags)]);
+          }
+        }
+      }
+
+      let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+      for (const item of parsed.items) {
+        const rowId = store().addRow(lastRowId, "below");
+        lastRowId = rowId;
+        const writes: { rowId: RowId; columnId: ColumnId; value: string }[] = [];
+        if (titleCol) writes.push({ rowId, columnId: titleCol, value: item.subject || item.type || "Markup" });
+        if (statusCol && item.status) writes.push({ rowId, columnId: statusCol, value: item.status });
+        if (tagsCol && item.type) writes.push({ rowId, columnId: tagsCol, value: item.type });
+        if (authorCol && item.author) writes.push({ rowId, columnId: authorCol, value: item.author });
+        if (pageCol && item.page !== null) writes.push({ rowId, columnId: pageCol, value: String(item.page) });
+        if (notesCol && item.comments) writes.push({ rowId, columnId: notesCol, value: item.comments });
+        if (writes.length > 0) store().setCells(writes);
+
+        const doc = parsed.sourceDoc;
+        if (doc) {
+          const link = DocumentLinkSchema.parse({
+            id: `doc_${newId("media")}`,
+            title: doc,
+            url: /^https?:/i.test(doc) ? doc : "",
+            revision: item.page !== null ? `p.${item.page}` : "",
+            issuedDate: null,
+          });
+          store().addDocumentLink(rowId, link);
+        }
+        imported++;
+      }
+    });
+
+    const finalSheet = store().sheet;
+    return {
+      sheetId: finalSheet.id,
+      sheetName: finalSheet.name,
+      imported,
+      format: parsed.format,
+    };
+  },
+});
+
+register({
+  name: "interop.importRedlineTakeoff",
+  title: "Import Redline takeoff quantities",
+  summary: "Import Amalgative Redline quantity takeoff items into structured rows",
+  description:
+    "Parses Amalgative Redline quantity takeoff JSON or CSV and inserts rows with Quantity, Unit, Metric, Space, and Notes columns (grouping under space summary rows when multiple spaces exist).",
+  kind: "mutate",
+  params: z.object({
+    payload: z.string().min(1).describe("Redline takeoff JSON or CSV string"),
+    sheetName: z.string().optional().describe("Optional group label when all items share no space"),
+  }),
+  handler: ({ payload, sheetName }) => {
+    const parsed = parseRedlineTakeoffInput(payload);
+    if (!parsed.ok) return { error: parsed.error };
+
+    const distinctSpaces = [...new Set(parsed.items.map((i) => i.space).filter(Boolean))];
+    let imported = 0;
+
+    store().runAsOneStep(() => {
+      const st = store();
+      const titleCol = st.sheet.columns[0]?.id ?? null;
+      const qtyCol = ensureSheetColumn("Quantity", "number");
+      const unitCol = ensureSheetColumn("Unit", "text");
+      const metricCol = ensureSheetColumn("Metric", "text");
+      const spaceCol = ensureSheetColumn("Space", "text");
+      const notesCol =
+        st.sheet.columns.find((c) => /^(notes|comments|document)$/i.test(c.name.trim()))?.id ??
+        ensureSheetColumn("Notes", "text");
+
+      const topRef = () => {
+        const rows = store().sheet.rows;
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (rows[i]!.parentId === null) return rows[i]!.id;
+        }
+        return undefined;
+      };
+
+      const writeTakeoffRow = (rowId: RowId, item: (typeof parsed.items)[number]) => {
+        const writes: { rowId: RowId; columnId: ColumnId; value: string | number }[] = [];
+        if (titleCol) writes.push({ rowId, columnId: titleCol, value: item.subject });
+        if (qtyCol) writes.push({ rowId, columnId: qtyCol, value: item.value });
+        if (unitCol && item.unit) writes.push({ rowId, columnId: unitCol, value: item.unit });
+        if (metricCol && item.metric) writes.push({ rowId, columnId: metricCol, value: item.metric });
+        if (spaceCol && item.space) writes.push({ rowId, columnId: spaceCol, value: item.space });
+        if (notesCol && item.document) writes.push({ rowId, columnId: notesCol, value: item.document });
+        if (writes.length > 0) store().setCells(writes);
+        imported++;
+      };
+
+      if (distinctSpaces.length > 1) {
+        const grouped = new Map<string, typeof parsed.items>();
+        for (const item of parsed.items) {
+          const key = item.space || sheetName?.trim() || "General";
+          const bucket = grouped.get(key) ?? [];
+          bucket.push(item);
+          grouped.set(key, bucket);
+        }
+        for (const [spaceLabel, items] of grouped) {
+          const parentId = store().addRow(topRef(), "below");
+          if (titleCol) store().setCells([{ rowId: parentId, columnId: titleCol, value: spaceLabel }]);
+          let prevChild: RowId | null = null;
+          for (const item of items) {
+            const childId = store().addRow(prevChild ?? parentId, "below");
+            if (!prevChild) store().indent(childId);
+            prevChild = childId;
+            writeTakeoffRow(childId, item);
+          }
+        }
+      } else {
+        let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+        for (const item of parsed.items) {
+          const rowId = store().addRow(lastRowId, "below");
+          lastRowId = rowId;
+          writeTakeoffRow(rowId, item);
+        }
+      }
+    });
+
+    return {
+      imported,
+      spaces: distinctSpaces.length,
+      format: parsed.format,
+    };
+  },
+});
+
+register({
+  name: "interop.importDraftPublishList",
+  title: "Import Draft publish list (.amdpub)",
+  summary: "Import an Amalgative Draft .amdpub sheet set into deliverables rows with document links",
+  description:
+    "Parses an Amalgative Draft publish list (.amdpub JSON), inserts deliverables rows for enabled sheets, and attaches DocumentLink entries for days-of-cover tracking.",
+  kind: "mutate",
+  params: z.object({
+    payload: z.string().min(1).describe(".amdpub JSON text"),
+    target: z.enum(["newSheet", "active"]).default("active").describe("Import into a new sheet or the active sheet"),
+    sheetName: z.string().optional().describe("Optional sheet name when target is newSheet"),
+  }),
+  handler: ({ payload, target, sheetName }) => {
+    const parsed = parseDraftPublishList(payload);
+    if (!parsed.ok) return { error: parsed.error };
+    const enabled = parsed.data.entries.filter((e) => e.enabled !== false);
+    if (enabled.length === 0) return { error: "No enabled drawing sheets found in this .amdpub publish list." };
+
+    const s = store();
+    if (target === "newSheet") {
+      s.addKanbanSheet(sheetName?.trim() || parsed.data.name || "Drawing Deliverables", true);
+      const afterCreate = store();
+      if (afterCreate.sheet.rows.length > 0) {
+        afterCreate.deleteRows(afterCreate.sheet.rows.map((r) => r.id));
+      }
+    }
+
+    let imported = 0;
+    store().runAsOneStep(() => {
+      const st = store();
+      const titleCol = st.sheet.columns[0]?.id ?? null;
+      const numCol = ensureSheetColumn("Sheet Number", "text");
+      const fileCol = ensureSheetColumn("Drawing File", "text");
+      let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+
+      for (const entry of enabled) {
+        const rowId = store().addRow(lastRowId, "below");
+        lastRowId = rowId;
+        const writes: { rowId: RowId; columnId: ColumnId; value: string }[] = [];
+        if (titleCol) writes.push({ rowId, columnId: titleCol, value: entry.sheet });
+        if (numCol && (entry.sheetId || entry.sheet)) {
+          writes.push({ rowId, columnId: numCol, value: entry.sheetId || entry.sheet });
+        }
+        if (fileCol) writes.push({ rowId, columnId: fileCol, value: entry.drawing });
+        if (writes.length > 0) store().setCells(writes);
+
+        const link = DocumentLinkSchema.parse({
+          id: `doc_${newId("media")}`,
+          title: entry.sheet,
+          url: entry.drawing,
+          revision: entry.sheetId || "",
+          issuedDate: null,
+        });
+        store().addDocumentLink(rowId, link);
+        imported++;
+      }
+    });
+
+    const finalSheet = store().sheet;
+    return {
+      imported,
+      listName: parsed.data.name,
+      sheetId: finalSheet.id,
+    };
+  },
+});
+
+register({
+  name: "interop.exportDraftPublishList",
+  title: "Export Draft publish list (.amdpub)",
+  summary: "Build an Amalgative Draft .amdpub publish list from rows with drawing links or Drawing File cells",
+  description:
+    "Collects rows on the active sheet that carry a Drawing File column or linked CAD/drawing documents and emits a valid Amalgative Draft v1 .amdpub JSON publish list.",
+  kind: "read",
+  params: z.object({
+    name: z.string().optional().describe("Publish list name; defaults to the active sheet name"),
+    pdfPath: z.string().optional().describe("Output PDF filename for the Draft batch job"),
+  }),
+  handler: ({ name, pdfPath }) => {
+    const { sheet } = store();
+    const titleCol = sheet.columns[0];
+    const numCol = sheet.columns.find((c) => /^sheet\s*(number|id|#)$/i.test(c.name.trim()));
+    const fileCol = sheet.columns.find((c) => /^drawing(\s*file)?$/i.test(c.name.trim()));
+
+    const entries: { drawing: string; sheetId: string; sheet: string; enabled: boolean }[] = [];
+    for (const row of sheet.rows) {
+      const sheetTitle = titleCol ? String(row.cells[titleCol.id] ?? "").trim() : "";
+      const sheetNum = numCol ? String(row.cells[numCol.id] ?? "").trim() : "";
+      const drawingCell = fileCol ? String(row.cells[fileCol.id] ?? "").trim() : "";
+      const links = sheet.documentLinks?.[row.id] ?? [];
+      const drawingLink = links.find(
+        (l) => /\.(amdr|dxf|dwg|amdpub)(?:$|\?)/i.test(l.url || l.title) || Boolean(drawingCell),
+      );
+      const drawing = drawingCell || drawingLink?.url?.trim() || "";
+      if (!drawing) continue;
+      const label = sheetTitle || drawingLink?.title || drawing;
+      entries.push({
+        drawing,
+        sheetId: sheetNum || drawingLink?.revision || label,
+        sheet: label,
+        enabled: true,
+      });
+    }
+
+    if (entries.length === 0) {
+      return { error: "No rows on this sheet have a Drawing File cell or linked drawing (.amdr/.dxf/.dwg) yet." };
+    }
+
+    const listName = name?.trim() || sheet.name || "Sequence Drawing Set";
+    const slug = listName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "drawing-set";
+    const content = buildDraftPublishList({ name: listName, entries, pdfPath });
+    return {
+      filename: `${slug}.amdpub`,
+      content,
+      count: entries.length,
+    };
   },
 });

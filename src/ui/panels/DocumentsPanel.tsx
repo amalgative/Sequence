@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interopBridge";
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
+import { companionAppFor } from "../../model/suiteInterop";
+import { saveArtifact } from "../../platform/exportFile";
 import { rowLabel } from "../../model/rowLabel";
 import { specRef } from "../../specRef";
 import { useTodayIso } from "../../state/useTodayIso";
@@ -45,6 +47,9 @@ export function DocumentsPanel() {
   const [issuedDate, setIssuedDate] = useState("");
   const [recordDocumentId, setRecordDocumentId] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
+  const redlineTakeoffInputRef = useRef<HTMLInputElement>(null);
+  const draftPublishInputRef = useRef<HTMLInputElement>(null);
 
   const linkMetaById = useMemo(() => {
     const map = new Map<string, DocumentLink>();
@@ -138,6 +143,62 @@ export function DocumentsPanel() {
     setMessage(null);
   };
 
+  const handleSuiteFile = async (
+    files: FileList | null,
+    action: "interop.importRedlineMarkups" | "interop.importRedlineTakeoff" | "interop.importDraftPublishList",
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const params =
+      action === "interop.importRedlineMarkups"
+        ? { payload: text, sourceDoc: file.name, target: "newKanbanSheet" }
+        : action === "interop.importDraftPublishList"
+          ? { payload: text, target: "active" }
+          : { payload: text };
+    const r = await conductor.dispatch(action, params);
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      imported?: number;
+      sheetName?: string;
+      listName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    if (action === "interop.importRedlineMarkups") {
+      setMessage({ text: `Imported ${res.imported ?? 0} markups into “${res.sheetName ?? "Redline Punch List"}”.` });
+    } else if (action === "interop.importRedlineTakeoff") {
+      setMessage({ text: `Imported ${res.imported ?? 0} takeoff quantities.` });
+    } else {
+      setMessage({ text: `Imported ${res.imported ?? 0} sheets from “${res.listName ?? file.name}”.` });
+    }
+  };
+
+  const exportDraftList = async () => {
+    const r = await conductor.dispatch("interop.exportDraftPublishList", {});
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      filename?: string;
+      content?: string;
+      count?: number;
+    };
+    if (res.error || !res.content) {
+      setMessage({ text: res.error ?? "Could not build Draft publish list.", error: true });
+      return;
+    }
+    const bytes = new TextEncoder().encode(res.content);
+    await saveArtifact({
+      defaultName: res.filename ?? `${sheet.name || "drawing-set"}.amdpub`,
+      data: bytes,
+      mime: "application/json",
+      format: { label: "Draft Publish List (.amdpub)", extensions: ["amdpub", "json"] },
+      title: "Export Draft publish list (.amdpub)",
+    });
+    setMessage({ text: `Exported ${res.count ?? 0} sheets to Draft publish list.` });
+  };
+
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: "2px 7px",
     borderRadius: 999,
@@ -160,6 +221,86 @@ export function DocumentsPanel() {
             + Link document
           </button>
         )}
+      </div>
+
+      <div
+        data-suite-interop-card
+        style={{
+          margin: "2px 12px 8px",
+          padding: "8px 10px",
+          border: "1px solid var(--border)",
+          borderRadius: 6,
+          background: "var(--bg-elev)",
+          display: "grid",
+          gap: 6,
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text)" }}>
+          Redline &amp; Draft
+        </div>
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => redlineMarkupsInputRef.current?.click()}
+          >
+            Import Redline markups
+          </button>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => redlineTakeoffInputRef.current?.click()}
+          >
+            Import Redline takeoff
+          </button>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => draftPublishInputRef.current?.click()}
+          >
+            Import Draft .amdpub
+          </button>
+          <button
+            type="button"
+            className="tool"
+            onClick={() => void exportDraftList()}
+          >
+            Export Draft .amdpub
+          </button>
+        </div>
+        <input
+          ref={redlineMarkupsInputRef}
+          type="file"
+          accept=".json,.csv"
+          hidden
+          aria-label="Choose Redline markups JSON or CSV file"
+          onChange={(e) => {
+            void handleSuiteFile(e.target.files, "interop.importRedlineMarkups");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={redlineTakeoffInputRef}
+          type="file"
+          accept=".json,.csv"
+          hidden
+          aria-label="Choose Redline takeoff JSON or CSV file"
+          onChange={(e) => {
+            void handleSuiteFile(e.target.files, "interop.importRedlineTakeoff");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={draftPublishInputRef}
+          type="file"
+          accept=".amdpub,.json"
+          hidden
+          aria-label="Choose Amalgative Draft .amdpub publish list"
+          onChange={(e) => {
+            void handleSuiteFile(e.target.files, "interop.importDraftPublishList");
+            e.target.value = "";
+          }}
+        />
       </div>
 
       {message && (
@@ -247,6 +388,7 @@ export function DocumentsPanel() {
       {filtered.map((e) => {
         const meta = linkMetaById.get(e.linkId);
         const badge = STATUS_BADGE[e.status];
+        const companion = companionAppFor({ name: e.title, url: e.url });
         const coverText =
           e.daysOfCover === null
             ? badge.label
@@ -298,6 +440,18 @@ export function DocumentsPanel() {
                   style={{ textDecoration: "none" }}
                 >
                   Open URL
+                </a>
+              )}
+              {companion && (
+                <a
+                  href={companion.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tool"
+                  data-companion-app={companion.app}
+                  style={{ textDecoration: "none" }}
+                >
+                  {companion.label}
                 </a>
               )}
               <button className="tool" onClick={() => select(e.rowId as RowId, firstVisibleColId)}>

@@ -225,10 +225,10 @@ register({
   kind: "read",
   params: z.object({ dashboardId: z.string() }),
   handler: ({ dashboardId }) => {
-    const { sheet, derived } = store();
+    const { sheet, derived, sheets } = store();
     const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
     if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
-    return dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id));
+    return dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets));
   },
 });
 
@@ -256,7 +256,7 @@ register({
   kind: "read",
   params: z.object({ dashboardId: z.string() }),
   handler: async ({ dashboardId }) => {
-    const { sheet, derived } = store();
+    const { sheet, derived, sheets } = store();
     const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
     if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
     // ⚠ A text widget's web-address picture is FETCHED here and drawn as bytes: the PDF writer
@@ -268,7 +268,7 @@ register({
       import("../../output/dashboardPage"),
       import("../../output/pdf"),
     ]);
-    const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id)));
+    const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)));
     const gantt = new Map<string, PlottedPage>();
     for (const w of dashboard.widgets) {
       if (w.kind !== "gantt") continue;

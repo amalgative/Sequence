@@ -116,9 +116,19 @@ export function Tooltip({
     };
     if (placement === "top") vert("top");
     else if (placement === "bottom") vert("bottom");
-    else if (placement === "left") setBox({ x: r.left - gap, y: midY, placement: "left", align: "center" });
-    else if (placement === "right") setBox({ x: r.right + gap, y: midY, placement: "right", align: "center" });
-    else if (window.innerWidth - r.right < 140) setBox({ x: r.left - gap, y: midY, placement: "left", align: "center" });
+    else if (placement === "left") {
+      if (r.left < 240 && window.innerWidth - r.right > r.left) {
+        setBox({ x: r.right + gap, y: midY, placement: "right", align: "center" });
+      } else {
+        setBox({ x: r.left - gap, y: midY, placement: "left", align: "center" });
+      }
+    } else if (placement === "right") {
+      if (window.innerWidth - r.right < 240 && r.left > window.innerWidth - r.right) {
+        setBox({ x: r.left - gap, y: midY, placement: "left", align: "center" });
+      } else {
+        setBox({ x: r.right + gap, y: midY, placement: "right", align: "center" });
+      }
+    } else if (window.innerWidth - r.right < 140) setBox({ x: r.left - gap, y: midY, placement: "left", align: "center" });
     else if (r.left < 140) setBox({ x: r.right + gap, y: midY, placement: "right", align: "center" });
     else if (r.top < 80) vert("bottom");
     else vert("top");

@@ -805,7 +805,11 @@ function WidgetConfigForm({
   const templates = useOutputStore((s) => s.templates);
   const pool = useResourcePoolStore((s) => s.pool);
   const colOptions = sheetColumns.map((n) => ({ value: n, label: n }));
-  const sourceOptions = [{ value: "", label: "Whole sheet" }, ...reports];
+  const sourceOptions = [
+    { value: "", label: "Whole sheet" },
+    { value: "__all_sheets__", label: "All project sheets" },
+    ...reports,
+  ];
   const patch = (next: Record<string, unknown>) => onApply({ ...widget, ...next });
 
   return (
@@ -838,9 +842,20 @@ function WidgetConfigForm({
       {(widget.kind === "metric" || widget.kind === "chart") && (
         <Select
           ariaLabel="Widget data source"
-          value={String((widget.source as { reportId: string | null } | undefined)?.reportId ?? "")}
+          value={
+            (widget.source as { reportId: string | null; allProjectSheets?: boolean } | undefined)?.allProjectSheets
+              ? "__all_sheets__"
+              : String((widget.source as { reportId: string | null } | undefined)?.reportId ?? "")
+          }
           options={sourceOptions}
-          onChange={(v) => patch({ source: { reportId: v || null } })}
+          onChange={(v) =>
+            patch({
+              source:
+                v === "__all_sheets__"
+                  ? { reportId: null, allProjectSheets: true }
+                  : { reportId: v || null },
+            })
+          }
         />
       )}
       {widget.kind === "metric" && (

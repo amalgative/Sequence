@@ -9,6 +9,7 @@ import { KEPT, LEFT_OUT, instantiateTemplate, isDateStr, nextMonday } from "../.
 import { STARTER_TEMPLATES } from "../../model/starterTemplates";
 import { useTemplatesStore } from "../../state/templatesStore";
 import { BLANK_TEMPLATE, resolveTemplate, templateChoices } from "../templates";
+import { activateInitialView } from "./projectActions";
 import { hasTauri } from "../../ipc/commands";
 import { UNWIRED, formatChord, parseChord, keys } from "../../keys";
 import { hasUnsavedWork } from "../../store/sheetStore";
@@ -471,9 +472,13 @@ register({
     template: z.string().describe("Blank, or a template's name or id from template.list"),
     start: ISO_DAY.optional().describe("The project start, YYYY-MM-DD. Defaults to next Monday"),
     name: z.string().optional().describe("The new schedule's name. Defaults to the template's"),
+    initialView: z
+      .enum(["auto", "grid", "board", "network", "calendar", "dashboard"])
+      .optional()
+      .describe("Optional surface to open after creating from template"),
     replaceUnsaved: z.boolean().optional().describe("Discard unsaved changes on the open schedule"),
   }),
-  handler: ({ template, start, name, replaceUnsaved }) => {
+  handler: ({ template, start, name, initialView, replaceUnsaved }) => {
     const s = store();
     if (s.documentOpen && hasUnsavedWork(s) && !replaceUnsaved) {
       return { error: "The open schedule has unsaved changes. Save it first, or start the new one anyway to discard them." };
@@ -486,10 +491,12 @@ register({
       store().newSheet(STARTER_ROWS, when);
       // Renamed through the new-document door, so the name is not an undo step.
       if (name?.trim()) store().newFromTemplate({ ...store().sheet, name: name.trim() });
+      if (initialView && initialView !== "auto") activateInitialView(initialView);
       return { created: store().sheet.name, from: "Blank", start: when, rows: store().sheet.rows.length };
     }
     const sheet = instantiateTemplate(found, { start: when, name });
     store().newFromTemplate(sheet);
+    if (initialView && initialView !== "auto") activateInitialView(initialView);
     const result = store().derived;
     return {
       created: sheet.name,

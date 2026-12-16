@@ -28,7 +28,15 @@ import { activeBaseline } from "../../model/baseline";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { PICTURE_ACCEPT, usePictureChooser } from "../../render/milestoneMap/usePictureChooser";
 import { mediaSizeText } from "../../model/milestoneMap";
-import { addChecklistItem, checklistProgress, removeChecklistItem, toggleChecklistItem } from "../../model/checklist";
+import {
+  CHECKLIST_TEMPLATES,
+  addChecklistItem,
+  applyChecklistTemplate,
+  checklistProgress,
+  removeChecklistItem,
+  toggleChecklistItem,
+} from "../../model/checklist";
+import { Select } from "../../common/Select";
 import {
   attachmentsForRow,
   formatAttachmentBytes,
@@ -37,6 +45,7 @@ import {
   validateAttachmentSize,
   type RowAttachment,
 } from "../../model/attachment";
+import { companionAppFor } from "../../model/suiteInterop";
 import { saveArtifact } from "../../platform/exportFile";
 import { ImageLightbox } from "../../common/ImageLightbox";
 import { attachToRow, removeFromRow, rowPictures, type PictureNote, type RowPicture } from "./rowPictures";
@@ -768,6 +777,23 @@ export function RowAttachments({ rowId }: { rowId: string }) {
             <span style={{ color: "var(--text-dim)", fontSize: 11, flexShrink: 0 }}>
               {formatAttachmentBytes(att.bytes)}
             </span>
+            {(() => {
+              const companion = companionAppFor({ name: att.name, url: att.blobRef?.url, mime: att.mime });
+              if (!companion) return null;
+              return (
+                <a
+                  href={companion.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="tool"
+                  title={companion.label}
+                  data-companion-app={companion.app}
+                  style={{ textDecoration: "none" }}
+                >
+                  {companion.app === "redline" ? "Redline" : "Draft"}
+                </a>
+              );
+            })()}
             <button
               type="button"
               className="tool"
@@ -1144,13 +1170,27 @@ function RowChecklist({ rowId }: { rowId: string }) {
         gap: 6,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, fontWeight: 600 }}>
-        <span>Checklist</span>
-        {prog && (
-          <span style={{ color: prog.percent === 100 ? "var(--ok, #16a34a)" : "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
-            {prog.done}/{prog.total} ({prog.percent}%)
-          </span>
-        )}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap", fontSize: 11, fontWeight: 600 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span>Checklist</span>
+          {prog && (
+            <span style={{ color: prog.percent === 100 ? "var(--ok, #16a34a)" : "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>
+              {prog.done}/{prog.total} ({prog.percent}%)
+            </span>
+          )}
+        </div>
+        <Select
+          ariaLabel="Apply checklist template"
+          value=""
+          onChange={(v) => {
+            if (!v) return;
+            setRowChecklist(rowId as never, applyChecklistTemplate(items, v));
+          }}
+          options={[
+            { value: "", label: "Apply template…" },
+            ...CHECKLIST_TEMPLATES.map((t) => ({ value: t.id, label: t.name })),
+          ]}
+        />
       </div>
       {prog && (
         <div style={{ height: 4, borderRadius: 2, background: "var(--border)", overflow: "hidden" }}>

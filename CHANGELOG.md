@@ -21,6 +21,28 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.9 — 2026-12-16
+### Added
+
+- **Design-Phase Systems & Multi-View Project Presets (`StartScreen`, `TemplateDialogs`, `BoardView`, `checklist`, `Dashboards`):** Added 6 shipped presets (`project.listPresets`, `project.newFromPreset`) spanning the full Architect / Pre-Design -> 30% SD -> 60% DD -> 90% CD -> AHJ Permit -> 100% IFC -> Bidding -> CA -> Closeout lifecycle: **Design-to-Construction System** (4 linked sheets: Master Schedule, Design Phase Board, Drawing Set & Submittals, and Phase-Gate Flow Network + All-Sheet Portfolio Dashboard), standalone **Design Phase Schedule**, **Design Phase Board**, **Phase-Gate Flow Network**, **Design Phase Portfolio & Dashboard**, and **Blank Kanban Board**; added 4 AEC gate checklist templates (`30% SD Gate`, `60% DD Gate`, `90% CD QC`, `100% IFC Release`), **Design Phase Gate** dashboard starter, and **Create Design Phase Board** empty-board starter.
+- **Revamped New Project / Schedule Dialog & Quick Start (`StartScreen`, `NewScheduleDialog`):** Rebuilt **New project or schedule** with category filter tabs (`All`, `Project Systems`, `Design Phase`, `Schedules`, `Boards`, `Network & Flow`, `Your Templates`), workflow badges, optional start-date handling for non-date boards/flows, an **Open in view** selector, and 1-click Start Screen Quick Start preset cards.
+- **Direct All-Sheet Dashboards & Master Network View (`DashboardView`, `NetworkView`):** Bind any Dashboard metric or chart directly to **All project sheets** without saving a cross-sheet report first, toggle **All sheets** in the **Network** canvas to see multi-sheet horizontal bands with dashed cross-sheet predecessor links, arrange by **Status lanes**, and customize individual Network card colors (`network.setNodeColor`).
+- **Live Collaboration Sync Bridge (`canvasSync`, `extendedSyncBridge`):** Added a unified coalescing bridge ready for Server `1.5.0` real-time attachments, per-row checklists, and network canvas patches while maintaining full `1.4.0` wire compatibility.
+- **Daily Workflow Ergonomics (`BoardView`, `RowDetailPanel`, `CalendarView`):** Click any Board card tag pill to filter lanes immediately, `Shift+Click` cards to open a multi-card bulk bar (**Move to lane**, **Add tag**, **Delete selected**), apply reusable checklist templates (**Site Inspection**, **Submittal Review**, **Design Handoff**, **Closeout & Punch**) inside **Row Detail** (`row.checklist.applyTemplate`), and click `+` on any Calendar month day header to quick-add a task scheduled on that date.
+- **Native Amalgative Redline & Draft Integrations (`DocumentsPanel`, `RowDetailPanel`, `interopActions`):** Import Amalgative Redline markups (JSON/CSV) into a non-date Kanban punch-list sheet (`interop.importRedlineMarkups`), import Redline takeoff quantities grouped by space (`interop.importRedlineTakeoff`), import and export Amalgative Draft `.amdpub` publish lists (`interop.importDraftPublishList`, `interop.exportDraftPublishList`), and launch **Open in Redline** / **Open in Draft** from matching linked documents and row attachments.
+
+### Changed
+
+### Fixed
+
+- **Menu & Hover Tooltip Wrapping:** Long hover descriptions now wrap cleanly inside tooltip containers and flip automatically when positioned near viewport edges (`tokens.css`, `Tooltip.tsx`).
+- **Accessibility & Contrast Polish:** Improved contrast on inactive unscheduled project sheet tabs (`SheetTabs.tsx`) and aligned accessible names with visible labels on Network zoom and card controls (`NetworkView.tsx`).
+- **macOS Release CI Stability:** Pinned the macOS release bundle workflow to `macos-14` (`arm64`) to prevent hosted runner acquisition timeouts.
+
+### Removed
+
+---
+
 ## 0.9.8 — 2026-12-16
 ### Added
 

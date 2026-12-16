@@ -1,0 +1,572 @@
+/**
+ * Multi-sheet project system & design-phase presets (§18.4+):
+ * Architect / Pre-Design -> 30% SD -> 60% DD -> 90% CD -> 100% IFC -> Bidding -> CA -> Closeout.
+ *
+ * Pure module (`model/`): imports ONLY sibling `model/*` modules.
+ */
+
+import { applyChecklistTemplate } from "./checklist";
+import type { ScheduleSystemColumn } from "./column";
+import { DashboardSchema, designPhaseStarterDraft, type Dashboard } from "./dashboard";
+import { appendRow, createColumn, createKanbanSheet, createScheduleSheet } from "./factory";
+import { newId } from "./ids";
+import { DocumentLinkSchema } from "./interop";
+import { NetworkCanvasSchema } from "./networkCanvas";
+import type { Row } from "./row";
+import { instantiateTemplate } from "./scheduleTemplate";
+import type { ProjectCalendar } from "./scheduleSettings";
+import { SheetSchema, type Sheet } from "./sheet";
+import { STARTER_ANCHOR } from "./starterTemplates";
+
+export type PresetCategory = "system" | "design" | "board" | "network" | "dashboard";
+export type PresetInitialView = "grid" | "board" | "network" | "calendar" | "dashboard";
+
+export interface ProjectPresetMeta {
+  id: string;
+  name: string;
+  category: PresetCategory;
+  tagline: string;
+  description: string;
+  defaultView: PresetInitialView;
+  scheduleEnabled: boolean;
+  sheetCount: number;
+  badges: readonly string[];
+}
+
+export interface ProjectPreset extends ProjectPresetMeta {
+  build: (opts: { start: string; name?: string }) => { sheets: Sheet[]; activeIndex: number };
+}
+
+const WORK_FIVE_DAY: ProjectCalendar = {
+  id: "cal_design_work",
+  name: "5-day (Mon–Fri)",
+  workdays: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  hoursPerDay: 8,
+};
+
+const PERMIT_SEVEN_DAY: ProjectCalendar = {
+  id: "cal_design_permit",
+  name: "7-day (review / calendar days)",
+  workdays: ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
+  hoursPerDay: 8,
+};
+
+interface ScheduleLine {
+  key: string;
+  name: string;
+  duration?: string;
+  parent?: string;
+  after?: string[];
+  owner?: string;
+  phase?: string;
+  discipline?: string;
+  status?: string;
+  calendar?: string;
+  checklistTpl?: string;
+}
+
+function attachDashboard(sheet: Sheet, allProjectSheets: boolean): Sheet {
+  const draft = designPhaseStarterDraft(sheet, [], { allProjectSheets });
+  const dashboard: Dashboard = DashboardSchema.parse({
+    id: newId("dashboard"),
+    name: draft.name,
+    columns: draft.columns,
+    widgets: draft.widgets.map((w) => ({
+      ...w,
+      id: newId("widget"),
+    })),
+  });
+  return {
+    ...sheet,
+    dashboards: [dashboard],
+  };
+}
+
+function buildDesignScheduleSheet(start: string, customName?: string, allProjectSheetsDashboard = false): Sheet {
+  const base = createScheduleSheet(customName?.trim() || "Master Design & Build Schedule");
+  const sys = (s: ScheduleSystemColumn) => base.columns.find((c) => c.system === s)!;
+
+  const phases = ["Pre-Design", "SD 30%", "DD 60%", "CD 90%", "IFC 100%", "Bidding", "CA", "Closeout"];
+  const disciplines = ["Architecture", "Structural", "MEP", "Civil", "Owner / AHJ", "Contractor"];
+  const statuses = ["To Do", "In Progress", "In Review", "Approved"];
+
+  const phaseCol = createColumn("Phase", "dropdown", {
+    width: 120,
+    options: {
+      values: phases,
+      colors: {
+        "Pre-Design": "#64748b",
+        "SD 30%": "#2563eb",
+        "DD 60%": "#7c3aed",
+        "CD 90%": "#d97706",
+        "IFC 100%": "#16a34a",
+        Bidding: "#0891b2",
+        CA: "#0d9488",
+        Closeout: "#15803d",
+      },
+    },
+  });
+  const disciplineCol = createColumn("Discipline", "dropdown", {
+    width: 120,
+    options: { values: disciplines },
+  });
+  const statusCol = createColumn("Status", "dropdown", {
+    width: 110,
+    options: {
+      values: statuses,
+      colors: {
+        "To Do": "#475569",
+        "In Progress": "#2563eb",
+        "In Review": "#d97706",
+        Approved: "#16a34a",
+      },
+    },
+  });
+
+  const ownerAt = base.columns.findIndex((c) => c.system === "owner");
+  const columns = [
+    ...base.columns.slice(0, ownerAt + 1),
+    phaseCol,
+    disciplineCol,
+    statusCol,
+    ...base.columns.slice(ownerAt + 1),
+  ].map((c) => (c.system === "calendar" ? { ...c, hidden: false } : c));
+
+  const lines: ScheduleLine[] = [
+    { key: "kickoff", name: "Project kickoff", duration: "0", owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "Approved" },
+
+    { key: "pre", name: "Pre-Design & Programming", phase: "Pre-Design", discipline: "Architecture" },
+    { key: "site", parent: "pre", name: "Site, zoning & code analysis", duration: "5d", after: ["kickoff"], owner: "Civil Engineer", phase: "Pre-Design", discipline: "Civil", status: "To Do" },
+    { key: "prog", parent: "pre", name: "Space program & feasibility basis", duration: "8d", after: ["kickoff"], owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "To Do" },
+
+    { key: "sd", name: "Schematic Design (SD · 30%)", phase: "SD 30%", discipline: "Architecture" },
+    { key: "sd_arch", parent: "sd", name: "Architectural concept & massing (30%)", duration: "12d", after: ["site", "prog"], owner: "Project Architect", phase: "SD 30%", discipline: "Architecture", status: "To Do" },
+    { key: "sd_eng", parent: "sd", name: "Preliminary structural & MEP basis of design", duration: "10d", after: ["sd_arch:SS:4"], owner: "Lead MEP / Struct", phase: "SD 30%", discipline: "MEP", status: "To Do" },
+    { key: "sd_gate", parent: "sd", name: "30% SD Submittal & Owner Sign-Off", duration: "0", after: ["sd_arch", "sd_eng"], owner: "Owner Rep", phase: "SD 30%", discipline: "Owner / AHJ", status: "To Do", checklistTpl: "gate-sd-30" },
+
+    { key: "dd", name: "Design Development (DD · 60%)", phase: "DD 60%", discipline: "Architecture" },
+    { key: "dd_arch", parent: "dd", name: "Architectural systems, plans & envelope (60%)", duration: "15d", after: ["sd_gate"], owner: "Project Architect", phase: "DD 60%", discipline: "Architecture", status: "To Do" },
+    { key: "dd_eng", parent: "dd", name: "Structural & MEP engineering coordination (60%)", duration: "15d", after: ["sd_gate"], owner: "Lead MEP / Struct", phase: "DD 60%", discipline: "Structural", status: "To Do" },
+    { key: "dd_cost", parent: "dd", name: "60% DD cost estimate reconciliation", duration: "5d", after: ["dd_arch:FF:0", "dd_eng:FF:0"], owner: "Estimator", phase: "DD 60%", discipline: "Owner / AHJ", status: "To Do" },
+    { key: "dd_gate", parent: "dd", name: "60% DD Submittal & Approval", duration: "0", after: ["dd_arch", "dd_eng", "dd_cost"], owner: "Owner Rep", phase: "DD 60%", discipline: "Owner / AHJ", status: "To Do", checklistTpl: "gate-dd-60" },
+
+    { key: "cd", name: "Construction Documents (CD · 90% & IFC)", phase: "CD 90%", discipline: "Architecture" },
+    { key: "cd_set", parent: "cd", name: "90% permit & coordination drawing set", duration: "20d", after: ["dd_gate"], owner: "BIM Manager", phase: "CD 90%", discipline: "Architecture", status: "To Do" },
+    { key: "cd_qc", parent: "cd", name: "Cross-discipline clash & redline QC sweep", duration: "6d", after: ["cd_set:FF:0"], owner: "QA/QC Lead", phase: "CD 90%", discipline: "Structural", status: "To Do" },
+    { key: "cd_gate", parent: "cd", name: "90% CD Permit Submittal", duration: "0", after: ["cd_set", "cd_qc"], owner: "Project Architect", phase: "CD 90%", discipline: "Architecture", status: "To Do", checklistTpl: "gate-cd-90" },
+    { key: "ahj", parent: "cd", name: "AHJ permit plan review period", duration: "28d", after: ["cd_gate"], owner: "Permit Expediter", phase: "CD 90%", discipline: "Owner / AHJ", status: "To Do", calendar: PERMIT_SEVEN_DAY.id },
+    { key: "ifc_res", parent: "cd", name: "Permit comment resolution & final coordination", duration: "8d", after: ["ahj"], owner: "Project Architect", phase: "IFC 100%", discipline: "Architecture", status: "To Do" },
+    { key: "ifc_gate", parent: "cd", name: "100% IFC Issue for Construction", duration: "0", after: ["ifc_res"], owner: "Project Architect", phase: "IFC 100%", discipline: "Architecture", status: "To Do", checklistTpl: "gate-ifc-100" },
+
+    { key: "bid", name: "Bidding & Procurement", phase: "Bidding", discipline: "Contractor" },
+    { key: "bid_pkg", parent: "bid", name: "Bid package issue & contractor walk", duration: "10d", after: ["cd_gate"], owner: "Procurement Lead", phase: "Bidding", discipline: "Contractor", status: "To Do" },
+    { key: "bid_eval", parent: "bid", name: "RFIs, addenda & bid leveling", duration: "8d", after: ["bid_pkg", "ifc_gate"], owner: "Project Manager", phase: "Bidding", discipline: "Owner / AHJ", status: "To Do" },
+    { key: "ntp", parent: "bid", name: "Contractor award & Notice to Proceed (NTP)", duration: "0", after: ["bid_eval"], owner: "Owner Rep", phase: "Bidding", discipline: "Owner / AHJ", status: "To Do" },
+
+    { key: "ca", name: "Construction Administration (CA) & Closeout", phase: "CA", discipline: "Contractor" },
+    { key: "ca_sub", parent: "ca", name: "Submittals & shop drawing review", duration: "20d", after: ["ntp"], owner: "Project Architect", phase: "CA", discipline: "Architecture", status: "To Do" },
+    { key: "ca_obs", parent: "ca", name: "Field observations & construction execution", duration: "45d", after: ["ntp"], owner: "Superintendent", phase: "CA", discipline: "Contractor", status: "To Do" },
+    { key: "sc", parent: "ca", name: "Substantial completion", duration: "0", after: ["ca_sub", "ca_obs"], owner: "Project Architect", phase: "Closeout", discipline: "Architecture", status: "To Do" },
+    { key: "punch", parent: "ca", name: "Punch list walk & record drawings", duration: "10d", after: ["sc"], owner: "Superintendent", phase: "Closeout", discipline: "Contractor", status: "To Do", checklistTpl: "closeout-punch" },
+    { key: "closeout", name: "Project closeout & handover", duration: "0", after: ["punch"], owner: "Owner Rep", phase: "Closeout", discipline: "Owner / AHJ", status: "To Do" },
+  ];
+
+  const nameCol = base.columns[0]!;
+  const rows: Row[] = [];
+  const byKey = new Map<string, Row>();
+  const checklists: Sheet["checklists"] = {};
+
+  for (const l of lines) {
+    const parent = l.parent ? byKey.get(l.parent) : undefined;
+    const cells: Row["cells"] = { [nameCol.id]: l.name };
+    if (l.duration !== undefined) cells[sys("duration").id] = l.duration;
+    if (l.owner) cells[sys("owner").id] = l.owner;
+    if (l.phase) cells[phaseCol.id] = l.phase;
+    if (l.discipline) cells[disciplineCol.id] = l.discipline;
+    if (l.status) cells[statusCol.id] = l.status;
+    if (l.calendar) cells[sys("calendar").id] = l.calendar;
+    if (l.after?.length) {
+      cells[sys("predecessors").id] = l.after.map((ref) => {
+        const [k, type = "FS", lag = "0"] = ref.split(":");
+        const from = byKey.get(k);
+        if (!from) throw new Error(`Design preset unknown predecessor ${k}`);
+        return `${from.id}:${type}:${Number(lag)}`;
+      });
+    }
+    const row = appendRow(rows, cells, parent?.id ?? null);
+    rows.push(row);
+    byKey.set(l.key, row);
+    if (l.checklistTpl) {
+      checklists[row.id] = applyChecklistTemplate([], l.checklistTpl);
+    }
+  }
+
+  const seeded = SheetSchema.parse({
+    ...base,
+    columns,
+    rows,
+    checklists,
+    schedule: {
+      ...base.schedule,
+      projectStart: STARTER_ANCHOR,
+      projectCalendar: WORK_FIVE_DAY,
+      calendars: [PERMIT_SEVEN_DAY],
+    },
+  });
+
+  const withDash = attachDashboard(seeded, allProjectSheetsDashboard);
+  return instantiateTemplate({ sheet: withDash, anchor: STARTER_ANCHOR }, { start, name: customName });
+}
+
+function buildDesignPhaseBoardSheet(name = "Design Phase Board"): Sheet {
+  const titleCol = createColumn("Deliverable", "text", { width: 250 });
+  const phaseCol = createColumn("Phase", "dropdown", {
+    width: 130,
+    options: {
+      values: ["Pre-Design", "SD (30%)", "DD (60%)", "CD (90%)", "IFC (100%)", "CA / Field"],
+      colors: {
+        "Pre-Design": "#64748b",
+        "SD (30%)": "#2563eb",
+        "DD (60%)": "#7c3aed",
+        "CD (90%)": "#d97706",
+        "IFC (100%)": "#16a34a",
+        "CA / Field": "#0d9488",
+      },
+    },
+  });
+  const disciplineCol = createColumn("Discipline", "dropdown", {
+    width: 130,
+    options: {
+      values: ["Architecture", "Structural", "MEP", "Civil", "Interior", "Contractor"],
+    },
+  });
+  const ownerCol = createColumn("Owner", "contact", { width: 140 });
+  const priorityCol = createColumn("Priority", "dropdown", {
+    width: 100,
+    options: {
+      values: ["High", "Medium", "Low"],
+      colors: { High: "#dc2626", Medium: "#d97706", Low: "#2563eb" },
+    },
+  });
+  const tagsCol = createColumn("Tags", "dropdown", {
+    width: 190,
+    options: {
+      multiSelect: true,
+      values: ["30% SD", "60% DD", "90% CD", "100% IFC", "Permit", "Owner Review", "Coordination"],
+      colors: {
+        "30% SD": "#2563eb",
+        "60% DD": "#7c3aed",
+        "90% CD": "#d97706",
+        "100% IFC": "#16a34a",
+        Permit: "#dc2626",
+        "Owner Review": "#0891b2",
+        Coordination: "#475569",
+      },
+    },
+  });
+
+  const rows: Row[] = [];
+  const checklists: Sheet["checklists"] = {};
+  const addCard = (
+    title: string,
+    phase: string,
+    discipline: string,
+    priority: string,
+    tags: string,
+    checklistTpl?: string,
+  ) => {
+    const r = appendRow(rows, {
+      [titleCol.id]: title,
+      [phaseCol.id]: phase,
+      [disciplineCol.id]: discipline,
+      [priorityCol.id]: priority,
+      [tagsCol.id]: tags,
+    });
+    rows.push(r);
+    if (checklistTpl) checklists[r.id] = applyChecklistTemplate([], checklistTpl);
+  };
+
+  addCard("Zoning envelope & code summary", "Pre-Design", "Civil", "High", "Permit, Owner Review");
+  addCard("Schematic massing & floor plans (30% SD)", "SD (30%)", "Architecture", "High", "30% SD, Owner Review", "gate-sd-30");
+  addCard("Structural framing & MEP load narrative", "DD (60%)", "Structural", "High", "60% DD, Coordination", "gate-dd-60");
+  addCard("Permit sheet coordination & life-safety set", "CD (90%)", "Architecture", "High", "90% CD, Permit, Coordination", "gate-cd-90");
+  addCard("Final signed IFC drawing & spec package", "IFC (100%)", "Architecture", "High", "100% IFC, Owner Review", "gate-ifc-100");
+  addCard("Submittal log & field RFI tracker", "CA / Field", "Contractor", "Medium", "Coordination", "site-inspection");
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Design Phase Board",
+    scheduleEnabled: false,
+    columns: [titleCol, phaseCol, disciplineCol, ownerCol, priorityCol, tagsCol],
+    rows,
+    checklists,
+  });
+}
+
+function buildDrawingRegisterSheet(name = "Drawing Set & Submittals"): Sheet {
+  const titleCol = createColumn("Sheet Name", "text", { width: 220 });
+  const numCol = createColumn("Sheet Number", "text", { width: 110 });
+  const fileCol = createColumn("Drawing File", "text", { width: 180 });
+  const phaseCol = createColumn("Phase", "dropdown", {
+    width: 110,
+    options: {
+      values: ["30% SD", "60% DD", "90% CD", "100% IFC"],
+      colors: { "30% SD": "#2563eb", "60% DD": "#7c3aed", "90% CD": "#d97706", "100% IFC": "#16a34a" },
+    },
+  });
+  const disciplineCol = createColumn("Discipline", "dropdown", {
+    width: 120,
+    options: { values: ["Architecture", "Structural", "MEP", "Civil"] },
+  });
+  const statusCol = createColumn("Status", "dropdown", {
+    width: 120,
+    options: {
+      values: ["Drafting", "Internal QC", "Redline Review", "Issued"],
+      colors: { Drafting: "#64748b", "Internal QC": "#2563eb", "Redline Review": "#d97706", Issued: "#16a34a" },
+    },
+  });
+  const ownerCol = createColumn("Owner", "contact", { width: 130 });
+
+  const drawings = [
+    { sheet: "Architectural Floor Plan", num: "A-101", file: "plans/A-101.amdr", phase: "60% DD", disc: "Architecture", status: "Redline Review" },
+    { sheet: "Building Elevations & Sections", num: "A-201", file: "plans/A-201.amdr", phase: "60% DD", disc: "Architecture", status: "Internal QC" },
+    { sheet: "Foundation & Framing Plan", num: "S-101", file: "plans/S-101.amdr", phase: "90% CD", disc: "Structural", status: "Drafting" },
+    { sheet: "HVAC Ductwork & Equipment Plan", num: "M-101", file: "plans/M-101.amdr", phase: "90% CD", disc: "MEP", status: "Drafting" },
+    { sheet: "Power & Lighting Plan", num: "E-101", file: "plans/E-101.amdr", phase: "90% CD", disc: "MEP", status: "Drafting" },
+    { sheet: "Site & Grading Plan", num: "C-101", file: "plans/C-101.amdr", phase: "30% SD", disc: "Civil", status: "Issued" },
+  ];
+
+  const rows: Row[] = [];
+  const documentLinks: Sheet["documentLinks"] = {};
+  for (const d of drawings) {
+    const r = appendRow(rows, {
+      [titleCol.id]: d.sheet,
+      [numCol.id]: d.num,
+      [fileCol.id]: d.file,
+      [phaseCol.id]: d.phase,
+      [disciplineCol.id]: d.disc,
+      [statusCol.id]: d.status,
+    });
+    rows.push(r);
+    documentLinks[r.id] = [
+      DocumentLinkSchema.parse({
+        id: `doc_${newId("media")}`,
+        title: `${d.num} ${d.sheet}`,
+        url: d.file,
+        revision: d.phase,
+        issuedDate: null,
+      }),
+    ];
+  }
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Drawing Set & Submittals",
+    scheduleEnabled: false,
+    columns: [titleCol, numCol, fileCol, phaseCol, disciplineCol, statusCol, ownerCol],
+    rows,
+    documentLinks,
+  });
+}
+
+function buildPhaseGateNetworkSheet(name = "Phase-Gate Workflow"): Sheet {
+  const titleCol = createColumn("Gate / Stage", "text", { width: 220 });
+  const stageCol = createColumn("Phase", "dropdown", {
+    width: 130,
+    options: {
+      values: ["Kickoff", "Pre-Design", "30% SD", "60% DD", "90% CD", "Permit / AHJ", "100% IFC", "Bidding", "CA", "Closeout"],
+    },
+  });
+  const ownerCol = createColumn("Owner", "contact", { width: 140 });
+
+  const defs = [
+    { key: "kick", title: "Architect Kickoff", phase: "Kickoff", x: 40, y: 80, color: "#64748b" },
+    { key: "pre", title: "Pre-Design & Code", phase: "Pre-Design", x: 300, y: 80, color: "#64748b" },
+    { key: "sd", title: "30% Schematic Design (SD)", phase: "30% SD", x: 560, y: 80, color: "#2563eb", tpl: "gate-sd-30" },
+    { key: "dd", title: "60% Design Development (DD)", phase: "60% DD", x: 820, y: 80, color: "#7c3aed", tpl: "gate-dd-60" },
+    { key: "cd", title: "90% CD & Redline QC", phase: "90% CD", x: 1080, y: 80, color: "#d97706", tpl: "gate-cd-90" },
+    { key: "ahj", title: "AHJ Permit Review", phase: "Permit / AHJ", x: 1080, y: 240, color: "#dc2626" },
+    { key: "ifc", title: "100% IFC Release", phase: "100% IFC", x: 820, y: 240, color: "#16a34a", tpl: "gate-ifc-100" },
+    { key: "bid", title: "Bidding & Award", phase: "Bidding", x: 560, y: 240, color: "#0891b2" },
+    { key: "ca", title: "Construction Admin (CA)", phase: "CA", x: 300, y: 240, color: "#0d9488", tpl: "site-inspection" },
+    { key: "close", title: "Closeout & Handover", phase: "Closeout", x: 40, y: 240, color: "#15803d", tpl: "closeout-punch" },
+  ];
+
+  const rows: Row[] = [];
+  const rowByKey = new Map<string, Row>();
+  const positions: Record<string, { x: number; y: number }> = {};
+  const nodeColors: Record<string, string> = {};
+  const checklists: Sheet["checklists"] = {};
+
+  for (const d of defs) {
+    const r = appendRow(rows, { [titleCol.id]: d.title, [stageCol.id]: d.phase });
+    rows.push(r);
+    rowByKey.set(d.key, r);
+    positions[r.id] = { x: d.x, y: d.y };
+    nodeColors[r.id] = d.color;
+    if (d.tpl) checklists[r.id] = applyChecklistTemplate([], d.tpl);
+  }
+
+  const edge = (from: string, to: string, label = "", style: "solid" | "dashed" | "decision" = "solid") => ({
+    id: `flw_${newId("row")}`,
+    fromRowId: rowByKey.get(from)!.id,
+    toRowId: rowByKey.get(to)!.id,
+    style,
+    label,
+  });
+
+  const networkLayout = NetworkCanvasSchema.parse({
+    mode: "flow",
+    routing: "orthogonal",
+    snapToGrid: true,
+    positions,
+    nodeColors,
+    flowEdges: [
+      edge("kick", "pre", "Program"),
+      edge("pre", "sd", "Concept"),
+      edge("sd", "dd", "30% Approved", "decision"),
+      edge("dd", "cd", "60% Approved", "decision"),
+      edge("cd", "ahj", "Submit 90%"),
+      edge("ahj", "cd", "Permit comments", "dashed"),
+      edge("ahj", "ifc", "Approved", "decision"),
+      edge("ifc", "bid", "Issue set"),
+      edge("bid", "ca", "NTP"),
+      edge("ca", "close", "Substantial", "decision"),
+    ],
+  });
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Phase-Gate Workflow",
+    scheduleEnabled: false,
+    columns: [titleCol, stageCol, ownerCol],
+    rows,
+    checklists,
+    networkLayout,
+  });
+}
+
+export const PROJECT_PRESETS: readonly ProjectPreset[] = [
+  {
+    id: "preset-aec-full-system",
+    name: "Design-to-Construction System (SD · DD · CD · CA)",
+    category: "system",
+    tagline: "Complete 4-sheet AEC delivery workspace",
+    description:
+      "Multi-sheet workspace linking Master Schedule (Pre-Design through 30% SD, 60% DD, 90% CD, 100% IFC & CA), Design Phase Kanban Board, Drawing Set register (.amdr / Draft ready), Phase-Gate Network diagram, and All-Sheet Portfolio Dashboard.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 4,
+    badges: ["4 sheets", "30/60/90/IFC", "Schedule", "Board", "Network", "Dashboard"],
+    build: ({ start, name }) => ({
+      sheets: [
+        buildDesignScheduleSheet(start, name?.trim() || "Master Design & Build Schedule", true),
+        buildDesignPhaseBoardSheet("Design Phase Board"),
+        buildDrawingRegisterSheet("Drawing Set & Submittals"),
+        buildPhaseGateNetworkSheet("Phase-Gate Workflow"),
+      ],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-design-schedule",
+    name: "Design Phase Schedule (30% · 60% · 90% · IFC)",
+    category: "design",
+    tagline: "Critical-path architecture & engineering gate programme",
+    description:
+      "Scheduled WBS spanning Pre-Design, 30% SD, 60% DD, 90% CD, AHJ Permit review (7-day calendar), 100% IFC release, Bidding, CA, and Closeout with phase-gate checklists and dashboard.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 1,
+    badges: ["Schedule", "30/60/90/IFC", "Checklists", "Dashboard"],
+    build: ({ start, name }) => ({
+      sheets: [buildDesignScheduleSheet(start, name?.trim() || "Design Phase Schedule", false)],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-design-board",
+    name: "Design Phase Board (SD · DD · CD · IFC · CA)",
+    category: "board",
+    tagline: "Non-date Kanban board organized by design milestone",
+    description:
+      "Unscheduled phase-gate Kanban board with Pre-Design, SD (30%), DD (60%), CD (90%), IFC (100%), and CA lanes, discipline tags, and built-in QA gate checklists.",
+    defaultView: "board",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Board", "30/60/90/IFC", "No dates"],
+    build: ({ name }) => ({
+      sheets: [buildDesignPhaseBoardSheet(name?.trim() || "Design Phase Board")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-design-network",
+    name: "Phase-Gate Flow Network (Architect → DD → CD → CA)",
+    category: "network",
+    tagline: "Interactive stage-gate flowchart with review loops",
+    description:
+      "Interactive orthogonal flowchart connecting Architect Kickoff through 30% SD, 60% DD, 90% CD, AHJ Permit Review (including dashed comment loop), 100% IFC, Bidding, CA, and Closeout.",
+    defaultView: "network",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Network", "Flowchart", "30/60/90/IFC"],
+    build: ({ name }) => ({
+      sheets: [buildPhaseGateNetworkSheet(name?.trim() || "Phase-Gate Workflow")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-design-dashboard",
+    name: "Design Phase Portfolio & Dashboard",
+    category: "dashboard",
+    tagline: "3-sheet executive tracker opening directly in Portfolio Dashboard",
+    description:
+      "Combines Design Phase Schedule, Design Board, and Drawing Register with a pre-built All-Sheet Design Gate KPI & Chart Dashboard.",
+    defaultView: "dashboard",
+    scheduleEnabled: true,
+    sheetCount: 3,
+    badges: ["3 sheets", "Dashboard", "All-sheet KPIs", "30/60/90/IFC"],
+    build: ({ start, name }) => ({
+      sheets: [
+        buildDesignScheduleSheet(start, name?.trim() || "Design Portfolio Schedule", true),
+        buildDesignPhaseBoardSheet("Design Phase Board"),
+        buildDrawingRegisterSheet("Drawing Set & Submittals"),
+      ],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-blank-board",
+    name: "Blank Kanban Board (No Dates)",
+    category: "board",
+    tagline: "Simple non-date lanes for tasks, punch items, or coordination",
+    description:
+      "Starts immediately in Board view without schedule dates or durations—To Do, In Progress, Review, and Done lanes with Owner, Priority, and Tags.",
+    defaultView: "board",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Board", "No dates"],
+    build: ({ name }) => ({
+      sheets: [createKanbanSheet(name?.trim() || "Kanban Board")],
+      activeIndex: 0,
+    }),
+  },
+];
+
+export function listProjectPresets(): ProjectPresetMeta[] {
+  return PROJECT_PRESETS.map(({ build: _build, ...meta }) => meta);
+}
+
+export function resolveProjectPreset(ref: string): ProjectPreset | { error: string } {
+  const want = ref.trim().toLowerCase();
+  const hit =
+    PROJECT_PRESETS.find((p) => p.id.toLowerCase() === want) ??
+    PROJECT_PRESETS.find((p) => p.name.toLowerCase() === want);
+  if (!hit) {
+    return {
+      error: `Unknown preset "${ref}". Available: ${PROJECT_PRESETS.map((p) => p.id).join(", ")}.`,
+    };
+  }
+  return hit;
+}

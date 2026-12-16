@@ -623,3 +623,13 @@ test("⛔ the Help dialog is portalled to <body> — mounted in .menubar (50) th
       `${bar}, and the notices at ${above.map((a) => a.z).join("/")} draw over the About box. createPortal it to document.body.`,
   );
 });
+
+test(".tooltip wraps long descriptions instead of overflowing its max-width box", () => {
+  const css = stripCss(readFileSync(TOKENS, "utf8"));
+  const block = css.match(/\.tooltip\s*\{([^}]*)\}/);
+  assert.ok(block, ".tooltip rule must exist in tokens.css");
+  const body = block[1]!;
+  assert.match(body, /white-space:\s*normal/, ".tooltip must wrap multi-word descriptions cleanly");
+  assert.doesNotMatch(body, /white-space:\s*nowrap/, ".tooltip must not force nowrap inside a fixed max-width box");
+  assert.match(body, /overflow-wrap:\s*break-word/, ".tooltip should break overly long unbroken tokens");
+});

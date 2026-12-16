@@ -36,7 +36,7 @@ export function createIoSlice(
   get: SheetGet,
   commit: SheetCommit,
   replacingDocument: (incoming: Sheet) => void,
-  openNewDocument: (seeded: Sheet) => void,
+  openNewDocument: (seeded: Sheet, allSheets?: Sheet[]) => void,
   freshView: () => SheetState["view"],
 ): IoSlice {
   const applyOpened = (opened: files.OpenedFile) => {
@@ -126,7 +126,7 @@ export function createIoSlice(
       openNewDocument(seeded);
     },
 
-    newFromTemplate: (sheet) => openNewDocument(sheet),
+    newFromTemplate: (sheet, allSheets) => openNewDocument(sheet, allSheets),
 
     save: async () => {
       const { path, projectSettings } = get();
