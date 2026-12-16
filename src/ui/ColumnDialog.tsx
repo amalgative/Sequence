@@ -20,7 +20,7 @@ import { Select } from "../common/Select";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
 import { parseValues } from "../model/columnRules";
-import { cleanDropdownValues } from "../model/dropdownValues";
+import { cleanDropdownColors, cleanDropdownValues, DROPDOWN_PILL_PALETTE } from "../model/dropdownValues";
 import { placementParams, useColumnDialogStore, type ColumnPlacementRequest } from "../state/columnDialogStore";
 import { CREATABLE_COLUMN_TYPES } from "../model/column";
 import type { ColumnType } from "../model";
@@ -70,8 +70,10 @@ export function ColumnDialog({
   /** §2.1's icon set — asked only when the type is symbol. */
   const [symbolSet, setSymbolSet] = useState<SymbolSetId>(DEFAULT_SYMBOL_SET);
   const [dropdownValues, setDropdownValues] = useState<string[]>([]);
+  const [dropdownColors, setDropdownColors] = useState<Record<string, string>>({});
   const [dropdownDraft, setDropdownDraft] = useState("");
   const [restrictToList, setRestrictToList] = useState(false);
+  const [multiSelect, setMultiSelect] = useState(false);
 
   const trimmed = name.trim();
   /**
@@ -102,13 +104,16 @@ export function ColumnDialog({
       type === "dropdown"
         ? cleanDropdownValues(dropdownDraft.trim() ? [...dropdownValues, ...parseValues(dropdownDraft)] : dropdownValues)
         : [];
+    const finalColors = type === "dropdown" ? cleanDropdownColors(finalValues, dropdownColors) : {};
     const r = await conductor.dispatch("column.insert", {
       name: trimmed,
       type,
       ...place,
       ...(type === "symbol" ? { symbolSet } : {}),
       ...(type === "dropdown" && finalValues.length > 0 ? { values: finalValues } : {}),
+      ...(type === "dropdown" && Object.keys(finalColors).length > 0 ? { colors: finalColors } : {}),
       ...(type === "dropdown" && restrictToList ? { restrictToListValues: true } : {}),
+      ...(type === "dropdown" && multiSelect ? { multiSelect: true } : {}),
     });
     const refusal = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
     if (refusal) {
@@ -186,8 +191,19 @@ export function ColumnDialog({
               onDraftChange={setDropdownDraft}
               ariaPrefix="New dropdown"
               normalize={cleanDropdownValues}
+              colors={dropdownColors}
+              onColorsChange={setDropdownColors}
+              palette={DROPDOWN_PILL_PALETTE}
             />
           </div>
+          <DialogField label="Allow multiple">
+            <input
+              type="checkbox"
+              aria-label="Allow multiple values"
+              checked={multiSelect}
+              onChange={(e) => setMultiSelect(e.target.checked)}
+            />
+          </DialogField>
           <DialogField label="Restrict to list">
             <input
               type="checkbox"

@@ -5,6 +5,8 @@ import { stickyStyleFor } from "./GroupHeaderRow";
 import { indentGuideOffsets, INDENT_PX, NAME_PAD_PX } from "./rowChrome";
 import { sameGridRowProps, type GridRowView } from "./gridRowView";
 import { SymbolMark } from "./CellPicker";
+import { dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../../model/dropdownValues";
+import { contrastColor } from "../../theme/themes";
 
 /**
  * The row gutter, which is TWO lanes: the grip lane and the WBS-number lane.
@@ -48,6 +50,7 @@ export interface GridRowHandlers {
   cellMouseDown: (e: React.MouseEvent, rowId: RowId, columnId: ColumnId) => void;
   cellDoubleClick: () => void;
   openCellPicker: (rowId: RowId, columnId: ColumnId) => void;
+  openComments: (rowId: RowId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
   fillMouseDown: (e: React.MouseEvent, ri: number, ci: number) => void;
 }
@@ -219,13 +222,22 @@ export const GridRow = memo(function GridRow({
          * stop seeing the badge that matters.
          */}
         {view.commentCount > 0 && (
-          <span
+          <button
+            type="button"
+            data-comment-badge
+            aria-label={`${view.commentCount} comment${view.commentCount === 1 ? "" : "s"} — open comments`}
             title={`${view.commentCount} comment${
               view.commentCount === 1 ? "" : "s"
-            } on this row${specRef("§13.1")}`}
+            } on this row — click to open${specRef("§13.1")}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              on().openComments(view.rowId);
+            }}
             style={{
               marginLeft: 4,
               padding: "0 4px",
+              border: 0,
               borderRadius: 7,
               background: "var(--accent)",
               color: "var(--accent-fg)",
@@ -233,10 +245,11 @@ export const GridRow = memo(function GridRow({
               lineHeight: "13px",
               fontWeight: 600,
               flex: "0 0 auto",
+              cursor: "pointer",
             }}
           >
             {view.commentCount}
-          </span>
+          </button>
         )}
         {/**
          * §4.6's warning glyph for a manual row whose dates contradict
@@ -508,9 +521,37 @@ export const GridRow = memo(function GridRow({
                   </span>
                 )}
                 {cell.markGlyph !== null && <SymbolMark glyph={cell.markGlyph} color={cell.markColor ?? ""} />}
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {text}
-                </span>
+                {col.type === "dropdown" && text !== "" && cell.pillSig !== null ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, overflow: "hidden", minWidth: 0 }}>
+                    {(isMultiSelectDropdown(col) ? parseMultiDropdown(String(text)) : [String(text)]).map((tok) => {
+                      const bg = dropdownColorFor(col, tok);
+                      return (
+                        <span
+                          key={tok}
+                          data-dropdown-pill={tok}
+                          style={{
+                            background: bg ?? "var(--bg-panel)",
+                            color: bg ? contrastColor(bg) : "var(--text)",
+                            border: bg ? "none" : "1px solid var(--border)",
+                            borderRadius: 10,
+                            padding: "0 7px",
+                            fontSize: 11,
+                            lineHeight: "17px",
+                            fontWeight: 500,
+                            whiteSpace: "nowrap",
+                            flex: "0 0 auto",
+                          }}
+                        >
+                          {tok}
+                        </span>
+                      );
+                    })}
+                  </span>
+                ) : (
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {text}
+                  </span>
+                )}
                 {col.type === "dropdown" && !engine && (
                   <button
                     type="button"

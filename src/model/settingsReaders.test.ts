@@ -136,6 +136,38 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat\)/],
     ["model/coerce.ts", /formatNumber\(Number\(value\), fmt\.numberGrouping\)/],
   ],
+  "gantt.weekendShading": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.weekendShading/],
+  ],
+  "gantt.gridLines": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.gridLines/],
+  ],
+  "gantt.linkWeight": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.linkWeight/],
+  ],
+  "gantt.barRadius": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.barRadius/],
+  ],
+  "gantt.barFontSize": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.barFontSize/],
+  ],
+  "gantt.showProgressOverlay": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.showProgressOverlay/],
+  ],
+  "gantt.showTodayLine": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.showTodayLine/],
+  ],
+  "gantt.criticalHighlight": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.criticalHighlight/],
+  ],
   "grid.firstDayOfWeek": [
     ["render/gantt/Gantt.tsx", /const weekStart = useSettingsStore\(\(s\) => s\.settings\.grid\.firstDayOfWeek\)/],
     // ⚠ BOTH calls: the header's and the one that sizes the label room. One

@@ -21,7 +21,7 @@
  */
 
 import type { Column } from "./column";
-import { valuesFor } from "./dropdownValues";
+import { dropdownColorFor, isMultiSelectDropdown, valuesFor } from "./dropdownValues";
 import { symbolSetOf } from "./symbols";
 import { holdsMany, knownContacts, type ContactSource, type ContactSources, type PoolPerson } from "./contacts";
 import { formatSheetPrefix } from "./predecessorCell";
@@ -29,6 +29,8 @@ import { formatSheetPrefix } from "./predecessorCell";
 export interface CellChoice {
   /** What is written to the cell. */
   readonly value: string;
+  /** Optional colored pill fill color for dropdown choices. */
+  readonly pillColor?: string;
   /** A symbol's mark, drawn before the value exactly as the grid draws the cell. */
   readonly glyph?: string;
   readonly color?: string;
@@ -154,10 +156,13 @@ export function choicesFor(column: Column, ctx: ChoiceContext = {}): CellChoices
     case "dropdown": {
       const values = valuesFor(column);
       return {
-        choices: values.map((value) => ({ value })),
+        choices: values.map((value) => {
+          const pillColor = dropdownColorFor(column, value) ?? undefined;
+          return pillColor ? { value, pillColor } : { value };
+        }),
         // ⚠ The same condition `coerce` refuses on: the flag AND a list to refuse against.
         free: !(column.validation?.restrictToListValues && values.length > 0),
-        many: false,
+        many: isMultiSelectDropdown(column),
       };
     }
     case "symbol":

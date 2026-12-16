@@ -105,12 +105,14 @@ interface Palette {
   accent: string;
   danger: string;
   nonWorking: string;
+  nonWorkingBold: string;
   rowHighlight: string;
 }
 
 function palette(el: HTMLElement): Palette {
   const s = getComputedStyle(el);
   const v = (n: string, fallback: string) => s.getPropertyValue(n).trim() || fallback;
+  const washRgb = v("--wash-rgb", "230, 232, 236");
   return {
     bg: v("--bg-app", "#0f1013"),
     panel: v("--bg-panel", "#16181d"),
@@ -125,24 +127,16 @@ function palette(el: HTMLElement): Palette {
     // and only the alpha is fixed here. It was a hardcoded white, which is a
     // wash on a dark background and invisible on a light one — measured at 1
     // level of one channel in the light theme, against 8 in the dark.
-    nonWorking: `rgba(${v("--wash-rgb", "230, 232, 236")}, 0.035)`,
+    nonWorking: `rgba(${washRgb}, 0.035)`,
+    nonWorkingBold: `rgba(${washRgb}, 0.09)`,
     // The selected row's band. Same wash, heavier, for the same reason.
-    rowHighlight: `rgba(${v("--wash-rgb", "230, 232, 236")}, 0.05)`,
+    rowHighlight: `rgba(${washRgb}, 0.05)`,
   };
 }
 
 /**
- * §6.2's base relationship-line weight, in device-independent px.
- *
- * ⚠ **A constant, not a preference — yet.** §6.2 says the base weight is a display
- * preference and that the RELATIVE order (critical heavier than driving heavier
- * than non-driving) is fixed. Only the second half is built. It is a constant
- * rather than a `ViewState` field wired to nothing, because a switch wired to
- * nothing is the failure §18.2 names and the one this product keeps producing —
- * `bar.fill` sat dead for months on exactly that pattern. The spec marks the
- * preference [OPEN] to match.
+ * §6.2's relationship-line base weight now lives in `settings.gantt.linkWeight`.
  */
-const BASE_LINK_WEIGHT = 1;
 
 function roundedRectPath(
   c: CanvasRenderingContext2D,
@@ -537,6 +531,7 @@ export function Gantt({
   const lineTop = (li: number) => metrics.offsets[li] ?? 0;
   const lineH = (li: number) => metrics.heights[li] ?? rowHeight;
   const barLabels = useSheetStore((s) => s.view.barLabels);
+  const ganttLook = useSettingsStore((s) => s.settings.gantt);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
   // §6.2 — the user's tier pair, or null to let the zoom decide (the original).
   const chosenTiers = useSheetStore((s) => s.view.timescale);
@@ -850,6 +845,8 @@ export function Gantt({
     };
     const hc = setup(head, vw, headerHeight, vx, 0);
     const c = setup(body, vw, vh, vx, vy);
+    const bodyLabelFont = `${ganttLook.barFontSize}px system-ui, -apple-system, sans-serif`;
+    c.font = bodyLabelFont;
 
     // ---- period bands, behind everything (§6.2) ----
     //
@@ -966,10 +963,31 @@ export function Gantt({
     // ⚠ Only the days on screen — the shading is per day, and a five-year programme is ~1,800.
     const firstDay = Math.max(ts.from, ts.from + Math.floor((vx - MARGIN) / ts.pxPerDay));
     const lastDay = Math.min(ts.to, ts.from + Math.ceil((vx + vw + MARGIN) / ts.pxPerDay));
-    for (let d = firstDay; d <= lastDay; d++) {
-      if (nonWorkingDay(d)) {
-        c.fillStyle = p.nonWorking;
-        c.fillRect((d - ts.from) * ts.pxPerDay, 0, ts.pxPerDay, h);
+    if (ganttLook.weekendShading !== "off") {
+      for (let d = firstDay; d <= lastDay; d++) {
+        if (nonWorkingDay(d)) {
+          c.fillStyle = p.nonWorking;
+          if (ganttLook.weekendShading === "bold") c.fillStyle = p.nonWorkingBold;
+          const sx = (d - ts.from) * ts.pxPerDay;
+          c.fillRect(sx, 0, ts.pxPerDay, h);
+          if (ganttLook.weekendShading === "hatched") {
+            c.save();
+            c.beginPath();
+            c.rect(sx, Math.max(0, vy - 12), ts.pxPerDay, vh + 24);
+            c.clip();
+            c.strokeStyle = p.nonWorkingBold;
+            c.lineWidth = 1;
+            c.beginPath();
+            const startY = Math.floor((Math.max(0, vy - 12) - ts.pxPerDay) / 8) * 8;
+            const endY = vy + vh + 24;
+            for (let hy = startY; hy <= endY; hy += 8) {
+              c.moveTo(sx, hy + ts.pxPerDay);
+              c.lineTo(sx + ts.pxPerDay, hy);
+            }
+            c.stroke();
+            c.restore();
+          }
+        }
       }
     }
 
@@ -1015,16 +1033,31 @@ export function Gantt({
       if (dx >= 0 && dx <= w) drawDataDateMarker(hc, dx, headerHeight, p.danger);
     }
 
-    // ---- vertical period lines through the body ----
-    c.strokeStyle = p.border;
-    c.globalAlpha = 0.45;
-    for (const tick of ts.upper.ticks) {
-      c.beginPath();
-      c.moveTo(Math.round(tick.x) + 0.5, 0);
-      c.lineTo(Math.round(tick.x) + 0.5, h);
-      c.stroke();
+    // ---- vertical period lines and horizontal row grid lines through the body ----
+    if (ganttLook.gridLines === "both" || ganttLook.gridLines === "vertical") {
+      c.strokeStyle = p.border;
+      c.globalAlpha = 0.45;
+      for (const tick of ts.upper.ticks) {
+        c.beginPath();
+        c.moveTo(Math.round(tick.x) + 0.5, 0);
+        c.lineTo(Math.round(tick.x) + 0.5, h);
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
+    if (ganttLook.gridLines === "both" || ganttLook.gridLines === "horizontal") {
+      c.strokeStyle = p.border;
+      c.globalAlpha = 0.25;
+      c.beginPath();
+      for (let li = 0; li < lines.length; li++) {
+        const ly = lineTop(li) + lineH(li);
+        if (!seenY(ly, ly)) continue;
+        c.moveTo(vx, Math.round(ly) - 0.5);
+        c.lineTo(vx + vw, Math.round(ly) - 0.5);
+      }
+      c.stroke();
+      c.globalAlpha = 1;
+    }
 
     // ---- group bands (§3.4) ----
     //
@@ -1223,7 +1256,7 @@ export function Gantt({
         const cx = x + ts.pxPerDay / 2;
         const cy = y + hOf(i) / 2;
         const s = Math.max(4, Math.round(6 * (fmt.barHeight ? Math.min(1.5, Math.max(0.6, fmt.barHeight / 0.55)) : 1)));
-        const mFill: BarFill = fmt.barFill ?? (r.critical ? p.danger : p.text);
+        const mFill: BarFill = fmt.barFill ?? (r.critical && ganttLook.criticalHighlight ? p.danger : p.text);
         drawMilestoneGlyph(c, fmt.barMilestoneShape ?? "diamond", cx, cy, s, mFill, {
           opacity: rowAlpha * (fmt.barOpacity ?? 1),
           stroke: fmt.barStroke,
@@ -1320,7 +1353,7 @@ export function Gantt({
         c.globalAlpha = 0.25 * rowAlpha;
         c.fillRect(x, barTop, barW, barH);
         const pct = Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
-        if (pct > 0) {
+        if (ganttLook.showProgressOverlay && pct > 0) {
           c.globalAlpha = 0.5 * rowAlpha;
           c.fillRect(x, barTop, barW * pct, barH);
         }
@@ -1366,7 +1399,7 @@ export function Gantt({
         // identically on screen and on the page — that is the whole reason the
         // fill resolves to segments and absolute endpoints rather than being
         // handed to each backend as an angle.
-        const fill = fmt.barFill ?? (r.critical ? p.danger : p.accent);
+        const fill = fmt.barFill ?? (r.critical && ganttLook.criticalHighlight ? p.danger : p.accent);
         insideLabel = contrastColor(flattenFill(fill));
         // §12.7's shape, per rule. The geometry is the SAME module the plotter
         // uses, so a chevron notches identically on screen and on the page.
@@ -1397,7 +1430,7 @@ export function Gantt({
         const radius =
           poly || hair
             ? 0
-            : (fmt.barCornerRadius ?? (shape === "rounded" ? Math.min(barH / 2, 5) : 0));
+            : (fmt.barCornerRadius ?? (shape === "rounded" ? Math.min(barH / 2, 5) : ganttLook.barRadius));
 
         // The path the fill is clipped to — a chevron or rounded bar fills its own outline
         // rather than the bounding box it happens to sit in.
@@ -1447,7 +1480,7 @@ export function Gantt({
           drag?.zone === "progress" && drag.rowId === a.row.id && width > 0
             ? Math.max(0, Math.min(1, (drag.startX + drag.dx - x) / width))
             : Math.max(0, Math.min(100, r.percentCompleteDuration)) / 100;
-        if (pct > 0) {
+        if (ganttLook.showProgressOverlay && pct > 0) {
           c.save();
           roundedRectPath(c, outline.x, outline.y, outline.w, outline.h, radius);
           c.clip();
@@ -1676,12 +1709,12 @@ export function Gantt({
       // with the screen about which dependency is driving the programme; only the
       // ink and the base weight are this renderer's own.
       const inkFor = (role: "critical" | "normal" | "muted") =>
-        role === "critical" ? p.danger : role === "normal" ? p.dim : p.dim;
+        role === "critical" && ganttLook.criticalHighlight ? p.danger : role === "normal" ? p.dim : p.dim;
       const styleFor = (state: LinkState) => {
         const st = linkStyle(state);
         return {
           stroke: inkFor(st.role),
-          width: Math.max(0.5, BASE_LINK_WEIGHT * st.weight),
+          width: Math.max(0.5, ganttLook.linkWeight * st.weight),
           alpha: st.opacity,
         };
       };
@@ -1787,7 +1820,7 @@ export function Gantt({
             c.font = "10px system-ui, -apple-system, sans-serif";
             c.textBaseline = "middle";
             c.fillText(label, mid + 3, (y1 + y2) / 2);
-            c.font = "11px system-ui, -apple-system, sans-serif";
+            c.font = bodyLabelFont;
           }
           c.globalAlpha = 1;
           c.lineWidth = 1;
@@ -1850,7 +1883,7 @@ export function Gantt({
     }
     drawDateOverlays(c, {
       height: h,
-      todayX: isInWindow(ts, today) ? xOfDate(ts, today) : null,
+      todayX: ganttLook.showTodayLine && isInWindow(ts, today) ? xOfDate(ts, today) : null,
       dataX: sheet.schedule.dataDate ? xOfDate(ts, sheet.schedule.dataDate) : null,
       progress: progressPoints,
       colors: { accent: p.accent, danger: p.danger },
@@ -1858,7 +1891,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
 
   useEffect(() => {
     draw();

@@ -496,166 +496,248 @@ function pauseDays(t: TaskInput): number {
   return pausesWithin(t, 0, t.durationDays).reduce((n, p) => n + p.days, 0);
 }
 
-export function schedule(input: ScheduleInput): ScheduleResult {
+/**
+ * Reusable structure and compiled calendars across repeated passes that only vary
+ * task constraints (`constraint` / `constraintDate`), such as resource levelling.
+ */
+export interface ScheduleReuseCache {
+  parentIds?: Set<string>;
+  hammockIds?: Set<string>;
+  graph?: ReturnType<typeof buildGraph>;
+  strippedPreds?: Map<string, Link[]>;
+  openEnds?: { noPredecessor: string[]; noSuccessor: string[] };
+  warningsStructural?: string[];
+  cycles?: Cycle[];
+  calendars?: Map<string, WorkingCalendar>;
+  calFrom?: DayIndex;
+  calTo?: DayIndex;
+}
+
+export function schedule(input: ScheduleInput, reuse?: ScheduleReuseCache): ScheduleResult {
   // ⚠ What the bridge had to work around comes first — see `ScheduleInput.notes`.
   const warnings: string[] = input.notes ? [...input.notes] : [];
 
-  // §1.3/§4.8 — a summary DERIVES its span from its subtree. It must therefore be
-  // kept out of the passes entirely, not scheduled and then overwritten: while it
-  // is in the graph its own typed duration and its own logic act on real tasks,
-  // and a summary carrying a stale predecessor will drag its predecessor's late
-  // dates backwards and manufacture negative float across a chain that is fine.
-  // That is exactly what a paste over a linked milestone produced.
-  const parentIds = new Set(
-    input.tasks.map((t) => t.parentId).filter((p): p is string => Boolean(p)),
-  );
-  const taskIds = new Set(input.tasks.map((t) => t.id));
-  const hammockIds = new Set<string>();
-  for (const t of input.tasks) {
-    if (t.hammockUnreadable !== undefined) {
-      warnings.push(`Row ${t.id}'s hammock binding could not be read (${t.hammockUnreadable}), so it schedules as an ordinary row.`);
-    }
-    if (!t.hammock) continue;
-    if (parentIds.has(t.id)) {
-      warnings.push(
-        `Row ${t.id} is a summary and carries hammock endpoints, which are ignored — ` +
-          `a summary's dates come from its children.`,
-      );
-      continue;
-    }
-    hammockIds.add(t.id);
-  }
+  let parentIds: Set<string>;
+  let hammockIds: Set<string>;
+  let graph: ReturnType<typeof buildGraph>;
+  let strippedPreds: Map<string, Link[]>;
+  let cachedOpenEnds: { noPredecessor: string[]; noSuccessor: string[] };
 
-  for (const t of input.tasks) {
-    if (!parentIds.has(t.id)) continue;
-    if ((t.predecessors ?? []).length > 0) {
-      warnings.push(
-        `Row ${t.id} is a summary and carries logic, which is ignored — a summary's ` +
-          `dates come from its children. Move the relationship to a task.`,
-      );
+  if (
+    reuse?.parentIds &&
+    reuse.hammockIds &&
+    reuse.graph &&
+    reuse.strippedPreds &&
+    reuse.openEnds &&
+    reuse.warningsStructural &&
+    reuse.cycles
+  ) {
+    parentIds = reuse.parentIds;
+    hammockIds = reuse.hammockIds;
+    graph = reuse.graph;
+    strippedPreds = reuse.strippedPreds;
+    cachedOpenEnds = reuse.openEnds;
+    warnings.push(...reuse.warningsStructural);
+    if (reuse.cycles.length > 0) {
+      return emptyCycleResult(input.projectStart, warnings, reuse.cycles);
     }
-  }
-
-  // §4.11 — check for cycles BEFORE stripping disallowed links from or onto hammocks:
-  // "no logic may make it a predecessor: a row that both follows and leads its own span
-  // is a cycle, and the engine (§4.3) must reject it as one rather than quietly picking an order."
-  if (hammockIds.size > 0) {
-    const kidsOf = new Map<string, string[]>();
+  } else {
+    const structWarnings: string[] = [];
+    // §1.3/§4.8 — a summary DERIVES its span from its subtree. It must therefore be
+    // kept out of the passes entirely, not scheduled and then overwritten: while it
+    // is in the graph its own typed duration and its own logic act on real tasks,
+    // and a summary carrying a stale predecessor will drag its predecessor's late
+    // dates backwards and manufacture negative float across a chain that is fine.
+    // That is exactly what a paste over a linked milestone produced.
+    parentIds = new Set(
+      input.tasks.map((t) => t.parentId).filter((p): p is string => Boolean(p)),
+    );
+    const taskIds = new Set(input.tasks.map((t) => t.id));
+    hammockIds = new Set<string>();
     for (const t of input.tasks) {
-      if (t.parentId && taskIds.has(t.parentId)) {
-        const list = kidsOf.get(t.parentId);
-        if (list) list.push(t.id);
-        else kidsOf.set(t.parentId, [t.id]);
+      if (t.hammockUnreadable !== undefined) {
+        structWarnings.push(`Row ${t.id}'s hammock binding could not be read (${t.hammockUnreadable}), so it schedules as an ordinary row.`);
+      }
+      if (!t.hammock) continue;
+      if (parentIds.has(t.id)) {
+        structWarnings.push(
+          `Row ${t.id} is a summary and carries hammock endpoints, which are ignored — ` +
+            `a summary's dates come from its children.`,
+        );
+        continue;
+      }
+      hammockIds.add(t.id);
+    }
+
+    for (const t of input.tasks) {
+      if (!parentIds.has(t.id)) continue;
+      if ((t.predecessors ?? []).length > 0) {
+        structWarnings.push(
+          `Row ${t.id} is a summary and carries logic, which is ignored — a summary's ` +
+            `dates come from its children. Move the relationship to a task.`,
+        );
       }
     }
-    const cycleTasks: TaskInput[] = input.tasks.map((t) => {
-      if (parentIds.has(t.id)) {
+
+    // §4.11 — check for cycles BEFORE stripping disallowed links from or onto hammocks:
+    // "no logic may make it a predecessor: a row that both follows and leads its own span
+    // is a cycle, and the engine (§4.3) must reject it as one rather than quietly picking an order."
+    if (hammockIds.size > 0) {
+      const kidsOf = new Map<string, string[]>();
+      for (const t of input.tasks) {
+        if (t.parentId && taskIds.has(t.parentId)) {
+          const list = kidsOf.get(t.parentId);
+          if (list) list.push(t.id);
+          else kidsOf.set(t.parentId, [t.id]);
+        }
+      }
+      const cycleTasks: TaskInput[] = input.tasks.map((t) => {
+        if (parentIds.has(t.id)) {
+          return {
+            ...t,
+            predecessors: (kidsOf.get(t.id) ?? []).map((cid) => ({ from: cid, type: "FS", lagDays: 0 })),
+          };
+        }
+        if (hammockIds.has(t.id)) {
+          const h = t.hammock!;
+          const vLinks: Link[] = [];
+          const seenKeys = new Set<string>();
+          const pushEndpoint = (ep: { rowId: string; end: "start" | "finish" }, type: "SS" | "FS" | "SF" | "FF") => {
+            if (!taskIds.has(ep.rowId)) return;
+            const k = `${ep.rowId}:${type}`;
+            if (seenKeys.has(k)) return;
+            seenKeys.add(k);
+            vLinks.push({ from: ep.rowId, type, lagDays: 0 });
+          };
+          pushEndpoint(h.start, h.start.end === "start" ? "SS" : "FS");
+          pushEndpoint(h.finish, h.finish.end === "start" ? "SF" : "FF");
+          return { ...t, predecessors: vLinks };
+        }
         return {
           ...t,
-          predecessors: (kidsOf.get(t.id) ?? []).map((cid) => ({ from: cid, type: "FS", lagDays: 0 })),
+          predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from)),
         };
+      });
+      const combinedGraph = buildGraph(cycleTasks);
+      if (combinedGraph.cycles.length > 0) {
+        warnings.push(...structWarnings);
+        if (reuse) {
+          reuse.parentIds = parentIds;
+          reuse.hammockIds = hammockIds;
+          reuse.graph = combinedGraph;
+          reuse.strippedPreds = new Map();
+          reuse.openEnds = { noPredecessor: [], noSuccessor: [] };
+          reuse.warningsStructural = structWarnings;
+          reuse.cycles = combinedGraph.cycles;
+        }
+        return emptyCycleResult(input.projectStart, warnings, combinedGraph.cycles);
       }
-      if (hammockIds.has(t.id)) {
-        const h = t.hammock!;
-        const vLinks: Link[] = [];
-        const seenKeys = new Set<string>();
-        const pushEndpoint = (ep: { rowId: string; end: "start" | "finish" }, type: "SS" | "FS" | "SF" | "FF") => {
-          if (!taskIds.has(ep.rowId)) return;
-          const k = `${ep.rowId}:${type}`;
-          if (seenKeys.has(k)) return;
-          seenKeys.add(k);
-          vLinks.push({ from: ep.rowId, type, lagDays: 0 });
-        };
-        pushEndpoint(h.start, h.start.end === "start" ? "SS" : "FS");
-        pushEndpoint(h.finish, h.finish.end === "start" ? "SF" : "FF");
-        return { ...t, predecessors: vLinks };
+    }
+
+    const leaves = input.tasks.filter((t) => !parentIds.has(t.id) && !hammockIds.has(t.id));
+    for (const t of input.tasks) {
+      if (!hammockIds.has(t.id)) continue;
+      if ((t.predecessors ?? []).length > 0) {
+        structWarnings.push(
+          `Row ${t.id} is a hammock and carries predecessor logic, which is ignored — ` +
+            `a hammock's dates come from its endpoints.`,
+        );
       }
+    }
+    strippedPreds = new Map<string, Link[]>();
+    // One filtered copy, used by BOTH the graph and the working set. Filtering only
+    // the graph would leave the forward pass reading the unfiltered predecessors off
+    // the original task, and the dropped link would quietly still apply.
+    const scheduled = leaves.map((t) => {
+      const filtered = (t.predecessors ?? []).filter((l) => !parentIds.has(l.from) && !hammockIds.has(l.from));
+      strippedPreds.set(t.id, filtered);
       return {
         ...t,
-        predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from)),
+        // Drop links pointing AT a summary or AT a hammock (§4.11: driven, never driving).
+        predecessors: filtered,
       };
     });
-    const combinedGraph = buildGraph(cycleTasks);
-    if (combinedGraph.cycles.length > 0) {
-      return emptyCycleResult(input.projectStart, warnings, combinedGraph.cycles);
-    }
-  }
-
-  const leaves = input.tasks.filter((t) => !parentIds.has(t.id) && !hammockIds.has(t.id));
-  for (const t of input.tasks) {
-    if (!hammockIds.has(t.id)) continue;
-    if ((t.predecessors ?? []).length > 0) {
-      warnings.push(
-        `Row ${t.id} is a hammock and carries predecessor logic, which is ignored — ` +
-          `a hammock's dates come from its endpoints.`,
-      );
-    }
-  }
-  // One filtered copy, used by BOTH the graph and the working set. Filtering only
-  // the graph would leave the forward pass reading the unfiltered predecessors off
-  // the original task, and the dropped link would quietly still apply.
-  const scheduled = leaves.map((t) => ({
-    ...t,
-    // Drop links pointing AT a summary or AT a hammock (§4.11: driven, never driving).
-    predecessors: (t.predecessors ?? []).filter((l) => !parentIds.has(l.from) && !hammockIds.has(l.from)),
-  }));
-  const scheduledById = new Map(scheduled.map((t) => [t.id, t]));
-  const graph = buildGraph(scheduled);
-  for (const t of leaves) {
-    for (const l of t.predecessors ?? []) {
-      if (parentIds.has(l.from)) {
-        warnings.push(
-          `Row ${t.id} depends on summary row ${l.from}, which is ignored for the ` +
-            `same reason. Link to the child that actually finishes.`,
-        );
-      } else if (hammockIds.has(l.from)) {
-        warnings.push(
-          `Row ${t.id} lists hammock row ${l.from} as a predecessor, which is ignored — ` +
-            `a hammock is driven, never driving. Link to its finish endpoint instead.`,
-        );
+    graph = buildGraph(scheduled);
+    for (const t of leaves) {
+      for (const l of t.predecessors ?? []) {
+        if (parentIds.has(l.from)) {
+          structWarnings.push(
+            `Row ${t.id} depends on summary row ${l.from}, which is ignored for the ` +
+              `same reason. Link to the child that actually finishes.`,
+          );
+        } else if (hammockIds.has(l.from)) {
+          structWarnings.push(
+            `Row ${t.id} lists hammock row ${l.from} as a predecessor, which is ignored — ` +
+              `a hammock is driven, never driving. Link to its finish endpoint instead.`,
+          );
+        }
       }
     }
-  }
 
-  /**
-   * §4.2's split task, said where it does nothing — never silently. A pause on a summary (its
-   * span is its children's), a hammock, one past the end of the row's work, and a Splits cell
-   * that does not read at all.
-   */
-  for (const t of input.tasks) {
-    if (t.splitsUnreadable !== undefined) {
-      warnings.push(`Row ${t.id}'s pauses could not be read (${t.splitsUnreadable}), so it runs without one.`);
-    }
-    if (!t.splits || t.splits.length === 0) continue;
-    if (parentIds.has(t.id)) {
-      warnings.push(`Row ${t.id} is a summary and carries a pause, which is ignored — pause one of its tasks.`);
-      continue;
-    }
-    if (hammockIds.has(t.id)) {
-      warnings.push(`Row ${t.id} is a hammock and carries a pause, which is ignored — a hammock takes its span from its endpoints.`);
-      continue;
-    }
-    for (const sp of t.splits) {
-      if (sp.after >= t.durationDays) {
-        warnings.push(
-          `Row ${t.id} pauses after ${sp.after} day(s) of work but has ${t.durationDays}, so that pause does nothing.`,
-        );
+    /**
+     * §4.2's split task, said where it does nothing — never silently. A pause on a summary (its
+     * span is its children's), a hammock, one past the end of the row's work, and a Splits cell
+     * that does not read at all.
+     */
+    for (const t of input.tasks) {
+      if (t.splitsUnreadable !== undefined) {
+        structWarnings.push(`Row ${t.id}'s pauses could not be read (${t.splitsUnreadable}), so it runs without one.`);
+      }
+      if (!t.splits || t.splits.length === 0) continue;
+      if (parentIds.has(t.id)) {
+        structWarnings.push(`Row ${t.id} is a summary and carries a pause, which is ignored — pause one of its tasks.`);
+        continue;
+      }
+      if (hammockIds.has(t.id)) {
+        structWarnings.push(`Row ${t.id} is a hammock and carries a pause, which is ignored — a hammock takes its span from its endpoints.`);
+        continue;
+      }
+      for (const sp of t.splits) {
+        if (sp.after >= t.durationDays) {
+          structWarnings.push(
+            `Row ${t.id} pauses after ${sp.after} day(s) of work but has ${t.durationDays}, so that pause does nothing.`,
+          );
+        }
       }
     }
-  }
 
-  for (const d of graph.danglingLinks) {
-    warnings.push(`Row ${d.to} lists predecessor ${d.from}, which does not exist on this sheet.`);
-  }
+    for (const d of graph.danglingLinks) {
+      structWarnings.push(`Row ${d.to} lists predecessor ${d.from}, which does not exist on this sheet.`);
+    }
 
-  // Cycles stop everything. §4.4 — report the loop, do not guess past it.
-  if (graph.cycles.length > 0) {
-    return emptyCycleResult(input.projectStart, warnings, graph.cycles);
+    warnings.push(...structWarnings);
+    cachedOpenEnds = graph.cycles.length > 0 ? { noPredecessor: [], noSuccessor: [] } : openEnds(graph, leaves);
+
+    if (reuse) {
+      reuse.parentIds = parentIds;
+      reuse.hammockIds = hammockIds;
+      reuse.graph = graph;
+      reuse.strippedPreds = strippedPreds;
+      reuse.openEnds = cachedOpenEnds;
+      reuse.warningsStructural = structWarnings;
+      reuse.cycles = graph.cycles;
+    }
+
+    // Cycles stop everything. §4.4 — report the loop, do not guess past it.
+    if (graph.cycles.length > 0) {
+      return emptyCycleResult(input.projectStart, warnings, graph.cycles);
+    }
   }
 
   const { from, to } = windowFor(input);
-  const defs: CalendarDef[] = input.calendars.length > 0 ? input.calendars : [DEFAULT_CALENDAR];
-  const calendars = compileCalendars(defs, from, to);
+  let calendars: Map<string, WorkingCalendar>;
+  if (reuse?.calendars && reuse.calFrom !== undefined && reuse.calTo !== undefined && from >= reuse.calFrom && to <= reuse.calTo) {
+    calendars = reuse.calendars;
+  } else {
+    const defs: CalendarDef[] = input.calendars.length > 0 ? input.calendars : [DEFAULT_CALENDAR];
+    const compileTo = reuse ? to + 180 : to;
+    calendars = compileCalendars(defs, from, compileTo);
+    if (reuse) {
+      reuse.calendars = calendars;
+      reuse.calFrom = from;
+      reuse.calTo = compileTo;
+    }
+  }
   const projectCal =
     calendars.get(input.projectCalendarId) ?? calendars.values().next().value!;
   /**
@@ -716,8 +798,11 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     }
     // §4.1's three terms. ⚠ "resource" changes only what the explanation SAYS — see `calendarFrom`.
     const calSource = rowCal ? (t.calendarFrom === "resource" ? "resource" : "row") : "project";
+    const taskForWork = strippedPreds.has(t.id)
+      ? { ...t, predecessors: strippedPreds.get(t.id) }
+      : t;
     work.set(t.id, {
-      input: scheduledById.get(t.id) ?? t,
+      input: taskForWork,
       cal: rowCal ?? projectCal,
       calSource,
       es: projectStart,
@@ -776,7 +861,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     projectStartDay: axis.dayOf(projectStart),
     projectFinishDay: axis.dayOf(projectFinish),
     cycles: [],
-    openEnds: openEnds(graph, leaves),
+    openEnds: cachedOpenEnds,
     warnings,
   };
 }

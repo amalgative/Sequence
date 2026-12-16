@@ -54,6 +54,17 @@ export const SYSTEM_DROPDOWN_VALUES: Readonly<Record<string, readonly string[]>>
  * restricts `scheduling` to `auto` means the row cannot be manual, and offering
  * `manual` back alongside it answers a question nobody asked.
  */
+export const DROPDOWN_PILL_PALETTE = [
+  "#2563eb", // Blue
+  "#16a34a", // Green
+  "#d97706", // Amber
+  "#dc2626", // Red
+  "#7c3aed", // Purple
+  "#0d9488", // Teal
+  "#db2777", // Pink
+  "#475569", // Slate
+] as const;
+
 /**
  * Trim entries, drop blanks, and deduplicate case-insensitively while
  * preserving display order.
@@ -68,6 +79,81 @@ export function cleanDropdownValues(values: readonly string[]): string[] {
     clean.push(v);
   }
   return clean;
+}
+
+/** Whether a dropdown column allows multiple comma-separated values per cell. */
+export function isMultiSelectDropdown(column: {
+  type?: string;
+  options?: Record<string, unknown>;
+}): boolean {
+  return column.type === "dropdown" && column.options?.multiSelect === true;
+}
+
+/** Parse comma-separated tokens for a multi-select dropdown cell, trimmed and deduplicated case-insensitively. */
+export function parseMultiDropdown(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(",")) {
+    const t = part.trim();
+    if (t === "" || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+  }
+  return out;
+}
+
+/** Sanitized option->color map from a dropdown column's options. */
+export function dropdownColorsOf(column: {
+  options?: Record<string, unknown>;
+}): Record<string, string> {
+  const raw = column.options?.colors;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim();
+    if (key && typeof v === "string" && v.trim() !== "") {
+      out[key] = v.trim();
+    }
+  }
+  return out;
+}
+
+/** Keep only color entries matching the cleaned dropdown option list, keyed by canonical option string. */
+export function cleanDropdownColors(
+  values: readonly string[],
+  colors?: Record<string, string>,
+): Record<string, string> {
+  if (!colors) return {};
+  const byLower = new Map<string, string>();
+  for (const [k, v] of Object.entries(colors)) {
+    const key = k.trim().toLowerCase();
+    if (key && typeof v === "string" && v.trim() !== "") {
+      byLower.set(key, v.trim());
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const opt of values) {
+    const hit = byLower.get(opt.toLowerCase());
+    if (hit) out[opt] = hit;
+  }
+  return out;
+}
+
+/** Look up the configured pill hex color for one dropdown option value (case-insensitive). */
+export function dropdownColorFor(
+  column: { type?: string; options?: Record<string, unknown> },
+  value: string,
+): string | null {
+  if (column.type !== "dropdown") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const colors = dropdownColorsOf(column);
+  if (colors[trimmed]) return colors[trimmed]!;
+  const lower = trimmed.toLowerCase();
+  for (const [k, v] of Object.entries(colors)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return null;
 }
 
 export function valuesFor(column: {

@@ -389,14 +389,22 @@ register({
       .boolean()
       .optional()
       .describe("For a dropdown column only: reject cell values outside the dropdown list."),
+    colors: z
+      .record(z.string())
+      .optional()
+      .describe("For a dropdown column only: optional pill colour hex map keyed by option label."),
+    multiSelect: z
+      .boolean()
+      .optional()
+      .describe("For a dropdown column only: allow choosing multiple comma-separated values per cell."),
   }),
-  handler: ({ name, type, after, before, symbolSet, values, restrictToListValues }) => {
+  handler: ({ name, type, after, before, symbolSet, values, restrictToListValues, colors, multiSelect }) => {
     // ⚠ Refused rather than ignored: a set named for a text column is a caller
     // who meant a different type, and quietly dropping it would hide that.
     if (symbolSet && type !== "symbol") {
       return { error: `A symbol set applies to a symbol column, and this one is "${type}".` };
     }
-    if ((values !== undefined || restrictToListValues !== undefined) && type !== "dropdown") {
+    if ((values !== undefined || restrictToListValues !== undefined || colors !== undefined || multiSelect !== undefined) && type !== "dropdown") {
       return { error: `Dropdown list options apply to a dropdown column, and this one is "${type}".` };
     }
     const s = store();
@@ -408,6 +416,8 @@ register({
       symbolSet,
       values,
       restrictToListValues,
+      colors,
+      multiSelect,
     });
     if (!id) return { error: `Refused: a column cannot be created as "${type}", or the name was blank.` };
     const sheet = store().sheet;
@@ -418,6 +428,7 @@ register({
       type,
       ...(type === "symbol" ? { symbolSet: made?.options.symbolSet } : {}),
       ...(type === "dropdown" && Array.isArray(made?.options.values) ? { values: made.options.values } : {}),
+      ...(type === "dropdown" && made?.options.multiSelect === true ? { multiSelect: true } : {}),
       /** Invariant 8 — where it landed, because "added" does not say that. */
       index: sheet.columns.findIndex((c) => c.id === id),
       columns: sheet.columns.length,

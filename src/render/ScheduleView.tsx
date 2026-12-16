@@ -36,6 +36,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Grid } from "./grid/Grid";
 import { Gantt } from "./gantt/Gantt";
 import { Toolbar } from "./Toolbar";
+import { QuickFilterBar } from "./QuickFilterBar";
+import { EMPTY_QUICK_FILTER, isQuickFilterActive, matchesQuickFilter, type QuickFilterState } from "../model/quickFilter";
 import { barFractionReader, buildRowModel } from "./rowModel";
 import { criticalFilterMatch } from "../engine/schedule/critical";
 import { makeValueReader } from "../model/formatting";
@@ -85,6 +87,8 @@ export function ScheduleView() {
   const split = useSheetStore((s) => s.view.splitRatio) ?? DEFAULT_SPLIT_RATIO;
   const setSplit = useSheetStore((s) => s.setSplitRatio);
   const [pxPerDay, setPxPerDay] = useState(14);
+  const [quickFilterOpen, setQuickFilterOpen] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<QuickFilterState>(EMPTY_QUICK_FILTER);
 
   /**
    * `keymap.md` line 212 — *Timescale zoom in / out*, `Ctrl`/`Cmd`+`=` / `-`.
@@ -450,9 +454,32 @@ export function ScheduleView() {
      * answer `resolveFormat(...).format.barHeight` gives, without resolving every rule per row.
      */
     const barFractionOf = barFractionReader(sheet, read, view.activeViewId);
+    const activeQuick = isQuickFilterActive(quickFilter);
+    const todayDay = toDayIndex(todayLocal());
+    const rowById = activeQuick ? new Map(sheet.rows.map((r) => [String(r.id), r])) : null;
+    const quickMatch =
+      activeQuick && rowById
+        ? (rowId: string) => {
+            const row = rowById.get(rowId);
+            if (!row) return false;
+            const task = derived?.tasks.get(rowId);
+            return matchesQuickFilter({
+              row,
+              columns: sheet.columns,
+              read,
+              filter: quickFilter,
+              isCritical: task?.critical,
+              taskRole: task?.role,
+              percentComplete: task?.percentCompleteDuration,
+              finishDay: task?.finishDay,
+              deadlineMissed: Boolean(task?.explanation.deadlineMissed),
+              todayDay,
+            });
+          }
+        : undefined;
     // "Show only critical" — the engine says which rows are critical; the row model only filters.
-    return buildRowModel({ sheet, view, read, barFractionOf, isCritical: criticalFilterMatch(derived), lookAhead: lens?.rows ?? null });
-  }, [sheet, view, derived, lens]);
+    return buildRowModel({ sheet, view, read, barFractionOf, isCritical: criticalFilterMatch(derived), quickMatch, lookAhead: lens?.rows ?? null });
+  }, [sheet, view, derived, lens, quickFilter]);
   const modelRef = useRef(model);
   modelRef.current = model;
 
@@ -905,7 +932,18 @@ export function ScheduleView() {
         linkMode={linkMode}
         setLinkMode={setLinkMode}
         scaleLabel={scaleLabel}
+        quickFilterOpen={quickFilterOpen}
+        quickFilterActive={isQuickFilterActive(quickFilter)}
+        onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
       />
+      {quickFilterOpen && (
+        <QuickFilterBar
+          value={quickFilter}
+          onChange={setQuickFilter}
+          matched={model.matched}
+          total={sheet.rows.length}
+        />
+      )}
       <div ref={wrapRef} style={{ flex: "1 1 auto", display: "flex", minHeight: 0 }}>
         {/*
           ⚠ `flexShrink: 0` — without it this pane defaults to `flex-shrink: 1`

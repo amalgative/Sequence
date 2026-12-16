@@ -4,7 +4,7 @@ import { planApplyColumnSet } from "../../model/columnSet";
 import { insertColumnAfter } from "../../model/columnPlacement";
 import { convertCells } from "../../model/convert";
 import { createColumn } from "../../model/factory";
-import { cleanDropdownValues } from "../../model/dropdownValues";
+import { cleanDropdownColors, cleanDropdownValues } from "../../model/dropdownValues";
 import { DEFAULT_SYMBOL_SET, isSymbolSetId } from "../../model/symbols";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet, type SheetSet } from "./artifactsSlice";
@@ -80,12 +80,21 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
       const label = name.trim();
       if (label === "") return null;
       const cleanValues = type === "dropdown" && extra?.values ? cleanDropdownValues(extra.values) : [];
+      const cleanColors = type === "dropdown" ? cleanDropdownColors(cleanValues, extra?.colors) : {};
       const columnOpts =
         type === "symbol"
           ? { options: { symbolSet: isSymbolSetId(extra?.symbolSet) ? extra.symbolSet : DEFAULT_SYMBOL_SET } }
           : type === "dropdown"
             ? {
-                ...(cleanValues.length > 0 ? { options: { values: cleanValues } } : {}),
+                ...(cleanValues.length > 0 || extra?.multiSelect === true
+                  ? {
+                      options: {
+                        ...(cleanValues.length > 0 ? { values: cleanValues } : {}),
+                        ...(Object.keys(cleanColors).length > 0 ? { colors: cleanColors } : {}),
+                        ...(extra?.multiSelect === true ? { multiSelect: true } : {}),
+                      },
+                    }
+                  : {}),
                 ...(extra?.restrictToListValues === true ? { validation: { restrictToListValues: true } } : {}),
               }
             : {};
@@ -97,17 +106,11 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
       return column.id;
     },
 
-    setColumnValues: (columnId, values) =>
+    setColumnValues: (columnId, values, extra) =>
       commit((sheet) => ({
         ...sheet,
         columns: sheet.columns.map((c) => {
           if (c.id !== columnId) return c;
-          /**
-           * ⚠ Trimmed, blanks dropped, duplicates removed case-insensitively.
-           * A list holding "" would offer an invisible option that `coerce`
-           * matches an empty cell against, and "Steel"/"steel" as two entries
-           * makes a board with two lanes for one thing.
-           */
           const clean = cleanDropdownValues(values);
           // ⚠ An empty list REMOVES the key rather than storing `[]`, so
           // `valuesFor` falls back to a system vocabulary as it would have
@@ -115,6 +118,19 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
           const options = { ...c.options };
           if (clean.length === 0) delete options.values;
           else options.values = clean;
+          if (extra?.colors !== undefined) {
+            const cleanedColors = cleanDropdownColors(clean, extra.colors);
+            if (Object.keys(cleanedColors).length === 0) delete options.colors;
+            else options.colors = cleanedColors;
+          } else if (options.colors && typeof options.colors === "object" && !Array.isArray(options.colors)) {
+            const pruned = cleanDropdownColors(clean, options.colors as Record<string, string>);
+            if (Object.keys(pruned).length === 0) delete options.colors;
+            else options.colors = pruned;
+          }
+          if (extra?.multiSelect !== undefined) {
+            if (extra.multiSelect) options.multiSelect = true;
+            else delete options.multiSelect;
+          }
           return { ...c, options };
         }),
       })),

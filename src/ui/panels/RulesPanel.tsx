@@ -17,6 +17,8 @@ import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { selectedRowIds } from "../../store/rowSelection";
 import { useRuleSetsStore } from "../../state/ruleSetsStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { GanttSchema } from "../../engine/settings/schema";
 import { activeBaseline } from "../../model/baseline";
 import {
   makeValueReader,
@@ -563,6 +565,7 @@ export function RulesPanel() {
       </button>
 
       <BarLabelSlotsSection />
+      <ScheduleLookSection />
       <StandardsSection />
     </div>
   );
@@ -751,6 +754,169 @@ function BarLabelSlotsSection() {
             />
           </div>
         ))}
+      </div>
+    </details>
+  );
+}
+
+function ScheduleLookSection() {
+  const ganttLook = useSettingsStore((s) => s.settings.gantt);
+  const gridLook = useSettingsStore((s) => s.settings.grid);
+  const updateSettings = useSettingsStore((s) => s.update);
+  const rowHeight = useSheetStore((s) => s.view.rowHeight) ?? 26;
+  const setRowHeight = useSheetStore((s) => s.setRowHeight);
+
+  const setGantt = <K extends keyof typeof ganttLook>(key: K, val: (typeof ganttLook)[K]) =>
+    updateSettings((s) => ({ ...s, gantt: { ...s.gantt, [key]: val } }));
+
+  const resetGantt = () =>
+    updateSettings((s) => ({ ...s, gantt: GanttSchema.parse({}) }));
+
+  return (
+    <details open style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+      <summary style={{ color: "var(--text)", cursor: "pointer", fontSize: 12 }}>
+        Schedule look (Gantt &amp; Grid)
+      </summary>
+      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6, fontSize: 11 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 105, color: "var(--text-dim)" }}>Weekend shading</span>
+          <Select
+            ariaLabel="Weekend shading"
+            value={ganttLook.weekendShading}
+            onChange={(v) => setGantt("weekendShading", v as typeof ganttLook.weekendShading)}
+            options={[
+              { value: "subtle", label: "Subtle" },
+              { value: "bold", label: "Bold" },
+              { value: "hatched", label: "Hatched" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 105, color: "var(--text-dim)" }}>Grid lines</span>
+          <Select
+            ariaLabel="Timeline grid lines"
+            value={ganttLook.gridLines}
+            onChange={(v) => setGantt("gridLines", v as typeof ganttLook.gridLines)}
+            options={[
+              { value: "both", label: "Both" },
+              { value: "vertical", label: "Vertical" },
+              { value: "horizontal", label: "Horizontal" },
+              { value: "none", label: "None" },
+            ]}
+          />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 105, color: "var(--text-dim)" }}>Link weight</span>
+          <Select
+            ariaLabel="Link line weight"
+            value={String(ganttLook.linkWeight)}
+            onChange={(v) => setGantt("linkWeight", Number(v))}
+            options={[
+              { value: "0.5", label: "Thin (0.5 px)" },
+              { value: "1", label: "Normal (1 px)" },
+              { value: "1.5", label: "Medium (1.5 px)" },
+              { value: "2", label: "Bold (2 px)" },
+              { value: "3", label: "Heavy (3 px)" },
+            ]}
+          />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 105, color: "var(--text-dim)" }}>Bar radius</span>
+          <input
+            type="number"
+            aria-label="Default bar corner radius"
+            min={0}
+            max={12}
+            value={ganttLook.barRadius}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setGantt("barRadius", Math.max(0, Math.min(12, Math.round(n))));
+            }}
+            style={{ ...field, width: 54 }}
+          />
+          <span style={{ color: "var(--text-dim)", fontSize: 10 }}>px</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 105, color: "var(--text-dim)" }}>Bar font size</span>
+          <input
+            type="number"
+            aria-label="Bar label font size"
+            min={9}
+            max={15}
+            value={ganttLook.barFontSize}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setGantt("barFontSize", Math.max(9, Math.min(15, Math.round(n))));
+            }}
+            style={{ ...field, width: 54 }}
+          />
+          <span style={{ color: "var(--text-dim)", fontSize: 10 }}>px</span>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingTop: 2 }}>
+          <Toggle
+            inline
+            label="Progress fill"
+            checked={ganttLook.showProgressOverlay}
+            onChange={(v) => setGantt("showProgressOverlay", v)}
+          />
+          <Toggle
+            inline
+            label="Today line"
+            checked={ganttLook.showTodayLine}
+            onChange={(v) => setGantt("showTodayLine", v)}
+          />
+          <Toggle
+            inline
+            label="Critical red"
+            checked={ganttLook.criticalHighlight}
+            onChange={(v) => setGantt("criticalHighlight", v)}
+          />
+        </div>
+
+        <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, marginTop: 2, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            <span style={{ color: "var(--text-dim)", marginRight: 4 }}>Row density</span>
+            {[
+              { label: "Compact", h: 22 },
+              { label: "Normal", h: 26 },
+              { label: "Comfortable", h: 34 },
+            ].map((d) => (
+              <button
+                key={d.label}
+                type="button"
+                aria-label={`Row density ${d.label}`}
+                onClick={() => setRowHeight(d.h)}
+                style={{
+                  ...btn,
+                  borderColor: rowHeight === d.h ? "var(--accent)" : "var(--border)",
+                  color: rowHeight === d.h ? "var(--accent)" : "var(--text)",
+                }}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <Toggle
+              inline
+              label="Band alternate rows"
+              checked={gridLook.rowBanding}
+              onChange={(v) => updateSettings((s) => ({ ...s, grid: { ...s.grid, rowBanding: v } }))}
+            />
+            <Toggle
+              inline
+              label="Indentation guides"
+              checked={gridLook.indentGuides}
+              onChange={(v) => updateSettings((s) => ({ ...s, grid: { ...s.grid, indentGuides: v } }))}
+            />
+          </div>
+          <div>
+            <button type="button" onClick={resetGantt} style={btn}>
+              Reset look
+            </button>
+          </div>
+        </div>
       </div>
     </details>
   );

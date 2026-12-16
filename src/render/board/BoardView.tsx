@@ -12,7 +12,8 @@
  * that test is what should stop it.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Column, Row } from "../../model";
 import { activeBaseline } from "../../model/baseline";
 import { formatCell } from "../../model/coerce";
@@ -34,11 +35,13 @@ import { boardKeyAction } from "../calendar/calendarKeys";
 import { conductor } from "../../conductor/actions";
 import { useNoticeStore } from "../../state/noticeStore";
 import { shortcutLabel } from "../../keys";
-import { buildBoard, canGroupBy, NOBODY, resolveBoardColumnSelection, valueForLane, UNCATEGORIZED } from "./layout";
+import { buildBoard, canGroupBy, NOBODY, resolveBoardColumnSelection, shouldVirtualizeLane, valueForLane, UNCATEGORIZED, type BoardCard } from "./layout";
 import { Select } from "../../common/Select";
 import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { flattenFill } from "../../model/barFill";
+import { dropdownColorFor } from "../../model/dropdownValues";
+import { contrastColor } from "../../theme/themes";
 import { openPanel } from "../../model/viewSurfaces";
 
 export function BoardView() {
@@ -414,7 +417,26 @@ export function BoardView() {
                       marginBottom: 6,
                     }}
                   >
-                    <span>{lane.label}</span>
+                    {(() => {
+                      const laneColor =
+                        board.groupBy.type === "dropdown" ? dropdownColorFor(board.groupBy, lane.key) : null;
+                      return laneColor ? (
+                        <span
+                          data-board-lane-pill={lane.key}
+                          style={{
+                            background: laneColor,
+                            color: contrastColor(laneColor),
+                            borderRadius: 10,
+                            padding: "1px 8px",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {lane.label}
+                        </span>
+                      ) : (
+                        <span>{lane.label}</span>
+                      );
+                    })()}
                     {editingWipLane === lane.key ? (
                       <input
                         type="number"
@@ -483,73 +505,78 @@ export function BoardView() {
                     )}
                   </div>
 
-                  {lane.cards.map((card) => {
-                    const own = sheet.barOverrides[card.rowId];
-                    const rowFmt =
-                      sheet.formatRules.length || own
-                        ? resolveFormat(sheet.formatRules, card.rowId, readFormat, undefined, own, activeViewId).format
-                        : {};
-                    const cellFmt =
-                      sheet.formatRules.length || own
-                        ? resolveFormat(sheet.formatRules, card.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
-                        : {};
-                    const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : null;
-                    const baseBorder =
-                      card.rowId === selection.rowId
-                        ? "1px solid var(--text)"
-                        : rowFmt.barStroke
-                          ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
-                          : "1px solid var(--border)";
-                    return (
-                    <div
-                      key={card.rowId}
-                      data-card={`${swim.key}|${card.rowId}`}
-                      role="button"
-                      tabIndex={0}
-                      aria-describedby={keysHintId}
-                      draggable
-                      onDragStart={() => setDragging(card.rowId)}
-                      onDragEnd={() => setDragging(null)}
-                      onClick={() => select(card.rowId as never, selection.columnId)}
-                      onFocus={() => {
-                        if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
-                      }}
-                      style={{
-                        background: cellFmt.background ?? "var(--bg-app)",
-                        border: baseBorder,
-                        ...(stripe ? { borderLeft: `4px solid ${stripe}` } : {}),
-                        borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 4,
-                        padding: "5px 7px",
-                        marginBottom: 5,
-                        cursor: "grab",
-                        opacity: dragging === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
-                        boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : undefined,
-                      }}
-                    >
+                  <BoardLaneCards
+                    cards={lane.cards}
+                    swimKey={swim.key}
+                    fieldCount={effectiveFieldColumnIds.length}
+                    renderCard={(card) => {
+                      const own = sheet.barOverrides[card.rowId];
+                      const rowFmt =
+                        sheet.formatRules.length || own
+                          ? resolveFormat(sheet.formatRules, card.rowId, readFormat, undefined, own, activeViewId).format
+                          : {};
+                      const cellFmt =
+                        sheet.formatRules.length || own
+                          ? resolveFormat(sheet.formatRules, card.rowId, readFormat, sheet.columns[0]?.id, own, activeViewId).format
+                          : {};
+                      const stripe = rowFmt.barFill ? flattenFill(rowFmt.barFill) : null;
+                      const baseBorder =
+                        card.rowId === selection.rowId
+                          ? "1px solid var(--text)"
+                          : rowFmt.barStroke
+                            ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
+                            : "1px solid var(--border)";
+                      return (
                       <div
+                        key={card.rowId}
+                        data-card={`${swim.key}|${card.rowId}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-describedby={keysHintId}
+                        draggable
+                        onDragStart={() => setDragging(card.rowId)}
+                        onDragEnd={() => setDragging(null)}
+                        onClick={() => select(card.rowId as never, selection.columnId)}
+                        onFocus={() => {
+                          if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
+                        }}
                         style={{
-                          fontSize: 12,
-                          color: cellFmt.textColor ?? "var(--text)",
-                          fontWeight: cellFmt.bold ? 700 : 400,
-                          fontStyle: cellFmt.italic ? "italic" : "normal",
+                          background: cellFmt.background ?? "var(--bg-app)",
+                          border: baseBorder,
+                          ...(stripe ? { borderLeft: `4px solid ${stripe}` } : {}),
+                          borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 4,
+                          padding: "5px 7px",
+                          marginBottom: 5,
+                          cursor: "grab",
+                          opacity: dragging === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
+                          boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : undefined,
                         }}
                       >
-                        {card.title || <span style={HIDDEN}>Untitled task</span>}
-                      </div>
-                      <span data-card-where style={HIDDEN}>
-                        {`, in ${lane.label}${swim.label ? `, ${swim.label}` : ""}.`}
-                      </span>
-                      {card.fields.map((f) => (
-                        <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-                          {f.label}: {f.value}
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: cellFmt.textColor ?? "var(--text)",
+                            fontWeight: cellFmt.bold ? 700 : 400,
+                            fontStyle: cellFmt.italic ? "italic" : "normal",
+                          }}
+                        >
+                          {card.title || <span style={HIDDEN}>Untitled task</span>}
                         </div>
-                      ))}
-                      {card.alsoWith && (
-                        <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>Also with: {card.alsoWith.join(", ")}</div>
-                      )}
-                    </div>
-                    );
-                  })}
+                        <span data-card-where style={HIDDEN}>
+                          {`, in ${lane.label}${swim.label ? `, ${swim.label}` : ""}.`}
+                        </span>
+                        {card.fields.map((f) => (
+                          <div key={f.label} style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+                            {f.label}: {f.value}
+                          </div>
+                        ))}
+                        {card.alsoWith && (
+                          <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>Also with: {card.alsoWith.join(", ")}</div>
+                        )}
+                      </div>
+                      );
+                    }}
+                  />
                   {addingLane && addingLane.swimKey === swim.key && addingLane.laneKey === lane.key ? (
                     <input
                       type="text"
@@ -610,6 +637,73 @@ export function BoardView() {
       <span id={keysHintId} style={HIDDEN}>
         {keysHint}
       </span>
+    </div>
+  );
+}
+
+function BoardLaneCards({
+  cards,
+  swimKey,
+  fieldCount,
+  renderCard,
+}: {
+  cards: readonly BoardCard[];
+  swimKey: string;
+  fieldCount: number;
+  renderCard: (card: BoardCard) => ReactNode;
+}) {
+  const virtualized = shouldVirtualizeLane(cards.length);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const est = 44 + fieldCount * 16;
+  const virtualizer = useVirtualizer({
+    count: virtualized ? cards.length : 0,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => est,
+    overscan: 8,
+  });
+
+  useEffect(() => {
+    if (!virtualized) return;
+    virtualizer.measure();
+  }, [virtualized, cards.length, fieldCount, swimKey, virtualizer]);
+
+  if (!virtualized) {
+    return <>{cards.map((card) => renderCard(card))}</>;
+  }
+
+  const items = virtualizer.getVirtualItems();
+  return (
+    <div
+      ref={scrollRef}
+      data-virtual-lane="true"
+      style={{
+        maxHeight: "65vh",
+        overflowY: "auto",
+        position: "relative",
+      }}
+    >
+      <div style={{ height: virtualizer.getTotalSize(), position: "relative", width: "100%" }}>
+        {items.map((vi) => {
+          const card = cards[vi.index];
+          if (!card) return null;
+          return (
+            <div
+              key={card.rowId}
+              ref={virtualizer.measureElement}
+              data-index={vi.index}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                transform: `translateY(${vi.start}px)`,
+              }}
+            >
+              {renderCard(card)}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

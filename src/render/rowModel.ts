@@ -136,6 +136,8 @@ export interface RowModelInput {
    * ⚠ Only consulted while `view.criticalOnly` is on.
    */
   isCritical?: (rowId: string) => boolean;
+  /** Optional quick-filter predicate keeping Grid and Gantt aligned. */
+  quickMatch?: (rowId: string) => boolean;
   /**
    * §5.5's look-ahead, when the main view is showing it (`ViewState.lookAhead`) — the rows to draw,
    * in the look-ahead's own order, and which of them are pulled-in predecessors.
@@ -186,7 +188,7 @@ export function lookAheadArranged(sheet: Sheet, lens: LookAheadRows): ArrangedRo
 
 const EMPTY_COLLAPSED: ReadonlySet<RowId> = new Set<RowId>();
 
-export function buildRowModel({ sheet, view, read, barFractionOf, isCritical, lookAhead }: RowModelInput): DisplayModel {
+export function buildRowModel({ sheet, view, read, barFractionOf, isCritical, quickMatch, lookAhead }: RowModelInput): DisplayModel {
   /*
    * ⚠ A level naming a column that has since been DELETED is dropped, and the
    * levels around it still stand. The alternative — abandoning the grouping
@@ -213,6 +215,7 @@ export function buildRowModel({ sheet, view, read, barFractionOf, isCritical, lo
     flatten: view.flatten,
     criticalOnly: view.criticalOnly,
     isCritical,
+    quickMatch,
     // ⚠ Collapse is meaningless while grouped — the hierarchy it folds is not on
     // screen (§3.4). Honouring it anyway would hide rows from a group whose own
     // header still counted them, which reads as a miscount rather than a

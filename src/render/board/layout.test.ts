@@ -2,7 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createColumn, createRow, createScheduleSheet } from "../../model/factory";
 import { scheduleSheet } from "../../engine/bridge";
-import { buildBoard, canGroupBy, laneKeysFor, resolveBoardColumnSelection, UNCATEGORIZED, valueForLane } from "./layout";
+import {
+  BOARD_VIRTUAL_THRESHOLD,
+  buildBoard,
+  canGroupBy,
+  laneKeysFor,
+  resolveBoardColumnSelection,
+  shouldVirtualizeLane,
+  UNCATEGORIZED,
+  valueForLane,
+} from "./layout";
 import type { Row, Sheet } from "../../model";
 
 /** A programme with a Status dropdown (one option deliberately unused) and a Trade. */
@@ -347,4 +356,42 @@ test("buildBoard uses custom cellText reader for derived and formula field colum
     { label: pctCol.name, value: "50%" },
     { label: "Total", value: "1,500" },
   ]);
+});
+
+test("shouldVirtualizeLane switches on at BOARD_VIRTUAL_THRESHOLD (40)", () => {
+  assert.equal(BOARD_VIRTUAL_THRESHOLD, 40);
+  assert.equal(shouldVirtualizeLane(0), false);
+  assert.equal(shouldVirtualizeLane(39), false);
+  assert.equal(shouldVirtualizeLane(40), true);
+  assert.equal(shouldVirtualizeLane(500), true);
+});
+
+test("buildBoard groups 6,000 rows cleanly and marks populated lanes for virtualization", () => {
+  const base = createScheduleSheet("Large board");
+  const status = createColumn("Status", "dropdown", {
+    options: { values: ["Not started", "In progress", "Blocked", "Done"] },
+  });
+  const columns = [...base.columns, status];
+  const nameId = columns[0]!.id;
+  const durId = columns.find((c) => c.system === "duration")!.id;
+  const statuses = ["Not started", "In progress", "Blocked", "Done"];
+  const rows: Row[] = Array.from({ length: 6000 }, (_, i) =>
+    createRow({
+      [nameId]: `Task ${i + 1}`,
+      [durId]: "2d",
+      [status.id]: statuses[i % statuses.length],
+    }),
+  );
+  const largeSheet: Sheet = { ...base, columns, rows };
+
+  const b = buildBoard({ sheet: largeSheet, groupByColumnId: status.id })!;
+  assert.ok(b);
+  const totalCards = b.swimlanes.reduce((acc, s) => acc + s.lanes.reduce((n, l) => n + l.cards.length, 0), 0);
+  assert.equal(totalCards, 6000);
+  const populated = b.swimlanes[0]!.lanes.filter((l) => l.cards.length > 0);
+  assert.equal(populated.length, 4);
+  for (const lane of populated) {
+    assert.equal(lane.cards.length, 1500);
+    assert.equal(shouldVirtualizeLane(lane.cards.length), true);
+  }
 });

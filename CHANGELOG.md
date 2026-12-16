@@ -21,6 +21,23 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.3 — 2026-12-15
+### Added
+
+- **Schedule look customization & Grid density presets:** Configure Gantt weekend shading (`Subtle`, `Bold`, `Hatched`, `Off`), timeline grid lines (`Both`, `Vertical`, `Horizontal`, `None`), link line weight, default bar corner radius, bar label font size, and toggles for progress shading, Today marker, and critical-path highlight from the Style panel (**Schedule look**) and **Settings ▸ Interface ▸ Theme**, alongside one-click Grid row density presets (**Compact** / **Normal** / **Comfortable**), row banding, and indentation guide toggles.
+- **Colored & multi-select dropdown columns:** Assign pill colours to dropdown options, enable **Allow multiple** on dropdown columns when creating or editing lists, select multiple values with checkmarks in the cell picker, render colored pills in Grid cells, and show colored pill headers on Board lanes.
+- **Quick Filter bar, live Selection Summary, and Grid gutter controls:** Toggle the Quick Filter bar from the toolbar to filter Grid and Gantt together by search text or quick chips (**Critical**, **Milestones**, **Incomplete**, **Overdue**); see live `Cells`, `Sum`, `Avg`, `Min`, and `Max` stats whenever 2 or more cells are selected; collapse or expand all summary rows in one click from the Grid top-left gutter; and click row gutter comment badges to jump straight to row comments.
+
+### Changed
+
+- **Board lane virtualization & faster resource levelling:** Virtualize Board lanes with 40 or more cards for smooth scrolling on large schedules, reuse compiled calendars and graph structure across resource levelling passes for faster proposals, and lazy-load the keyboard shortcuts table.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.2 — 2026-12-15
 ### Added
 

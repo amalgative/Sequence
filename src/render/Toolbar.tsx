@@ -27,6 +27,9 @@ export function Toolbar({
   linkMode,
   setLinkMode,
   scaleLabel,
+  quickFilterOpen = false,
+  quickFilterActive = false,
+  onToggleQuickFilter,
 }: {
   shown: number;
   matched: number;
@@ -36,6 +39,9 @@ export function Toolbar({
   linkMode: LinkMode;
   setLinkMode: (v: LinkMode) => void;
   scaleLabel: string;
+  quickFilterOpen?: boolean;
+  quickFilterActive?: boolean;
+  onToggleQuickFilter?: () => void;
 }) {
   const view = useSheetStore((s) => s.view);
   const setSearch = useSheetStore((s) => s.setSearch);
@@ -203,6 +209,24 @@ export function Toolbar({
       />
       {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
       <UnderlayControl />
+      {onToggleQuickFilter && (
+        <Tooltip content="Show or hide quick filter chips (Critical, Milestones, Incomplete, Overdue)">
+          <button
+            type="button"
+            aria-label="Toggle quick filter bar"
+            aria-pressed={quickFilterOpen}
+            onClick={onToggleQuickFilter}
+            style={{
+              ...btn,
+              borderColor: quickFilterActive || quickFilterOpen ? "var(--accent)" : "var(--border)",
+              color: quickFilterActive || quickFilterOpen ? "var(--accent)" : "var(--text)",
+              fontWeight: quickFilterActive ? 600 : 400,
+            }}
+          >
+            {quickFilterActive ? "Filter •" : "Filter"}
+          </button>
+        </Tooltip>
+      )}
       <Tooltip content="Customize bar colors, shapes, fills, borders, labels, and formatting rules">
         <button type="button" onClick={() => openPanel("rules")} style={btn} aria-label="Customize item and bar style">
           Style

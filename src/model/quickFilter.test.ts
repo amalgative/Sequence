@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EMPTY_QUICK_FILTER, isQuickFilterActive, matchesQuickFilter } from "./quickFilter";
+import { demoSheet } from "./factory";
+import { makeValueReader } from "./formatting";
+import { scheduleSheet } from "../engine/bridge";
+import { toDayIndex } from "./dates";
+
+test("isQuickFilterActive detects empty vs active filter states", () => {
+  assert.equal(isQuickFilterActive(EMPTY_QUICK_FILTER), false);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, text: "   " }), false);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, text: "Excavate" }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, criticalOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, milestonesOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, incompleteOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, overdueOnly: true }), true);
+});
+
+test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and overdue combinations", () => {
+  const sheet = demoSheet();
+  const result = scheduleSheet(sheet)!;
+  const read = makeValueReader(sheet.columns, sheet.rows, result);
+
+  const milestoneRow = sheet.rows.find((r) => result.tasks.get(r.id)?.role === "milestone")!;
+  const taskRow = sheet.rows.find((r) => result.tasks.get(r.id)?.role === "task")!;
+  const msTask = result.tasks.get(milestoneRow.id)!;
+  const tTask = result.tasks.get(taskRow.id)!;
+
+  // milestonesOnly keeps milestone and excludes ordinary task
+  assert.equal(
+    matchesQuickFilter({
+      row: milestoneRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, milestonesOnly: true },
+      taskRole: msTask.role,
+      isCritical: msTask.critical,
+      percentComplete: msTask.percentCompleteDuration,
+    }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, milestonesOnly: true },
+      taskRole: tTask.role,
+      isCritical: tTask.critical,
+      percentComplete: tTask.percentCompleteDuration,
+    }),
+    false,
+  );
+
+  // text filter matches row content
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, text: "excav" },
+      taskRole: tTask.role,
+    }),
+    String(taskRow.cells[sheet.columns[0]!.id]).toLowerCase().includes("excav"),
+  );
+
+  // overdueOnly requires incomplete and past today or missed deadline
+  const todayDay = toDayIndex("2099-01-01");
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, overdueOnly: true },
+      percentComplete: 50,
+      finishDay: tTask.finishDay,
+      todayDay,
+    }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({
+      row: taskRow,
+      columns: sheet.columns,
+      read,
+      filter: { ...EMPTY_QUICK_FILTER, overdueOnly: true, incompleteOnly: true },
+      percentComplete: 100,
+      finishDay: tTask.finishDay,
+      todayDay,
+    }),
+    false,
+  );
+});

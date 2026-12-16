@@ -55,6 +55,8 @@ export interface GridCellView {
   readonly fillOrigin: boolean;
   /** Find and replace — this cell matches (`"match"`), or is the match last stepped to (`"current"`). */
   readonly findMatch: "match" | "current" | null;
+  /** Dropdown pill styling signature (colours / multi-select) so row memoization tracks option changes. */
+  readonly pillSig: string | null;
 }
 
 /** What one row shows, its cells included. */

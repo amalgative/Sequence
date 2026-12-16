@@ -3,7 +3,15 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { ActionResult, sameResult } from "./ActionResult";
 import { WhyPanel } from "./panels/WhyPanel";
 import { bindingFor, commandFor } from "../keys";
-import { isShortcuts, ShortcutsTable } from "./ShortcutsTable";
+import type { ShortcutsValue } from "./ShortcutsTable";
+
+function isShortcuts(v: unknown): v is ShortcutsValue {
+  return (
+    typeof v === "object" && v !== null &&
+    Array.isArray((v as ShortcutsValue).bound) &&
+    Array.isArray((v as ShortcutsValue).unwired)
+  );
+}
 import { DockviewReact, themeAbyss, type DockviewReadyEvent } from "dockview-react";
 import { StartScreen } from "./StartScreen";
 import { useNativeMenuBar } from "./nativeMenu";
@@ -88,6 +96,7 @@ const MyWorkView = lazy(() => import("./MyWorkView").then((m) => ({ default: m.M
 const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default: m.SnapshotView })));
 const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) => ({ default: m.ScenarioCompareView })));
 const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
+const ShortcutsTable = lazy(() => import("./ShortcutsTable").then((m) => ({ default: m.ShortcutsTable })));
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const WelcomeTour = lazy(() => import("./WelcomeTour").then((m) => ({ default: m.WelcomeTour })));
 
@@ -1775,13 +1784,15 @@ export default function App() {
         {actionResult ? `${actionResult[0]} — shown below the schedule.` : ""}
       </div>
       {actionResult && (
-        <ActionResult
-          title={actionResult[0]}
-          value={actionResult[1]}
-          action={actionResult[2]}
-          onClose={() => setActionResult(null)}
-          renderShortcuts={(v) => (isShortcuts(v) ? <ShortcutsTable value={v} /> : null)}
-        />
+        <Suspense fallback={null}>
+          <ActionResult
+            title={actionResult[0]}
+            value={actionResult[1]}
+            action={actionResult[2]}
+            onClose={() => setActionResult(null)}
+            renderShortcuts={(v) => (isShortcuts(v) ? <ShortcutsTable value={v} /> : null)}
+          />
+        </Suspense>
       )}
       <SheetTabs />
       <StatusBar />

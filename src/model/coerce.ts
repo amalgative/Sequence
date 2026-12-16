@@ -12,7 +12,7 @@
 
 import type { CellValue } from "./row";
 import type { Column } from "./column";
-import { valuesFor } from "./dropdownValues";
+import { isMultiSelectDropdown, parseMultiDropdown, valuesFor } from "./dropdownValues";
 import { matchSymbol } from "./symbols";
 /**
  * ⚠ Re-exported, not redefined. They live in `parseNumeric.ts` because
@@ -192,6 +192,23 @@ export function coerce(raw: string, col: Column, preferDateFormat?: DateFormat):
       // restricted nothing — the `values.length > 0` guard below fell straight
       // through to "accept anything".
       const values = valuesFor(col);
+      if (isMultiSelectDropdown(col)) {
+        const tokens = parseMultiDropdown(s);
+        if (tokens.length === 0) return { ok: true, value: null };
+        if (col.validation?.restrictToListValues && values.length > 0) {
+          const normalized: string[] = [];
+          for (const tok of tokens) {
+            const hit = values.find((v) => v.toLowerCase() === tok.toLowerCase());
+            if (!hit) {
+              return { ok: false, reason: `"${tok}" is not one of: ${values.join(", ")}` };
+            }
+            if (!normalized.includes(hit)) normalized.push(hit);
+          }
+          return { ok: true, value: normalized.join(", ") };
+        }
+        const resolved = tokens.map((tok) => values.find((v) => v.toLowerCase() === tok.toLowerCase()) ?? tok);
+        return { ok: true, value: resolved.join(", ") };
+      }
       if (col.validation?.restrictToListValues && values.length > 0) {
         const hit = values.find((v) => v.toLowerCase() === s.toLowerCase());
         if (!hit) {

@@ -4,7 +4,7 @@ import { DropdownListEditor } from "../../common/DropdownListEditor";
 import { conductor } from "../../conductor/actions";
 import type { Column } from "../../model";
 import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
-import { cleanDropdownValues, valuesFor } from "../../model/dropdownValues";
+import { cleanDropdownColors, cleanDropdownValues, dropdownColorsOf, DROPDOWN_PILL_PALETTE, isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
 import { useSheetStore } from "../../store/sheetStore";
 
@@ -306,16 +306,31 @@ export function HeaderAngleDialog({ column, onClose }: { column: Column; onClose
  */
 export function DropdownValuesDialog({ column, onClose }: { column: Column; onClose: () => void }) {
   const current = Array.isArray(column.options.values) ? column.options.values.map(String) : [];
+  const currentColors = dropdownColorsOf(column);
+  const currentMulti = isMultiSelectDropdown(column);
   const [values, setValues] = useState<string[]>(current);
+  const [colors, setColors] = useState<Record<string, string>>(currentColors);
   const [draft, setDraft] = useState("");
   const [restrictToList, setRestrictToList] = useState(column.validation?.restrictToListValues ?? false);
+  const [multiSelect, setMultiSelect] = useState(currentMulti);
   const [error, setError] = useState<string | null>(null);
   const inherited = column.type === "dropdown" ? valuesFor({ ...column, options: {} }) : [];
 
   const confirm = async () => {
     const finalValues = cleanDropdownValues(draft.trim() ? [...values, ...parseValues(draft)] : values);
-    if (finalValues.join("\n") !== current.join("\n")) {
-      const v = await conductor.dispatch("column.setValues", { columnId: column.id, values: finalValues });
+    const finalColors = cleanDropdownColors(finalValues, colors);
+    const colorsChanged = JSON.stringify(finalColors) !== JSON.stringify(currentColors);
+    if (
+      finalValues.join("\n") !== current.join("\n") ||
+      colorsChanged ||
+      multiSelect !== currentMulti
+    ) {
+      const v = await conductor.dispatch("column.setValues", {
+        columnId: column.id,
+        values: finalValues,
+        colors: finalColors,
+        multiSelect,
+      });
       if (!v.ok) {
         setError(v.error);
         return;
@@ -358,8 +373,19 @@ export function DropdownValuesDialog({ column, onClose }: { column: Column; onCl
           inherited={inherited}
           ariaPrefix={column.name}
           normalize={cleanDropdownValues}
+          colors={colors}
+          onColorsChange={setColors}
+          palette={DROPDOWN_PILL_PALETTE}
         />
       </div>
+      <DialogField label="Allow multiple">
+        <input
+          type="checkbox"
+          aria-label={`Allow multiple values for ${column.name}`}
+          checked={multiSelect}
+          onChange={(e) => setMultiSelect(e.target.checked)}
+        />
+      </DialogField>
       <DialogField label="Restrict to list">
         <input
           type="checkbox"

@@ -707,6 +707,23 @@ export const DeveloperSchema = z
   })
   .default({});
 
+/**
+ * Gantt timeline appearance preferences (`user` scope).
+ */
+export const GanttSchema = z
+  .object({
+    weekendShading: z.enum(["subtle", "bold", "hatched", "off"]).catch("subtle"),
+    gridLines: z.enum(["both", "horizontal", "vertical", "none"]).catch("both"),
+    linkWeight: z.number().min(0.5).max(3).catch(1),
+    barRadius: z.number().int().min(0).max(12).catch(3),
+    barFontSize: z.number().int().min(9).max(15).catch(11),
+    showProgressOverlay: z.boolean().catch(true),
+    showTodayLine: z.boolean().catch(true),
+    criticalHighlight: z.boolean().catch(true),
+  })
+  .default({});
+export type GanttConfig = z.infer<typeof GanttSchema>;
+
 const UserSettingsObject = z.object({
   /**
    * ⚠ Kept through the prune. It is the marker that says which shape a stored
@@ -728,6 +745,7 @@ const UserSettingsObject = z.object({
   scheduling: SchedulingSchema,
   progress: ProgressSchema,
   grid: GridSchema,
+  gantt: GanttSchema,
   sharing: SharingSchema,
   updates: UpdatesSchema,
   history: HistorySchema,

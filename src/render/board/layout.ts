@@ -39,6 +39,16 @@ import {
 // ⚠ The lane rules live in `model/boardLanes.ts` (0.6.6) — re-exported so every reader still finds them here.
 export { BOARD_GROUPABLE, FALSE_LANE, TRUE_LANE, UNCATEGORIZED, canGroupBy, laneKeysFor, laneLabelFor, valueForLane };
 
+export const BOARD_VIRTUAL_THRESHOLD = 40;
+
+/**
+ * Only lanes at or above `BOARD_VIRTUAL_THRESHOLD` cards virtualize their card list,
+ * keeping small/medium boards flat and flowing while scaling 1,000+ card lanes smoothly.
+ */
+export function shouldVirtualizeLane(cardCount: number): boolean {
+  return cardCount >= BOARD_VIRTUAL_THRESHOLD;
+}
+
 export interface BoardCard {
   rowId: string;
   title: string;

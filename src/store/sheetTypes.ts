@@ -582,7 +582,13 @@ export interface SheetState {
     name: string,
     type: ColumnType,
     after?: ColumnId | null,
-    extra?: { symbolSet?: SymbolSetId; values?: string[]; restrictToListValues?: boolean },
+    extra?: {
+      symbolSet?: SymbolSetId;
+      values?: string[];
+      restrictToListValues?: boolean;
+      colors?: Record<string, string>;
+      multiSelect?: boolean;
+    },
   ) => ColumnId | null;
   /**
    * §2.1 — the values a dropdown column OFFERS. Empty clears the authored list.
@@ -596,7 +602,11 @@ export interface SheetState {
    * anything else are different questions, and a dropdown that suggests without
    * restricting is a normal thing to want.
    */
-  setColumnValues: (columnId: ColumnId, values: string[]) => void;
+  setColumnValues: (
+    columnId: ColumnId,
+    values: string[],
+    extra?: { colors?: Record<string, string>; multiSelect?: boolean },
+  ) => void;
   /**
    * §7.2's per-project resourcing toggle.
    *

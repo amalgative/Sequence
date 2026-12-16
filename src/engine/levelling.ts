@@ -60,7 +60,9 @@
 import type { Sheet } from "../model";
 import type { Resource } from "../model/resource";
 import type { AssignmentsByRow } from "../model/assignment";
-import { peopleCalendarsOf, reusingScheduler, rowCalendarResolver, scheduleSheet, type RowCalendarResolver } from "./bridge";
+import { calendarsFor, peopleCalendarsOf, reusingScheduler, rowCalendarResolver, scheduleSheet, sheetToScheduleInput, type RowCalendarResolver } from "./bridge";
+import { schedule, type ScheduleReuseCache } from "./schedule/schedule";
+import type { ScheduleInput, TaskInput } from "./schedule/types";
 import { describeCycle } from "./schedule/graph";
 import type { ScheduleResult } from "./schedule/types";
 import { nonWorkingDaysOf, overAllocations, scheduleLoad, type DayLoad } from "./allocation";
@@ -571,7 +573,19 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
   const resourceName = (id: string) => pool.find((p) => p.id === id)?.name ?? null;
   const resourceWords = (id: string) => resourceName(id) ?? "an unknown resource";
 
-  /** The candidate sheet, mutated across passes. Never returned. */
+  let baseInput: ScheduleInput | null = null;
+  try {
+    if (sheet.scheduleEnabled && sheet.rows.length > 0) {
+      baseInput = sheetToScheduleInput(sheet, calendarsFor(sheet));
+    }
+  } catch {
+    baseInput = null;
+  }
+  const reuseCache: ScheduleReuseCache = {};
+  const taskIdxById = baseInput ? new Map(baseInput.tasks.map((t, idx) => [t.id, idx])) : null;
+  const workingTasks: TaskInput[] | null = baseInput ? baseInput.tasks.map((t) => ({ ...t })) : null;
+
+  /** Current schedule result, advanced in-memory via `ScheduleReuseCache` without re-parsing rows or rebuilding the DAG. */
   let candidate = sheet;
   let result: ScheduleResult | null = before;
   /** rowId → the delay applied so far, as a Start-No-Earlier-Than date. */
@@ -752,21 +766,34 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
 
     const { rowId, delayDays, withinFloat } = chosen;
     const task = result.tasks.get(rowId)!;
-    candidate = {
-      ...candidate,
-      rows: candidate.rows.map((r) =>
-        String(r.id) === rowId
-          ? {
-              ...r,
-              cells: {
-                ...r.cells,
-                [constraintCol.id]: "startNoEarlierThan",
-                [constraintDateCol.id]: nextDay,
-              },
-            }
-          : r,
-      ),
-    };
+    if (workingTasks && taskIdxById && baseInput) {
+      const idx = taskIdxById.get(rowId);
+      if (idx !== undefined) {
+        workingTasks[idx] = {
+          ...workingTasks[idx]!,
+          constraint: "startNoEarlierThan",
+          constraintDate: nextDay,
+        };
+      }
+      result = schedule({ ...baseInput, tasks: workingTasks }, reuseCache);
+    } else {
+      candidate = {
+        ...candidate,
+        rows: candidate.rows.map((r) =>
+          String(r.id) === rowId
+            ? {
+                ...r,
+                cells: {
+                  ...r.cells,
+                  [constraintCol.id]: "startNoEarlierThan",
+                  [constraintDateCol.id]: nextDay,
+                },
+              }
+            : r,
+        ),
+      };
+      result = scheduleSheet(candidate);
+    }
 
     // ⚠ A row moved twice keeps ONE move, updated — a proposal listing the same
     // row three times is three checkboxes for one decision.
@@ -791,7 +818,6 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
       withinFloat,
     });
     movesMade++;
-    result = scheduleSheet(candidate);
   }
 
   const after = result;
@@ -813,7 +839,23 @@ function levelFresh(sheet: Sheet, assignments: AssignmentsByRow, pool: Resource[
   });
   // §7.6's "knock-on effect on the project finish", per move: this move alone, applied.
   const settled = placed.map((m) => {
-    const alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+    let alone: ScheduleResult | null;
+    if (baseInput && taskIdxById) {
+      const idx = taskIdxById.get(m.rowId);
+      if (idx !== undefined) {
+        const single = baseInput.tasks.slice();
+        single[idx] = {
+          ...single[idx]!,
+          constraint: "startNoEarlierThan",
+          constraintDate: m.after.start,
+        };
+        alone = schedule({ ...baseInput, tasks: single }, reuseCache);
+      } else {
+        alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+      }
+    } else {
+      alone = scheduleSheet(applyLevelling(sheet, placed, [m.rowId]));
+    }
     const shift = alone && alone.tasks.size ? counter.finishShift(before.projectFinishDay, alone.projectFinishDay) : null;
     return { ...m, finishImpactDays: shift ?? (alone ? alone.projectFinishDay - before.projectFinishDay : 0) };
   });

@@ -14,7 +14,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyLevelling, proposeLevelling, rowToMove } from "./levelling";
-import { scheduleSheet } from "./bridge";
+import { scheduleCalendarsFor, scheduleSheet, sheetToScheduleInput } from "./bridge";
+import { schedule, type ScheduleReuseCache } from "./schedule/schedule";
 import { dailyLoad, overAllocations, scheduleLoad } from "./allocation";
 import { createColumn, createScheduleSheet, appendRow } from "../model/factory";
 import { ResourceSchema, type Resource } from "../model/resource";
@@ -739,4 +740,61 @@ test("⚠⚠ a calendar with no working day at all is refused with the reason, n
   assert.match(p.blocked ?? "", /No working day at or after 2026-01-05/, "with the engine's own reason");
   assert.deepEqual(p.moves, []);
   assert.deepEqual(p.unresolved, []);
+});
+
+test("schedule(input, reuse) matches uncached schedule(input) across constraint shifts", () => {
+  const { sheet, ids } = clashingSheet();
+  const input1 = sheetToScheduleInput(sheet, scheduleCalendarsFor(sheet));
+  const reuse: ScheduleReuseCache = {};
+
+  const uncached1 = schedule(input1);
+  const cached1 = schedule(input1, reuse);
+  assert.ok(reuse.graph !== undefined);
+  assert.ok(reuse.calendars !== undefined);
+  assert.equal(cached1.projectFinish, uncached1.projectFinish);
+  assert.deepEqual(cached1.warnings, uncached1.warnings);
+  for (const id of ids) {
+    assert.deepEqual(cached1.tasks.get(id), uncached1.tasks.get(id));
+  }
+
+  const shiftedInput = {
+    ...input1,
+    tasks: input1.tasks.map((t, i) =>
+      i === 1
+        ? { ...t, constraint: "startNoEarlierThan" as const, constraintDate: fromDayIndex(toDayIndex("2026-01-05") + 7) }
+        : t,
+    ),
+  };
+  const uncached2 = schedule(shiftedInput);
+  const cached2 = schedule(shiftedInput, reuse);
+  assert.equal(cached2.projectFinish, uncached2.projectFinish);
+  assert.deepEqual(cached2.warnings, uncached2.warnings);
+  for (const id of ids) {
+    assert.deepEqual(cached2.tasks.get(id), uncached2.tasks.get(id));
+  }
+});
+
+test("proposeLevelling resolves 8 concurrent clashes on a single resource cleanly", () => {
+  const base = createScheduleSheet("Larger clash");
+  const nameCol = base.columns[0].id;
+  const durCol = base.columns.find((c) => c.system === "duration")!.id;
+  const rows: ReturnType<typeof appendRow>[] = [];
+  const assignments: AssignmentsByRow = {};
+  for (let i = 0; i < 8; i++) {
+    const r = appendRow(rows, { [nameCol]: `Batch task ${i + 1}`, [durCol]: "3d" });
+    rows.push(r);
+    assignments[String(r.id)] = [assign()];
+  }
+  const sheet: Sheet = { ...base, rows, resourcingEnabled: true };
+  assertClashes(sheet, assignments);
+
+  const proposal = proposeLevelling(sheet, assignments, [mason], { withinFloatOnly: false, maxPasses: 40 });
+  assert.equal(proposal.blocked, undefined);
+  assert.equal(proposal.unresolved.length, 0);
+  assert.equal(proposal.moves.length, 7);
+
+  const applied = applyLevelling(sheet, proposal.moves, proposal.moves.map((m) => m.rowId));
+  const after = scheduleSheet(applied)!;
+  const remaining = overAllocations(dailyLoad(after, assignments, [mason], {}));
+  assert.equal(remaining.length, 0);
 });

@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { conductor } from "./actions";
 import { useSheetStore } from "../store/sheetStore";
 import { demoSheet } from "../model/factory";
-import { valuesFor } from "../model/dropdownValues";
+import { valuesFor, dropdownColorsOf, dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../model/dropdownValues";
 import { coerce } from "../model/coerce";
 
 function reset() {
@@ -155,4 +155,42 @@ test("convertColumnType to dropdown preserves distinct cell values as initial ch
   const converted = col("Category");
   assert.equal(converted.type, "dropdown");
   assert.deepEqual(valuesFor(converted), ["Structural", "MEP"]);
+});
+
+test("dropdown columns support pill colors and multi-select coercion/validation", async () => {
+  reset();
+  const res = await conductor.dispatch("column.insert", {
+    name: "Tags",
+    type: "dropdown",
+    values: ["Design", "Review", "Blocked"],
+    colors: { Design: "#2563eb", Blocked: "#dc2626" },
+    multiSelect: true,
+    restrictToListValues: true,
+  });
+  assert.equal(res.ok, true);
+  const tags = col("Tags");
+  assert.equal(isMultiSelectDropdown(tags), true);
+  assert.deepEqual(dropdownColorsOf(tags), { Design: "#2563eb", Blocked: "#dc2626" });
+  assert.equal(dropdownColorFor(tags, "design"), "#2563eb");
+
+  // Multi-select normalization & deduplication
+  assert.deepEqual(parseMultiDropdown("design, REVIEW, Design"), ["design", "REVIEW"]);
+  const good = coerce("design, blocked", tags);
+  assert.equal(good.ok, true);
+  assert.equal(good.value, "Design, Blocked");
+
+  // Invalid token rejected under restrictToListValues
+  const bad = coerce("Design, InvalidTag", tags);
+  assert.equal(bad.ok, false);
+
+  // column.setValues updates colors & multiSelect cleanly
+  await conductor.dispatch("column.setValues", {
+    columnId: tags.id,
+    values: ["Design", "Approved"],
+    colors: { Approved: "#16a34a" },
+    multiSelect: false,
+  });
+  const after = col("Tags");
+  assert.equal(isMultiSelectDropdown(after), false);
+  assert.deepEqual(dropdownColorsOf(after), { Approved: "#16a34a" });
 });

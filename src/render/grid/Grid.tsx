@@ -53,11 +53,14 @@ import { rowBackground, isBanded } from "./rowChrome";
 import { type GridCellView, type GridRowView } from "./gridRowView";
 import { GridRow, GRIP_WIDTH, GUTTER_WIDTH, cellDomId, type GridRowHandlers } from "./GridRow";
 import { choiceContext, choicesFor, highlightFor, resolveTyped, stepHighlight, visibleChoices, withChoice } from "../../model/cellChoices";
-import { cleanDropdownValues, valuesFor } from "../../model/dropdownValues";
+import { cleanDropdownValues, dropdownColorsOf, isMultiSelectDropdown, parseMultiDropdown, valuesFor } from "../../model/dropdownValues";
 import { symbolFor } from "../../model/symbols";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import type { DateStr } from "../../model/dates";
 import { DATE_FORMAT_CHOICES, columnDateFormat, formatDate, resolveDateFormat } from "../../model/displayFormat";
+import { hoursPerDayOf } from "../../model/scheduleSettings";
+import { formatSelectionSummary, summarizeSelection } from "../../model/selectionSummary";
+import { openPanel } from "../../model/viewSurfaces";
 import { CellPicker, choiceDomId } from "./CellPicker";
 import { DateCellPicker } from "./DateCellPicker";
 import { isEditableScheduleDateCell, planGridScheduleDateEdit } from "./dateCellEdit";
@@ -554,6 +557,21 @@ export function Grid({
     () => (picker ? visibleChoices(picker.choices, draft, pickSeed, picker.many) : []),
     [picker, draft, pickSeed],
   );
+  const dropdownShownChoices = useMemo(() => {
+    if (!picker || !editCol || editCol.type !== "dropdown" || !picker.many) return shownChoices;
+    if (draft === pickSeed) return picker.choices;
+    const tokens = parseMultiDropdown(draft);
+    const allKnown =
+      !draft.trimEnd().endsWith(",") &&
+      tokens.length > 0 &&
+      tokens.every((t) => picker.choices.some((c) => c.value.toLowerCase() === t.toLowerCase()));
+    if (allKnown) return picker.choices;
+    const parts = draft.split(",");
+    const tail = (parts.pop() ?? "").trim().toLowerCase();
+    return tail === ""
+      ? picker.choices
+      : picker.choices.filter((c) => c.value.toLowerCase().includes(tail));
+  }, [picker, editCol, shownChoices, draft, pickSeed]);
   /** A keystroke in the editor: the draft, and where the highlight now belongs. */
   const typeDraft = useCallback(
     (next: string) => {
@@ -780,6 +798,38 @@ export function Grid({
     },
     [rows, rowIndex, columns, colIndex, draft, rowIds, store, sheet, pool, choiceCtx, derived, displayFormat.dateFormat],
   );
+
+  const selectionSummary = useMemo(() => {
+    if (anchorRow < 0 || anchorCol < 0 || rowIndex < 0 || colIndex < 0) return null;
+    const rLo = Math.min(anchorRow, rowIndex);
+    const rHi = Math.max(anchorRow, rowIndex);
+    const cLo = Math.min(anchorCol, colIndex);
+    const cHi = Math.max(anchorCol, colIndex);
+    const rIds: number[] = [];
+    for (let i = rLo; i <= rHi; i += 1) rIds.push(i);
+    const cIds: number[] = [];
+    for (let j = cLo; j <= cHi; j += 1) cIds.push(j);
+    return summarizeSelection({
+      rows,
+      columns,
+      rowIndices: rIds,
+      colIndices: cIds,
+      read: readFormatValue,
+      hoursPerDay: hoursPerDayOf(sheet.schedule),
+    });
+  }, [anchorRow, anchorCol, rowIndex, colIndex, rows, columns, readFormatValue, sheet]);
+
+  const summaryParentIds = useMemo(() => {
+    const out: RowId[] = [];
+    const seen = new Set<string>();
+    for (const r of sheet.rows) {
+      if (r.parentId && !seen.has(String(r.parentId))) {
+        seen.add(String(r.parentId));
+        out.push(r.parentId);
+      }
+    }
+    return out;
+  }, [sheet.rows]);
 
   /**
    * The bottom-right corner of the selection — where the handle sits.
@@ -1552,6 +1602,10 @@ export function Grid({
           columns.find((c) => c.id === columnId),
         );
       },
+      openComments: (rowId) => {
+        store.select(rowId, columns[0]?.id ?? null);
+        openPanel("comments");
+      },
       toggleCollapsed: (e, rowId) => {
         e.stopPropagation();
         const next = new Set(collapsed);
@@ -1632,10 +1686,21 @@ export function Grid({
           anchor={editorEl}
           listId={`pick-${col.id}`}
           label={`Choices for ${col.name}`}
-          shown={shownChoices}
+          shown={col.type === "dropdown" && picker.many ? dropdownShownChoices : shownChoices}
           highlight={pick}
           onHighlight={setPick}
+          selectedValues={col.type === "dropdown" && picker.many ? parseMultiDropdown(draft) : undefined}
           onPick={(value) => {
+            if (col.type === "dropdown" && picker.many) {
+              const currentTokens = parseMultiDropdown(draft);
+              const exists = currentTokens.some((t) => t.toLowerCase() === value.toLowerCase());
+              const nextTokens = exists
+                ? currentTokens.filter((t) => t.toLowerCase() !== value.toLowerCase())
+                : [...currentTokens, value];
+              typeDraft(nextTokens.join(", "));
+              requestAnimationFrame(() => inputRef.current?.focus());
+              return;
+            }
             refocusAfterEdit.current = true;
             commitEdit("none", withChoice(draft, value, picker.many));
           }}
@@ -1644,6 +1709,7 @@ export function Grid({
                 const trimmed = draft.trim();
                 const isNew =
                   trimmed !== "" &&
+                  !picker.many &&
                   !col.validation?.restrictToListValues &&
                   !picker.choices.some((c) => c.value.toLowerCase() === trimmed.toLowerCase());
                 return {
@@ -1813,6 +1879,50 @@ export function Grid({
               starts at the first row and the lane reads as a stray rule rather
               than a column. */}
           <div style={{ width: GRIP_WIDTH, flex: "0 0 auto", borderRight: "1px solid var(--border)" }} />
+          {summaryParentIds.length > 0 && (
+            <div style={{ flex: "1 1 auto", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 2, paddingBottom: 3 }}>
+              <button
+                type="button"
+                aria-label="Expand all summaries"
+                title="Expand all summary rows"
+                onClick={() => setCollapsed(new Set())}
+                style={{
+                  width: 18,
+                  height: 18,
+                  padding: 0,
+                  border: "1px solid var(--border)",
+                  borderRadius: 3,
+                  background: "transparent",
+                  color: "var(--text-dim)",
+                  fontSize: 11,
+                  lineHeight: "15px",
+                  cursor: "pointer",
+                }}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                aria-label="Collapse all summaries"
+                title="Collapse all summary rows"
+                onClick={() => setCollapsed(new Set(summaryParentIds))}
+                style={{
+                  width: 18,
+                  height: 18,
+                  padding: 0,
+                  border: "1px solid var(--border)",
+                  borderRadius: 3,
+                  background: "transparent",
+                  color: "var(--text-dim)",
+                  fontSize: 11,
+                  lineHeight: "15px",
+                  cursor: "pointer",
+                }}
+              >
+                −
+              </button>
+            </div>
+          )}
         </div>
         {/**
           * ⚠ Whether ANY column on this sheet is angled, which is what
@@ -2360,6 +2470,11 @@ export function Grid({
                 findMatch: findMatches.size && findMatches.has(cellKey(row.id, col.id))
                   ? (findCurrent === cellKey(row.id, col.id) ? "current" : "match")
                   : null,
+                pillSig:
+                  col.type === "dropdown" &&
+                  (isMultiSelectDropdown(col) || Object.keys(dropdownColorsOf(col)).length > 0)
+                    ? `${isMultiSelectDropdown(col) ? "1" : "0"}:${JSON.stringify(col.options?.colors ?? null)}`
+                    : null,
               };
             });
             const view: GridRowView = {
@@ -2471,6 +2586,34 @@ export function Grid({
           </div>
         </div>
       </div>
+
+      {selectionSummary && (() => {
+        const formatted = formatSelectionSummary(selectionSummary);
+        return (
+          <div
+            data-selection-summary
+            style={{
+              flex: "0 0 auto",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 12,
+              padding: "3px 10px",
+              borderTop: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text-dim)",
+              fontSize: 11,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            <span>{formatted.countLabel}</span>
+            {formatted.sumLabel && <span>{formatted.sumLabel}</span>}
+            {formatted.avgLabel && <span>{formatted.avgLabel}</span>}
+            {formatted.minLabel && <span>{formatted.minLabel}</span>}
+            {formatted.maxLabel && <span>{formatted.maxLabel}</span>}
+          </div>
+        );
+      })()}
 
       {/*
         §3.1's row menu. ⚠ **Every item dispatches a conductor ACTION**, never the

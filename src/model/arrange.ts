@@ -59,13 +59,10 @@ export interface ArrangeOptions {
    * context by rule 1, never counted.
    */
   criticalOnly?: boolean;
-  /**
-   * Which rows the filter keeps — the schedule's answer (`engine/schedule/critical.ts`), injected
-   * because criticality is derived and this module reads no schedule. ⚠ Missing while
-   * `criticalOnly` is on means NOTHING is known to be critical, so nothing matches: a filter that
-   * fell open would show every row under a banner saying "critical only".
-   */
+  /** Which rows the filter keeps — the schedule's answer. */
   isCritical?: (rowId: string) => boolean;
+  /** Optional interactive quick-filter predicate, AND'd with `filter`/`search`. */
+  quickMatch?: (rowId: string) => boolean;
 }
 
 function cellString(sheet: Sheet, row: Row, columnId: string, read?: ValueReader): string {
@@ -133,6 +130,7 @@ function matchesCondition(sheet: Sheet, row: Row, c: Filter["conditions"][number
 export function matchesFilter(sheet: Sheet, row: Row, opts: ArrangeOptions): boolean {
   const { filter, search } = opts;
   if (opts.criticalOnly && !opts.isCritical?.(row.id)) return false;
+  if (opts.quickMatch && !opts.quickMatch(row.id)) return false;
   if (search && search.trim()) {
     const needle = search.trim().toLowerCase();
     const hit = sheet.columns.some((c) =>
@@ -165,7 +163,7 @@ function compare(a: Row, b: Row, sort: NonNullable<View["sort"]>, read?: ValueRe
 
 export function arrange(sheet: Sheet, opts: ArrangeOptions = {}): ArrangedRow[] {
   const collapsed = opts.collapsed ?? new Set<string>();
-  const filtering = isFiltering(opts);
+  const filtering = isFiltering(opts) || Boolean(opts.quickMatch);
 
   const matched = new Set<string>();
   if (filtering) {

@@ -8,6 +8,9 @@ export interface DropdownListEditorProps {
   inherited?: readonly string[];
   ariaPrefix?: string;
   normalize?: (values: readonly string[]) => string[];
+  colors?: Record<string, string>;
+  onColorsChange?: (next: Record<string, string>) => void;
+  palette?: readonly string[];
 }
 
 function splitLines(raw: string): string[] {
@@ -16,7 +19,7 @@ function splitLines(raw: string): string[] {
 
 /**
  * Shared ordered option editor for dropdown columns: add single or pasted options,
- * reorder or remove items, or toggle bulk text mode.
+ * reorder, assign optional pill colours, remove items, or toggle bulk text mode.
  */
 export function DropdownListEditor({
   values,
@@ -26,6 +29,9 @@ export function DropdownListEditor({
   inherited,
   ariaPrefix = "Dropdown",
   normalize = (items) => [...items],
+  colors,
+  onColorsChange,
+  palette,
 }: DropdownListEditorProps) {
   const [bulkMode, setBulkMode] = useState(false);
 
@@ -46,7 +52,24 @@ export function DropdownListEditor({
   };
 
   const removeItem = (index: number) => {
+    const target = values[index];
     onChange(values.filter((_, i) => i !== index));
+    if (target && colors && onColorsChange && colors[target]) {
+      const next = { ...colors };
+      delete next[target];
+      onColorsChange(next);
+    }
+  };
+
+  const cycleColor = (item: string) => {
+    if (!palette || palette.length === 0 || !onColorsChange) return;
+    const current = colors?.[item] ?? "";
+    const idx = palette.indexOf(current);
+    const nextColor = idx === -1 ? palette[0]! : idx === palette.length - 1 ? "" : palette[idx + 1]!;
+    const next = { ...(colors ?? {}) };
+    if (!nextColor) delete next[item];
+    else next[item] = nextColor;
+    onColorsChange(next);
   };
 
   return (
@@ -138,7 +161,9 @@ export function DropdownListEditor({
                   : "No options yet — type one above and click Add."}
               </span>
             ) : (
-              values.map((item, i) => (
+              values.map((item, i) => {
+                const swatch = colors?.[item];
+                return (
                 <div
                   key={`${item}-${i}`}
                   data-dropdown-item={item}
@@ -151,6 +176,25 @@ export function DropdownListEditor({
                     borderBottom: i === values.length - 1 ? "none" : "1px solid var(--border)",
                   }}
                 >
+                  {palette && palette.length > 0 && onColorsChange && (
+                    <button
+                      type="button"
+                      data-option-color={item}
+                      aria-label={`Colour for ${item}`}
+                      title={swatch ? `Pill colour ${swatch} (click to cycle)` : "Click to set pill colour"}
+                      onClick={() => cycleColor(item)}
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: "50%",
+                        border: "1px solid var(--border)",
+                        background: swatch ?? "transparent",
+                        cursor: "pointer",
+                        flex: "0 0 auto",
+                        padding: 0,
+                      }}
+                    />
+                  )}
                   <span style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {item}
                   </span>
@@ -184,7 +228,8 @@ export function DropdownListEditor({
                     ×
                   </button>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </>

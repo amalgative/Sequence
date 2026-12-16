@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.2 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.3 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -213,7 +213,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">426</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">21</span><span class="l">panels shipped</span></div>
-  <div><span class="n">50</span><span class="l">settings</span></div>
+  <div><span class="n">58</span><span class="l">settings</span></div>
   <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
@@ -3954,7 +3954,7 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 </tbody></table></div>
 
 <h2>Settings</h2>
-<p>50 settings across 8 groups.
+<p>58 settings across 8 groups.
 <strong>0 are authored and read by nothing</strong>, and
 say so on screen. A further 2 sections are specified and not built.</p>
 <div class="scroll"><table>
@@ -3980,6 +3980,22 @@ say so on screen. A further 2 sections are specified and not built.</p>
 <td>user</td><td class="desc">Dark, light, OLED, or the colours you have set yourself.</td></tr>
 <tr><td><code>theme.scale</code></td><td>Interface &#9656; Theme</td><td>Interface size</td>
 <td>user</td><td class="desc">Scales the chrome &#8212; menus, panels, the rail. Not the schedule.</td></tr>
+<tr><td><code>gantt.weekendShading</code></td><td>Interface &#9656; Theme</td><td>Weekend shading</td>
+<td>user</td><td class="desc">How non-working days are shaded behind Gantt bars.</td></tr>
+<tr><td><code>gantt.gridLines</code></td><td>Interface &#9656; Theme</td><td>Timeline grid lines</td>
+<td>user</td><td class="desc">Which reference grid lines are drawn across the Gantt canvas.</td></tr>
+<tr><td><code>gantt.linkWeight</code></td><td>Interface &#9656; Theme</td><td>Link line thickness</td>
+<td>user</td><td class="desc">Base stroke width in pixels for dependency arrows.</td></tr>
+<tr><td><code>gantt.barRadius</code></td><td>Interface &#9656; Theme</td><td>Default bar corner radius</td>
+<td>user</td><td class="desc">Default corner rounding in pixels for Gantt task bars without an override.</td></tr>
+<tr><td><code>gantt.barFontSize</code></td><td>Interface &#9656; Theme</td><td>Bar label font size</td>
+<td>user</td><td class="desc">Font size in pixels used for labels drawn on or beside Gantt bars.</td></tr>
+<tr><td><code>gantt.showProgressOverlay</code></td><td>Interface &#9656; Theme</td><td>Show progress shading</td>
+<td>user</td><td class="desc">Draw completed-percentage shading inside task bars.</td></tr>
+<tr><td><code>gantt.showTodayLine</code></td><td>Interface &#9656; Theme</td><td>Show Today marker</td>
+<td>user</td><td class="desc">Draw the vertical Today line on the Gantt timeline.</td></tr>
+<tr><td><code>gantt.criticalHighlight</code></td><td>Interface &#9656; Theme</td><td>Highlight critical path</td>
+<td>user</td><td class="desc">Colour critical tasks and driving critical links in the warning/danger colour.</td></tr>
 <tr><td><code>layout.detailPane</code></td><td>Interface &#9656; Layout</td><td>Detail pane</td>
 <td>user</td><td class="desc">Where the row detail opens when the app starts, or whether it opens at all. You can still open it from the rail.</td></tr>
 <tr><td><code>statusBar.rowCount</code></td><td>Interface &#9656; Status bar</td><td>Row count</td>

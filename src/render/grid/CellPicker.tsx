@@ -25,6 +25,7 @@
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CellChoice } from "../../model/cellChoices";
+import { contrastColor } from "../../theme/themes";
 
 /**
  * A symbol's mark, drawn the same way in the cell and in the palette — so what
@@ -49,6 +50,7 @@ export function CellPicker({
   highlight,
   onHighlight,
   onPick,
+  selectedValues,
   emptyMessage,
   canAddValue,
   onAddValue,
@@ -62,12 +64,14 @@ export function CellPicker({
   highlight: number;
   onHighlight: (i: number) => void;
   onPick: (value: string) => void;
+  selectedValues?: readonly string[];
   emptyMessage?: string;
   canAddValue?: string | null;
   onAddValue?: (value: string) => void;
   onEditList?: () => void;
 }) {
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
+  const selectedLower = new Set((selectedValues ?? []).map((s) => s.toLowerCase()));
 
   // Placed against the editor, flipping above it when there is no room below —
   // `Select`'s rule, so the two lists open the same way.
@@ -136,7 +140,30 @@ export function CellPicker({
             }}
           >
             {c.glyph && c.color && <SymbolMark glyph={c.glyph} color={c.color} />}
-            <span>{c.value}</span>
+            {selectedValues && (
+              <span
+                aria-hidden
+                style={{ width: 14, fontSize: 10, color: "var(--accent)", flex: "0 0 auto" }}
+              >
+                {selectedLower.has(c.value.toLowerCase()) ? "✓" : ""}
+              </span>
+            )}
+            {c.pillColor ? (
+              <span
+                style={{
+                  background: c.pillColor,
+                  color: contrastColor(c.pillColor),
+                  borderRadius: 10,
+                  padding: "1px 8px",
+                  fontSize: 11,
+                  fontWeight: 500,
+                }}
+              >
+                {c.value}
+              </span>
+            ) : (
+              <span>{c.value}</span>
+            )}
             {c.hint && (
               <span style={{ marginLeft: "auto", paddingLeft: 12, fontSize: 10, opacity: 0.7 }}>{c.hint}</span>
             )}

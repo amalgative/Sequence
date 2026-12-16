@@ -2,7 +2,7 @@ import { NO_ARGS, register, store } from "./context";
 import { isFormula, parse } from "../../engine/formula/parse";
 import { z } from "zod";
 import { isPanelEnabled, PANELS } from "../../panels/panels";
-import { valuesFor } from "../../model/dropdownValues";
+import { dropdownColorsOf, isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import { choiceContext, choicesFor, visibleChoices } from "../../model/cellChoices";
 import { DEFAULT_SYMBOL_SET } from "../../model/symbols";
 import { checkColumnRules } from "../../model/columnRules";
@@ -629,8 +629,16 @@ register({
   params: z.object({
     columnId: z.string().min(1),
     values: z.array(z.string()).describe("In display order. Blank entries and case-insensitive duplicates are dropped."),
+    colors: z
+      .record(z.string())
+      .optional()
+      .describe("Optional pill colour hex map keyed by option value."),
+    multiSelect: z
+      .boolean()
+      .optional()
+      .describe("When set, toggle multi-value comma-separated selection for this dropdown column."),
   }),
-  handler: ({ columnId, values }) => {
+  handler: ({ columnId, values, colors, multiSelect }) => {
     const s = store();
     const column = s.sheet.columns.find((c) => c.id === columnId);
     if (!column) return { error: `No column: ${columnId}` };
@@ -643,9 +651,16 @@ register({
     if (column.type !== "dropdown") {
       return { error: `“${column.name}” is a ${column.type} column; only a dropdown offers a list of values.` };
     }
-    s.setColumnValues(columnId, values);
+    s.setColumnValues(columnId, values, { colors, multiSelect });
     const after = store().sheet.columns.find((c) => c.id === columnId)!;
-    return { columnId, values: valuesFor(after), stored: (after.options.values as string[] | undefined) ?? null };
+    const afterColors = dropdownColorsOf(after);
+    return {
+      columnId,
+      values: valuesFor(after),
+      stored: (after.options.values as string[] | undefined) ?? null,
+      ...(Object.keys(afterColors).length > 0 ? { colors: afterColors } : {}),
+      ...(isMultiSelectDropdown(after) ? { multiSelect: true } : {}),
+    };
   },
 });
 
