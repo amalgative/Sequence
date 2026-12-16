@@ -28,6 +28,7 @@ type Opener = () => SurfaceResult;
 
 let openCalendarImpl: Opener | null = null;
 let openBoardImpl: Opener | null = null;
+let openNetworkImpl: Opener | null = null;
 
 export function setOpenCalendar(fn: Opener | null): void {
   openCalendarImpl = fn;
@@ -35,6 +36,10 @@ export function setOpenCalendar(fn: Opener | null): void {
 
 export function setOpenBoard(fn: Opener | null): void {
   openBoardImpl = fn;
+}
+
+export function setOpenNetwork(fn: Opener | null): void {
+  openNetworkImpl = fn;
 }
 
 export function openCalendar(): SurfaceResult {
@@ -58,6 +63,10 @@ export function showCalendar(): SurfaceResult {
 
 export function openBoard(): SurfaceResult {
   return openBoardImpl ? openBoardImpl() : null;
+}
+
+export function openNetwork(): SurfaceResult {
+  return openNetworkImpl ? openNetworkImpl() : null;
 }
 
 /**

@@ -2,11 +2,35 @@ import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { useCollabStore } from "../../state/collabStore";
+import { useSecretsStore } from "../../state/secretsStore";
 import { askConsent } from "../consent";
 import { conductor } from "../../conductor/actions";
 import { SpecRef } from "../specRef";
 
-import { row, groupTitle } from "./permissionsPanelStyles";
+import { row, field, groupTitle } from "./permissionsPanelStyles";
+
+interface ServerDiscoverySummary {
+  version: string;
+  license?: string;
+  serverSchema: string | null;
+  clientSchema: string;
+  schemaCompatible: boolean;
+  oidcStartUrl: string | null;
+  loginUrl?: string | null;
+  auth?: { mode: string; emailEnabled: boolean; oidcEnabled: boolean };
+}
+
+interface SessionSummary {
+  id?: string;
+  provider?: string;
+  lastSeen?: number;
+  current?: boolean;
+}
+
+interface DiscoveredRoom {
+  roomId: string;
+  sheetIds: string[];
+}
 
 /**
  * The room this programme belongs to — `spec.md` §13.3, `plan.md` A16.
@@ -25,7 +49,17 @@ export function RoomSection() {
   const status = useCollabStore((s) => s.status);
   const peers = useCollabStore((s) => s.peers);
   const pending = useCollabStore((s) => s.pendingCount);
+  const sessionToken = useSecretsStore((s) => s.apiKeys["collab.sessionToken"] ?? "");
+  const sessionEmail = useSecretsStore((s) => s.apiKeys["collab.sessionEmail"] ?? "");
+  const setKey = useSecretsStore((s) => s.setKey);
   const [note, setNote] = useState<string | null>(null);
+  const [serverInfo, setServerInfo] = useState<ServerDiscoverySummary | null>(null);
+  const [rooms, setRooms] = useState<DiscoveredRoom[] | null>(null);
+  const [emailDraft, setEmailDraft] = useState(sessionEmail);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [tokenPaste, setTokenPaste] = useState("");
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
 
   const dispatch = async (action: string, params: unknown = {}) => {
     const r = (await conductor.dispatch(action, params)) as { result?: { error?: string } };
@@ -33,6 +67,65 @@ export function RoomSection() {
     // set (Settings ▸ Collaboration)" — and rewording it here would be a second
     // place to keep in step with the reasons.
     setNote(r.result?.error ?? null);
+    return r;
+  };
+
+  const inspectServer = async () => {
+    const r = (await conductor.dispatch("collab.serverInfo", {})) as {
+      result?: ServerDiscoverySummary & { error?: string };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote(null);
+    if (r.result) setServerInfo(r.result);
+  };
+
+  const discoverRooms = async () => {
+    const r = (await conductor.dispatch("collab.listRooms", {})) as {
+      result?: { error?: string; sheets?: DiscoveredRoom[] };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote(null);
+    setRooms(r.result?.sheets ?? []);
+  };
+
+  const loadSessions = async () => {
+    const r = (await conductor.dispatch("collab.listSessions", {})) as {
+      result?: { error?: string; sessions?: SessionSummary[] };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote(null);
+    setSessions(r.result?.sessions ?? []);
+  };
+
+  const signOutOthers = async () => {
+    const r = (await conductor.dispatch("collab.logoutOthers", {})) as {
+      result?: { error?: string; revoked?: number };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote(`Signed out ${r.result?.revoked ?? 0} other session(s).`);
+    void loadSessions();
+  };
+
+  const startOtp = async () => {
+    const r = (await conductor.dispatch("collab.emailStart", { email: emailDraft })) as {
+      result?: { error?: string; challengeId?: string };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote("Verification code sent — check your inbox.");
+    setChallengeId(r.result?.challengeId ?? null);
+  };
+
+  const verifyOtp = async () => {
+    if (!challengeId) return;
+    const r = (await conductor.dispatch("collab.emailVerify", {
+      challengeId,
+      email: emailDraft,
+      code: otpCode,
+    })) as { result?: { error?: string; identity?: string } };
+    if (r.result?.error) return setNote(r.result.error);
+    setChallengeId(null);
+    setOtpCode("");
+    setNote(`Signed in as ${r.result?.identity ?? emailDraft} (vouched session).`);
   };
 
   return (
@@ -65,6 +158,12 @@ export function RoomSection() {
               Leave
             </button>
           )}
+          <button type="button" onClick={() => void inspectServer()}>
+            Check server
+          </button>
+          <button type="button" onClick={() => void discoverRooms()}>
+            Discover rooms
+          </button>
           <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
             {status === "idle"
               ? "Not connected"
@@ -74,6 +173,141 @@ export function RoomSection() {
             {pending > 0 ? ` · ${pending} edits waiting to send` : ""}
           </span>
         </div>
+
+        {serverInfo && (
+          <div style={{ fontSize: 11, color: "var(--text-dim)", padding: "4px 6px", border: "1px solid var(--border)", borderRadius: 3 }}>
+            Server v{serverInfo.version} ({serverInfo.license ?? "Apache-2.0"}) · Sequence schema{" "}
+            {serverInfo.serverSchema ?? "legacy"}
+            {!serverInfo.schemaCompatible ? " ⚠ major mismatch" : ""} · Auth: {serverInfo.auth?.mode ?? "off"}
+          </div>
+        )}
+
+        {(sessionToken || serverInfo?.auth?.emailEnabled || serverInfo?.auth?.oidcEnabled) && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px", border: "1px solid var(--border)", borderRadius: 3 }}>
+            {sessionToken ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap", fontSize: 11 }}>
+                  <span style={{ color: "var(--accent)" }}>
+                    Signed in{sessionEmail ? ` as ${sessionEmail}` : ""} (vouched ams_…)
+                  </span>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    <button type="button" onClick={() => void loadSessions()}>
+                      Sessions
+                    </button>
+                    <button type="button" onClick={() => void signOutOthers()}>
+                      Sign out others
+                    </button>
+                    <button type="button" onClick={() => { setSessions(null); void dispatch("collab.logout"); }}>
+                      Sign out
+                    </button>
+                  </div>
+                </div>
+                {sessions && (
+                  <div style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 2 }}>
+                    {sessions.length === 0 ? (
+                      <span>No active sessions returned.</span>
+                    ) : (
+                      sessions.map((s, idx) => (
+                        <span key={s.id ?? idx}>
+                          {s.current ? "This device" : "Other device"} · {s.provider ?? "auth"}
+                          {s.lastSeen ? ` · ${new Date(s.lastSeen).toLocaleString()}` : ""}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {(serverInfo?.loginUrl && (serverInfo.auth?.emailEnabled || serverInfo.auth?.oidcEnabled)) && (
+                  <div style={{ fontSize: 11 }}>
+                    <a href={serverInfo.loginUrl} target="_blank" rel="noopener noreferrer">
+                      Sign in in browser…
+                    </a>
+                  </div>
+                )}
+                {serverInfo?.auth?.emailEnabled && (
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      type="email"
+                      value={emailDraft}
+                      placeholder="Email for 6-digit sign-in code…"
+                      onChange={(e) => setEmailDraft(e.target.value)}
+                      style={{ ...field, flex: "1 1 150px" }}
+                      aria-label="Sign-in email"
+                    />
+                    <button type="button" onClick={() => void startOtp()}>
+                      Send code
+                    </button>
+                    {challengeId && (
+                      <>
+                        <input
+                          type="text"
+                          value={otpCode}
+                          placeholder="6-digit code"
+                          onChange={(e) => setOtpCode(e.target.value)}
+                          style={{ ...field, width: 92 }}
+                          aria-label="Email OTP code"
+                        />
+                        <button type="button" onClick={() => void verifyOtp()}>
+                          Verify
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {serverInfo?.auth?.oidcEnabled && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 11 }}>
+                    {serverInfo.oidcStartUrl && (
+                      <a href={serverInfo.oidcStartUrl} target="_blank" rel="noopener noreferrer">
+                        Sign in with SSO
+                      </a>
+                    )}
+                    <input
+                      type="password"
+                      value={tokenPaste}
+                      placeholder="Paste ams_… token…"
+                      onChange={(e) => setTokenPaste(e.target.value)}
+                      style={{ ...field, flex: "1 1 130px" }}
+                      aria-label="Paste session token"
+                    />
+                    <button
+                      type="button"
+                      disabled={!tokenPaste.trim()}
+                      onClick={() => {
+                        setKey("collab.sessionToken", tokenPaste.trim());
+                        setTokenPaste("");
+                        setNote("Vouched session token saved locally.");
+                      }}
+                    >
+                      Save token
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {rooms && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+            {rooms.length === 0 ? (
+              <span style={{ color: "var(--text-dim)" }}>No persisted rooms found on server.</span>
+            ) : (
+              rooms.map((rm) => (
+                <div key={rm.roomId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <code>
+                    {rm.roomId} ({rm.sheetIds.length} sheet{rm.sheetIds.length === 1 ? "" : "s"})
+                  </code>
+                  <button type="button" onClick={() => void dispatch("collab.setRoom", { room: rm.roomId })}>
+                    Use
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
         {note && (
           <div style={{ fontSize: 11, color: "var(--danger, #d24b4b)" }}>{note}</div>
         )}

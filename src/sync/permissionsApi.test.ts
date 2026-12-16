@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pullPermissionModel, pushPermissionModel } from "./permissionsApi";
+import { listWorkspaceSheets, pullPermissionModel, pushPermissionModel } from "./permissionsApi";
 import type { ServerAdminDeps } from "./serverAdmin";
 import type { Assignment, DynamicView } from "../model/permissions";
 
@@ -144,4 +144,30 @@ test("⚠ nothing is sent at all when there is no admin token", async () => {
   });
   assert.ok("error" in out);
   assert.equal(calls.length, 0, "a permission model went out with no admin token");
+});
+
+test("listWorkspaceSheets discovers rooms via GET /workspace/sheets using scoped amw_ owner tokens", async () => {
+  const { calls, fetcher } = fake({
+    json: async () => ({
+      workspaceId: "wsp_main",
+      sheets: [
+        { roomId: "project:p1", projectId: "p1", docId: null, sheetIds: ["sht_1"], updatedAt: 1700000100 },
+      ],
+    }),
+  });
+  const okRes = await listWorkspaceSheets({ serverUrl: "wss://collab.example.com", adminToken: "amw_lead_tok", fetcher });
+  assert.equal("error" in okRes, false);
+  if (!("error" in okRes)) {
+    assert.equal(okRes.workspaceId, "wsp_main");
+    assert.equal(okRes.sheets[0]!.roomId, "project:p1");
+  }
+  assert.equal(calls[0]!.url, "https://collab.example.com/workspace/sheets");
+  assert.equal((calls[0]!.init.headers as Record<string, string>).authorization, "Bearer amw_lead_tok");
+
+  const denied = await listWorkspaceSheets({
+    serverUrl: "wss://collab.example.com",
+    adminToken: "amw_bad",
+    fetcher: fake({ ok: false, status: 401 }).fetcher,
+  });
+  assert.match("error" in denied ? denied.error : "", /workspace-owner token/i);
 });

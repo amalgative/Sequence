@@ -122,6 +122,7 @@ export const TOOLBAR_GROUPS: readonly ToolbarGroup[] = [
       { action: "view.splitRatio", params: { ratio: 0 }, label: "Gantt", icon: "gantt" },
       { action: "view.board", label: "Board", icon: "board" },
       { action: "view.calendar", label: "Calendar", icon: "calendar" },
+      { action: "view.network", label: "Network", icon: "network" },
     ],
   },
   {

@@ -8,7 +8,7 @@ import type { OutputScale } from "./scale";
 import { fitText, estimateTextWidth, type DrawOp } from "./draw";
 import { EAC_FORMULA_NAMES } from "../engine/earnedValue";
 
-export function titleBlock(ctx: PageContext): DrawOp[] {
+export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
   const { input, page, palette, m } = ctx;
   const { template } = input;
   const family = template.type.family;
@@ -18,12 +18,13 @@ export function titleBlock(ctx: PageContext): DrawOp[] {
   // the sheet lands nearer the cut than intended — or past it.
   const x = page.contentX;
   const width = page.contentWidth;
+  const topY = y ?? page.bleedPx + page.marginPx;
 
   const title = template.title || input.sheet.name || "Schedule";
   ops.push({
     op: "text",
     x,
-    y: page.bleedPx + page.marginPx + m.title,
+    y: topY + m.title,
     text: fitText(title, m.title, width, ctx.measure, true),
     size: m.title,
     family,
@@ -53,7 +54,7 @@ export function titleBlock(ctx: PageContext): DrawOp[] {
   ops.push({
     op: "text",
     x,
-    y: page.bleedPx + page.marginPx + m.title + m.subtitle * 1.4,
+    y: topY + m.title + m.subtitle * 1.4,
     text: fitText(provenance, m.subtitle, width, ctx.measure),
     size: m.subtitle,
     family,

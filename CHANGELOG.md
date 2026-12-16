@@ -21,6 +21,27 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.4 — 2026-12-16
+### Added
+
+- **In-app AI Assistant & Agent settings:** Configure your preferred AI provider, model, custom endpoint URL, and action confirmation policy under **Settings ▸ Agent ▸ AI** with local-only API key storage, chat with live token streaming and cancellation in the **AI Assistant** panel, use built-in quick prompt templates, run multi-turn read-only schedule queries automatically, probe Remote Collaboration MCP (`POST /mcp`) endpoints, toggle context chips (**Selected row** / **Critical path**), and review or edit proposed action arguments before confirming.
+- **PDM / PERT Network Diagram view:** Open the interactive Network Diagram (**View ▸ Network diagram** or the toolbar **Network** button) to inspect tasks arranged left-to-right by topological logic depth, filter by search text or **Critical only**, include or hide summaries, zoom or fit to screen (`f`), export crisp **SVG** or 2× **PNG** diagrams, and click any card or use arrow keys (`↑`/`↓`/`←`/`→`) to highlight its dependency chain and select it in the schedule.
+- **Forensic Delay Analysis:** Run As-Planned vs. As-Built baseline comparisons, Time Impact Analysis (TIA), and Collapsed As-Built (But-for) models directly inside **Impact and recovery** and export reports as Markdown, CSV, or JSON.
+- **Update Requests & Approval Workflows:** React to submitted update requests and approval decisions in Automation rules, compose new workflow requests directly from the **Workflow Requests** view, and spot pending requests via Grid gutter and Row Detail badges.
+- **Gantt necking & Print/Output layout polish:** Show thinned working-day necks on collapsed Gantt summaries (toggleable in **Schedule look**), re-dock the Title Block and Legend bands to Top or Bottom in Output Settings, drag callout arrow tips in the Print Preview, and upload custom `.ttf` / `.otf` fonts for preview measurement and PDF embedding.
+- **Time Capture approved-hours feed:** Switch approved-hours feed modes (`Off`, `Suggest`, `Automatic`) in the **Resources** panel, import CSV or JSON approved hours by row ID or task name, preview proposed `Units % complete` and `Remaining Duration` changes while leaving physical `% Complete` untouched, and apply approved updates in one click.
+- **Amalgative Server v0.2.1 & v0.2.4 collaboration & identity integration:** Send Sequence's product-specific handshake (`product: "sequence"`, `productSchemaVersion: "1.4.0"`), inspect server capabilities (`GET /info`), discover workspace rooms (`GET /workspace/sheets`) and manage permissions/published links using scoped `amw_…` workspace-owner tokens, paginate durable server Activity Log history with **Load older history**, sign in via Email OTP (`expiresInSec` + `expiresAt`), OIDC SSO, or the browser `/login?app_redirect=` handoff (`#token=`), list or sign out active devices (`GET /auth/sessions`, `POST /auth/logout-others`), handle graceful `1001 server_shutdown` closes by resetting reconnect backoff, and authenticate both room WebSockets and Remote MCP probes (`POST /mcp`) with vouched `ams_…` tokens.
+
+### Changed
+
+### Fixed
+
+- Fixed a React re-render loop in the Row Detail comments section when selecting tasks with workflow requests enabled.
+
+### Removed
+
+---
+
 ## 0.9.3 — 2026-12-15
 ### Added
 

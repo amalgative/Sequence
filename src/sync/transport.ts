@@ -37,7 +37,9 @@ import {
 } from "../model/wire";
 import type { CommentOp } from "../model/commentWire";
 import {
+  CLIENT_PRODUCT,
   HANDSHAKE_SCHEMA_VERSION,
+  PRODUCT_SCHEMA_VERSION,
   PROTOCOL_VERSION,
   ServerFrameSchema,
   type ServerFrame,
@@ -48,7 +50,7 @@ export interface SocketLike {
   send(data: string): void;
   close(): void;
   onopen: (() => void) | null;
-  onclose: (() => void) | null;
+  onclose: ((e?: { code?: number; reason?: string }) => void) | null;
   onerror: ((e: unknown) => void) | null;
   onmessage: ((e: { data: unknown }) => void) | null;
 }
@@ -103,7 +105,7 @@ export interface TransportOptions {
    * room's true count. A surface must not present either as the programme's whole
    * history.
    */
-  onHistory?: (sheetId: string, entries: unknown[], total: number) => void;
+  onHistory?: (sheetId: string, entries: unknown[], total: number, hasMore?: boolean) => void;
   onState?: (state: ConnectionState) => void;
 
   connect: (url: string) => SocketLike;
@@ -487,6 +489,8 @@ export class SheetTransport {
           t: "hello",
           protocol: PROTOCOL_VERSION,
           schemaVersion: HANDSHAKE_SCHEMA_VERSION,
+          product: CLIENT_PRODUCT,
+          productSchemaVersion: PRODUCT_SCHEMA_VERSION,
           room: this.o.room,
           clientId: this.o.clientId,
           token: this.o.token,
@@ -522,13 +526,17 @@ export class SheetTransport {
     socket.onerror = () => {
       /* a socket error is always followed by close; handle it there once */
     };
-    socket.onclose = () => {
+    socket.onclose = (ev) => {
       if (this.socket !== socket) return;
       this.socket = null;
       // ⚠ Before the early return: a refused or deliberate close still leaves its unconfirmed
       // changes unconfirmed, and they must go back on the queue rather than with the socket.
       this.requeueUnconfirmed();
       if (this.closedByUs || this.state === "refused") return;
+      if (ev?.code === 1001 && ev?.reason === "server_shutdown") {
+        // Server is draining gracefully before restart — reset backoff to reconnect promptly.
+        this.attempts = 0;
+      }
       this.setState("offline");
       this.scheduleReconnect();
     };
@@ -625,7 +633,7 @@ export class SheetTransport {
         // §13.4 — the reply to `requestHistory`. ⚠ Handed on as the SERVER sent it:
         // it has already been narrowed to this reader, and `total` is what they may
         // see rather than what the room holds.
-        this.o.onHistory?.(frame.sheetId, frame.entries, frame.total);
+        this.o.onHistory?.(frame.sheetId, frame.entries, frame.total, frame.hasMore);
         return;
       case "presence":
         this.o.onPeers?.(this.peers(frame.members));
@@ -852,9 +860,16 @@ export class SheetTransport {
    * refresh of a panel, not an edit — queueing it would replay a stale question on
    * reconnect, and A16's pending queue is for work that must not be lost.
    */
-  requestHistory(sheetId: string, limit?: number): void {
+  requestHistory(sheetId: string, limit?: number, before?: number): void {
     if (this.state !== "live") return;
-    this.socket?.send(JSON.stringify({ t: "sheetHistoryReq", sheetId, ...(limit ? { limit } : {}) }));
+    this.socket?.send(
+      JSON.stringify({
+        t: "sheetHistoryReq",
+        sheetId,
+        ...(limit ? { limit } : {}),
+        ...(before !== undefined ? { before } : {}),
+      }),
+    );
   }
 
   /**

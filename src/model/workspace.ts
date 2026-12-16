@@ -37,7 +37,7 @@ import { z } from "zod";
  * them, `model/` only needs to name them, and a profile that named a panel by a
  * free string would silently keep working after the panel was renamed.
  */
-export const DOCK_PANELS = ["schedule", "detail", "calendar", "board", "map"] as const;
+export const DOCK_PANELS = ["schedule", "detail", "calendar", "board", "network", "map"] as const;
 export type DockPanelId = (typeof DOCK_PANELS)[number];
 
 export const DockLayoutSchema = z

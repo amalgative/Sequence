@@ -80,6 +80,7 @@ export function faceLibrary(): FontLibrary {
   // font of the same name — the shipped bytes are the ones every other machine
   // reading this template also has.
   const entries: Array<readonly [string, PdfFaces]> = f ? [[SHIPPED_FAMILY, f] as const] : [];
+  for (const [name, set] of customFaces) entries.push([name, set] as const);
   for (const [name, set] of systemFaces) entries.push([name, set] as const);
   return fontLibrary(entries, f);
 }
@@ -92,6 +93,33 @@ export function faceLibrary(): FontLibrary {
  * arrive later and one at a time.
  */
 const systemFaces = new Map<string, PdfFaces>();
+const customFaces = new Map<string, PdfFaces>();
+
+/** Register a user-uploaded TrueType font for preview measurement and PDF embedding. */
+export function registerCustomFont(
+  familyName: string,
+  bytes: Uint8Array,
+): { ok: true; name: string } | { ok: false; error: string } {
+  const cleanName = familyName.replace(/\.(ttf|otf|ttc)$/i, "").trim();
+  if (!cleanName) return { ok: false, error: "Font name is empty." };
+  if (bytes.byteLength < 12) return { ok: false, error: "File is too small to be a TrueType font." };
+  const parsed = parseFont(bytes);
+  if (!parsed) return { ok: false, error: "Not a valid TrueType (.ttf) font with embeddable glyphs." };
+  const existing = customFaces.get(cleanName);
+  const loaded: LoadedFace = { bytes: new Uint8Array(bytes), parsed };
+  customFaces.set(cleanName, existing ? { ...existing, regular: loaded } : { regular: loaded });
+  return { ok: true, name: cleanName };
+}
+
+/** Return the list of custom uploaded font family names currently registered. */
+export function customFontNames(): string[] {
+  return [...customFaces.keys()];
+}
+
+/** Test seam: clear uploaded custom fonts. */
+export function clearCustomFonts(): void {
+  customFaces.clear();
+}
 
 /** What `fonts_list` reported, or null before anything asked. */
 let scan: FontScan | null = null;
@@ -213,6 +241,7 @@ export function resetEmbeddedFaces(): void {
   error = null;
   started = false;
   systemFaces.clear();
+  customFaces.clear();
   scan = null;
 }
 

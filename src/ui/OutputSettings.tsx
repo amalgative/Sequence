@@ -35,6 +35,7 @@ import {
   readImageSrc,
 } from "../output/image";
 import { ANNOTATION_KINDS, createAnnotation, type Annotation } from "../output/annotation";
+import { customFontNames, registerCustomFont, SHIPPED_FAMILY } from "../output/faceStore";
 import { Select } from "../common/Select";
 import { Toggle } from "../common/Toggle";
 import { specRef } from "../specRef";
@@ -162,6 +163,8 @@ export function OutputSettings({
    * this panel exists to avoid.
    */
   const [imageNote, setImageNote] = useState<string | null>(null);
+  const [fontNote, setFontNote] = useState<string | null>(null);
+  const uploadedFonts = customFontNames();
 
   const set = (patch: Partial<OutputTemplate>) => update(t.id, patch);
   const setPage = (patch: Partial<OutputTemplate["page"]>) => set({ page: { ...t.page, ...patch } });
@@ -658,6 +661,57 @@ export function OutputSettings({
               "Right-click a column header to set one on its own."}
         </p>
 
+        <div style={groupTitle}>Typeface</div>
+        <div style={row}>
+          <span>Family</span>
+          <Select
+            ariaLabel="Typeface family"
+            value={t.type.family}
+            onChange={(v) => setType({ family: v })}
+            options={[
+              { value: SHIPPED_FAMILY, label: `${SHIPPED_FAMILY} (bundled)` },
+              { value: "system-ui, sans-serif", label: "System sans" },
+              { value: "Georgia, serif", label: "Serif" },
+              ...uploadedFonts.map((f) => ({ value: f, label: `${f} (custom)` })),
+              ...(t.type.family !== SHIPPED_FAMILY &&
+              t.type.family !== "system-ui, sans-serif" &&
+              t.type.family !== "Georgia, serif" &&
+              !uploadedFonts.includes(t.type.family)
+                ? [{ value: t.type.family, label: t.type.family }]
+                : []),
+            ]}
+          />
+        </div>
+        <div style={{ ...row, display: "block" }}>
+          <label style={{ display: "block", fontSize: 10, color: "var(--text-dim)", marginBottom: 3 }}>
+            Load custom font (.ttf)
+          </label>
+          <input
+            aria-label="Load custom font (.ttf)"
+            type="file"
+            accept=".ttf,.otf"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              const res = registerCustomFont(file.name, bytes);
+              if (!res.ok) {
+                setFontNote(res.error);
+                return;
+              }
+              setType({ family: res.name });
+              setFontNote(`Loaded custom font “${res.name}” for preview and PDF export.`);
+            }}
+            style={{ ...numberInput, width: "100%", fontSize: 10 }}
+          />
+          {fontNote && (
+            <p style={{ ...row, display: "block", lineHeight: 1.4, paddingTop: 4, paddingBottom: 0, fontSize: 10 }}>
+              {fontNote}
+            </p>
+          )}
+        </div>
+
         {/* ---- emphasis, §12.8 ---- */}
         <div style={groupTitle}>Emphasis</div>
         <div style={row}>
@@ -1076,6 +1130,30 @@ export function OutputSettings({
             {t[key] !== null && <span style={{ color: "var(--text-dim)", fontSize: 10 }}>mm</span>}
           </div>
         ))}
+        <div style={row}>
+          <span>Title block position</span>
+          <Select
+            ariaLabel="Title block position"
+            value={t.titleBlockPosition ?? "top"}
+            onChange={(v) => set({ titleBlockPosition: v as "top" | "bottom" })}
+            options={[
+              { value: "top", label: "Top" },
+              { value: "bottom", label: "Bottom" },
+            ]}
+          />
+        </div>
+        <div style={row}>
+          <span>Legend position</span>
+          <Select
+            ariaLabel="Legend position"
+            value={t.legendPosition ?? "bottom"}
+            onChange={(v) => set({ legendPosition: v as "top" | "bottom" })}
+            options={[
+              { value: "bottom", label: "Bottom" },
+              { value: "top", label: "Top" },
+            ]}
+          />
+        </div>
       </fieldset>
     </div>
   );

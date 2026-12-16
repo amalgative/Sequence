@@ -54,6 +54,7 @@ export type PanelId =
   | "notifications"
   | "history"
   | "permissions"
+  | "assistant"
   | "settings"
   | "automation";
 
@@ -166,6 +167,7 @@ export const PANELS: PanelDef[] = [
   // surface; nothing it writes is enforced until the server exists, and the
   // panel says so in a banner rather than in a tooltip.
   { id: "permissions", label: "Permissions", group: "team", stage: "shipped", spec: "§14" },
+  { id: "assistant", label: "AI Assistant", group: "team", stage: "shipped", spec: "§3.1, §18.2.1" },
   // ⛔ "Linked documents", owner's ruling 2026-09-24. Document control moved to Record (spec §10, 2026-08-28);
   // what stays Sequence's is a row's LINK to a document in Record's register and §10.3's days-of-cover. So this
   // panel stays planned and ships with those two, not with a document register of its own. The id is unchanged,

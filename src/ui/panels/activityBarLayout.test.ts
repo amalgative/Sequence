@@ -56,7 +56,7 @@ test("⚠⚠ the shipped rail: grouped, a line between each group, Backups and S
     "sep:output",
     ...panels(["reports", "dashboards", "packs"]),
     "sep:team",
-    ...panels(["comments", "notifications", "history", "permissions", "documents"]),
+    ...panels(["comments", "notifications", "history", "permissions", "assistant", "documents"]),
   ]);
   assert.deepEqual(bottom, panels(["backups", "settings"]));
 });

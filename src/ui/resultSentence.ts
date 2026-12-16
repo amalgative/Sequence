@@ -94,6 +94,13 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `${plural(num(r.pendingCount) ?? 0, "pending request")} (${num(r.total) ?? 0} total).`,
   }),
+  "automation.createRequest": (r) => {
+    const req = rec(r.request);
+    return {
+      kind: "message",
+      text: `Created ${str(req?.kind) === "approval" ? "approval" : "update"} request “${str(req?.title) ?? "Request"}”.`,
+    };
+  },
   "automation.respondUpdate": (r) => {
     const cols = Array.isArray(r.updatedColumns) ? (r.updatedColumns as string[]) : [];
     return cols.length ? { kind: "message", text: `Updated ${cols.join(", ")} from the update request.` } : { kind: "message", text: "Update request recorded." };
@@ -272,6 +279,46 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "collab.connect": (r) =>
     r.connected === true ? { kind: "message", text: `Connected${str(r.room) ? ` to room ${str(r.room)}` : ""}.` } : null,
   "collab.disconnect": () => ({ kind: "message", text: "Disconnected from the room." }),
+  "collab.serverInfo": (r) =>
+    str(r.version)
+      ? {
+          kind: "message",
+          text: `Server v${str(r.version)} — Sequence schema ${str(r.serverSchema) ?? "legacy"}, auth ${(rec(r.auth)?.mode as string | undefined) ?? "off"}.`,
+        }
+      : null,
+  "collab.listRooms": (r) =>
+    Array.isArray(r.sheets)
+      ? {
+          kind: "message",
+          text: `Found ${plural(r.sheets.length, "room")} on the server.`,
+          lines: r.sheets.map((s) => `${String(rec(s)?.roomId ?? "")}`),
+        }
+      : null,
+  "collab.emailStart": () => ({ kind: "message", text: "Verification code sent." }),
+  "collab.emailVerify": (r) => ({
+    kind: "message",
+    text: `Signed in as ${str(r.identity) ?? "user"} (vouched session).`,
+  }),
+  "collab.logout": () => ({ kind: "message", text: "Signed out of the collaboration server." }),
+  "collab.checkSession": (r) => {
+    const id = str(rec(r.session)?.identity);
+    return { kind: "message", text: id ? `Signed in as ${id}.` : "Vouched session is active." };
+  },
+  "collab.listSessions": (r) =>
+    Array.isArray(r.sessions)
+      ? {
+          kind: "message",
+          text: `${plural(r.sessions.length, "active session")} on the server.`,
+          lines: r.sessions.map((s) => {
+            const o = rec(s);
+            return `${o?.current ? "This session" : "Session"} · ${str(o?.provider) ?? "auth"}`;
+          }),
+        }
+      : null,
+  "collab.logoutOthers": (r) =>
+    typeof r.revoked === "number"
+      ? { kind: "message", text: `Signed out ${plural(r.revoked, "other session")}.` }
+      : null,
   "collab.status": (r) => {
     const peers = Array.isArray(r.peers) ? r.peers.length : 0;
     if (str(r.room) && str(r.status)) {
@@ -494,10 +541,10 @@ function describeRaw(action: string, result: unknown): Described {
   const rule = RULES[action];
   if (rule) return rule(r);
 
-  // ⚠ `panel.*` opens its panel before returning `{ opened: <id> }`; the Board and
-  // Calendar views return `{ opened | closed: "board" | "calendar" }`. On screen.
+  // ⚠ `panel.*` opens its panel before returning `{ opened: <id> }`; the Board,
+  // Calendar, and Network views return `{ opened | closed: "board" | "calendar" | "network" }`. On screen.
   const opened = str(r.opened) ?? str(r.closed);
-  if (opened && (PANEL_IDS.has(opened) || opened === "board" || opened === "calendar")) return { kind: "quiet" };
+  if (opened && (PANEL_IDS.has(opened) || opened === "board" || opened === "calendar" || opened === "network")) return { kind: "quiet" };
 
   // ⚠ View and workspace changes — sort, filter, group, timescale, split, profile,
   // rail — are visible the moment they apply.

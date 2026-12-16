@@ -45,8 +45,9 @@ test("⛔ closing mentions waiting changes when offline or replaying — never f
   assert.equal(closeShouldMentionUnsent({ status: "offline", pendingCount: 0, sending: false }), false);
 });
 
-test("a refusal is said in plain words — the deleted column, the lost permission, a frame refused whole", () => {
+test("a refusal is said in plain words — the deleted column, the deleted row, the lost permission, a frame refused whole", () => {
   assert.match(refusalWords("column-deleted"), /column was deleted by a colleague/);
+  assert.match(refusalWords("row-deleted"), /colleague deleted that row/);
   assert.match(refusalWords("role"), /your role on this schedule/);
   assert.match(refusalWords("server:rate_limited", "slow down"), /error each time it was sent \(slow down\)/);
   assert.match(refusalWords("something-new"), /\(something-new\)/, "an unknown reason is still said, not hidden");

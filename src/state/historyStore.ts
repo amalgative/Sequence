@@ -135,9 +135,15 @@ interface HistoryState {
    * showing. The local log keeps its job — what happened on this machine, including
    * offline, where the server has nothing.
    */
-  remote: { sheetId: string; entries: HistoryEntry[]; total: number } | null;
+  remote: { sheetId: string; entries: HistoryEntry[]; total: number; hasMore?: boolean } | null;
   /** Adopt a server reply. ⚠ Never merged into `entries` — see `remote`. */
-  setRemote: (sheetId: string, entries: HistoryEntry[], total: number) => void;
+  setRemote: (
+    sheetId: string,
+    entries: HistoryEntry[],
+    total: number,
+    hasMore?: boolean,
+    appendOlder?: boolean,
+  ) => void;
   /** ⚠ Called on disconnect: a stale remote log would be presented as live. */
   clearRemote: () => void;
 }
@@ -235,21 +241,36 @@ export const useHistoryStore = create<HistoryState>((set) => ({
         droppedByCap: s.droppedByCap + r.byCap,
       };
     }),
-  setRemote: (sheetId, entries, total) =>
-    set({
+  setRemote: (sheetId, entries, total, hasMore, appendOlder) =>
+    set((s) => {
       // ⚠ Sorted oldest-last like `entries`, so one `newestFirst` serves both and no
       // consumer has to know which list it was handed.
       // ⚠⚠ And each author made a PERSON here, once (`personOfRoomAuthor`): the room records
       // `identity#session`, the local log the identity, and every surface shows an author as
       // held — so the two logs must hold the same thing. Cutting at every surface instead cut
       // the local log's "ann#site2" to "ann" (0.6.6).
-      remote: {
-        sheetId,
-        entries: entries
-          .map((e) => ({ ...e, author: typeof e.author === "string" ? personOfRoomAuthor(e.author) : null }))
-          .sort((a, b) => a.at - b.at),
-        total,
-      },
+      const normalised = entries.map((e) => ({
+        ...e,
+        author: typeof e.author === "string" ? personOfRoomAuthor(e.author) : null,
+      }));
+      let combined: HistoryEntry[];
+      if (appendOlder && s.remote?.sheetId === sheetId) {
+        const byId = new Map<string, HistoryEntry>();
+        for (const existing of s.remote.entries) byId.set(existing.id, existing);
+        for (const incoming of normalised) byId.set(incoming.id, incoming);
+        combined = [...byId.values()].sort((a, b) => a.at - b.at);
+      } else {
+        combined = normalised.sort((a, b) => a.at - b.at);
+      }
+      const resolvedHasMore = typeof hasMore === "boolean" ? hasMore : combined.length < total;
+      return {
+        remote: {
+          sheetId,
+          entries: combined,
+          total,
+          hasMore: resolvedHasMore,
+        },
+      };
     }),
   /**
    * ⚠ **Dropped on disconnect rather than kept as a last-known copy.** A history

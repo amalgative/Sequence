@@ -74,6 +74,10 @@ export function triggerPhrase(t: AutomationTrigger, names: SentenceNames): strin
     }
     case "datesMoved":
       return `When a row's ${t.measure === "either" ? "start or finish" : t.measure} moves by more than ${t.days} day${t.days === 1 ? "" : "s"}`;
+    case "requestSubmitted":
+      return t.ruleId ? `When an update request from rule ${t.ruleId} is submitted` : "When an update request is submitted";
+    case "approvalDecided":
+      return t.outcome === "any" ? "When an approval request is decided" : `When an approval request is ${t.outcome}`;
   }
 }
 

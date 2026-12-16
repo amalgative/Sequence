@@ -102,16 +102,22 @@ export function regionHandles(frame: AnchorContext | null, template: OutputTempl
     label: "Drag to move the grid / timeline split",
   });
 
+  const titlePos = template.titleBlockPosition ?? "top";
+  const legendPos = template.legendPosition ?? "bottom";
+  const topLegendPx = legendPos === "top" ? frame.legendHeightPx : 0;
+  const bottomLegendPx = legendPos === "bottom" ? frame.legendHeightPx : 0;
+
   if (template.showTitleBlock && frame.titleHeightPx > 0) {
     handles.push({
       id: "titleBlock",
       axis: "h",
       x: frame.contentX,
-      // ⚠ `contentY` IS the title block's bottom edge — the content box starts
-      // where the title band stops. Deriving it as `top + height` would be the
-      // same number computed a second way, and the second way is the one that
-      // drifts.
-      y: frame.contentY - GRAB / 2,
+      // When top-docked, inner edge is top bands bottom (`contentY - topLegendPx`);
+      // when bottom-docked, inner edge sits at the top of the bottom title band.
+      y:
+        titlePos === "top"
+          ? frame.contentY - topLegendPx - GRAB / 2
+          : frame.bodyY + frame.bodyH + bottomLegendPx - GRAB / 2,
       w: frame.contentWidth,
       h: GRAB,
       label: "Drag to resize the title block",
@@ -123,8 +129,10 @@ export function regionHandles(frame: AnchorContext | null, template: OutputTempl
       id: "legend",
       axis: "h",
       x: frame.contentX,
-      // The legend band begins immediately below the plot body.
-      y: frame.bodyY + frame.bodyH - GRAB / 2,
+      y:
+        legendPos === "top"
+          ? frame.contentY - GRAB / 2
+          : frame.bodyY + frame.bodyH - GRAB / 2,
       w: frame.contentWidth,
       h: GRAB,
       label: "Drag to resize the legend",
@@ -207,11 +215,13 @@ export function moveRegion(
       };
     }
     case "titleBlock": {
-      /**
-       * ⚠ Dragging the bottom edge DOWN grows the band, so the delta adds. The
-       * legend's edge is the other way round and that asymmetry is real: they
-       * dock to opposite ends of the page.
-       */
+      if ((template.titleBlockPosition ?? "top") === "bottom") {
+        const dy = clamp(delta.dy, -room, frame.titleHeightPx);
+        return {
+          patch: { titleBlockHeightMm: mmTenth((frame.titleHeightPx - dy) / frame.mmToPx) },
+          moved: { dx: 0, dy },
+        };
+      }
       const dy = clamp(delta.dy, -frame.titleHeightPx, room);
       return {
         patch: { titleBlockHeightMm: mmTenth((frame.titleHeightPx + dy) / frame.mmToPx) },
@@ -219,6 +229,13 @@ export function moveRegion(
       };
     }
     case "legend": {
+      if ((template.legendPosition ?? "bottom") === "top") {
+        const dy = clamp(delta.dy, -frame.legendHeightPx, room);
+        return {
+          patch: { legendHeightMm: mmTenth((frame.legendHeightPx + dy) / frame.mmToPx) },
+          moved: { dx: 0, dy },
+        };
+      }
       // Dragging the TOP edge UP grows the band — hence the negated delta.
       const dy = clamp(delta.dy, -room, frame.legendHeightPx);
       return {

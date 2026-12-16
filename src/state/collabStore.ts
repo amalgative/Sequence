@@ -276,6 +276,7 @@ export interface CollabState {
    * the scenario; it clears the moment the scenario can be sent again.
    */
   shareProblems: Readonly<Record<string, string>>;
+  serverUrl: string | null;
   room: string | null;
   sheetId: string | null;
 
@@ -293,7 +294,7 @@ export interface CollabState {
    * panel refresh rather than an edit, and queueing one would replay a stale
    * question on reconnect.
    */
-  requestHistory: () => void;
+  requestHistory: (opts?: { limit?: number; before?: number }) => void;
   /** §15.4's "Send now": reconnect without waiting for the backoff, or send a waiting backlog now. */
   retrySend: () => boolean;
   /** Undo an offline change that replaced a value written meanwhile: put their value back, as a fresh edit. */
@@ -362,6 +363,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
   /** The browser's own online/offline events, for this session. */
   let detachNetwork: (() => void) | null = null;
   let allSentTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingHistoryAppend = false;
 
   /** The refusals as they go to disk — both keyspaces, in one list. */
   const storedRefusals = (): RefusedChange[] => [
@@ -372,6 +374,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
 
   /** Everything a session leaves behind. Called by `disconnect` and by `connect`. */
   const teardown = () => {
+    pendingHistoryAppend = false;
     detachNetwork?.();
     detachNetwork = null;
     // ⚠ Order matters: stop emitting BEFORE closing, or the last diff races the
@@ -404,6 +407,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
     refusals: [],
     commentRefusals: [],
     shareProblems: {},
+    serverUrl: null,
     room: null,
     sheetId: null,
 
@@ -545,9 +549,11 @@ export const useCollabStore = create<CollabState>((set, get) => {
          *
          * ⚠ Parsed rather than trusted: it crossed a wire.
          */
-        onHistory: (sheetId, entries, total) => {
+        onHistory: (sheetId, entries, total, hasMore) => {
           const parsed = entries.filter(isWireHistoryEntry);
-          useHistoryStore.getState().setRemote(sheetId, parsed, total);
+          const append = pendingHistoryAppend;
+          pendingHistoryAppend = false;
+          useHistoryStore.getState().setRemote(sheetId, parsed, total, hasMore, append);
         },
         onState: (status) => {
           if (!current()) return;
@@ -560,6 +566,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
       session = transport;
       const t = transport;
       set({
+        serverUrl: opts.url,
         room: opts.room,
         sheetId: opts.sheetId,
         conflicts: [],
@@ -711,7 +718,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
       // make "close the session" the fastest way to lose an edit for good.
       // ⚠ Nor is the outbox (§15.4): what was waiting is on disk and still counted, and goes the next
       // time this person joins this room — leaving is not a reason to say it is gone.
-      set({ status: "idle", peers: [], sending: false, allSent: false, room: null, sheetId: null });
+      set({ status: "idle", peers: [], sending: false, allSent: false, serverUrl: null, room: null, sheetId: null });
     },
 
     restore: (conflict) => {
@@ -765,10 +772,11 @@ export const useCollabStore = create<CollabState>((set, get) => {
       transport.setPresence(localPresence(sheetId, selection));
     },
 
-    requestHistory: () => {
+    requestHistory: (opts) => {
       const { sheetId } = get();
       if (!transport || !sheetId) return;
-      transport.requestHistory(sheetId);
+      pendingHistoryAppend = opts?.before !== undefined;
+      transport.requestHistory(sheetId, opts?.limit, opts?.before);
     },
 
     retrySend: () => {

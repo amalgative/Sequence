@@ -92,11 +92,11 @@ const toolSource = () => readFileSync(TOOL, "utf8");
 const BUILDABLE = [] as readonly string[];
 /** ⚠ The recorded DECISIONS, those blocked on a missing concept, and the two blocked on a FIXTURE. */
 const NOT_BUILDABLE = [
-  "agent-ai-settings",
+  // `agent-ai-settings` shipped with `ai.enabled`/`ai.provider`/`ai.model`/`ai.baseUrl`/`ai.requireConfirm` + `AssistantPanel`.
   // `hammock-tasks` shipped in §4.11 and was stamped by `command-register.mjs`.
   "interchange-hosted-spreadsheet-import",
   "interface-layout-panel-visibility",
-  "network-diagram",
+  // `network-diagram` shipped with `NetworkView` (`view.network`).
   // `output-default-page-size` shipped with `output.defaultPageSize` + `output.newTemplate`.
   // ⚠⚠ `per-row-calendar-column` WAS HERE UNTIL 2026-09-10, when §4.1's per-row calendars shipped
   // and the register stamped it (`CHECKED OFF 1 newly shipped`). A shipped row skips the blocker
@@ -190,7 +190,7 @@ function checkoffRow(html: string, id: string): string {
   return rows[0];
 }
 
-test("the register generates cleanly and reports the two buckets as 0 buildable now and 5 not buildable", () => {
+test("the register generates cleanly and reports the two buckets as 0 buildable now and 3 not buildable", () => {
   const r = clean();
   assert.equal(r.status, 0, `the unmutated tool must succeed. output:\n${r.out}`);
   const html = r.html;
@@ -198,10 +198,10 @@ test("the register generates cleanly and reports the two buckets as 0 buildable 
 
   // ⚠ The rail tiles, by their LABEL — a bare "2" appears all over the page.
   assert.match(html, /<span class="n">0<\/span><span class="l">buildable now<\/span>/);
-  assert.match(html, /<span class="n">5<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">3<\/span><span class="l">not buildable<\/span>/);
   // ⛔ And the old single number is gone, not merely joined by two new ones.
   assert.ok(!html.includes("tracked open"), 'the page must no longer report one "tracked open" count');
-  assert.match(html, /0 buildable now, 5 not buildable, \d+ shipped/);
+  assert.match(html, /0 buildable now, 3 not buildable, \d+ shipped/);
 });
 
 test("each tracked row is in the bucket ruled for it, named row by row", () => {
@@ -236,9 +236,7 @@ test("each tracked row is in the bucket ruled for it, named row by row", () => {
  * page-wide pattern failure in `productCopy.test.ts`.
  */
 const PLAIN_WORDING: Record<string, RegExp> = {
-  "network-diagram": /REFUSED 2026-08-31: what is not carried over is the diagram/,
   "sharing-external-comments": /Published links do not distinguish an external commenter from an internal one/,
-  "agent-ai-settings": /Settings plans an Agent &#9656; AI group|Settings plans an Agent ▸ AI group/,
   "interchange-hosted-spreadsheet-import": /A hosted-spreadsheet export is among the sources Sequence promises to read/,
   "progress-data-date-cadence": /A &quot;data-date cadence&quot; is planned for Scheduling/,
 };
@@ -325,7 +323,7 @@ test(`⚠ CONTROL — the synthetic row really does reach the tool as a TRACKED 
   assert.match(r.out, new RegExp(SYNTHETIC_ROW), "the tool never saw the injected row");
 });
 
-for (const id of ["agent-ai-settings", SYNTHETIC_ROW] as const) {
+for (const id of ["interchange-hosted-spreadsheet-import", SYNTHETIC_ROW] as const) {
   test(`a blockedBy that reads false makes the register refuse to run and NAME ${id}`, () => {
     // ⚠ The synthetic row arrives with `blockedBy: () => false` already, so it needs injecting
     // rather than editing; the live row is edited in place as before.
@@ -348,7 +346,7 @@ for (const id of ["agent-ai-settings", SYNTHETIC_ROW] as const) {
 }
 
 test("an unshipped row that declares no state at all is refused, by name", () => {
-  const id = "network-diagram";
+  const id = "interface-layout-panel-visibility";
   const r = runProbe(declareNothing(id));
   assert.equal(r.status, 1, `the tool must exit 1. output:\n${r.out}`);
   assert.equal(r.html, null);
@@ -366,7 +364,7 @@ test("an unshipped row that declares no state at all is refused, by name", () =>
  * cannot see its own subject is still the older and quieter failure.
  */
 test("the existing control-predicate failure still refuses to run, and still names its row", () => {
-  const id = "agent-ai-settings";
+  const id = "interchange-hosted-spreadsheet-import";
   const r = runProbe(controlFalse(id));
   assert.equal(r.status, 1, `the tool must exit 1. output:\n${r.out}`);
   assert.equal(r.html, null);
@@ -387,7 +385,7 @@ test("the committed COMMAND_REGISTER.html carries the two counts, not one open c
   // ⚠ 10 → 9: `interchange-xer-import` shipped 2026-09-17 and left the tracked
   // buckets for the shipped one. The count is asserted, not derived, on purpose —
   // a number that moves silently is how a page stops describing the product.
-  assert.match(html, /<span class="n">5<\/span><span class="l">not buildable<\/span>/);
+  assert.match(html, /<span class="n">3<\/span><span class="l">not buildable<\/span>/);
   assert.ok(!html.includes("tracked open"));
 });
 

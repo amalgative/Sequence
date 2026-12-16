@@ -537,8 +537,10 @@ export const OutputTemplateSchema = z
      */
     showIndexSheet: z.boolean().default(true),
     showLegend: z.boolean().default(true),
+    legendPosition: z.enum(["bottom", "top"]).default("bottom"),
     /** §12.11 — the provenance strip. Off only for a deliberately clean slide. */
     showTitleBlock: z.boolean().default(true),
+    titleBlockPosition: z.enum(["top", "bottom"]).default("top"),
     /**
      * §12.11's layout designer — the legend BAND's height in millimetres, or
      * `null` to size it from the legend type as it always has.

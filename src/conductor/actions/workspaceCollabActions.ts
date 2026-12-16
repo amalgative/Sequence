@@ -4,6 +4,7 @@ import { z } from "zod";
 import { viewExposure, viewIsShareable } from "../../model/permissions";
 import { newId } from "../../model/ids";
 import { matchesFilter } from "../../model/arrange";
+import { WIRE_SCHEMA_VERSION } from "../../model/wire";
 import { liveSheet, useSheetStore } from "../../store/sheetStore";
 import { useCollabStore } from "../../state/collabStore";
 import { changeLine, describeChange, refusalWords, showValue, syncStatusWords, whoWrote } from "../../state/offlineChanges";
@@ -15,11 +16,24 @@ import { useProfilesStore } from "../../state/profilesStore";
 import { BUILTIN_PROFILES, builtinProfileById, isBuiltinProfileId } from "../../state/builtinProfiles";
 import { resolveVisible, unknownIds } from "../../model/workspace";
 import { useSettingsStore } from "../../state/settingsStore";
+import { hasTauri } from "../../ipc/commands";
+import { defaultAppRedirect } from "../../state/authCallback";
 import { withShareDefaults } from "../../model/shareDefaults";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { faceLibrary } from "../../output/faceStore";
 import { type PublishedLinkRow, bytesToBase64, listPublishedLinks, mintPublishedLink, publishPreflight, revokePublishedLink } from "../../sync/publish";
-import { pullPermissionModel, pushPermissionModel } from "../../sync/permissionsApi";
+import { listWorkspaceSheets, pullPermissionModel, pushPermissionModel } from "../../sync/permissionsApi";
+import {
+  fetchAuthSession,
+  fetchServerInfo,
+  getBrowserLoginUrl,
+  getOidcStartUrl,
+  listAuthSessions,
+  logoutAuthSession,
+  logoutOtherSessions,
+  startEmailAuth,
+  verifyEmailAuth,
+} from "../../sync/serverInfo";
 import { drawnRail } from "../../model/railOrder";
 
 const perms = () => usePermissionsStore.getState();
@@ -490,6 +504,10 @@ register({
     const sheet = useSheetStore.getState().sheet;
     const roomId = room ?? sheet.roomId;
     const serverUrl = url ?? settings.serverUrl;
+    const secrets = useSecretsStore.getState().apiKeys;
+    const resolvedToken = token ?? (secrets["collab.sessionToken"] || secrets["collab.joinCode"] || "");
+    const vouched = resolvedToken.startsWith("ams_");
+    const effectiveIdentity = settings.identity || (vouched ? (secrets["collab.sessionEmail"] ?? "") : "");
     // ⚠ Refuse with the REASON rather than dialling nothing. A connect that
     // silently does nothing is indistinguishable from a server that is down.
     // ⚠ **`error`, not `reason`** — every other action in this registry refuses with
@@ -499,7 +517,7 @@ register({
     // and saying nothing.
     if (!serverUrl) return { connected: false, error: "No server address is set (Settings ▸ Collaboration)." };
     if (!roomId) return { connected: false, error: "This schedule is not in a room yet." };
-    if (!settings.identity) return { connected: false, error: "No identity is set (Settings ▸ Collaboration)." };
+    if (!settings.identity && !vouched) return { connected: false, error: "No identity is set (Settings ▸ Collaboration)." };
 
     useCollabStore.getState().connect({
       // ⚠ Handed over rather than imported by `collabStore` itself: `state`
@@ -509,18 +527,175 @@ register({
       url: serverUrl,
       room: roomId,
       sheetId: sheet.id,
-      token: token ?? useSecretsStore.getState().apiKeys["collab.joinCode"] ?? "",
+      token: resolvedToken,
       // ⚠ `author` must be stable per user and UNIQUE per session: two tabs
       // sharing one author id tie on `ts`, then tie on `author`, and `beats`
       // calls that "neither wins" — the second write vanishes while its author
       // watches. Identity is the person; this is the person in this session.
-      author: `${settings.identity}#${crypto.randomUUID().slice(0, 8)}`,
+      author: `${effectiveIdentity || "vouched"}#${crypto.randomUUID().slice(0, 8)}`,
       clientId: crypto.randomUUID(),
-      identity: settings.identity,
-      name: settings.displayName || settings.identity,
+      ...(settings.identity ? { identity: settings.identity } : {}),
+      name: settings.displayName || effectiveIdentity || "Signed-in user",
       color: settings.color,
     });
-    return { connected: true, room: roomId, url: serverUrl };
+    return { connected: true, room: roomId, url: serverUrl, vouched };
+  },
+});
+
+register({
+  name: "collab.serverInfo",
+  title: "Inspect collaboration server",
+  summary: "Check server version, schema compatibility, and enabled sign-in methods (GET /info)",
+  description:
+    "Query the configured Amalgative Server's /info endpoint to check its version, Apache-2.0 license, expected Sequence wire schema version, and opt-in Email OTP / OIDC authentication settings.",
+  kind: "read",
+  params: z.object({ url: z.string().optional(), appRedirect: z.string().optional() }).strict(),
+  handler: async ({ url, appRedirect }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const res = await fetchServerInfo(serverUrl);
+    if ("error" in res) return res;
+    const serverSchema = res.info.schemas?.sequence ?? null;
+    const redirect =
+      appRedirect ??
+      defaultAppRedirect(hasTauri(), typeof window !== "undefined" ? window.location : undefined);
+    return {
+      ...res.info,
+      clientSchema: WIRE_SCHEMA_VERSION,
+      serverSchema,
+      schemaCompatible: !serverSchema || serverSchema.split(".")[0] === WIRE_SCHEMA_VERSION.split(".")[0],
+      oidcStartUrl: getOidcStartUrl(serverUrl),
+      loginUrl: getBrowserLoginUrl(serverUrl, redirect || undefined),
+    };
+  },
+});
+
+register({
+  name: "collab.checkSession",
+  title: "Check signed-in session",
+  summary: "Inspect the current vouched ams_… session via GET /auth/session",
+  description: "Verify the locally stored `ams_…` session token against `/auth/session` and refresh the signed-in email label.",
+  kind: "read",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const secrets = useSecretsStore.getState();
+    const token = secrets.apiKeys["collab.sessionToken"] ?? "";
+    const res = await fetchAuthSession(serverUrl, token);
+    if ("error" in res) return res;
+    if (res.session.identity) secrets.setKey("collab.sessionEmail", res.session.identity);
+    return { ok: true, session: res.session };
+  },
+});
+
+register({
+  name: "collab.listSessions",
+  title: "List active sessions",
+  summary: "List all active devices/sessions for your vouched identity via GET /auth/sessions",
+  description: "List active collaboration sign-in sessions for your current `ams_…` identity across devices.",
+  kind: "read",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return listAuthSessions(serverUrl, token);
+  },
+});
+
+register({
+  name: "collab.logoutOthers",
+  title: "Sign out other sessions",
+  summary: "Revoke all other signed-in devices via POST /auth/logout-others",
+  description: "Revoke every other active `ams_…` session for your identity on the collaboration server while keeping this device signed in.",
+  kind: "mutate",
+  guard: "none",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return logoutOtherSessions(serverUrl, token);
+  },
+});
+
+register({
+  name: "collab.listRooms",
+  title: "Discover workspace rooms",
+  summary: "List persisted Sequence rooms and sheet IDs from GET /workspace/sheets",
+  description:
+    "List persisted Sequence rooms on the configured Amalgative Server using either the server admin token or a scoped workspace-owner token (`amw_…`). Read-only.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const res = await listWorkspaceSheets(publishDeps());
+    if ("error" in res) return res;
+    return res;
+  },
+});
+
+register({
+  name: "collab.emailStart",
+  title: "Start email OTP sign-in",
+  summary: "Request a 6-digit one-time code from POST /auth/email/start",
+  description:
+    "Start Email OTP / Magic-Link sign-in against the configured Amalgative Server so Sequence can obtain a vouched `ams_…` session token.",
+  kind: "mutate",
+  guard: "none",
+  params: z.object({ email: z.string().min(1), url: z.string().optional() }).strict(),
+  handler: async ({ email, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    return startEmailAuth(serverUrl, email);
+  },
+});
+
+register({
+  name: "collab.emailVerify",
+  title: "Complete email OTP sign-in",
+  summary: "Verify the 6-digit code and store the vouched ams_… session token locally",
+  description:
+    "Verify a challenge code via POST /auth/email/verify and save the returned vouched `ams_…` token locally in the device secret store.",
+  kind: "mutate",
+  guard: "none",
+  params: z
+    .object({
+      challengeId: z.string().min(1),
+      email: z.string().min(1),
+      code: z.string().min(1),
+      url: z.string().optional(),
+    })
+    .strict(),
+  handler: async ({ challengeId, email, code, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const res = await verifyEmailAuth(serverUrl, { challengeId, email, code });
+    if ("error" in res) return res;
+    useSecretsStore.getState().setKey("collab.sessionToken", res.token);
+    useSecretsStore.getState().setKey("collab.sessionEmail", res.session.identity);
+    return { ok: true, identity: res.session.identity };
+  },
+});
+
+register({
+  name: "collab.logout",
+  title: "Sign out of collaboration server",
+  summary: "Revoke the local vouched ams_… session token via POST /auth/logout",
+  description: "Revoke the active `ams_…` session token on the server and clear it from the device secret store.",
+  kind: "mutate",
+  guard: "none",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    const secrets = useSecretsStore.getState();
+    const token = secrets.apiKeys["collab.sessionToken"] ?? "";
+    if (serverUrl && token) {
+      await logoutAuthSession(serverUrl, token);
+    }
+    secrets.setKey("collab.sessionToken", "");
+    secrets.setKey("collab.sessionEmail", "");
+    return { signedOut: true };
   },
 });
 

@@ -872,6 +872,12 @@ function ScheduleLookSection() {
             checked={ganttLook.criticalHighlight}
             onChange={(v) => setGantt("criticalHighlight", v)}
           />
+          <Toggle
+            inline
+            label="Neck collapsed summaries"
+            checked={ganttLook.neckCollapsedSummaries}
+            onChange={(v) => setGantt("neckCollapsedSummaries", v)}
+          />
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, marginTop: 2, display: "flex", flexDirection: "column", gap: 6 }}>

@@ -648,4 +648,23 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
         ? `Marked item complete on "${str(r.sheetName) ?? "sheet"}".`
         : `Updated item on "${str(r.sheetName) ?? "sheet"}" (${plural(num(r.updated) ?? 1, "field")}).`,
   }),
+  "schedule.forensicAsPlannedVsAsBuilt": (r) => {
+    const sum = rec(r.summary);
+    return {
+      kind: "message",
+      text: `As-Planned vs. As-Built: ${num(sum?.projectVarianceWorkingDays) ?? 0} working days finish variance (${plural(num(sum?.delayedCount) ?? 0, "delayed task")}).`,
+    };
+  },
+  "schedule.forensicTia": (r) => ({
+    kind: "message",
+    text: `Time Impact Analysis: ${num(r.totalImpactWorkingDays) ?? 0} working days total finish impact (post-impact ${str(r.finalPostImpactFinish) ?? "?"}).`,
+  }),
+  "schedule.forensicCollapsedAsBuilt": (r) => ({
+    kind: "message",
+    text: `Collapsed As-Built: ${num(r.recoveredWorkingDays) ?? 0} recoverable working days (but-for finish ${str(r.butForFinish) ?? "?"}).`,
+  }),
+  "schedule.exportForensicDelay": (r) => ({
+    kind: "message",
+    text: `Prepared forensic delay ${str(r.format) ?? "markdown"} report.`,
+  }),
 };

@@ -353,3 +353,37 @@ test("switching to a different sheet id does NOT log spurious row deletions/crea
     stop();
   }
 });
+
+test("setRemote supports paginated appendOlder merging, deduplication, and hasMore", () => {
+  const store = useHistoryStore.getState();
+  store.clearRemote();
+
+  store.setRemote(
+    "sht_1",
+    [
+      { id: "h2", at: 2000, author: "alice#s1", kind: "row", rowId: "r2" },
+      { id: "h3", at: 3000, author: "bob#s2", kind: "row", rowId: "r3" },
+    ],
+    3,
+    true,
+    false,
+  );
+  let r = useHistoryStore.getState().remote!;
+  assert.equal(r.hasMore, true);
+  assert.deepEqual(r.entries.map((e) => e.id), ["h2", "h3"]);
+  assert.equal(r.entries[0]!.author, "alice");
+
+  store.setRemote(
+    "sht_1",
+    [
+      { id: "h1", at: 1000, author: "carol#s3", kind: "row", rowId: "r1" },
+      { id: "h2", at: 2000, author: "alice#s1", kind: "row", rowId: "r2" },
+    ],
+    3,
+    false,
+    true,
+  );
+  r = useHistoryStore.getState().remote!;
+  assert.equal(r.hasMore, false);
+  assert.deepEqual(r.entries.map((e) => e.id), ["h1", "h2", "h3"]);
+});

@@ -42,6 +42,12 @@
     },
     "progress-data-date-cadence": {
       "in": "0.7.0 R"
+    },
+    "agent-ai-settings": {
+      "in": "0.9.3 R"
+    },
+    "network-diagram": {
+      "in": "0.9.3 R"
     }
   }
 }

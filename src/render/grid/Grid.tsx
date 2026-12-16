@@ -1606,6 +1606,10 @@ export function Grid({
         store.select(rowId, columns[0]?.id ?? null);
         openPanel("comments");
       },
+      openWorkflowRequests: (rowId) => {
+        store.select(rowId, columns[0]?.id ?? null);
+        openPanel("automation");
+      },
       toggleCollapsed: (e, rowId) => {
         e.stopPropagation();
         const next = new Set(collapsed);
@@ -2506,6 +2510,9 @@ export function Grid({
               gripActive: rowDrag?.rowId === row.id,
               code: codes.get(row.id) ?? null,
               commentCount: commentCount(comments, threadOf(row.id)),
+              pendingRequestCount: (sheet.workflowRequests ?? []).filter(
+                (r) => r.status === "pending" && r.rowId === String(row.id),
+              ).length,
               manualConflict:
                 result?.explanation.manualConflict ||
                 (result?.explanation.hammock?.broken

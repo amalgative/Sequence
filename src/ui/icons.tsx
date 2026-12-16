@@ -464,6 +464,7 @@ export type ActionIconId =
   | "gantt"
   | "board"
   | "calendar"
+  | "network"
   | "zoomIn"
   | "zoomOut"
   | "fit"
@@ -530,6 +531,14 @@ const ACTION_PATHS: Record<ActionIconId, React.ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="15" rx="1" {...STROKE} />
       <path d="M4 10h16M8 3v4M16 3v4" {...STROKE} />
+    </>
+  ),
+  network: (
+    <>
+      <rect x="3" y="5" width="6" height="5" rx="1" {...STROKE} />
+      <rect x="15" y="4" width="6" height="5" rx="1" {...STROKE} />
+      <rect x="15" y="15" width="6" height="5" rx="1" {...STROKE} />
+      <path d="M9 7.5h6M9 7.5l6 10" {...STROKE} />
     </>
   ),
   zoomIn: (

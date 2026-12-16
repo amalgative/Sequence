@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SheetTransport, type SocketLike } from "./transport";
-import { HANDSHAKE_SCHEMA_VERSION, PROTOCOL_VERSION } from "./protocol";
+import { CLIENT_PRODUCT, HANDSHAKE_SCHEMA_VERSION, PRODUCT_SCHEMA_VERSION, PROTOCOL_VERSION } from "./protocol";
 import type { SheetOp } from "../model/wire";
 import type { CommentOp } from "../model/commentWire";
 
@@ -20,7 +20,7 @@ const SHEET = "sht_1";
 class FakeSocket implements SocketLike {
   sent: unknown[] = [];
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e?: { code?: number; reason?: string }) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   closed = false;
@@ -41,8 +41,8 @@ class FakeSocket implements SocketLike {
     this.onmessage?.({ data: JSON.stringify(frame) });
   }
   /** Pretend the connection dropped without us asking. */
-  drop(): void {
-    this.onclose?.();
+  drop(ev?: { code?: number; reason?: string }): void {
+    this.onclose?.(ev);
   }
   /** Frames of one type that this socket was asked to send. */
   ofType(t: string): Record<string, unknown>[] {
@@ -74,6 +74,7 @@ function makeTransport(o: {
    * `if (result.conflicts.length > 0)` could be relaxed to `>= 0` — announcing a
    * conflict on every batch that ever arrives — with the whole suite green.
    */
+  const historyCalls: { sheetId: string; entries: unknown[]; total: number; hasMore?: boolean }[] = [];
   const conflictCalls: unknown[][] = [];
   const t = new SheetTransport({
     url: "ws://x",
@@ -91,6 +92,7 @@ function makeTransport(o: {
     onHydrate: (sheetId, state) => hydrated.push({ sheetId, derivedColumnIds: state.derivedColumnIds }),
     applyComment: (op) => appliedComments.push(op),
     onCommentRefused: (r) => commentRefused.push(r),
+    onHistory: (sheetId, entries, total, hasMore) => historyCalls.push({ sheetId, entries, total, hasMore }),
     onConflicts: (c) => conflictCalls.push([...c]),
     connect: () => {
       const s = new FakeSocket();
@@ -105,7 +107,7 @@ function makeTransport(o: {
     backoffMs: 100,
     maxBackoffMs: 800,
   });
-  return { t, sockets, applied, states, peers, refused, hydrated, delays, appliedComments, commentRefused, conflictCalls };
+  return { t, sockets, applied, states, peers, refused, hydrated, delays, appliedComments, commentRefused, historyCalls, conflictCalls };
 }
 
 const remote = (rowId: string, columnId: string, value: unknown, ts: number, author = "sam"): SheetOp => ({
@@ -154,6 +156,8 @@ test("the hello carries the protocol, the schema gate, the room and the identity
   const hello = h.sockets[0]!.ofType("hello")[0]!;
   assert.equal(hello.protocol, PROTOCOL_VERSION);
   assert.equal(hello.schemaVersion, HANDSHAKE_SCHEMA_VERSION);
+  assert.equal(hello.product, CLIENT_PRODUCT);
+  assert.equal(hello.productSchemaVersion, PRODUCT_SCHEMA_VERSION);
   assert.equal(hello.room, ROOM);
   assert.equal(hello.identity, "me@example.com");
   assert.equal(hello.since, undefined, "a first join asks for no delta");
@@ -287,6 +291,21 @@ test("⚠ backoff doubles and is CAPPED", () => {
   live(h);
   for (let i = 0; i < 6; i++) h.sockets.at(-1)!.drop();
   assert.deepEqual(h.delays, [100, 200, 400, 800, 800, 800]);
+});
+
+test("graceful 1001 server_shutdown resets backoff and reconnects as offline", () => {
+  const h = harness({ autoReconnect: true });
+  live(h);
+  // Escalate backoff twice first: 100 -> 200 -> 400
+  for (let i = 0; i < 3; i++) h.sockets.at(-1)!.drop();
+  assert.deepEqual(h.delays, [100, 200, 400]);
+
+  h.t.client.localCell(SHEET, "r1", "c1", "queued during shutdown");
+  h.sockets.at(-1)!.drop({ code: 1001, reason: "server_shutdown" });
+  assert.equal(h.states.includes("offline"), true);
+  assert.equal(h.t.connectionState, "connecting", "immediate auto-reconnect restarted via fresh dial");
+  assert.equal(h.t.pendingCount, 1);
+  assert.deepEqual(h.delays, [100, 200, 400, 100], "1001 server_shutdown resets backoff to initial delay");
 });
 
 test("⚠ a FATAL error stops the retry loop", () => {
@@ -642,17 +661,29 @@ test("⚠ a batch that DOES overwrite this person announces exactly once — the
   assert.equal(h.conflictCalls[0]!.length, 1);
 });
 
-test("⚠⚠ a history request is sent WHEN LIVE, and only then", () => {
+test("⚠⚠ a history request is sent WHEN LIVE, supports pagination cursor before, and forwards hasMore", () => {
   // §13.4 is a request, not a subscription. Inverted, the panel asks for history
   // exactly when there is no connection to answer it and never when there is — so
   // the history pane is empty forever and nothing anywhere reports a failure.
   const h = harness();
   const s = live(h);
-  h.t.requestHistory(SHEET, 50);
+  h.t.requestHistory(SHEET, 50, 1700000000);
   const frames = s.ofType("sheetHistoryReq");
   assert.equal(frames.length, 1, "a history request was not sent on a live connection");
   assert.equal(frames[0]!.sheetId, SHEET);
   assert.equal(frames[0]!.limit, 50);
+  assert.equal(frames[0]!.before, 1700000000);
+
+  s.deliver({
+    t: "sheetHistory",
+    sheetId: SHEET,
+    entries: [{ id: "e1", sheetId: SHEET, at: 1699999000, author: "alice", kind: "row", rowId: "r1" }],
+    total: 5,
+    hasMore: true,
+  });
+  assert.equal(h.historyCalls.length, 1);
+  assert.equal(h.historyCalls[0]!.hasMore, true);
+  assert.equal(h.historyCalls[0]!.total, 5);
 });
 
 test("⚠ a history request while OFFLINE is dropped, not queued — the control", () => {

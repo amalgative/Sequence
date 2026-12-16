@@ -100,10 +100,34 @@ export const AutomationTriggerSchema = z.discriminatedUnion("kind", [
       measure: z.enum(DATE_MOVE_MEASURES).default("either"),
     })
     .strict(),
+  /** An in-app update request was submitted for a row. */
+  z
+    .object({
+      kind: z.literal("requestSubmitted"),
+      ruleId: z.string().nullable().default(null),
+    })
+    .strict(),
+  /** An approval request reached an outcome (approved or rejected). */
+  z
+    .object({
+      kind: z.literal("approvalDecided"),
+      outcome: z.enum(["any", "approved", "rejected"]).default("any"),
+    })
+    .strict(),
 ]);
 export type AutomationTrigger = z.infer<typeof AutomationTriggerSchema>;
 export type TriggerKind = AutomationTrigger["kind"];
-export const TRIGGER_KINDS = ["rowAdded", "rowChanged", "valueChanged", "dateReached", "recurring", "qualityCheck", "datesMoved"] as const satisfies readonly TriggerKind[];
+export const TRIGGER_KINDS = [
+  "rowAdded",
+  "rowChanged",
+  "valueChanged",
+  "dateReached",
+  "recurring",
+  "qualityCheck",
+  "datesMoved",
+  "requestSubmitted",
+  "approvalDecided",
+] as const satisfies readonly TriggerKind[];
 
 /** Triggers that come due with the clock rather than after an edit — caught up on open, run on a timer. */
 export const TIME_TRIGGERS: ReadonlySet<TriggerKind> = new Set<TriggerKind>(["dateReached", "recurring"]);

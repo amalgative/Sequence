@@ -168,6 +168,10 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
     ["render/gantt/Gantt.tsx", /ganttLook\.criticalHighlight/],
   ],
+  "gantt.neckCollapsedSummaries": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.neckCollapsedSummaries/],
+  ],
   "grid.firstDayOfWeek": [
     ["render/gantt/Gantt.tsx", /const weekStart = useSettingsStore\(\(s\) => s\.settings\.grid\.firstDayOfWeek\)/],
     // ⚠ BOTH calls: the header's and the one that sizes the label room. One
@@ -227,6 +231,28 @@ const READERS: Record<string, readonly Link[]> = {
     ["ui/OutputPreview.tsx", /pageToPng\(current, \{ scale \}\)/],
   ],
 
+  "ai.enabled": [
+    ["ui/panels/AssistantPanel.tsx", /const ai = useSettingsStore\(\(s\) => s\.settings\.ai\);/],
+    ["engine/aiClient.ts", /if \(!config\.enabled\)/],
+  ],
+  "ai.provider": [
+    ["ui/panels/AssistantPanel.tsx", /const ai = useSettingsStore\(\(s\) => s\.settings\.ai\);/],
+    ["engine/aiClient.ts", /resolveAiEndpoint\(config\)/],
+  ],
+  "ai.model": [
+    ["ui/panels/AssistantPanel.tsx", /const ai = useSettingsStore\(\(s\) => s\.settings\.ai\);/],
+    ["engine/aiClient.ts", /config\.model\.trim\(\) \|\| DEFAULT_MODELS\[config\.provider\]/],
+  ],
+  "ai.baseUrl": [
+    ["ui/panels/AssistantPanel.tsx", /const ai = useSettingsStore\(\(s\) => s\.settings\.ai\);/],
+    ["engine/aiClient.ts", /config\.baseUrl\.trim\(\) \|\| DEFAULT_BASE_URLS\[config\.provider\]/],
+  ],
+  "ai.requireConfirm": [
+    ["ui/panels/AssistantPanel.tsx", /const ai = useSettingsStore\(\(s\) => s\.settings\.ai\);/],
+    ["ui/panels/AssistantPanel.tsx", /requireConfirm: ai\.requireConfirm,/],
+    ["engine/aiAssistantLoop.ts", /if \(opts\.requireConfirm \|\| isMutatingAction\(call\.name, guard\)\)/],
+  ],
+
   "ai.mcpBridge.enabled": [
     ["ui/App.tsx", /const b = useSettingsStore\.getState\(\)\.settings\.ai\.mcpBridge;/],
     ["ui/App.tsx", /if \(b\.enabled && b\.url\) startMcpBridge\(b\.url\)/],
@@ -277,11 +303,11 @@ const READERS: Record<string, readonly Link[]> = {
   ],
   "collab.identity": [
     ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions/workspaceCollabActions.ts", /identity: settings\.identity,/],
+    ["conductor/actions/workspaceCollabActions.ts", /const effectiveIdentity = settings\.identity \|\|/],
   ],
   "collab.displayName": [
     ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],
-    ["conductor/actions/workspaceCollabActions.ts", /name: settings\.displayName \|\| settings\.identity/],
+    ["conductor/actions/workspaceCollabActions.ts", /name: settings\.displayName \|\| effectiveIdentity/],
   ],
   "collab.color": [
     ["conductor/actions/workspaceCollabActions.ts", /const settings = useSettingsStore\.getState\(\)\.settings\.collab;/],

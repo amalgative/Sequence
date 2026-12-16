@@ -38,16 +38,21 @@
  */
 
 import { z } from "zod";
-import { SheetOpSchema, SheetPresenceSchema } from "../model/wire";
+import { SheetOpSchema, SheetPresenceSchema, WIRE_SCHEMA_VERSION } from "../model/wire";
 import { CommentOpSchema } from "../model/commentWire";
 
 /** Mirrors `PROTOCOL_VERSION` in `packages/protocol/src/messages.ts`. */
 export const PROTOCOL_VERSION = 1;
 
+/** Product identifier sent in `hello.product` so the server validates Sequence's own schema version. */
+export const CLIENT_PRODUCT = "sequence" as const;
+
+/** Sequence's product-specific wire schema version sent in `hello.productSchemaVersion`. */
+export const PRODUCT_SCHEMA_VERSION = WIRE_SCHEMA_VERSION;
+
 /**
  * ⚠ Mirrors the EDITOR's `markup.ts` `SCHEMA_VERSION`, not Sequence's — see the
- * header. Nothing in Sequence reads a markup; this value exists solely to pass the
- * server's handshake gate.
+ * header. Kept for `hello.schemaVersion` backward compatibility alongside `product` / `productSchemaVersion`.
  */
 export const HANDSHAKE_SCHEMA_VERSION = "1.0.0";
 
@@ -211,6 +216,7 @@ export const SheetHistorySchema = z.object({
   sheetId: z.string(),
   entries: z.array(HistoryEntryFrameSchema),
   total: z.number(),
+  hasMore: z.boolean().optional(),
 });
 
 /**

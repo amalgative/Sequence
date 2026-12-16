@@ -38,7 +38,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { siblingPath } from "../model/siblingRepo";
-import { HANDSHAKE_SCHEMA_VERSION, PROTOCOL_VERSION } from "./protocol";
+import {
+  CLIENT_PRODUCT,
+  HANDSHAKE_SCHEMA_VERSION,
+  PRODUCT_SCHEMA_VERSION,
+  PROTOCOL_VERSION,
+} from "./protocol";
 
 /** The sibling's key — its public repository's name. See the header for why it is one. */
 const REPOS = ["Server"];
@@ -73,6 +78,7 @@ function exportedLiteral(source: string, name: string): string | null {
 
 const MESSAGES = "packages/protocol/src/messages.ts";
 const MARKUP = "packages/protocol/src/markup.ts";
+const SHEET = "packages/protocol/src/sheet.ts";
 
 test("⚠⚠ the extractor finds a value it should and refuses one it should not — the control", () => {
   // Without this, a regex that matched nothing would make every assertion below
@@ -105,4 +111,16 @@ test("⚠⚠ HANDSHAKE_SCHEMA_VERSION tracks the EDITOR's markup schema — the 
     theirs,
     "the server compares this against `markup.ts`'s SCHEMA_VERSION and a mismatch is a FATAL `schema_mismatch` at the handshake — so every Sequence client is now locked out of every server, having changed nothing Sequence uses. ⚠ Sequence does not read a markup: this constant exists solely to pass that gate, and `protocol.ts` records the fix (a per-product schema version) as [OPEN] in the servers repo.",
   );
+});
+
+test("CLIENT_PRODUCT and PRODUCT_SCHEMA_VERSION match Server packages/protocol sheet schema", (t) => {
+  const msgRead = readServers(MESSAGES);
+  const sheetRead = readServers(SHEET);
+  if ("tried" in msgRead) return t.skip(`servers checkout not present; looked in ${msgRead.tried.join(", ")}`);
+  if ("tried" in sheetRead) return t.skip(`servers checkout not present; looked in ${sheetRead.tried.join(", ")}`);
+
+  assert.match(msgRead.text, /"sequence"/, `expected ClientProductSchema in ${msgRead.from} to include "${CLIENT_PRODUCT}"`);
+  const sheetSchema = exportedLiteral(sheetRead.text, "SHEET_SCHEMA_VERSION");
+  assert.notEqual(sheetSchema, null, `no 'export const SHEET_SCHEMA_VERSION' in ${sheetRead.from}`);
+  assert.equal(JSON.stringify(PRODUCT_SCHEMA_VERSION), sheetSchema);
 });

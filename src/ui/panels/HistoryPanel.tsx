@@ -306,6 +306,19 @@ export function HistoryPanel() {
         ))
       )}
 
+      {showingRoom && remote && (remote.hasMore || remote.total > remote.entries.length) && remote.entries.length > 0 && (
+        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+          <button
+            type="button"
+            data-testid="load-older-history"
+            onClick={() => requestHistory({ limit: 200, before: remote.entries[0]!.at })}
+            style={{ ...field, cursor: "pointer" }}
+          >
+            Load older history ({remote.entries.length} of {remote.total} loaded)
+          </button>
+        </div>
+      )}
+
       {/* ⚠ Where the neighbouring controls are. The sentence that stood here
           said §13.4's retention window was not built; it is, and the line under
           the heading states it — so this now names only where to change it. */}

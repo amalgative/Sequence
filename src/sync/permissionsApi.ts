@@ -95,3 +95,23 @@ export async function pullPermissionModel(
   if ("error" in out) return out;
   return out.body as { workspaceId: string; model: WireModel | null };
 }
+
+export interface WorkspaceSheetSummary {
+  roomId: string;
+  projectId: string;
+  docId: string | null;
+  sheetIds: string[];
+  updatedAt: number;
+}
+
+/**
+ * List Sequence sheet rooms stored on the server (`GET /workspace/sheets`).
+ * Accepts either `AMED_ADMIN_TOKEN` or a scoped `amw_...` workspace-owner token.
+ */
+export async function listWorkspaceSheets(
+  deps: ServerAdminDeps,
+): Promise<{ workspaceId: string; sheets: WorkspaceSheetSummary[] } | { error: string }> {
+  const out = await adminRequest(deps, "/workspace/sheets", { method: "GET" }, "list workspace rooms");
+  if ("error" in out) return out;
+  return out.body as { workspaceId: string; sheets: WorkspaceSheetSummary[] };
+}

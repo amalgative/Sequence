@@ -967,6 +967,7 @@ export const MENUS: Menu[] = [
       { action: "view.splitRatio", params: { ratio: 0 }, label: "Gantt" },
       { action: "view.board", label: "Board" },
       { action: "view.calendar", label: "Calendar" },
+      { action: "view.network", label: "Network diagram" },
       /**
        * The board's second axis by person, and a card's lane by keyboard — 0.6.6. The board's own
        * pickers and Alt+Shift+←/→ do the same; these are the doors from anywhere (invariant 9).

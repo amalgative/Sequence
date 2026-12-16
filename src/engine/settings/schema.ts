@@ -119,6 +119,11 @@ const AiObject = z.object({
    * and there is no server until Phase 4, so this bridge carries the rights of
    * whoever is at the keyboard.
    */
+  enabled: z.boolean().catch(false),
+  provider: z.enum(["openai", "anthropic", "gemini", "ollama", "custom"]).catch("openai"),
+  model: z.string().catch("gpt-4o-mini"),
+  baseUrl: z.string().catch(""),
+  requireConfirm: z.boolean().catch(true),
   mcpBridge: z
     .object({
       enabled: z.boolean().catch(false),
@@ -720,6 +725,7 @@ export const GanttSchema = z
     showProgressOverlay: z.boolean().catch(true),
     showTodayLine: z.boolean().catch(true),
     criticalHighlight: z.boolean().catch(true),
+    neckCollapsedSummaries: z.boolean().catch(true),
   })
   .default({});
 export type GanttConfig = z.infer<typeof GanttSchema>;

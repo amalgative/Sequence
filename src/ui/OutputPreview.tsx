@@ -29,7 +29,7 @@ import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
 import { regionHandles, moveRegion, type RegionId } from "./output/regions";
 import type { OutputTemplate } from "../output/template";
-import type { Anchor } from "../output/annotation";
+import { resolveAnchor, type Anchor } from "../output/annotation";
 import { pagesToPdf } from "../output/pdf";
 import { pagesToPptx } from "../output/pptx";
 import { faceLibrary, faceMeasurer, fallbackNote } from "../output/faceStore";
@@ -278,6 +278,16 @@ export function OutputPreview() {
   } | null>(null);
   const [regionOffset, setRegionOffset] = useState<{ id: RegionId; dx: number; dy: number } | null>(null);
 
+  const calloutTipRef = useRef<{
+    id: string;
+    to: Anchor;
+    startX: number;
+    startY: number;
+    live: boolean;
+    next: Anchor | null;
+  } | null>(null);
+  const [calloutTipOffset, setCalloutTipOffset] = useState<{ dx: number; dy: number } | null>(null);
+
   /**
    * The page's width ON SCREEN, held as state.
    *
@@ -316,6 +326,22 @@ export function OutputPreview() {
       updateTemplate(template.id, d.next);
     },
     [template.id, updateTemplate],
+  );
+
+  const endCalloutTipDrag = useCallback(
+    (commit: boolean) => {
+      const d = calloutTipRef.current;
+      calloutTipRef.current = null;
+      setCalloutTipOffset(null);
+      if (!d || !commit || !d.live || !d.next) return;
+      const next = d.next;
+      updateTemplate(template.id, {
+        annotations: template.annotations.map((a) =>
+          a.id === d.id && a.kind === "callout" ? { ...a, to: next } : a,
+        ),
+      });
+    },
+    [template, updateTemplate],
   );
 
   const endDrag = useCallback(
@@ -725,32 +751,12 @@ export function OutputPreview() {
               }}
             />
             {selectionBox && (
-            /**
-             * ⚠⚠ A DOM OVERLAY, never a display-list op. `output/`'s property is
-             * that the preview and the PDF consume the same list — so a handle
-             * that could reach the list is a handle that could reach a client's
-             * PDF.
-             *
-             * ⚠ `pointerEvents: none`, or the outline swallows the next click
-             * and nothing can be selected through it, including itself.
-             */
             <div
               data-testid="output-selection"
-              /**
-               * ⚠ The offset is reported so a drive can read what the gesture
-               * believes it has moved. `getBoundingClientRect` on the outline
-               * gives the same answer, but only to a tenth of a pixel and only
-               * after a paint — and this is the number that gets committed.
-               */
               data-drag-dx={dragOffset ? String(Math.round(dragOffset.dx)) : undefined}
               data-drag-dy={dragOffset ? String(Math.round(dragOffset.dy)) : undefined}
               style={{
                 position: "absolute",
-                // ⚠⚠ The outline moves during the gesture and the page does not
-                // — re-plotting the whole programme per pointer move is not a
-                // preview, it is a stutter. The offset is `moveAnchor`'s own
-                // clamped answer, so this cannot show a position that is not
-                // the one about to be written.
                 left: selectionBox.x + (dragOffset?.dx ?? 0),
                 top: selectionBox.y + (dragOffset?.dy ?? 0),
                 width: selectionBox.w,
@@ -761,6 +767,67 @@ export function OutputPreview() {
               }}
             />
           )}
+          {(() => {
+            const scale = scaleNow();
+            const ann = selected ? template.annotations.find((a) => a.id === selected) : undefined;
+            if (!scale || !frame || !ann || ann.kind !== "callout" || !ann.to) return null;
+            const tip = resolveAnchor(ann.to, frame);
+            if (!tip) return null;
+            const tx = tip.x / scale + (calloutTipOffset?.dx ?? 0);
+            const ty = tip.y / scale + (calloutTipOffset?.dy ?? 0);
+            return (
+              <div
+                data-testid="output-callout-tip"
+                role="slider"
+                aria-label="Drag callout arrow tip"
+                aria-valuenow={Math.round(tip.x)}
+                title="Drag callout arrow tip"
+                data-drag-dx={calloutTipOffset ? String(Math.round(calloutTipOffset.dx)) : undefined}
+                data-drag-dy={calloutTipOffset ? String(Math.round(calloutTipOffset.dy)) : undefined}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  calloutTipRef.current = {
+                    id: ann.id,
+                    to: ann.to!,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    live: false,
+                    next: null,
+                  };
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const d = calloutTipRef.current;
+                  if (!d || !frame) return;
+                  const sdx = e.clientX - d.startX;
+                  const sdy = e.clientY - d.startY;
+                  if (!d.live && Math.hypot(sdx, sdy) < DRAG_THRESHOLD) return;
+                  d.live = true;
+                  const sc = scaleNow();
+                  if (!sc) return;
+                  const move = moveAnchor(d.to, { dx: sdx * sc, dy: sdy * sc }, frame);
+                  if (!move) return;
+                  d.next = move.anchor;
+                  setCalloutTipOffset({ dx: move.moved.dx / sc, dy: move.moved.dy / sc });
+                }}
+                onPointerUp={() => endCalloutTipDrag(true)}
+                onPointerCancel={() => endCalloutTipDrag(false)}
+                style={{
+                  position: "absolute",
+                  left: tx - 6,
+                  top: ty - 6,
+                  width: 12,
+                  height: 12,
+                  borderRadius: "50%",
+                  background: "var(--accent)",
+                  border: "1.5px solid #fff",
+                  boxShadow: "0 1px 4px rgba(0,0,0,0.45)",
+                  cursor: "grab",
+                  touchAction: "none",
+                }}
+              />
+            );
+          })()}
           {/*
             §12.11's REGION BOUNDARIES — the split, and each band's edge.
 

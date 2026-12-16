@@ -22,8 +22,18 @@ import { compressionCandidates } from "../../engine/compression";
 import { costMapFor, costReadersFor } from "../../engine/cost";
 import { compareBaselines } from "../../engine/windows";
 import { delayWindowsForSheet } from "../../engine/delayWindows";
+import {
+  asPlannedVsAsBuilt,
+  DELAY_CATEGORIES,
+  forensicDelayToCsv,
+  forensicDelayToMarkdown,
+  runCollapsedAsBuilt,
+  runTimeImpactAnalysis,
+  type DelayCategory,
+} from "../../engine/forensicDelay";
 import { specRef } from "../../specRef";
 import { rowLabel } from "../../model/rowLabel";
+import { activeBaseline } from "../../model/baseline";
 
 export function RecoveryPanel() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -35,6 +45,15 @@ export function RecoveryPanel() {
   const [fragnetId, setFragnetId] = useState("");
   const [fromBaseline, setFromBaseline] = useState("");
   const [toBaseline, setToBaseline] = useState("");
+  const [forensicTab, setForensicTab] = useState<"apab" | "tia" | "collapsed">("apab");
+  const [forensicBaselineId, setForensicBaselineId] = useState("");
+  const [tiaTargetRowId, setTiaTargetRowId] = useState("");
+  const [tiaDays, setTiaDays] = useState(5);
+  const [tiaCategory, setTiaCategory] = useState<DelayCategory>("excusable-compensable");
+  const [collapsedRowId, setCollapsedRowId] = useState("");
+  const [collapsedDays, setCollapsedDays] = useState(3);
+  const [collapsedCategory, setCollapsedCategory] = useState<DelayCategory>("non-excusable");
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
   const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
@@ -401,6 +420,179 @@ export function RecoveryPanel() {
             </>
           )
         )}
+      </div>
+
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }} data-forensic-delay-section>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+          <div style={{ fontWeight: 600 }}>Forensic delay</div>
+          <div style={{ display: "flex", gap: 4 }}>
+            {(
+              [
+                ["apab", "AP / AB"],
+                ["tia", "TIA"],
+                ["collapsed", "But-for"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                data-forensic-tab={k}
+                onClick={() => setForensicTab(k)}
+                style={{
+                  background: forensicTab === k ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "transparent",
+                  border: `1px solid ${forensicTab === k ? "var(--accent)" : "var(--border)"}`,
+                  borderRadius: 3,
+                  color: "var(--text)",
+                  fontSize: 10,
+                  padding: "1px 6px",
+                  cursor: "pointer",
+                }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {forensicTab === "apab" && (() => {
+          const activeBase =
+            sheet.baselines.find((b) => b.id === forensicBaselineId) ??
+            activeBaseline(sheet) ??
+            sheet.baselines[0];
+          if (!activeBase) {
+            return <div style={{ color: "var(--text-dim)", fontSize: 10 }}>Take a baseline to compare As-Planned vs. As-Built.</div>;
+          }
+          const report = asPlannedVsAsBuilt(sheet, activeBase, derived);
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <select
+                aria-label="Forensic baseline"
+                value={activeBase.id}
+                onChange={(e) => setForensicBaselineId(e.target.value)}
+                style={field}
+              >
+                {sheet.baselines.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+              <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                Planned: {report.plannedFinish ?? "—"} · Current: {report.currentFinish ?? "—"} · Net Δ:{" "}
+                {report.projectFinishVarianceDays !== null ? `${report.projectFinishVarianceDays}d` : "—"}
+              </div>
+              <div style={{ maxHeight: 110, overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
+                {report.rows.slice(0, 12).map((r) => (
+                  <div key={r.rowId} style={{ display: "flex", justifyContent: "space-between", fontSize: 10, gap: 6 }}>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {r.critical ? "● " : ""}{r.name}
+                    </span>
+                    <span style={{ color: (r.finishVarianceDays ?? 0) > 0 ? "var(--danger)" : "var(--text-dim)", flexShrink: 0 }}>
+                      {r.finishVarianceDays === null ? "—" : r.finishVarianceDays > 0 ? `+${r.finishVarianceDays}d` : `${r.finishVarianceDays}d`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(forensicDelayToMarkdown(report));
+                    setExportStatus("Copied Markdown");
+                  }}
+                  style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
+                >
+                  Copy Markdown
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(forensicDelayToCsv(report));
+                    setExportStatus("Copied CSV");
+                  }}
+                  style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
+                >
+                  Copy CSV
+                </button>
+              </div>
+              {exportStatus && <div style={{ fontSize: 10, color: "var(--accent)" }}>{exportStatus}</div>}
+            </div>
+          );
+        })()}
+
+        {forensicTab === "tia" && (() => {
+          const targetId = tiaTargetRowId || (sheet.rows[0] ? String(sheet.rows[0].id) : "");
+          const tia = targetId
+            ? runTimeImpactAnalysis(sheet, [
+                { id: "tia_preview", name: "Modeled event", targetRowId: targetId, addedDays: tiaDays, category: tiaCategory },
+              ])
+            : null;
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <select aria-label="TIA target row" value={targetId} onChange={(e) => setTiaTargetRowId(e.target.value)} style={field}>
+                {sheet.rows.slice(0, 40).map((r) => (
+                  <option key={String(r.id)} value={String(r.id)}>{nameOf(String(r.id))}</option>
+                ))}
+              </select>
+              <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  type="number"
+                  aria-label="TIA added days"
+                  min={0}
+                  value={tiaDays}
+                  onChange={(e) => setTiaDays(Math.max(0, Number(e.target.value) || 0))}
+                  style={{ ...field, width: 64 }}
+                />
+                <select aria-label="TIA delay category" value={tiaCategory} onChange={(e) => setTiaCategory(e.target.value as DelayCategory)} style={field}>
+                  {DELAY_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              {tia && (
+                <div data-forensic-tia-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  Pre: {tia.preImpactFinish ?? "—"} → Post: {tia.postImpactFinish ?? "—"} · Impact: {tia.totalImpactDays}d
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {forensicTab === "collapsed" && (() => {
+          const targetId = collapsedRowId || (sheet.rows[0] ? String(sheet.rows[0].id) : "");
+          const cab = targetId
+            ? runCollapsedAsBuilt(sheet, [
+                { rowId: targetId, subtractDays: collapsedDays, category: collapsedCategory },
+              ])
+            : null;
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <select aria-label="Collapsed target row" value={targetId} onChange={(e) => setCollapsedRowId(e.target.value)} style={field}>
+                {sheet.rows.slice(0, 40).map((r) => (
+                  <option key={String(r.id)} value={String(r.id)}>{nameOf(String(r.id))}</option>
+                ))}
+              </select>
+              <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  type="number"
+                  aria-label="Delay days to subtract"
+                  min={0}
+                  value={collapsedDays}
+                  onChange={(e) => setCollapsedDays(Math.max(0, Number(e.target.value) || 0))}
+                  style={{ ...field, width: 64 }}
+                />
+                <select aria-label="Collapsed delay category" value={collapsedCategory} onChange={(e) => setCollapsedCategory(e.target.value as DelayCategory)} style={field}>
+                  {DELAY_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              {cab && (
+                <div data-forensic-collapsed-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  Current: {cab.currentFinish ?? "—"} → But-for: {cab.butForFinish ?? "—"} · Recoverable: {cab.recoverableDays}d
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       <Note>

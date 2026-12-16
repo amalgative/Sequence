@@ -18,6 +18,7 @@ import { isDerived, isDerivedColumn } from "../../model/column";
 import { WEEKDAY_NAMES } from "../../model/dates";
 import { QUALITY_CHECKS } from "../../model/qualityChecks";
 import { evaluateApprovalOutcome, type WorkflowRequest } from "../../model/workflowRequest";
+import { rowLabel } from "../../model/rowLabel";
 import { specRef } from "../../specRef";
 
 /**
@@ -42,6 +43,8 @@ const TRIGGER_LABEL: Record<string, string> = {
   recurring: "On a schedule — daily, weekly, monthly",
   qualityCheck: "The quality check runs",
   datesMoved: "A row's dates move by more than N days",
+  requestSubmitted: "An update request is submitted",
+  approvalDecided: "An approval request is decided",
 };
 const ACTION_LABEL: Record<string, string> = {
   alert: "Alert someone (in-app)",
@@ -78,6 +81,8 @@ const starterTrigger = (kind: string): Record<string, unknown> =>
   : kind === "recurring" ? { kind, every: "day", weekday: 1, dayOfMonth: 1, time: "08:00", workingDaysOnly: false }
   : kind === "qualityCheck" ? { kind, check: null, onlyWhenFailing: true }
   : kind === "datesMoved" ? { kind, days: 5, measure: "either" }
+  : kind === "requestSubmitted" ? { kind, ruleId: null }
+  : kind === "approvalDecided" ? { kind, outcome: "any" }
   : { kind };
 
 const starterAction = (kind: string): Record<string, unknown> =>
@@ -220,7 +225,13 @@ export function AutomationPanel() {
         <WorkflowRequestsView
           requests={requests}
           writable={writable}
+          rowOptions={sheet.rows.slice(0, 60).map((r) => ({ value: String(r.id), label: rowLabel(sheet.rows, sheet.columns, String(r.id)) }))}
           onBack={() => setShowRequests(false)}
+          onCreateRequest={async (params) => {
+            const res = await dispatch("automation.createRequest", params);
+            if (!res.error) setMessage({ text: "Created workflow request." });
+            return !res.error;
+          }}
           onSubmitUpdate={async (requestId, values, comment) => {
             const res = await dispatch("automation.respondUpdate", { requestId, values, comment });
             if (!res.error) setMessage({ text: "Submitted update response." });
@@ -441,6 +452,32 @@ function TriggerFields({ trigger: t, set, columns, dateColumns }: { trigger: Rec
           <Select ariaLabel="Which date" value={String(t.measure)} options={[{ value: "either", label: "Start or finish" }, { value: "start", label: "Start" }, { value: "finish", label: "Finish" }]} onChange={(v) => set({ measure: v })} />
         </div>
       );
+    case "requestSubmitted":
+      return (
+        <label style={lab}>
+          From rule id (blank for any update request)
+          <input
+            aria-label="Submitted request rule filter"
+            value={typeof t.ruleId === "string" ? t.ruleId : ""}
+            placeholder="Any update request"
+            onChange={(e) => set({ ruleId: e.target.value.trim() || null })}
+            style={field}
+          />
+        </label>
+      );
+    case "approvalDecided":
+      return (
+        <Select
+          ariaLabel="Approval outcome filter"
+          value={String(t.outcome ?? "any")}
+          options={[
+            { value: "any", label: "Any decision (approved or rejected)" },
+            { value: "approved", label: "Approved" },
+            { value: "rejected", label: "Rejected" },
+          ]}
+          onChange={(v) => set({ outcome: v })}
+        />
+      );
     default:
       return null;
   }
@@ -639,30 +676,116 @@ function ActionFields({
 function WorkflowRequestsView({
   requests,
   writable,
+  rowOptions,
   onBack,
+  onCreateRequest,
   onSubmitUpdate,
   onSubmitApproval,
 }: {
   requests: WorkflowRequest[];
   writable: Opt[];
+  rowOptions: Opt[];
   onBack: () => void;
+  onCreateRequest: (params: Record<string, unknown>) => Promise<boolean>;
   onSubmitUpdate: (requestId: string, values: Record<string, string>, comment?: string) => Promise<boolean>;
   onSubmitApproval: (requestId: string, approver: string, decision: "approved" | "rejected", comment?: string) => Promise<boolean>;
 }) {
   const [draftValues, setDraftValues] = useState<Record<string, Record<string, string>>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
   const [approvers, setApprovers] = useState<Record<string, string>>({});
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [newKind, setNewKind] = useState<"update" | "approval">("update");
+  const [newRowId, setNewRowId] = useState(rowOptions[0]?.value ?? "");
+  const [newRecipients, setNewRecipients] = useState("Project Manager");
+  const [newMessage, setNewMessage] = useState("Please review and update status");
+  const [newMode, setNewMode] = useState<"parallel" | "sequential">("parallel");
   const ordered = [...requests].reverse();
   const colName = (id: string) => writable.find((c) => c.value === id)?.label ?? id;
 
   return (
     <div style={{ padding: "4px 12px", display: "grid", gap: 8 }}>
-      <div style={check}>
-        <button className="tool" onClick={onBack}>
-          ← Rules
+      <div style={{ ...check, justifyContent: "space-between" }}>
+        <div style={check}>
+          <button className="tool" onClick={onBack}>
+            ← Rules
+          </button>
+          <strong>Update & approval requests</strong>
+        </div>
+        <button
+          type="button"
+          className="tool"
+          data-new-workflow-request
+          onClick={() => setComposerOpen((v) => !v)}
+        >
+          {composerOpen ? "Cancel" : "+ New request"}
         </button>
-        <strong>Update & approval requests</strong>
       </div>
+      {composerOpen && (
+        <div data-workflow-request-composer style={{ ...box, display: "grid", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <Select
+              ariaLabel="Request kind"
+              value={newKind}
+              options={[
+                { value: "update", label: "Update request" },
+                { value: "approval", label: "Approval request" },
+              ]}
+              onChange={(v) => setNewKind(v as "update" | "approval")}
+            />
+            <Select
+              ariaLabel="Request target row"
+              value={newRowId || rowOptions[0]?.value || ""}
+              options={rowOptions.length ? rowOptions : [{ value: "", label: "No rows" }]}
+              onChange={(v) => setNewRowId(v)}
+            />
+          </div>
+          {newKind === "approval" && (
+            <Select
+              ariaLabel="Approval order"
+              value={newMode}
+              options={[
+                { value: "parallel", label: "Parallel approval" },
+                { value: "sequential", label: "Sequential approval" },
+              ]}
+              onChange={(v) => setNewMode(v as "parallel" | "sequential")}
+            />
+          )}
+          <input
+            aria-label="Request recipients"
+            placeholder="Recipients / approvers (comma-separated)"
+            value={newRecipients}
+            onChange={(e) => setNewRecipients(e.target.value)}
+            style={field}
+          />
+          <input
+            aria-label="Request message"
+            placeholder="Message…"
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+            style={field}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={!(newRowId || rowOptions[0]?.value) || !newMessage.trim()}
+            onClick={async () => {
+              const target = newRowId || rowOptions[0]?.value;
+              if (!target) return;
+              const ok = await onCreateRequest({
+                kind: newKind,
+                rowId: target,
+                recipients: newRecipients.split(",").map((s) => s.trim()).filter(Boolean),
+                columnIds: newKind === "update" ? writable.slice(0, 3).map((c) => c.value) : [],
+                message: newMessage.trim(),
+                mode: newMode,
+              });
+              if (ok) setComposerOpen(false);
+            }}
+          >
+            Send request
+          </button>
+        </div>
+      )}
       {ordered.length === 0 && <p style={{ ...note, padding: 0 }}>No update or approval requests yet.</p>}
       {ordered.map((req) => {
         const isPending = req.status === "pending";

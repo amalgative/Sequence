@@ -318,11 +318,11 @@ export function PublishedLinks() {
           for the same reason.
         */}
         <label style={{ fontSize: 11, color: "var(--text-dim)", display: "grid", gap: 3 }}>
-          Server admin token
+          Server admin or workspace-owner token (amw_…)
           <input
             type="password"
             value={adminToken}
-            placeholder="Required to publish — self-hosted has no other authentication"
+            placeholder="Admin token or scoped amw_… owner token"
             onChange={(e) => setKey("collab.adminToken", e.target.value)}
             style={{ ...field, width: "100%" }}
           />

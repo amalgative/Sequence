@@ -15,6 +15,9 @@ import assert from "node:assert/strict";
 import { conductor } from "./actions";
 import { usePermissionsStore } from "../state/permissionsStore";
 import { useSheetStore } from "../store/sheetStore";
+import { useSecretsStore } from "../state/secretsStore";
+import { useSettingsStore } from "../state/settingsStore";
+import { useCollabStore } from "../state/collabStore";
 import { demoSheet } from "../model/factory";
 
 const run = (name: string, params?: unknown) => conductor.dispatch(name, params);
@@ -205,4 +208,50 @@ test("⚠ collab.connect REFUSES with `error`, the same word every other action 
   return run("collab.connect", {}).then((r) => {
     assert.match(err(r), /not in a room|server address|identity/);
   });
+});
+
+test("collab.serverInfo, collab.listRooms, and vouched ams_ collab.connect enforce server settings and allow blank identity", async () => {
+  reset();
+  const prevSettings = useSettingsStore.getState().settings;
+  const prevSecrets = { ...useSecretsStore.getState().apiKeys };
+  try {
+    useSettingsStore.getState().update((s) => ({
+      ...s,
+      collab: { ...s.collab, serverUrl: "", identity: "" },
+    }));
+    const infoNoUrl = await run("collab.serverInfo", {});
+    assert.match(err(infoNoUrl), /No server address/);
+
+    const roomsNoUrl = await run("collab.listRooms", {});
+    assert.match(err(roomsNoUrl), /No server address/);
+
+    // With a vouched ams_ session token and a configured serverUrl/room, connect succeeds without a manual declared identity.
+    useSettingsStore.getState().update((s) => ({
+      ...s,
+      collab: { ...s.collab, serverUrl: "ws://127.0.0.1:8787", identity: "" },
+    }));
+    useSheetStore.getState().setSheet({ ...useSheetStore.getState().sheet, roomId: "project:vouch" });
+    useSecretsStore.getState().setAll({ "collab.sessionToken": "ams_vouched_tok", "collab.sessionEmail": "alice@firm.example" });
+    const prevSocket = (globalThis as { WebSocket?: unknown }).WebSocket;
+    (globalThis as { WebSocket?: unknown }).WebSocket = class MockWs {
+      readyState = 0;
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onmessage: ((e: unknown) => void) | null = null;
+      send() {}
+      close() {}
+    };
+    try {
+      const res = (await run("collab.connect", {})) as { result?: { connected?: boolean; vouched?: boolean } };
+      assert.equal(res.result?.connected, true);
+      assert.equal(res.result?.vouched, true);
+    } finally {
+      useCollabStore.getState().disconnect();
+      (globalThis as { WebSocket?: unknown }).WebSocket = prevSocket;
+    }
+  } finally {
+    useSecretsStore.getState().setAll(prevSecrets);
+    useSettingsStore.getState().setSettings(prevSettings);
+  }
 });

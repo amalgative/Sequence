@@ -1,0 +1,185 @@
+import { useMemo, useState } from "react";
+import { useSheetStore } from "../../store/sheetStore";
+import { RECORD_TIME_FEED_MODES, type RecordTimeFeedMode } from "../../model/interop";
+import { parseTimeCaptureInput } from "../../model/timeCaptureImport";
+import { planRecordTimeFeed } from "../../engine/interopBridge";
+import { conductor } from "../../conductor/actions";
+import { field } from "./resourcePanelStyles";
+
+/**
+ * Approved time capture feed (`spec.md` §9.4): lets schedulers switch feed
+ * modes (`off` / `suggest` / `automatic`), upload or paste approved-hours CSV or
+ * JSON, preview the exact Units % complete and Remaining Duration diff (never
+ * overwriting Physical % complete), and apply approved hours.
+ */
+export function TimeCaptureSection() {
+  const sheet = useSheetStore((s) => s.sheet);
+  const mode: RecordTimeFeedMode = sheet.recordTimeFeedMode ?? "suggest";
+  const [rawInput, setRawInput] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+
+  const parsed = useMemo(() => {
+    if (!rawInput.trim()) return null;
+    return parseTimeCaptureInput(rawInput, sheet);
+  }, [rawInput, sheet]);
+
+  const plan = useMemo(() => {
+    if (!parsed || !parsed.ok || parsed.payload.entries.length === 0) return null;
+    return planRecordTimeFeed(sheet, parsed.payload, mode === "off" ? "suggest" : mode);
+  }, [parsed, sheet, mode]);
+
+  const rowLabel = (rowId: string): string => {
+    const r = sheet.rows.find((x) => x.id === rowId);
+    const col = sheet.columns.find((c) => c.type === "text") ?? sheet.columns[0];
+    return (r && col ? String(r.cells[col.id] ?? "") : "") || rowId;
+  };
+
+  const applyImport = async () => {
+    if (!parsed || !parsed.ok || parsed.payload.entries.length === 0) return;
+    setStatus(null);
+    const res = await conductor.dispatch(
+      "interop.importRecordTime",
+      {
+        payload: JSON.stringify(parsed.payload),
+        apply: true,
+      },
+      { consent: "confirm" },
+    );
+    if (!res.ok) {
+      setStatus(res.error);
+      return;
+    }
+    const out = res.result as { updatedRows?: number; error?: string };
+    if (out?.error) {
+      setStatus(out.error);
+      return;
+    }
+    setStatus(
+      `Applied approved hours across ${out?.updatedRows ?? 0} row(s). Physical % complete stayed untouched.`,
+    );
+  };
+
+  return (
+    <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--text-dim)" }}>
+        Time capture feed
+      </div>
+      <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
+        Feed mode
+        <select
+          aria-label="Time capture feed mode"
+          value={mode}
+          onChange={(e) => {
+            void conductor.dispatch("interop.setTimeFeedMode", {
+              mode: e.target.value as RecordTimeFeedMode,
+            });
+          }}
+          style={field}
+        >
+          {RECORD_TIME_FEED_MODES.map((m) => (
+            <option key={m} value={m}>
+              {m === "off" ? "Off (cost only)" : m === "suggest" ? "Suggest diff" : "Automatic"}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
+        Load CSV / JSON
+        <input
+          aria-label="Upload approved hours CSV or JSON"
+          type="file"
+          accept=".csv,.json,text/csv,application/json"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            const text = await file.text();
+            setRawInput(text);
+            setStatus(null);
+          }}
+          style={{ ...field, fontSize: 10 }}
+        />
+      </label>
+
+      <textarea
+        aria-label="Approved hours input"
+        rows={3}
+        placeholder="taskName,approvedHours,period,actualCost"
+        value={rawInput}
+        onChange={(e) => {
+          setRawInput(e.target.value);
+          setStatus(null);
+        }}
+        style={{ ...field, resize: "vertical", fontSize: 10, fontFamily: "monospace" }}
+      />
+
+      {parsed && !parsed.ok && (
+        <div style={{ fontSize: 10, color: "var(--danger)" }}>{parsed.error}</div>
+      )}
+
+      {parsed && parsed.ok && parsed.unmatched.length > 0 && (
+        <div style={{ fontSize: 10, color: "var(--warn, var(--text-dim))" }}>
+          Unmatched rows: {parsed.unmatched.join(", ")}
+        </div>
+      )}
+
+      {plan && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+            Preview ({plan.diffs.length} change{plan.diffs.length === 1 ? "" : "s"}, {plan.totalApprovedHours}h total · Physical % complete untouched)
+          </div>
+          {plan.diffs.slice(0, 6).map((d) => (
+            <div
+              key={d.rowId}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 3,
+                padding: "3px 5px",
+                fontSize: 10,
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+              }}
+            >
+              <strong style={{ color: "var(--text)", fontWeight: 500 }}>{rowLabel(d.rowId)}</strong>
+              <span style={{ color: "var(--text-dim)" }}>
+                Units %: {Math.round((d.previousUnitsFraction ?? 0) * 100)}% → {Math.round(d.proposedUnitsFraction * 100)}%
+                {d.proposedRemainingDuration !== null ? ` · Rem: ${d.proposedRemainingDuration}d` : ""}
+              </span>
+            </div>
+          ))}
+          {plan.diffs.length > 6 && (
+            <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+              +{plan.diffs.length - 6} more row(s)
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={mode === "off" || plan.diffs.length === 0}
+            onClick={() => void applyImport()}
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-fg)",
+              border: 0,
+              borderRadius: 3,
+              padding: "4px 8px",
+              font: "inherit",
+              fontSize: 11,
+              cursor: mode === "off" || plan.diffs.length === 0 ? "default" : "pointer",
+              opacity: mode === "off" || plan.diffs.length === 0 ? 0.5 : 1,
+            }}
+          >
+            Apply approved hours
+          </button>
+        </div>
+      )}
+
+      {status && (
+        <div data-testid="time-capture-status" style={{ fontSize: 10, color: "var(--text-dim)" }}>
+          {status}
+        </div>
+      )}
+    </div>
+  );
+}

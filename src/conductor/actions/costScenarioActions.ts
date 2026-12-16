@@ -5,6 +5,15 @@ import { costMapFor, costReadersFor, rowCosts } from "../../engine/cost";
 import { compressionCandidates } from "../../engine/compression";
 import { compareBaselines } from "../../engine/windows";
 import { delayWindowsForSheet } from "../../engine/delayWindows";
+import {
+  asPlannedVsAsBuilt,
+  DELAY_CATEGORIES,
+  forensicDelayToCsv,
+  forensicDelayToJson,
+  forensicDelayToMarkdown,
+  runCollapsedAsBuilt,
+  runTimeImpactAnalysis,
+} from "../../engine/forensicDelay";
 import { diffScenario } from "../../engine/scenarioDiff";
 import { adoptionSentence, compareScenarios, CURRENT_SCHEDULE, describeTaskDiff, resolveSides } from "../../engine/scenarioCompare";
 import { comparisonCsv, comparisonXlsx } from "../../io/export/scenarioCompareExport";
@@ -24,6 +33,7 @@ import { proposeDataDate } from "../../engine/proposal";
 import { evaluateDataDateCadence } from "../../engine/dataDateCadence";
 import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
 import { useSettingsStore } from "../../state/settingsStore";
+import { activeBaseline } from "../../model/baseline";
 
 register({
   name: "cost.earnedValue",
@@ -928,5 +938,105 @@ register({
       asOf: today,
       affectedRows,
     };
+  },
+});
+
+register({
+  name: "schedule.forensicAsPlannedVsAsBuilt",
+  title: "Forensic delay: As-Planned vs. As-Built",
+  summary: "Compare planned baseline dates against current or actual dates with working-day variances and delay categories",
+  description:
+    "Compares every leaf task against a chosen baseline (defaults to the active primary baseline) and computes working-day start and finish variances plus excusable/compensable totals.",
+  kind: "read",
+  params: z.object({
+    baselineId: z.string().optional().describe("Baseline id; defaults to primary baseline or first baseline"),
+  }),
+  handler: ({ baselineId }) => {
+    const { sheet, derived } = store();
+    const b =
+      (baselineId ? sheet.baselines.find((x) => x.id === baselineId) : undefined) ??
+      activeBaseline(sheet) ??
+      sheet.baselines[0];
+    if (!b) return { error: "Take a baseline first to run As-Planned vs. As-Built." };
+    return asPlannedVsAsBuilt(sheet, b, derived);
+  },
+});
+
+register({
+  name: "schedule.forensicTia",
+  title: "Forensic delay: Time Impact Analysis",
+  summary: "Model one or more delay events onto target tasks to measure finish impact without changing the live schedule",
+  description:
+    "Applies delay events to copies of the active schedule to measure finish date impact and newly critical tasks.",
+  kind: "read",
+  params: z.object({
+    events: z.array(
+      z.object({
+        id: z.string().default("tia_1"),
+        name: z.string().default("Delay event"),
+        targetRowId: z.string(),
+        addedDays: z.number().nonnegative(),
+        category: z.enum(DELAY_CATEGORIES).default("excusable-compensable"),
+        note: z.string().optional(),
+      }),
+    ),
+    milestoneRowId: z.string().optional(),
+  }),
+  handler: ({ events, milestoneRowId }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "Enable scheduling on this sheet first." };
+    return runTimeImpactAnalysis(sheet, events, { milestoneRowId: milestoneRowId ?? null });
+  },
+});
+
+register({
+  name: "schedule.forensicCollapsedAsBuilt",
+  title: "Forensic delay: Collapsed As-Built",
+  summary: "Remove specified delay durations from a copy of the schedule to compute the but-for completion date",
+  description:
+    "Subtracts specified delay durations on a copy of the current schedule to calculate the but-for completion date and recoverable working days.",
+  kind: "read",
+  params: z.object({
+    removals: z.array(
+      z.object({
+        rowId: z.string(),
+        subtractDays: z.number().nonnegative(),
+        category: z.enum(DELAY_CATEGORIES).default("non-excusable"),
+      }),
+    ),
+  }),
+  handler: ({ removals }) => {
+    const { sheet } = store();
+    if (!sheet.scheduleEnabled) return { error: "Enable scheduling on this sheet first." };
+    return runCollapsedAsBuilt(sheet, removals);
+  },
+});
+
+register({
+  name: "schedule.exportForensicDelay",
+  title: "Export forensic delay report",
+  summary: "Export the As-Planned vs. As-Built comparison as Markdown, CSV, or JSON",
+  description:
+    "Formats the baseline As-Planned vs. As-Built forensic delay report in markdown, csv, or json.",
+  kind: "read",
+  params: z.object({
+    baselineId: z.string().optional(),
+    format: z.enum(["markdown", "csv", "json"]).default("markdown"),
+  }),
+  handler: ({ baselineId, format }) => {
+    const { sheet, derived } = store();
+    const b =
+      (baselineId ? sheet.baselines.find((x) => x.id === baselineId) : undefined) ??
+      activeBaseline(sheet) ??
+      sheet.baselines[0];
+    if (!b) return { error: "Take a baseline first to export a forensic delay report." };
+    const report = asPlannedVsAsBuilt(sheet, b, derived);
+    const content =
+      format === "csv"
+        ? forensicDelayToCsv(report)
+        : format === "json"
+          ? forensicDelayToJson(report)
+          : forensicDelayToMarkdown(report);
+    return { format, content };
   },
 });

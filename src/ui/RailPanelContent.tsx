@@ -19,6 +19,7 @@ const NotificationsPanel = lazy(() => import("./panels/NotificationsPanel").then
 const HistoryPanel = lazy(() => import("./panels/HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
 const CommentsPanel = lazy(() => import("./panels/CommentsPanel").then((m) => ({ default: m.CommentsPanel })));
 const PermissionsPanel = lazy(() => import("./panels/PermissionsPanel").then((m) => ({ default: m.PermissionsPanel })));
+const AssistantPanel = lazy(() => import("./panels/AssistantPanel").then((m) => ({ default: m.AssistantPanel })));
 
 export function RailPanelContent({
   panel,
@@ -64,6 +65,8 @@ export function RailPanelContent({
       return <CommentsPanel />;
     case "permissions":
       return <PermissionsPanel />;
+    case "assistant":
+      return <AssistantPanel />;
     default:
       return null;
   }

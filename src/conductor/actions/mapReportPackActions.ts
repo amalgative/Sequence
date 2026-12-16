@@ -2,7 +2,7 @@ import { NO_ARGS, register, store } from "./context";
 import { rowLabel } from "../../model/rowLabel";
 import { z } from "zod";
 import { newId } from "../../model/ids";
-import { openBoard, openCalendar, openMilestoneMap } from "../../model/viewSurfaces";
+import { openBoard, openCalendar, openMilestoneMap, openNetwork } from "../../model/viewSurfaces";
 import type { PlottedPage } from "../../output/draw";
 import { bytesToBase64 } from "../../sync/publish";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
@@ -729,6 +729,20 @@ register({
   handler: () => {
     const result = openBoard();
     return result ? { [result]: "board" } : { error: "The workspace is not ready yet." };
+  },
+});
+
+register({
+  name: "view.network",
+  title: "Network diagram",
+  summary: "Show or hide the PDM / PERT network diagram — tasks arranged by dependency depth",
+  description:
+    "Toggle the PDM / PERT network diagram view showing tasks and milestones layered topologically left-to-right with predecessor links, float, and critical-path emphasis.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const result = openNetwork();
+    return result ? { [result]: "network" } : { error: "The workspace is not ready yet." };
   },
 });
 

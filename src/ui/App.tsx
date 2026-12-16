@@ -27,6 +27,8 @@ import { useFormatPainterStore } from "../state/formatPainterStore";
 import { useNoticeStore } from "../state/noticeStore";
 import { applyTheme, resolveTheme } from "../theme/themes";
 import { useSettingsStore } from "../state/settingsStore";
+import { useSecretsStore } from "../state/secretsStore";
+import { extractAuthTokenFromHash } from "../state/authCallback";
 import { startSilentUpdateChecks } from "./silentUpdateCheck";
 import { useUpdaterStore } from "../state/updaterStore";
 import { detailPaneOnDemand, detailPanePlacement } from "./detailPane";
@@ -86,6 +88,7 @@ const RailPanelContent = lazy(() => import("./RailPanelContent").then((m) => ({ 
 
 const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
 const BoardView = lazy(() => import("../render/board/BoardView").then((m) => ({ default: m.BoardView })));
+const NetworkView = lazy(() => import("../render/network/NetworkView").then((m) => ({ default: m.NetworkView })));
 const MilestoneMapView = lazy(() => import("../render/milestoneMap/MilestoneMapView").then((m) => ({ default: m.MilestoneMapView })));
 const MediaModal = lazy(() => import("../render/milestoneMap/MediaModal").then((m) => ({ default: m.MediaModal })));
 const GanttImageDialogHost = lazy(() => import("./GanttImageDialog").then((m) => ({ default: m.GanttImageDialogHost })));
@@ -175,8 +178,8 @@ const shellContext = () => {
  * dispatch loop in this app by design; see the `Mod+P` note below for the cost
  * of assuming there is.
  */
-const VIEW_CHORD_COMMANDS = ["view.splitRatio", "view.board", "view.calendar", "view.dashboard", "view.milestoneMap"];
-import { openPanel, setDockBridge, setOpenBoard, setOpenCalendar, setOpenMilestoneMap, setOpenPanel, setShowCalendar } from "../model/viewSurfaces";
+const VIEW_CHORD_COMMANDS = ["view.splitRatio", "view.board", "view.calendar", "view.network", "view.dashboard", "view.milestoneMap"];
+import { openPanel, setDockBridge, setOpenBoard, setOpenCalendar, setOpenMilestoneMap, setOpenNetwork, setOpenPanel, setShowCalendar } from "../model/viewSurfaces";
 import { describe } from "./resultSentence";
 import { selectionChordFor } from "./selectionChords";
 import { undoChordFor } from "./undoChords";
@@ -213,6 +216,15 @@ const components = {
       <BoardView />
     </Suspense>
   ),
+  network: () => (
+    <Suspense fallback={null}>
+      <NetworkView
+        save={(kind, defaultName, data, mime) =>
+          saveArtifact({ defaultName, data, mime, format: ARTIFACT_FORMATS[kind], title: "Export network diagram" })
+        }
+      />
+    </Suspense>
+  ),
   // §6.5 — `render/`, so like the three above it never takes `theme.scale`. Its exports are
   // written through `platform/`'s one save path, handed in because `render/` may not import it.
   map: () => (
@@ -241,6 +253,22 @@ export default function App() {
   const nativeMenuBar = useNativeMenuBar();
 
   const documentOpen = useSheetStore((s) => s.documentOpen);
+
+  useEffect(() => {
+    const captureHashToken = () => {
+      const token = extractAuthTokenFromHash(window.location.hash);
+      if (!token) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      useSecretsStore.getState().setKey("collab.sessionToken", token);
+      useNoticeStore.getState().show("Signed in via browser handoff (vouched session).");
+      if (useSettingsStore.getState().settings.collab.serverUrl) {
+        void conductor.dispatch("collab.checkSession", {});
+      }
+    };
+    captureHashToken();
+    window.addEventListener("hashchange", captureHashToken);
+    return () => window.removeEventListener("hashchange", captureHashToken);
+  }, []);
   /**
    * ⚠ A schedule opened from the start screen puts keyboard focus on its GRID (2026-10-06, the
    * accessibility pass). The button pressed unmounts with the start screen, focus fell to <body>,
@@ -885,7 +913,7 @@ export default function App() {
       existing.api.setActive();
       return;
     }
-    const title = { schedule: "Schedule", detail: "Detail", calendar: "Calendar", board: "Board", map: "Milestone map" }[id];
+    const title = { schedule: "Schedule", detail: "Detail", calendar: "Calendar", board: "Board", network: "Network diagram", map: "Milestone map" }[id];
     if (id === "schedule") {
       api.addPanel({ id, component: id, title });
     } else if (id === "detail") {
@@ -1062,7 +1090,7 @@ export default function App() {
   // group would have no way out. The action reports which it did rather than
   // claiming "opened" either way.
   useEffect(() => {
-    const toggler = (id: "calendar" | "board" | "map") => () => {
+    const toggler = (id: "calendar" | "board" | "network" | "map") => () => {
       if (!dockApi.current) return null;
       const wasOpen = Boolean(dockApi.current.getPanel(id)?.api.isActive);
       toggleDockPanel(id);
@@ -1076,6 +1104,7 @@ export default function App() {
       return "opened";
     });
     setOpenBoard(toggler("board"));
+    setOpenNetwork(toggler("network"));
     // §6.5 — the same toggle, plus a non-toggling `show` for `map.open`.
     setOpenMilestoneMap((mode) => {
       if (mode === "toggle") return toggler("map")();
@@ -1112,6 +1141,7 @@ export default function App() {
       setOpenCalendar(null);
       setShowCalendar(null);
       setOpenBoard(null);
+      setOpenNetwork(null);
       setOpenMilestoneMap(null);
       setOpenPanel(null);
     };

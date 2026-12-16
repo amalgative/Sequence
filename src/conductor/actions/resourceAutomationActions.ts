@@ -1,6 +1,7 @@
 import { durationCellOf, NO_ARGS, register, store } from "./context";
 import { ACTION_KINDS, AutomationRuleSchema, RECURRENCES, TRIGGER_KINDS, UNAVAILABLE_ACTIONS, UNAVAILABLE_TRIGGERS, type AutomationRule } from "../../model/automation";
-import { APPROVAL_DECISIONS, WORKFLOW_REQUEST_STATUSES } from "../../model/workflowRequest";
+import { APPROVAL_DECISIONS, APPROVAL_MODES, WORKFLOW_REQUEST_KINDS, WORKFLOW_REQUEST_STATUSES } from "../../model/workflowRequest";
+import { rowLabel } from "../../model/rowLabel";
 import { calendarsFor, peopleCalendarsOf, scheduleProject } from "../../engine/bridge";
 import { RESOURCE_LOAD_SCOPES } from "../../model/dashboard";
 import { WEEKDAY_NAMES } from "../../model/dates";
@@ -28,7 +29,7 @@ import {
 } from "../../model/recurrence";
 import { ruleSentence } from "../../model/automationSentence";
 import { findLoop, loopSentence, ruleProblems } from "../../engine/automation";
-import { answerCatchUp, answerPaused, automationNow, checkDue, MAX_DEPTH, runNow, sentenceNames } from "../automation";
+import { answerCatchUp, answerPaused, automationNow, checkDue, MAX_DEPTH, runNow, sentenceNames, workflowEvent } from "../automation";
 import { useAutomationStore } from "../../state/automationStore";
 import { z } from "zod";
 import { type RowId } from "../../model";
@@ -1120,6 +1121,62 @@ register({
 });
 
 register({
+  name: "automation.createRequest",
+  title: "Create update or approval request",
+  summary: "Create a manual in-app update request or approval request on a row",
+  description:
+    "Adds a pending update request (asking recipients to fill named columns) or approval request (sequential or parallel sign-off) directly to a row.",
+  kind: "mutate",
+  params: z.object({
+    kind: z.enum(WORKFLOW_REQUEST_KINDS).describe("update or approval"),
+    rowId: z.string().min(1).describe("Target row id"),
+    recipients: z.array(z.string().min(1)).default([]).describe("Recipient or approver names"),
+    columnIds: z.array(z.string().min(1)).default([]).describe("Column ids editable in an update request"),
+    message: z.string().min(1).describe("Prompt shown to recipients/approvers"),
+    mode: z.enum(APPROVAL_MODES).default("parallel").describe("Approval order: parallel or sequential"),
+    outcomeColumnId: z.string().optional().describe("Optional column to write approval outcome"),
+    approvedValue: z.string().default("Approved"),
+    rejectedValue: z.string().default("Rejected"),
+    lockOnApprove: z.boolean().default(false),
+  }),
+  handler: (params) => {
+    const { sheet } = store();
+    const row = sheet.rows.find((r) => String(r.id) === params.rowId);
+    if (!row) return { error: `No row with id ${params.rowId}.` };
+    const req = {
+      id: newId("workflowRequest"),
+      kind: params.kind,
+      status: "pending" as const,
+      ruleId: "manual",
+      ruleName: "Manual request",
+      rowId: params.rowId,
+      rowLabel: rowLabel(sheet.rows, sheet.columns, params.rowId),
+      createdAt: automationNow(),
+      resolvedAt: null,
+      message: params.message,
+      recipients: params.recipients,
+      columnIds: params.columnIds,
+      ...(params.kind === "approval"
+        ? {
+            mode: params.mode,
+            outcomeColumnId: params.outcomeColumnId,
+            approvedValue: params.approvedValue,
+            rejectedValue: params.rejectedValue,
+            lockOnApprove: params.lockOnApprove,
+          }
+        : {}),
+      decisions: [],
+      responseComment: "",
+    };
+    store().addWorkflowRequest(req);
+    return {
+      request: req,
+      pendingCount: (store().sheet.workflowRequests ?? []).filter((r) => r.status === "pending").length,
+    };
+  },
+});
+
+register({
   name: "automation.respondUpdate",
   title: "Submit an update request response",
   summary: "Apply requested cell values for a pending automation update request",
@@ -1130,8 +1187,13 @@ register({
     values: z.record(z.string(), z.string()).describe("Map of requested columnId to submitted text value"),
     comment: z.string().optional().describe("Optional response comment"),
   }),
-  handler: ({ requestId, values, comment }) => {
-    return store().respondUpdateRequest(requestId, values, { comment, at: automationNow() });
+  handler: async ({ requestId, values, comment }) => {
+    const prev = (store().sheet.workflowRequests ?? []).find((r) => r.id === requestId);
+    const res = store().respondUpdateRequest(requestId, values, { comment, at: automationNow() });
+    if (!(res as { error?: string }).error && prev) {
+      await workflowEvent({ kind: "requestSubmitted", rowId: prev.rowId, ruleId: prev.ruleId });
+    }
+    return res;
   },
 });
 
@@ -1147,8 +1209,19 @@ register({
     decision: z.enum(APPROVAL_DECISIONS).describe("approved or rejected"),
     comment: z.string().optional().describe("Optional decision note"),
   }),
-  handler: ({ requestId, approver, decision, comment }) => {
-    return store().respondApprovalRequest(requestId, approver, decision, { comment, at: automationNow() });
+  handler: async ({ requestId, approver, decision, comment }) => {
+    const prev = (store().sheet.workflowRequests ?? []).find((r) => r.id === requestId);
+    const res = store().respondApprovalRequest(requestId, approver, decision, { comment, at: automationNow() });
+    const afterStatus = (res as { status?: string }).status;
+    if (!(res as { error?: string }).error && prev && (afterStatus === "approved" || afterStatus === "rejected")) {
+      await workflowEvent({
+        kind: "approvalDecided",
+        rowId: prev.rowId,
+        ruleId: prev.ruleId,
+        outcome: afterStatus,
+      });
+    }
+    return res;
   },
 });
 

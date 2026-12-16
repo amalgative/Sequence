@@ -145,23 +145,27 @@ export function layoutPages(input: LayoutInput): PageLayout[] {
   const marginPx = Math.max(mm(template.page.margin), mm(template.page.safeArea));
 
   // Everything is measured from the TRIM box, whose origin is the bleed offset.
+  const titlePos = template.titleBlockPosition ?? "top";
+  const legendPos = template.legendPosition ?? "bottom";
+  const topTitlePx = titlePos === "top" ? titleHeightPx : 0;
+  const bottomTitlePx = titlePos === "bottom" ? titleHeightPx : 0;
+  const topLegendPx = legendPos === "top" ? legendHeightPx : 0;
+  const bottomLegendPx = legendPos === "bottom" ? legendHeightPx : 0;
   const contentX = bleedPx + marginPx;
-  const contentY = bleedPx + marginPx + titleHeightPx;
+  const contentY = bleedPx + marginPx + topTitlePx + topLegendPx;
   const contentWidth = widthPx - (bleedPx + marginPx) * 2;
-  const contentHeight = heightPx - (bleedPx + marginPx) * 2 - titleHeightPx;
+  const contentHeight = heightPx - (bleedPx + marginPx) * 2 - topTitlePx - topLegendPx - bottomTitlePx;
 
   const splitX = contentX + Math.round(contentWidth * template.page.splitRatio);
   const timelineWidth = contentX + contentWidth - splitX;
 
   // The page height is fixed by the page, not by the data — a programme does not
   // get taller pages because it has more rows. How MANY rows fit is data now.
-  // ⚠⚠ The legend and the footer come OFF the body, because they are drawn
-  // below it — `plotPage` positions the legend at `bodyY + bodyH` exactly. A
-  // paginator that ignored them packed rows the renderer then clipped, and those
-  // rows reached no page at all. See `LayoutInput.legendHeightPx`.
+  // ⚠⚠ Bottom-docked bands and the footer come OFF the body so the paginator and
+  // `plotPage` agree on `bodyH`; top-docked bands are already subtracted above.
   const bodyHeight = Math.max(
     rowHeightPx,
-    contentHeight - headerHeightPx - legendHeightPx - footerHeightPx,
+    contentHeight - headerHeightPx - bottomLegendPx - footerHeightPx,
   );
   const bands = rowBands(rowCount, bodyHeight, rowHeightPx, rowHeights);
   const rowPages = bands.length;

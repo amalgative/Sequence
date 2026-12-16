@@ -69,6 +69,7 @@ import { progressCalendarFor } from "./progressCalendar";
 import { nonWorkingDayOf } from "./nonWorkingShading";
 import { drawDataDateMarker, drawDateOverlays } from "./dateOverlays";
 import { fromDayIndex, toDayIndex } from "../../model/dates";
+import { hasNeck, neckSegments, type DaySpan } from "../../model/necking";
 import type { TaskResult } from "../../engine/schedule/types";
 import { cursorFor, zoneAt, type BarBox, type Zone } from "./hitTest";
 import { gapRects, pieceRects, planSplitDrag, splitHitAt, type PieceRect } from "./splitBar";
@@ -423,6 +424,7 @@ export function Gantt({
   // to `view` would re-render the Gantt on every keystroke in the filter box.
   const compareBaselineId = useSheetStore((s) => s.view.compareBaselineId);
   const compareScenarioId = useSheetStore((s) => s.view.compareScenarioId);
+  const collapsedList = useSheetStore((s) => s.view.collapsed);
   const select = useSheetStore((s) => s.select);
   const headerRef = useRef<HTMLCanvasElement>(null);
   const bodyRef = useRef<HTMLCanvasElement>(null);
@@ -1117,6 +1119,25 @@ export function Gantt({
     const yOf = (i: number) => lineTop(lineOfRow[i] ?? i);
     // This row's own height — no longer a constant.
     const hOf = (i: number) => lineH(lineOfRow[i] ?? i);
+    const collapsedSet = new Set(collapsedList);
+    const descendantSpansByParent = new Map<string, DaySpan[]>();
+    if (ganttLook.neckCollapsedSummaries && collapsedSet.size > 0) {
+      const rowById = new Map(sheet.rows.map((row) => [row.id, row]));
+      for (const row of sheet.rows) {
+        const dt = derived.tasks.get(row.id);
+        if (!dt || dt.role === "summary") continue;
+        const span: DaySpan = { from: dt.startDay, to: dt.finishDay };
+        let pid = row.parentId;
+        while (pid) {
+          if (collapsedSet.has(pid)) {
+            const list = descendantSpansByParent.get(pid);
+            if (list) list.push(span);
+            else descendantSpansByParent.set(pid, [span]);
+          }
+          pid = rowById.get(pid)?.parentId ?? null;
+        }
+      }
+    }
     const barsById = new Map<string, { x: number; width: number; y: number; h: number; result: TaskResult }>();
     boxes.current.clear();
     ghostBoxes.current.clear();
@@ -1286,22 +1307,55 @@ export function Gantt({
         }
       } else if (r.role === "summary") {
         // Distinct from a task: a thin spine with end caps, so a phase never
-        // looks like a very long activity.
+        // looks like a very long activity. When collapsed and necked, inactive
+        // gaps without child activity thin to a hairline bridge.
         const top = y + hOf(i) / 2 - 3;
         const sumFill: BarFill = fmt.barFill ?? p.dim;
         const sumFlat = flattenFill(sumFill);
         const sumAlpha = rowAlpha * (fmt.barOpacity ?? 1);
-        paintFillInPath(
-          c,
-          sumFill,
-          { x, y: top, w: width, h: 5 },
-          () => {
-            c.beginPath();
-            c.rect(x, top, width, 5);
-          },
-          sumAlpha,
-          fmt.barShadow,
-        );
+        const childSpans =
+          ganttLook.neckCollapsedSummaries && collapsedSet.has(a.row.id)
+            ? descendantSpansByParent.get(a.row.id)
+            : undefined;
+        const neck = childSpans && childSpans.length > 0
+          ? neckSegments({ from: r.startDay, to: r.finishDay }, childSpans, (d) => !nonWorkingDay(d))
+          : null;
+        if (neck && hasNeck(neck)) {
+          for (const seg of neck) {
+            const sr = barRect(ts, seg.from, seg.to);
+            if (seg.active) {
+              paintFillInPath(
+                c,
+                sumFill,
+                { x: sr.x, y: top, w: sr.width, h: 5 },
+                () => {
+                  c.beginPath();
+                  c.rect(sr.x, top, sr.width, 5);
+                },
+                sumAlpha,
+                fmt.barShadow,
+              );
+            } else {
+              c.save();
+              c.fillStyle = sumFlat;
+              c.globalAlpha = sumAlpha * 0.4;
+              c.fillRect(sr.x, top + 1.5, sr.width, 2);
+              c.restore();
+            }
+          }
+        } else {
+          paintFillInPath(
+            c,
+            sumFill,
+            { x, y: top, w: width, h: 5 },
+            () => {
+              c.beginPath();
+              c.rect(x, top, width, 5);
+            },
+            sumAlpha,
+            fmt.barShadow,
+          );
+        }
         if (fmt.barStroke || (fmt.barStrokeWidth && fmt.barStrokeWidth > 0)) {
           c.save();
           c.globalAlpha = sumAlpha;
@@ -1891,7 +1945,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
 
   useEffect(() => {
     draw();

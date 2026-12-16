@@ -230,7 +230,10 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
   const timelineX = page.splitX;
   const timelineW = page.contentX + page.contentWidth - timelineX;
   const bodyY = page.contentY + m.headerHeight;
-  const bodyH = Math.max(0, page.contentHeight - m.headerHeight - m.legendHeight - m.footerHeight);
+  const titlePos = template.titleBlockPosition ?? "top";
+  const legendPos = template.legendPosition ?? "bottom";
+  const bottomLegendH = legendPos === "bottom" ? m.legendHeight : 0;
+  const bodyH = Math.max(0, page.contentHeight - m.headerHeight - bottomLegendH - m.footerHeight);
   const boxOf = (i: number): RowBox => ({
     y: bodyY + pageMetrics.offsets[i],
     h: pageMetrics.heights[i] ?? m.rowHeight,
@@ -284,7 +287,8 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
 
   // ---- 2. title block (§12.11) -------------------------------------------
   if (template.showTitleBlock && m.titleHeight > 0) {
-    ops.push(...titleBlock(ctx));
+    const titleY = titlePos === "top" ? page.bleedPx + page.marginPx : bodyY + bodyH + bottomLegendH;
+    ops.push(...titleBlock(ctx, titleY));
   }
 
   // ---- 3. period bands, behind everything (§12.8) -------------------------
@@ -471,7 +475,8 @@ function plotPage(ctx: PageContext): { page: PlottedPage; anchors: AnchorContext
 
   // ---- 12. legend (§12.9 — generated, never drawn) ------------------------
   if (template.showLegend && m.legendHeight > 0) {
-    ops.push(...legend(ctx, pageRows, bodyY + bodyH));
+    const legendY = legendPos === "top" ? page.contentY - m.legendHeight : bodyY + bodyH;
+    ops.push(...legend(ctx, pageRows, legendY));
   }
 
   /**

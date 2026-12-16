@@ -133,7 +133,7 @@ const GROUPED = [
   "baselines", "lookahead", "quality", "recovery", "scenarios",
   "resources", "cost",
   "reports", "dashboards", "packs",
-  "comments", "notifications", "history", "permissions", "documents",
+  "comments", "notifications", "history", "permissions", "assistant", "documents",
   "backups", "settings",
 ];
 
@@ -162,8 +162,9 @@ test("⚠⚠ rule 4 — a rail dragged under the old build keeps its order; only
   assert.equal(resolveVisible(PANELS, { hidden: [], order: DRAGGED_UNDER_063 })[2].id, "settings");
   const drawnNow = drawnRail(PANELS, { hidden: [], order: DRAGGED_UNDER_063 }).map((p) => p.id);
   const unpinned = DRAGGED_UNDER_063.filter((id) => id !== "settings" && id !== "backups");
-  // In THEIR stored relative order: Settings was dragged above Backups, so it stays above it.
-  assert.deepEqual(drawnNow, [...unpinned, "settings", "backups"]);
+  const unlistedNew = PANELS.filter((p) => !DRAGGED_UNDER_063.includes(p.id) && p.group !== "pinned").map((p) => p.id);
+  // In THEIR stored relative order: Settings was dragged above Backups, so it stays above it; panels added later append before the pinned pair.
+  assert.deepEqual(drawnNow, [...unpinned, ...unlistedNew, "settings", "backups"]);
 });
 
 test("⚠⚠ rule 4 is applied when the rail is READ — an older profile's stored order and its unknown ids are not rewritten", async () => {

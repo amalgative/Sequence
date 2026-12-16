@@ -342,6 +342,7 @@ const SHELL_CHORDS = [
   "view.splitRatio",
   "view.board",
   "view.calendar",
+  "view.network",
   // ⚠ Added 2026-09-23 with §12.2's dashboards — the same App listener as the three above.
   "view.dashboard",
   // ⚠ Added 2026-09-23 with §6.5's milestone map — `Mod+6`, the same App listener again.

@@ -686,6 +686,34 @@ export function qualityCompleted(checks: readonly { ref: string; status: string;
   });
 }
 
+/** 3b — an in-app update request was submitted or an approval request was decided. */
+export function workflowEvent(ev: {
+  readonly kind: "requestSubmitted" | "approvalDecided";
+  readonly rowId: string;
+  readonly ruleId?: string;
+  readonly outcome?: "approved" | "rejected";
+}): Promise<void> {
+  return enqueue(async () => {
+    for (const rule of enabledRules(store().sheet.automations ?? [])) {
+      if (rule.trigger.kind !== ev.kind) continue;
+      if (rule.trigger.kind === "requestSubmitted") {
+        if (rule.trigger.ruleId && rule.trigger.ruleId !== ev.ruleId) continue;
+      } else if (rule.trigger.kind === "approvalDecided") {
+        if (rule.trigger.outcome !== "any" && rule.trigger.outcome !== ev.outcome) continue;
+      }
+      const { sheet, derived } = store();
+      if (!sheet.rows.some((r) => String(r.id) === ev.rowId)) continue;
+      const read = readerFor(sheet, derived);
+      if (!conditionsMatch(rule.conditions, ev.rowId, read)) continue;
+      const cause =
+        ev.kind === "requestSubmitted"
+          ? `Update request submitted for ${rowLabel(sheet.rows, sheet.columns, ev.rowId)}`
+          : `Approval ${ev.outcome ?? "decided"} for ${rowLabel(sheet.rows, sheet.columns, ev.rowId)}`;
+      await execute({ rule, rows: [ev.rowId], cause, depth: 1, chain: ["workflow request"], through: null });
+    }
+  });
+}
+
 /** 4 — a person pressed "Run now": the rule acts on the rows its conditions name (every row, with none). */
 export function runNow(ruleId: string): Promise<{ error?: string; rows?: number }> {
   return new Promise((resolve) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { COMMENT_INPUT_LABEL } from "../composerFocus";
 import { liveSheet, roomScenarioOf, sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
@@ -13,6 +13,7 @@ import { authorIsProven, entriesForRow, newestFirst } from "../../model/history"
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { SpecRef } from "../specRef";
 import { affirming } from "../buttonWeight";
+import { openPanel } from "../../model/viewSurfaces";
 
 import { sectionTitle } from "./rowDetailStyles";
 
@@ -283,6 +284,11 @@ export function RowComments() {
   // would make every anonymous person the same author and able to edit each other.
   const actor = identity || null;
   const roots = threadRoots(comments, rowId);
+  const workflowRequests = useSheetStore((s) => s.sheet.workflowRequests);
+  const pendingReqs = useMemo(
+    () => (workflowRequests ?? []).filter((r) => r.status === "pending" && r.rowId === taskId),
+    [workflowRequests, taskId],
+  );
 
   const post = () => {
     if (!draft.trim() || !actor) return;
@@ -391,6 +397,30 @@ export function RowComments() {
 
   return (
     <>
+      {pendingReqs.length > 0 && (
+        <div
+          data-row-pending-requests
+          style={{
+            margin: "6px 10px",
+            padding: "6px 8px",
+            borderRadius: 4,
+            border: "1px solid var(--accent)",
+            background: "color-mix(in srgb, var(--accent) 10%, transparent)",
+            fontSize: 11,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <span>
+            {pendingReqs.length} pending {pendingReqs.length === 1 ? "workflow request" : "workflow requests"}
+          </span>
+          <button type="button" className="tool" onClick={() => openPanel("automation")}>
+            Open Automation…
+          </button>
+        </div>
+      )}
       <div style={sectionTitle}>Comments<SpecRef style="dot">§13.1</SpecRef></div>
       <div style={{ padding: "0 10px 6px", fontSize: 11, color: "var(--text-dim)" }} data-scenario-task-comments={sharedScenario !== null ? scenarioId ?? "" : undefined}>
         {sharedScenario !== null ? (

@@ -27,10 +27,12 @@ import {
   captureDock,
   openBoard,
   openCalendar,
+  openNetwork,
   openPanel,
   setDockBridge,
   setOpenBoard,
   setOpenCalendar,
+  setOpenNetwork,
   setOpenPanel,
 } from "./viewSurfaces";
 import { DockLayoutSchema, type DockLayout } from "./workspace";
@@ -39,6 +41,7 @@ import { DockLayoutSchema, type DockLayout } from "./workspace";
 function reset(): void {
   setOpenCalendar(null);
   setOpenBoard(null);
+  setOpenNetwork(null);
   setOpenPanel(null);
   setDockBridge(null);
 }
@@ -52,6 +55,7 @@ test("⚠⚠ before the dock is mounted, every accessor says so RATHER THAN gues
   reset();
   assert.equal(openCalendar(), null, "a calendar toggle answered before the dock existed");
   assert.equal(openBoard(), null, "a board toggle answered before the dock existed");
+  assert.equal(openNetwork(), null, "a network toggle answered before the dock existed");
   assert.equal(captureDock(), null, "an unmounted dock was captured as a LAYOUT — a profile would save a blank shell");
   assert.equal(applyDock(emptyDock()), false, "applying to no dock reported success");
   assert.doesNotThrow(() => openPanel("history"), "opening a panel before the shell exists threw");

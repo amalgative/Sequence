@@ -68,7 +68,7 @@ export function serverAdminPreflight(deps: ServerAdminDeps): { origin: string } 
   if (!deps.adminToken) {
     return {
       error:
-        "No server admin token is set. This writes to the server, and self-hosted has no other authentication — set it in the Permissions panel.",
+        "No server admin token (or scoped workspace-owner token `amw_…`) is set — set it in the Permissions panel.",
     };
   }
   return httpOriginFrom(deps.serverUrl);
@@ -80,7 +80,7 @@ export function serverAdminPreflight(deps: ServerAdminDeps): { origin: string } 
  * is actually wrong.
  */
 export async function refusalText(res: Response, what: string): Promise<string> {
-  if (res.status === 401) return `The server refused the admin token, so ${what} is not permitted.`;
+  if (res.status === 401) return `The server refused the admin token (or workspace-owner token), so ${what} is not permitted.`;
   if (res.status === 413) return "That is too large for this server to accept.";
   let detail = "";
   try {

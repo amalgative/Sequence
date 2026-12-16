@@ -112,6 +112,7 @@ export type SettingSurface =
   | "license"
   | "updates"
   | "calendarLibrary"
+  | "aiSecrets"
   /**
    * §18.2.1's Output ▸ Templates. ⚠ The FIFTH, and the first added since the
    * clause was widened on 2026-08-30 from *"Licence"* to *"the test is whether
@@ -424,6 +425,13 @@ export const SETTINGS_TREE: SettingGroup[] = [
             path: "gantt.criticalHighlight",
             label: "Highlight critical path",
             hint: "Colour critical tasks and driving critical links in the warning/danger colour.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+          {
+            path: "gantt.neckCollapsedSummaries",
+            label: "Neck collapsed summaries",
+            hint: "Show thinned gaps on collapsed summary bars for periods without child activity.",
             scope: "user",
             type: { kind: "boolean" },
           },
@@ -976,7 +984,58 @@ export const SETTINGS_TREE: SettingGroup[] = [
     id: "agent",
     label: "Agent",
     sections: [
-            {
+      {
+        id: "ai",
+        label: "AI",
+        surface: "aiSecrets",
+        settings: [
+          {
+            path: "ai.enabled",
+            label: "Enable AI Assistant",
+            hint: "Turn on the in-app AI Assistant panel using your own provider and API key.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+          {
+            path: "ai.provider",
+            label: "Provider",
+            hint: "Which AI API backend the assistant calls.",
+            scope: "user",
+            type: {
+              kind: "enum",
+              options: [
+                { value: "openai", label: "OpenAI-compatible" },
+                { value: "anthropic", label: "Anthropic" },
+                { value: "gemini", label: "Gemini" },
+                { value: "ollama", label: "Ollama (local)" },
+                { value: "custom", label: "Custom OpenAI endpoint" },
+              ],
+            },
+          },
+          {
+            path: "ai.model",
+            label: "Model",
+            hint: "Model identifier sent to the chosen provider (leave blank for provider default).",
+            scope: "user",
+            type: { kind: "text", placeholder: "gpt-4o-mini" },
+          },
+          {
+            path: "ai.baseUrl",
+            label: "Base URL",
+            hint: "Optional API base URL override (required for custom endpoints, defaults to local Ollama for Ollama).",
+            scope: "user",
+            type: { kind: "text", placeholder: "https://api.openai.com/v1" },
+          },
+          {
+            path: "ai.requireConfirm",
+            label: "Confirm schedule edits",
+            hint: "Always ask for explicit approval before applying any mutating assistant action.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+        ],
+      },
+      {
         id: "mcp",
         label: "MCP",
         settings: [
@@ -1321,29 +1380,9 @@ export type PlannedSection = {
 };
 
 export const PLANNED_SECTIONS: PlannedSection[] = [
-  /**
-   * ⚠⚠ **`Agent ▸ AI` MOVED HERE FROM THE TREE on 2026-08-30, by ruling.**
-   * It rendered four settings — enable, provider, model, endpoint — that
-   * NOTHING READ. Verified before removing: zero readers each, against a
-   * control of six for `ai.mcpBridge`, which stays because it genuinely works.
-   *
-   * ⚠ This is the mechanism working in the direction it was built for. §18.2.1
-   * specifies the section, `schema.ts` forbids a setting whose subject does not
-   * exist, and `settingsTree.test.ts` forbids a section with neither settings
-   * nor a surface — so a section whose only rows were inert has exactly one
-   * correct home, and it is this list.
-   *
-   * ⚠ Removing rows is safe for stored settings: nothing in `schema.ts` is
-   * `.strict()`, so zod strips unknown keys and an older profile still loads.
-   */
-  {
-    group: "Agent",
-    section: "AI",
-    waitingOn:
-      "Choosing a provider and model will appear here once Sequence can talk to one. The MCP bridge is separate and already works.",
-    note:
-      "the four rows here — `ai.enabled`, `ai.provider`, `ai.model`, `ai.baseUrl` — were authored and read by NOTHING, and were removed rather than left marked. \u26a0 API keys are deliberately NOT part of this: they are secrets and live in `state/secretsStore`, so they never travel in an exported settings template or a \u00a718.3 profile. Tracked as `agent-ai-settings` in the command register's checkoff",
-  },
+  // ⚠ "Agent ▸ AI" shipped: settings (`ai.enabled`, `ai.provider`, `ai.model`, `ai.baseUrl`,
+  // `ai.requireConfirm`) plus `aiSecrets` (local-only API keys in `secretsStore`) power the
+  // AI Assistant panel.
   // ⚠ "General ▸ Profiles" was here, waiting on "profiles exist; nothing edits
   // them yet". Half of that was true and half of it was the bug: profiles have
   // existed since §18.3 shipped, and `profilesStore.rename` / `.remove` were

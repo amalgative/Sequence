@@ -29,7 +29,7 @@ import { DEFAULT_SETTINGS, parseSettings } from "../engine/settings/schema";
 import { WorkspaceSchema } from "../model/workspace";
 
 /** The credential ids this product actually stores. */
-const SECRET_IDS = ["collab.joinCode", "collab.adminToken"];
+const SECRET_IDS = ["collab.joinCode", "collab.adminToken", "collab.sessionToken"];
 
 /** Field names that would be a credential if one ever appeared in a travelling object. */
 const SECRET_SHAPED = /token|secret|password|passphrase|apikey|api_key|joincode|credential|private_?key/i;

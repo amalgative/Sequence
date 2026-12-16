@@ -39,6 +39,7 @@ import { KIND_LABEL, field } from "./resourcePanelStyles";
 import { AssignmentRow } from "./ResourceAssignmentRow";
 import { ResourceRow } from "./ResourcePoolRow";
 import { LoadChartEntry, Conflicts } from "./ResourceConflicts";
+import { TimeCaptureSection } from "./TimeCaptureSection";
 
 export function ResourcesPanel() {
   const pool = useResourcePoolStore((s) => s.pool);
@@ -243,6 +244,7 @@ export function ResourcesPanel() {
       </div>
 
       {/* ⚠ Stated rather than left to be discovered. */}
+      <TimeCaptureSection />
       <Note>
         Rates and capacity profiles{specRef("§7.1")}, date sub-ranges{specRef("§7.3")} and
         the duration triangle{specRef("§7.4")} all have editors now — set a row’s Duration

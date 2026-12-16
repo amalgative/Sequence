@@ -80,6 +80,7 @@ export interface GridRowView {
   readonly gripActive: boolean;
   readonly code: string | null;
   readonly commentCount: number;
+  readonly pendingRequestCount: number;
   readonly manualConflict: string | null;
   readonly cycle: boolean;
   readonly locked: boolean;

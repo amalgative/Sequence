@@ -193,6 +193,13 @@ export const RAIL_ICON_PATHS: Record<PanelId, ReactNode> = {
       <path d="M12 14.5v2.5" {...STROKE} />
     </>
   ),
+  /** A sparkle & message frame — the in-app AI assistant. */
+  assistant: (
+    <>
+      <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z" {...STROKE} />
+      <path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z" {...STROKE} />
+    </>
+  ),
   /** A paperclip — a document attached to a row. */
   documents: (
     <path

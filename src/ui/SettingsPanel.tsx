@@ -68,6 +68,9 @@ import { ShortcutsSettings } from "./ShortcutsSettings";
 import { UpdatesSettings } from "./UpdatesSettings";
 import { OutputTemplatesSettings } from "./OutputTemplatesSettings";
 import { CalendarLibrarySettings } from "./CalendarLibrarySettings";
+import { useSecretsStore } from "../state/secretsStore";
+import { useCollabStore } from "../state/collabStore";
+import { deriveRemoteMcpUrl, probeRemoteMcp } from "../engine/remoteMcpClient";
 import { heading, hint, label, meta } from "./settingsType";
 import { specRef } from "./specRef";
 import { takeSettingsSection } from "../state/settingsTarget";
@@ -86,6 +89,197 @@ import { takeSettingsSection } from "../state/settingsTarget";
  * written before it was checked, and was false until this line existed. Verified
  * by adding a second surface and watching `tsc` fail.
  */
+function AiSecretsSettings() {
+  const provider = useSettingsStore((s) => s.settings.ai.provider);
+  const keyId = `ai.${provider}`;
+  const stored = useSecretsStore((s) => s.apiKeys[keyId] ?? "");
+  const sessionToken = useSecretsStore((s) => s.apiKeys["collab.sessionToken"] ?? "");
+  const setKey = useSecretsStore((s) => s.setKey);
+  const collabServerUrl = useCollabStore((s) => s.serverUrl);
+  const [draft, setDraft] = useState(stored);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [mcpUrl, setMcpUrl] = useState(() => deriveRemoteMcpUrl(collabServerUrl));
+  const [mcpToken, setMcpToken] = useState("");
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setDraft(stored);
+    setSavedNotice(false);
+  }, [keyId, stored]);
+
+  useEffect(() => {
+    if (collabServerUrl && !mcpUrl) {
+      setMcpUrl(deriveRemoteMcpUrl(collabServerUrl));
+    }
+  }, [collabServerUrl, mcpUrl]);
+
+  const testRemoteMcp = async () => {
+    setMcpBusy(true);
+    setMcpStatus(null);
+    try {
+      const res = await probeRemoteMcp({ url: mcpUrl, token: mcpToken.trim() || sessionToken });
+      if (res.ok) {
+        const names = res.tools.map((t) => t.name).join(", ") || "none";
+        setMcpStatus({
+          ok: true,
+          text: `Connected (${res.serverName ?? "MCP"} ${res.serverVersion ?? ""}) — tools: ${names}`.trim(),
+        });
+      } else {
+        setMcpStatus({ ok: false, text: res.error ?? `Probe failed (${res.status})` });
+      }
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ marginBottom: 14, padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-panel)" }}>
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+        API key for {provider}
+      </div>
+      <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 8 }}>
+        Stored locally on this device only — never written to schedule files, settings templates, or profiles.
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input
+          type="password"
+          aria-label="AI provider API key"
+          placeholder={provider === "ollama" ? "Optional for local Ollama" : "Paste provider API key…"}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setSavedNotice(false);
+          }}
+          style={{
+            flex: "1 1 auto",
+            background: "var(--bg-input, transparent)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            fontSize: 12,
+            padding: "4px 8px",
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setKey(keyId, draft.trim());
+            setSavedNotice(true);
+          }}
+          style={{
+            padding: "4px 10px",
+            fontSize: 12,
+            borderRadius: 3,
+            border: "1px solid var(--accent)",
+            background: "color-mix(in srgb, var(--accent) 18%, transparent)",
+            color: "var(--text)",
+            cursor: "pointer",
+          }}
+        >
+          Save key
+        </button>
+        {stored && (
+          <button
+            type="button"
+            onClick={() => {
+              setKey(keyId, "");
+              setDraft("");
+              setSavedNotice(false);
+            }}
+            style={{
+              padding: "4px 10px",
+              fontSize: 12,
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "transparent",
+              color: "var(--text-dim)",
+              cursor: "pointer",
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      {savedNotice && (
+        <div role="status" style={{ fontSize: 11, color: "var(--accent)", marginTop: 6 }}>
+          Key saved locally.
+        </div>
+      )}
+      <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+          Remote Collaboration MCP
+        </div>
+        <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6 }}>
+          Verify permission-checked HTTP MCP (`POST /mcp`) against an Amalgative Server room endpoint. Tokens here are session-only and never saved.
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          <input
+            type="url"
+            aria-label="Remote MCP URL"
+            placeholder="https://server.example.com/mcp"
+            value={mcpUrl}
+            onChange={(e) => setMcpUrl(e.target.value)}
+            style={{
+              flex: "1 1 200px",
+              background: "var(--bg-input, transparent)",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: "var(--text)",
+              fontSize: 12,
+              padding: "4px 8px",
+            }}
+          />
+          <input
+            type="password"
+            aria-label="Remote MCP bearer token"
+            placeholder={sessionToken ? "Blank uses signed-in ams_… session" : "Session Bearer token…"}
+            value={mcpToken}
+            onChange={(e) => setMcpToken(e.target.value)}
+            style={{
+              flex: "1 1 150px",
+              background: "var(--bg-input, transparent)",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: "var(--text)",
+              fontSize: 12,
+              padding: "4px 8px",
+            }}
+          />
+          <button
+            type="button"
+            disabled={mcpBusy || !mcpUrl.trim()}
+            onClick={() => void testRemoteMcp()}
+            style={{
+              padding: "4px 10px",
+              fontSize: 12,
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "transparent",
+              color: "var(--text)",
+              cursor: mcpBusy ? "wait" : "pointer",
+            }}
+          >
+            {mcpBusy ? "Testing…" : "Test Remote MCP"}
+          </button>
+        </div>
+        {mcpStatus && (
+          <div
+            role="status"
+            style={{
+              fontSize: 11,
+              marginTop: 6,
+              color: mcpStatus.ok ? "var(--accent)" : "var(--danger)",
+            }}
+          >
+            {mcpStatus.text}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function surfaceFor(surface: SettingSurface) {
   switch (surface) {
     case "profiles":
@@ -106,6 +300,8 @@ function surfaceFor(surface: SettingSurface) {
       return <OutputTemplatesSettings />;
     case "calendarLibrary":
       return <CalendarLibrarySettings />;
+    case "aiSecrets":
+      return <AiSecretsSettings />;
     default: {
       const unrendered: never = surface;
       throw new Error(`No surface rendered for ${String(unrendered)}`);

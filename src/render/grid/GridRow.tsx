@@ -51,6 +51,7 @@ export interface GridRowHandlers {
   cellDoubleClick: () => void;
   openCellPicker: (rowId: RowId, columnId: ColumnId) => void;
   openComments: (rowId: RowId) => void;
+  openWorkflowRequests: (rowId: RowId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
   fillMouseDown: (e: React.MouseEvent, ri: number, ci: number) => void;
 }
@@ -249,6 +250,34 @@ export const GridRow = memo(function GridRow({
             }}
           >
             {view.commentCount}
+          </button>
+        )}
+        {view.pendingRequestCount > 0 && (
+          <button
+            type="button"
+            data-pending-request-badge
+            aria-label={`${view.pendingRequestCount} pending workflow request${view.pendingRequestCount === 1 ? "" : "s"} — open automation requests`}
+            title={`${view.pendingRequestCount} pending update/approval request${view.pendingRequestCount === 1 ? "" : "s"} — click to open`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              on().openWorkflowRequests(view.rowId);
+            }}
+            style={{
+              marginLeft: 3,
+              padding: "0 4px",
+              border: "1px solid var(--accent)",
+              borderRadius: 7,
+              background: "color-mix(in srgb, var(--accent) 18%, transparent)",
+              color: "var(--accent)",
+              fontSize: 9,
+              lineHeight: "12px",
+              fontWeight: 600,
+              flex: "0 0 auto",
+              cursor: "pointer",
+            }}
+          >
+            R{view.pendingRequestCount}
           </button>
         )}
         {/**
