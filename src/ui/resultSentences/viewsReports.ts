@@ -272,6 +272,20 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   },
   "pack.exportZip": (r) =>
     str(r.base64) ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "pack")}.zip`, mime: "application/zip", artifact: "zip", base64: str(r.base64) }] } : null,
+  "pack.exportPptx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.name) ?? "pack")}.pptx`,
+              mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              artifact: "pptx",
+              base64: str(r.base64),
+            },
+          ],
+        }
+      : null,
 
   /* ---- §12.3 snapshots ---------------------------------------------------- */
   "snapshot.take": (r) => (str(r.taken) ? { kind: "message", text: `Took the snapshot “${str(r.name)}”. It is frozen — it will not change with the schedule.` } : null),
@@ -335,6 +349,28 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       lines: [...sums.map((x) => `${x.fn} of ${x.column}: ${x.value || "—"}`), ...problems.map((p) => `⚠ ${p}`)],
     };
   },
+  "report.exportCsv": (r) =>
+    typeof r.csv === "string"
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "report")}.csv`, mime: "text/csv", artifact: "csv", text: r.csv }] }
+      : null,
+  "report.exportXlsx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.name) ?? "report")}.xlsx`,
+              mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              artifact: "xlsx",
+              base64: str(r.base64),
+            },
+          ],
+        }
+      : null,
+  "report.exportPdf": (r) =>
+    str(r.base64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "report")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
+      : null,
 
   // ⚠ Picked from a dialog, so nothing else on screen confirms which baseline the variance now reads.
   "view.compareBaseline": (r) => {
@@ -556,6 +592,10 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "moodboard.importTemplate": (r) => ({
     kind: "message",
     text: `Imported Mood Board template "${str(r.name) ?? ""}" (${plural(num(r.frames) ?? 0, "frame")}, ${plural(num(r.shapes) ?? 0, "shape")}).`,
+  }),
+  "moodboard.importPalette": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.added) ?? 0, "swatch", "swatches")} (${plural(num(r.total) ?? 0, "swatch", "swatches")} on board).`,
   }),
   "moodboard.summary": (r) => ({
     kind: "message",

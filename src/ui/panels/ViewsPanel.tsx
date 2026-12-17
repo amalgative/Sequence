@@ -67,6 +67,7 @@ export function ViewsPanel() {
   const pool = useResourcePoolStore((s) => s.pool);
 
   const [name, setName] = useState("");
+  const [updatedId, setUpdatedId] = useState<string | null>(null);
 
   const describeCurrent = () =>
     describeViewSummary({
@@ -172,6 +173,18 @@ export function ViewsPanel() {
                 className="rail-btn"
               >
                 Apply
+              </button>
+              <button
+                data-view-update={v.id}
+                title="Overwrite this saved view with current filters, layout, and Gantt zoom"
+                onClick={() => {
+                  void conductor.dispatch("view.update", { viewId: v.id }).then((r) => {
+                    if (r.ok) setUpdatedId(v.id);
+                  });
+                }}
+                className="rail-btn"
+              >
+                {updatedId === v.id ? "Updated" : "Update"}
               </button>
               <button onClick={() => duplicateView(v.id, `${v.name} (copy)`)} className="rail-btn">
                 Duplicate

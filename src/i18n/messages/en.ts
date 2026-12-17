@@ -697,6 +697,12 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Toggle non-working / weekend shading",
   "Weekends",
   "finish drift",
+  "Export swatches and material finish specs as reusable JSON palette",
+  "Palette ↗",
+  "Import a material color palette (.json)",
+  "Palette ↙",
+  "Copy palette table and CSS custom properties to clipboard",
+  "Copy specs",
 ] as const;
 
 export interface LocaleBundle {

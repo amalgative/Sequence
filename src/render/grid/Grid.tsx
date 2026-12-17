@@ -64,6 +64,13 @@ import type { DateStr } from "../../model/dates";
 import { DATE_FORMAT_CHOICES, columnDateFormat, formatDate, resolveDateFormat } from "../../model/displayFormat";
 import { hoursPerDayOf } from "../../model/scheduleSettings";
 import { formatSelectionSummary, summarizeSelection } from "../../model/selectionSummary";
+import {
+  availableSummaryAggs,
+  computeColumnSummary,
+  defaultSummaryAggFor,
+  SUMMARY_AGG_LABELS,
+  type SummaryAgg,
+} from "../../model/gridSummary";
 import { openPanel } from "../../model/viewSurfaces";
 import { CellPicker, choiceDomId } from "./CellPicker";
 import { DateCellPicker } from "./DateCellPicker";
@@ -829,6 +836,43 @@ export function Grid({
     }
     return out;
   }, [sheet.rows]);
+
+  const summaryParentSet = useMemo(
+    () => new Set(summaryParentIds.map((id) => String(id))),
+    [summaryParentIds],
+  );
+  const [showSummaryFooter, setShowSummaryFooter] = useState(true);
+  const [summaryAggs, setSummaryAggs] = useState<Record<string, SummaryAgg>>({});
+  const [summaryMenu, setSummaryMenu] = useState<{ x: number; y: number; columnId: ColumnId } | null>(null);
+  const summaryFooterRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedSummaryRows = useMemo(() => {
+    const selectedIds = new Set(selectedRowIds(selection, rows.map((r) => String(r.id))));
+    if (selectedIds.size <= 1) return null;
+    const picked = rows.filter((r) => selectedIds.has(String(r.id)));
+    return picked.length > 1 ? picked : null;
+  }, [selection, rows]);
+
+  const summaryTargetRows = selectedSummaryRows ?? rows;
+  const summaryHoursPerDay = hoursPerDayOf(sheet.schedule);
+  const columnSummaries = useMemo(
+    () =>
+      columns.map((col, ci) => {
+        const agg = summaryAggs[col.id] ?? defaultSummaryAggFor(col, ci);
+        const value = computeColumnSummary({
+          col,
+          rows: summaryTargetRows,
+          read: readFormatValue,
+          agg,
+          summaryParentIds: summaryParentSet,
+          hoursPerDay: summaryHoursPerDay,
+          dateFormat: resolveDateFormat(col, displayFormat.dateFormat),
+          locale: bcp47,
+        });
+        return { col, agg, value };
+      }),
+    [columns, summaryAggs, summaryTargetRows, readFormatValue, summaryParentSet, summaryHoursPerDay, displayFormat.dateFormat, bcp47],
+  );
 
   /**
    * The bottom-right corner of the selection — where the handle sits.
@@ -1857,6 +1901,7 @@ export function Grid({
   );
 
   return (
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
     <div
       ref={rootRef}
       className="grid-root"
@@ -1929,7 +1974,7 @@ export function Grid({
         e.preventDefault();
         store.pasteAt(text, row.id, col.id);
       }}
-      style={{ height: "100%", display: "flex", flexDirection: "column", outline: "none" }}
+      style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", outline: "none" }}
     >
       {/*
         ⚠ The header is its own scroller, driven by the body's `scrollLeft`.
@@ -2338,6 +2383,7 @@ export function Grid({
           onScroll?.(el.scrollTop);
           // Keep the headings over their own data. See the note on the header.
           if (headerRef.current) headerRef.current.scrollLeft = el.scrollLeft;
+          if (summaryFooterRef.current) summaryFooterRef.current.scrollLeft = el.scrollLeft;
         }}
         style={{ flex: "1 1 auto", overflow: "auto" }}
       >
@@ -3128,6 +3174,147 @@ export function Grid({
           onClose={() => setAngleFor(null)}
         />
       )}
+    </div>
+
+    <div
+      data-grid-summary-footer
+      data-expanded={showSummaryFooter ? "true" : "false"}
+      role="region"
+      aria-label="Column summaries"
+      style={{
+        flex: "0 0 auto",
+        borderTop: "1px solid var(--border)",
+        background: "var(--bg-panel)",
+        display: "flex",
+        alignItems: "center",
+        fontSize: 11,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <div
+        ref={summaryFooterRef}
+        onScroll={(e) => {
+          const body = parentRef.current;
+          const x = e.currentTarget.scrollLeft;
+          if (body && body.scrollLeft !== x) body.scrollLeft = x;
+        }}
+        style={{ flex: "1 1 auto", overflow: "hidden", minWidth: 0 }}
+      >
+        <div style={{ display: "flex", alignItems: "center", minWidth: totalWidth, height: showSummaryFooter ? 26 : 22 }}>
+          <div
+            style={{
+              width: GUTTER_WIDTH,
+              flex: "0 0 auto",
+              height: "100%",
+              borderRight: "1px solid var(--border)",
+              position: "sticky",
+              left: 0,
+              zIndex: 3,
+              background: "var(--bg-panel)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              padding: "0 4px",
+              boxSizing: "border-box",
+            }}
+          >
+            <button
+              type="button"
+              data-grid-summary-toggle
+              aria-pressed={showSummaryFooter}
+              title={showSummaryFooter ? "Hide column summary footer" : "Show column summary footer"}
+              onClick={() => setShowSummaryFooter((v) => !v)}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 3,
+                background: showSummaryFooter ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+                color: showSummaryFooter ? "var(--accent)" : "var(--text-dim)",
+                cursor: "pointer",
+                fontSize: 11,
+                fontWeight: 600,
+                padding: "0 5px",
+                lineHeight: "16px",
+                fontFamily: "inherit",
+              }}
+            >
+              Σ
+            </button>
+            {showSummaryFooter && selectedSummaryRows && (
+              <span title={`Summarizing ${selectedSummaryRows.length} selected rows`} style={{ fontSize: 10, color: "var(--accent)" }}>
+                ({selectedSummaryRows.length})
+              </span>
+            )}
+          </div>
+          {showSummaryFooter ? (
+            <>
+              {columnSummaries.map(({ col, agg, value }, ci) => {
+                const width = col.width ?? 120;
+                const numericAlign = col.type === "number" || col.type === "currency" || col.type === "percent" || col.type === "duration";
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    data-grid-summary-cell={col.id}
+                    aria-label={`${col.name} summary (${SUMMARY_AGG_LABELS[agg]}): ${value || "none"}`}
+                    title={`${col.name} · ${SUMMARY_AGG_LABELS[agg]} (click to change)`}
+                    onClick={(e) => {
+                      const box = e.currentTarget.getBoundingClientRect();
+                      setSummaryMenu({ x: box.left, y: Math.max(8, box.top - 140), columnId: col.id });
+                    }}
+                    style={{
+                      ...stickyStyle(ci, "var(--bg-panel)"),
+                      width,
+                      flex: "0 0 auto",
+                      height: "100%",
+                      border: "none",
+                      borderRight: "1px solid var(--border)",
+                      padding: `0 ${HEADER_CELL_PAD_X}px`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: numericAlign ? "flex-end" : "flex-start",
+                      color: value ? "var(--text)" : "var(--text-dim)",
+                      font: "inherit",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    {value || (agg === "none" ? "" : "—")}
+                  </button>
+                );
+              })}
+              <div style={{ width: ADD_COLUMN_WIDTH, flex: "0 0 auto", height: "100%" }} />
+            </>
+          ) : (
+            <span style={{ paddingLeft: 8, color: "var(--text-dim)", fontSize: 10 }}>
+              Column summaries hidden — click Σ to expand
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+
+    {summaryMenu && (() => {
+      const targetCol = sheet.columns.find((c) => c.id === summaryMenu.columnId);
+      const colIdx = columns.findIndex((c) => c.id === summaryMenu.columnId);
+      if (!targetCol) return null;
+      const currentAgg = summaryAggs[targetCol.id] ?? defaultSummaryAggFor(targetCol, Math.max(0, colIdx));
+      return (
+        <ContextMenu
+          x={summaryMenu.x}
+          y={summaryMenu.y}
+          onClose={() => setSummaryMenu(null)}
+          items={availableSummaryAggs(targetCol).map((agg) => ({
+            label: `${currentAgg === agg ? "✓ " : "   "}${SUMMARY_AGG_LABELS[agg]}`,
+            onClick: () => setSummaryAggs((prev) => ({ ...prev, [targetCol.id]: agg })),
+          }))}
+        />
+      );
+    })()}
     </div>
   );
 }

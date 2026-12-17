@@ -262,6 +262,29 @@ export function fractionAt(lanes: Rect, pageY: number): number {
 }
 
 /**
+ * Snap a dragged marker fraction to the nearest peer marker's vertical fraction (or page center 0.5)
+ * when within `threshold`, returning the resolved `y` and the snapped target (or `null`).
+ */
+export function snapMarkerFraction(
+  raw: number,
+  peers: readonly number[],
+  threshold = 0.015,
+): { y: number; snappedTo: number | null } {
+  const clamped = clampLaneY(raw);
+  const candidates = [...peers, 0.5];
+  let bestDist = threshold;
+  let snappedTo: number | null = null;
+  for (const c of candidates) {
+    const d = Math.abs(clamped - c);
+    if (d <= bestDist) {
+      bestDist = d;
+      snappedTo = clampLaneY(c);
+    }
+  }
+  return { y: snappedTo ?? clamped, snappedTo };
+}
+
+/**
  * Does a milestone's label go to the LEFT of its diamond? When it would run off the right of the page.
  * ⚠ ONE rule for the drawing and the auto layout: the layout reserving room to the right of a marker
  * whose label is then drawn to its left is how labels a few days apart near the right edge landed on

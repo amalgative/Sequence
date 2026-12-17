@@ -29,6 +29,7 @@ const KIND_LABEL: Record<string, string> = {
   programme: "Programme — through an output template",
   milestones: "Milestones — through an output template",
   milestoneMap: "Milestone map — the view, as laid out",
+  network: "Network diagram — PDM / PERT & phase swimlanes",
   moodboard: "Mood board — visual canvas & swatches",
   lookahead: "Look-ahead",
   report: "Report table",
@@ -47,6 +48,8 @@ const starter = (kind: string): Record<string, unknown> => {
       return { kind, title: "", appendix: false, templateId: null };
     case "milestoneMap":
       return { kind, title: "", appendix: false, mapId: null };
+    case "network":
+      return { kind, title: "", appendix: false, layoutStyle: "standard", criticalOnly: false, showSummaries: false };
     case "lookahead":
       return { kind, title: "", appendix: false, weeks: 3 };
     case "report":
@@ -326,6 +329,26 @@ export function PacksPanel() {
                     options={[{ value: "", label: "The first milestone map" }, ...(sheet.milestoneMaps ?? []).map((m) => ({ value: m.id as string, label: m.name }))]}
                     onChange={(v) => setPart(i, { mapId: v || null })}
                   />
+                )}
+                {p.kind === "network" && (
+                  <div style={{ display: "grid", gap: 4 }}>
+                    <Select
+                      ariaLabel={`Part ${i + 1} layout`}
+                      value={String(p.layoutStyle ?? "standard")}
+                      options={[
+                        { value: "standard", label: "Layout: Standard PDM" },
+                        { value: "compact", label: "Layout: Compact" },
+                        { value: "phase", label: "Layout: Phase swimlanes" },
+                      ]}
+                      onChange={(v) => setPart(i, { layoutStyle: v })}
+                    />
+                    <label style={check}>
+                      <input type="checkbox" checked={p.criticalOnly === true} onChange={(e) => setPart(i, { criticalOnly: e.target.checked })} /> Critical path only
+                    </label>
+                    <label style={check}>
+                      <input type="checkbox" checked={p.showSummaries === true} onChange={(e) => setPart(i, { showSummaries: e.target.checked })} /> Include summary tasks
+                    </label>
+                  </div>
                 )}
                 {p.kind === "lookahead" && (
                   <Select ariaLabel={`Part ${i + 1} weeks`} value={String(p.weeks)} options={Array.from({ length: 12 }, (_, k) => ({ value: String(k + 1), label: `${k + 1} week${k ? "s" : ""} from the data date` }))} onChange={(v) => setPart(i, { weeks: Number(v) })} />

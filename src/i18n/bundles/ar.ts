@@ -1072,6 +1072,12 @@ const ar: LocaleBundle = {
     "Toggle non-working / weekend shading": "تبديل تظليل عطلات نهاية الأسبوع وأيام العطل",
     "Weekends": "عطلات نهاية الأسبوع",
     "finish drift": "انحراف الانتهاء",
+    "Export swatches and material finish specs as reusable JSON palette": "تصدير العينات ومواصفات المواد والتشطيبات كلوحة ألوان JSON قابلة لإعادة الاستخدام",
+    "Palette ↗": "لوحة الألوان ↗",
+    "Import a material color palette (.json)": "استيراد لوحة ألوان المواد (.json)",
+    "Palette ↙": "لوحة الألوان ↙",
+    "Copy palette table and CSS custom properties to clipboard": "نسخ جدول لوحة الألوان وخصائص CSS المخصصة إلى الحافظة",
+    "Copy specs": "نسخ المواصفات",
   },
 };
 

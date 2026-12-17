@@ -10,6 +10,8 @@ export interface QuickFilterState {
   readonly overdueOnly: boolean;
   readonly dueIn7DaysOnly: boolean;
   readonly thisWeekOnly: boolean;
+  readonly inProgressOnly: boolean;
+  readonly unassignedOnly: boolean;
 }
 
 export const EMPTY_QUICK_FILTER: QuickFilterState = {
@@ -20,6 +22,8 @@ export const EMPTY_QUICK_FILTER: QuickFilterState = {
   overdueOnly: false,
   dueIn7DaysOnly: false,
   thisWeekOnly: false,
+  inProgressOnly: false,
+  unassignedOnly: false,
 };
 
 /** True when at least one quick filter criterion is active. */
@@ -31,7 +35,9 @@ export function isQuickFilterActive(f: QuickFilterState): boolean {
     f.incompleteOnly ||
     f.overdueOnly ||
     f.dueIn7DaysOnly ||
-    f.thisWeekOnly
+    f.thisWeekOnly ||
+    f.inProgressOnly ||
+    f.unassignedOnly
   );
 }
 
@@ -48,6 +54,7 @@ export function matchesQuickFilter(args: {
   readonly finishDay?: number;
   readonly deadlineMissed?: boolean;
   readonly todayDay?: number;
+  readonly hasAssignee?: boolean;
 }): boolean {
   const { row, columns, read, filter } = args;
   if (filter.criticalOnly && !args.isCritical) return false;
@@ -70,6 +77,20 @@ export function matchesQuickFilter(args: {
   }
   const pct = args.percentComplete ?? 0;
   if (filter.incompleteOnly && pct >= 100) return false;
+  if (filter.inProgressOnly && !(pct > 0 && pct < 100)) return false;
+  if (filter.unassignedOnly) {
+    if (args.hasAssignee === true) return false;
+    if (args.hasAssignee === undefined) {
+      const assignedInCells = columns.some((c) => {
+        if (c.system !== "owner" && c.type !== "contact" && c.type !== "resourceAssignment") return false;
+        const v = read ? read(row.id, c.id) : row.cells[c.id];
+        if (v === null || v === undefined) return false;
+        if (Array.isArray(v)) return v.length > 0;
+        return String(v).trim() !== "";
+      });
+      if (assignedInCells) return false;
+    }
+  }
   if (filter.overdueOnly) {
     if (pct >= 100) return false;
     const pastToday =

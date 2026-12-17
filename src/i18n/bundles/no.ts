@@ -1138,6 +1138,12 @@ const no: LocaleBundle = {
     "Toggle non-working / weekend shading": "Slå av/på skygge for helger og fridager",
     "Weekends": "Helger",
     "finish drift": "sluttdatoavvik",
+    "Export swatches and material finish specs as reusable JSON palette": "Eksporter fargeprøver og material-/overflatespesifikasjoner som gjenbrukbar JSON-palett",
+    "Palette ↗": "Palett ↗",
+    "Import a material color palette (.json)": "Importer en materialfargepalett (.json)",
+    "Palette ↙": "Palett ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Kopier palettabell og egendefinerte CSS-egenskaper til utklippstavlen",
+    "Copy specs": "Kopier spes.",
   },
 };
 

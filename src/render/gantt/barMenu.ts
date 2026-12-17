@@ -37,6 +37,7 @@ export type BarMenuId =
   | "unsplitAll"
   | "traceDrivers"
   | "traceSuccessors"
+  | "traceBoth"
   | "clearTrace"
   | "note"
   | "details"
@@ -65,7 +66,7 @@ export interface BarMenuContext {
   identity: string;
   nameOf: (rowId: string) => string;
   /** The Gantt's current trace (`view.trace`), or null — for the tick and for *Clear trace*. */
-  trace?: { rowId: string; direction: "drivers" | "successors" } | null;
+  trace?: { rowId: string; direction: "drivers" | "successors" | "both" } | null;
   /**
    * The selected rows in the order the Gantt shows them. With several selected and this bar among
    * them, the menu offers *Link selected tasks* and *Unlink selected tasks* for the whole selection.
@@ -267,6 +268,7 @@ export function barMenuEntries(ctx: BarMenuContext): BarMenuEntry[] {
   for (const [id, direction, label] of [
     ["traceDrivers", "drivers", "Trace drivers"],
     ["traceSuccessors", "successors", "Trace successors"],
+    ["traceBoth", "both", "Spotlight driving chain"],
   ] as const) {
     const on = trace?.rowId === rowId && trace.direction === direction;
     out.push({

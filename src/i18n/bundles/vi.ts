@@ -1056,6 +1056,12 @@ const vi: LocaleBundle = {
     "Toggle non-working / weekend shading": "Bật/tắt tô nền ngày nghỉ và cuối tuần",
     "Weekends": "Cuối tuần",
     "finish drift": "độ lệch kết thúc",
+    "Export swatches and material finish specs as reusable JSON palette": "Xuất mẫu màu và thông số vật liệu/hoàn thiện thành bảng màu JSON tái sử dụng",
+    "Palette ↗": "Bảng màu ↗",
+    "Import a material color palette (.json)": "Nhập bảng màu vật liệu (.json)",
+    "Palette ↙": "Bảng màu ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Sao chép bảng màu và thuộc tính tùy chỉnh CSS vào khay nhớ tạm",
+    "Copy specs": "Sao chép thông số",
   },
 };
 

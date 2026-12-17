@@ -1072,6 +1072,12 @@ const he: LocaleBundle = {
     "Toggle non-working / weekend shading": "הפעל או כבה הצללת סופי שבוע וימים לא עובדים",
     "Weekends": "סופי שבוע",
     "finish drift": "סחיפת סיום",
+    "Export swatches and material finish specs as reusable JSON palette": "ייצא דוגמיות ומפרטי חומר/גימור כפלטת JSON לשימוש חוזר",
+    "Palette ↗": "פלטה ↗",
+    "Import a material color palette (.json)": "ייבא פלטת צבעי חומר (.json)",
+    "Palette ↙": "פלטה ↙",
+    "Copy palette table and CSS custom properties to clipboard": "העתק טבלת פלטה ומאפייני CSS מותאמים אישית ללוח",
+    "Copy specs": "העתק מפרט",
   },
 };
 

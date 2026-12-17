@@ -35,6 +35,7 @@ type ArtifactsSlice = Pick<
   | "deleteRule"
   | "duplicateRule"
   | "saveView"
+  | "updateView"
   | "applyView"
   | "setColumnHidden"
   | "duplicateView"
@@ -194,6 +195,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
     saveView: (name, opts) => {
       const { view, sheet } = get();
       const id = newId("view");
+      const zoom = timelineGetZoom();
       commit((s2) => ({
         ...s2,
         views: [
@@ -206,50 +208,24 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             description: opts?.description ?? "",
             owner: opts?.owner ?? "",
             shared: opts?.shared ?? false,
-            // The live view state, captured as it stands.
             search: view.search,
             sort: view.sort,
             flatten: view.flatten,
             frozenColumnCount: view.frozenColumnCount,
             filter: view.filter,
-            // §3.4 — grouping is a view property, so a saved view carries it.
-            // ⚠ Every LEVEL, in order: a view that kept only the outermost would
-            // reopen showing a coarser split than the one it was saved from, and
-            // nothing on screen would say a level had been dropped.
             groupBy: view.groupBy,
-            // §6.2's link mode is a Gantt-type setting, and §6.8 says a view
-            // carries its type-specific settings.
             linkMode: view.linkMode,
-            // "Show only critical" is a FILTER and the filter is saved; "Highlight critical path"
-            // is a Gantt setting like the link mode. ⚠ The TRACE is not: it is about the row in
-            // front of you now, as the look-ahead mode is (`ViewState.trace`).
             criticalOnly: view.criticalOnly,
             highlightCritical: view.highlightCritical,
-            // §6.2's tier pair travels with the view for the same reason the
-            // link mode does: "week / day" is part of how this view reads a
-            // programme, not a global preference.
             timescale: view.timescale,
             barLabels: view.barLabels,
             rowHeight: view.rowHeight,
-            // §6.2's divider. ⚠ The field was declared and unread since views
-            // were added — the same gap `groupBy` above records, found
-            // the same way. It matters more than it looks: §6.2's "divider that
-            // can be taken to either extreme" IS how a standalone Gantt is made,
-            // and a saved view that dropped it could not record one.
             splitRatio: view.splitRatio,
-            ...(timelineGetZoom() !== null ? { zoomPxPerDay: timelineGetZoom()! } : {}),
-            // §6.6 — the Gantt's underlays are a view property, so a saved view carries them.
+            ...(zoom !== null ? { zoomPxPerDay: zoom } : {}),
             underlays: view.underlays,
-            // §6.3 — soft per-lane board WIP limits travel with the view.
             boardWipLimits: view.boardWipLimits,
-            // §6.3 — configured board card fields travel with the view.
             boardFieldColumnIds: view.boardFieldColumnIds,
-            // §6.8 — the COLUMN SELECTION is part of "a saved way of looking at
-            // a sheet", and leaving it out was the gap ROADMAP 3.8 named. Stored
-            // as the visible set: an empty array already means "every column",
-            // so hiding one and saving must record the ones that remain.
             columnIds: s2.columns.filter((c) => !c.hidden).map((c) => c.id),
-            // §6.3's board axes and §6.4's calendar person (0.6.6)
             board: boardSettingsToSave(s2, useBoardViewStore.getState()),
             calendar: calendarSettingsToSave(useCalendarViewStore.getState().person),
           }),
@@ -257,6 +233,45 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
       }));
       set((s) => ({ view: { ...s.view, activeViewId: id } }));
       return id;
+    },
+
+    updateView: (viewId) => {
+      const { view, sheet } = get();
+      const existing = sheet.views.find((v) => v.id === viewId);
+      if (!existing) return false;
+      const zoom = timelineGetZoom();
+      commit((s2) => ({
+        ...s2,
+        views: s2.views.map((v) =>
+          v.id === viewId
+            ? ViewSchema.parse({
+                ...v,
+                search: view.search,
+                sort: view.sort,
+                flatten: view.flatten,
+                frozenColumnCount: view.frozenColumnCount,
+                filter: view.filter,
+                groupBy: view.groupBy,
+                linkMode: view.linkMode,
+                criticalOnly: view.criticalOnly,
+                highlightCritical: view.highlightCritical,
+                timescale: view.timescale,
+                barLabels: view.barLabels,
+                rowHeight: view.rowHeight,
+                splitRatio: view.splitRatio,
+                zoomPxPerDay: zoom ?? undefined,
+                underlays: view.underlays,
+                boardWipLimits: view.boardWipLimits,
+                boardFieldColumnIds: view.boardFieldColumnIds,
+                columnIds: s2.columns.filter((c) => !c.hidden).map((c) => c.id),
+                board: boardSettingsToSave(s2, useBoardViewStore.getState()),
+                calendar: calendarSettingsToSave(useCalendarViewStore.getState().person),
+              })
+            : v,
+        ),
+      }));
+      set((s) => ({ view: { ...s.view, activeViewId: viewId } }));
+      return true;
     },
 
     applyView: (viewId) => {

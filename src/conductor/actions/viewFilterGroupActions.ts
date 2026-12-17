@@ -686,10 +686,10 @@ register({
   title: "Trace drivers",
   summary: "Highlight what drives the selected task back to the start, or everything it drives — the rest muted",
   description:
-    "Highlight a task's driving chain on the Gantt and mute everything else. direction 'drivers' follows what drives the task back to the start of its chain — the same driving predecessors 'Why is this date?' names; 'successors' follows everything the task drives, every branch; 'off' clears the trace. Acts on the selected row unless row is given. Asking again for the row and direction already traced clears it, and Esc clears it too. Not saved with a view.",
+    "Highlight a task's driving chain on the Gantt and mute everything else. direction 'drivers' follows what drives the task back to the start of its chain — the same driving predecessors 'Why is this date?' names; 'successors' follows everything the task drives, every branch; 'both' spotlights the full upstream + downstream driving chain; 'off' clears the trace. Acts on the selected row unless row is given. Asking again for the row and direction already traced clears it, and Esc clears it too. Not saved with a view.",
   kind: "mutate",
   params: z.object({
-    direction: z.enum(["drivers", "successors", "off"]).default("drivers"),
+    direction: z.enum(["drivers", "successors", "both", "off"]).default("drivers"),
     row: z.string().optional().describe("A row id or name; defaults to the selected row"),
   }),
   handler: ({ direction, row }) => {
@@ -721,6 +721,17 @@ register({
         // Read as the chain reads: the start of it first, this task last.
         chain: path.map((h) => label(h.id)),
         ...(path.length === 1 ? { note: "Nothing drives this task — it starts as early as the project allows." } : {}),
+      };
+    }
+    if (direction === "both") {
+      const path = drivingPathBack(s.derived, id);
+      const fwd = drivenForward(s.derived, id);
+      return {
+        tracing: "both",
+        row: label(id),
+        chain: path.map((h) => label(h.id)),
+        drives: fwd.rows.slice(1).map(label),
+        ...(path.length === 1 && fwd.rows.length === 1 ? { note: "Isolated task — nothing drives it and it drives nothing." } : {}),
       };
     }
     const fwd = drivenForward(s.derived, id);

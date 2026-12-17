@@ -194,7 +194,7 @@ test("⚠ a view hiding a column OTHER than the first still hides it — the rul
   assert.deepEqual(visible(), [sheet.columns[0].id]);
 });
 
-test("saveView and applyView round-trip zoomPxPerDay when a timeline control is attached", () => {
+test("saveView and applyView round-trip zoomPxPerDay when a timeline control is attached", async () => {
   seeded(() => [{ name: "Initial" }]);
   let liveZoom = 28;
   setTimelineControl({
@@ -213,6 +213,17 @@ test("saveView and applyView round-trip zoomPxPerDay when a timeline control is 
     liveZoom = 14;
     s().applyView(savedId);
     assert.equal(liveZoom, 28);
+
+    // Update view in place captures live search and zoom while keeping name and metadata
+    s().setSearch("critical wall");
+    liveZoom = 36;
+    const { conductor } = await import("../conductor/actions");
+    const upd = await conductor.dispatch("view.update", { viewId: savedId });
+    assert.equal(upd.ok, true);
+    const updated = views().find((v) => v.id === savedId)!;
+    assert.equal(updated.name, "Zoomed in");
+    assert.equal(updated.search, "critical wall");
+    assert.equal(updated.zoomPxPerDay, 36);
   } finally {
     setTimelineControl(null);
   }

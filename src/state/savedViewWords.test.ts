@@ -60,6 +60,7 @@ test("a deleted column and a person not in the pool are named as such, not as id
     "board lanes by a removed column, swimlanes by a removed column",
   ]);
   assert.deepEqual(words({ calendar: { person: { show: "person", resourceId: "res_nobody_here" } } }), ["calendar shows an unknown resource's tasks"]);
+  assert.deepEqual(words({ zoomPxPerDay: 24.4 }), ["zoom 24px/d"]);
 });
 
 /** Render with the stores as they ARE — a static render reads a store's initial state (`calendarShading.test.ts`). */

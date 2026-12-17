@@ -14,7 +14,15 @@ export function QuickFilterBar({
   const active = isQuickFilterActive(value);
 
   const chipBtn = (
-    key: "criticalOnly" | "milestonesOnly" | "incompleteOnly" | "overdueOnly" | "dueIn7DaysOnly" | "thisWeekOnly",
+    key:
+      | "criticalOnly"
+      | "milestonesOnly"
+      | "incompleteOnly"
+      | "overdueOnly"
+      | "dueIn7DaysOnly"
+      | "thisWeekOnly"
+      | "inProgressOnly"
+      | "unassignedOnly",
     label: string,
   ) => {
     const on = value[key];
@@ -74,8 +82,10 @@ export function QuickFilterBar({
       />
       {chipBtn("criticalOnly", "Critical")}
       {chipBtn("milestonesOnly", "Milestones")}
+      {chipBtn("inProgressOnly", "In progress")}
       {chipBtn("incompleteOnly", "Incomplete")}
       {chipBtn("overdueOnly", "Overdue")}
+      {chipBtn("unassignedOnly", "Unassigned")}
       {chipBtn("dueIn7DaysOnly", "Due in 7d")}
       {chipBtn("thisWeekOnly", "This week")}
       <span style={{ color: "var(--text-dim)", fontSize: 11 }} data-quick-filter-count>

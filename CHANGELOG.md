@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.17 — 2026-12-17
+### Added
+- **Report Packs V2 (`network` Part & Multi-Slide PPTX Export)**: Added `network` part support to Report Packs (`src/model/pack.ts`, `src/conductor/pack.ts`, `PacksPanel`) with `Standard`, `Compact`, and `Phase swimlanes` layout options rendered via `src/output/networkDiagram.ts` + `plottedPageToPdf` / `pageToSvg`, `pack.exportPptx` OOXML multi-slide export across report/network/map/dashboard/moodboard parts, and **Export as PPTX…** directly inside `SnapshotView` (`[data-pack-export-pptx]`).
+- **Grid Summary Footer Bar & Quick-Filter Chips (`Grid`, `QuickFilterBar`)**: Added pure aggregation helper `computeColumnSummary` (`src/model/gridSummary.ts`) avoiding summary-row double-counting for sum/avg/min/max, sticky horizontally synced `[data-grid-summary-footer]` with per-column aggregation picker and `[data-grid-summary-toggle]`, plus one-click `In progress` (`inProgressOnly`) and `Unassigned` (`unassignedOnly`) Quick Filter chips across `ScheduleView` and `QuickFilterBar`.
+- **Live Report View Direct Exports, Search & Column Sorting (`ReportView`)**: Added `report.exportCsv`, `report.exportXlsx` (`toReportXlsx` in `src/io/export/reportExport.ts`), and `report.exportPdf` (`reportTable` + `reportToPdfPages` in `src/output/reportTable.ts`), alongside header CSV/XLSX/PDF export buttons, live `[data-report-search]` filtering, and clickable `[data-report-sort-col]` ascending/descending sorting in `ReportView`.
+- **Mood Board V9 — Palette JSON Exchange, Copy Specs & Card Lock (`MoodboardView`)**: Added `MoodboardPaletteFileSchema` (`src/model/moodboardPalette.ts`), `moodboard.importPalette` (`moodboardActions.ts`), **Palette ↗** / **Palette ↙** export & import buttons, **Copy specs** clipboard export (Markdown finish table + CSS custom properties), and per-card lock/unlock toggle (`🔒`/`🔓`) in Layers.
+- **Gantt Driving-Chain Spotlight, Empty-Space Add Milestone & Keyboard Duration Resize**: Extended trace chain highlighting (`TraceState["direction"]`, `emphasis.ts`, `view.trace`, `barMenu.ts`, `Toolbar`, `MenuBar`) with `"both"` (predecessor drivers + successor chain) and `[data-trace-chip="both"]`; added timeline empty-space context menu **Add milestone on <date>** in `Gantt.tsx`; and added bare `=` / `+` / `-` keyboard duration adjustment via `row.resize` in `ScheduleView`.
+- **Milestone Map Magnetic Y-Snap & Zoom + Saved Views Update (`MilestoneMapView`, `ViewsPanel`)**: Added `snapMarkerFraction` in `src/output/milestoneMap.ts` with `Snap` toggle (`[data-map-snap-toggle]`) and `<line data-map-snap-guide>` alignment feedback, toolbar zoom `-` / `%` / `+` controls (`[data-map-zoom-out]`, `[data-map-zoom-reset]`, `[data-map-zoom-in]`), `updateView` / `view.update` and `Update` button (`[data-view-update]`) in `ViewsPanel`, plus zoom formatting in `savedViewWords()`.
+- **Localization, Documentation & Release Manifests**: Synced 6 new Mood Board palette phrases across all 20 locale bundles (`ar`, `da`, `de`, `es`, `fr`, `he`, `hi`, `it`, `ja`, `ko`, `nl`, `no`, `pl`, `pt-BR`, `sv`, `tr`, `vi`, `zh-CN`, `zh-TW`, `en`), regenerated `surface.json` and `COMMAND_REGISTER.html`, and audited the 36 open non-actionable `MUTATION_SURVIVORS.json` entries.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.16 — 2026-12-17
 ### Added
 

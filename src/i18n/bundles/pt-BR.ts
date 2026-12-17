@@ -1072,6 +1072,12 @@ const ptBR: LocaleBundle = {
     "Toggle non-working / weekend shading": "Alternar sombreamento de fins de semana / dias não úteis",
     "Weekends": "Fins de semana",
     "finish drift": "desvio de término",
+    "Export swatches and material finish specs as reusable JSON palette": "Exportar amostras e especificações de material/acabamento como paleta JSON reutilizável",
+    "Palette ↗": "Paleta ↗",
+    "Import a material color palette (.json)": "Importar uma paleta de cores de materiais (.json)",
+    "Palette ↙": "Paleta ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Copiar tabela da paleta e propriedades personalizadas CSS para a área de transferência",
+    "Copy specs": "Copiar espec.",
   },
 };
 

@@ -31,7 +31,7 @@ export interface Emphasis {
 export interface EmphasisInput {
   result: ScheduleResult;
   highlightCritical: boolean;
-  trace: { rowId: string; direction: "drivers" | "successors" } | null;
+  trace: { rowId: string; direction: "drivers" | "successors" | "both" } | null;
 }
 
 /**
@@ -50,6 +50,18 @@ export function ganttEmphasis({ result, highlightCritical, trace }: EmphasisInpu
       return {
         rows: new Set(drivingPathBack(result, trace.rowId).map((h) => h.id)),
         links: new Set(traceDriverEdges(result, trace.rowId)),
+      };
+    }
+    if (trace.direction === "both") {
+      return {
+        rows: new Set([
+          ...drivingPathBack(result, trace.rowId).map((h) => h.id),
+          ...drivenForward(result, trace.rowId).rows,
+        ]),
+        links: new Set([
+          ...traceDriverEdges(result, trace.rowId),
+          ...traceSuccessorEdges(result, trace.rowId),
+        ]),
       };
     }
     return {

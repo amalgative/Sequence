@@ -162,6 +162,76 @@ register({
   },
 });
 
+function runReportForExport(reportId: string) {
+  const { sheet, sheets, derived } = store();
+  const report = (sheet.reports ?? []).find((r) => r.id === reportId);
+  if (!report) return { error: `No report ${reportId} on this schedule.` as const };
+  const result = runProjectReport({
+    activeSheet: sheet,
+    sheets,
+    report,
+    activeDerived: derived,
+    costCodes: useCostCodeStore.getState().codes,
+  });
+  if (!result.ok) return { error: result.error };
+  return { report, result };
+}
+
+register({
+  name: "report.exportCsv",
+  title: "Export report as CSV…",
+  summary: "Export a live saved report as RFC 4180 CSV",
+  description: "Run a saved report against the current schedule and export its formatted rows and summary lines as CSV.",
+  kind: "read",
+  params: z.object({ reportId: z.string() }),
+  handler: ({ reportId }) => {
+    const ran = runReportForExport(reportId);
+    if ("error" in ran) return { error: ran.error };
+    const csv = reportCsv(ran.result);
+    return { name: ran.report.name, csv };
+  },
+});
+
+register({
+  name: "report.exportXlsx",
+  title: "Export report as XLSX…",
+  summary: "Export a live saved report as a spreadsheet workbook (.xlsx)",
+  description: "Run a saved report against the current schedule and export its rows, group subtotals, and summary rows as a spreadsheet workbook (.xlsx, base64-encoded).",
+  kind: "read",
+  params: z.object({ reportId: z.string() }),
+  handler: async ({ reportId }) => {
+    const ran = runReportForExport(reportId);
+    if ("error" in ran) return { error: ran.error };
+    const { toReportXlsx } = await import("../../io/export/reportExport");
+    const bytes = toReportXlsx(ran.report.name, ran.result, Date.now());
+    return { name: ran.report.name, bytes: bytes.length, base64: bytesToBase64(bytes) };
+  },
+});
+
+register({
+  name: "report.exportPdf",
+  title: "Export report as PDF…",
+  summary: "Print a live saved report to a paginated vector PDF",
+  description: "Run a saved report against the current schedule and plot it to a multi-page vector PDF (base64-encoded).",
+  kind: "read",
+  params: z.object({ reportId: z.string() }),
+  handler: async ({ reportId }) => {
+    const ran = runReportForExport(reportId);
+    if ("error" in ran) return { error: ran.error };
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const [{ reportToPdfPages }, { pagesToPdf }] = await Promise.all([
+      import("../../output/reportTable"),
+      import("../../output/pdf"),
+    ]);
+    const pages = reportToPdfPages(ran.report.name, ran.result, {
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    return { name: ran.report.name, pages: pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // §12.2 — dashboards
 // ---------------------------------------------------------------------------
@@ -425,7 +495,7 @@ register({
   description:
     "Create or replace a pack — an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (" +
     PACK_PAGE_SIZES.join(", ") +
-    "); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId — a milestone map printed as it looks; omit for the first}, moodboard {}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register — what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.",
+    "); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId — a milestone map printed as it looks; omit for the first}, network {layoutStyle, criticalOnly, showSummaries}, moodboard {}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register — what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.",
   kind: "mutate",
   params: z.object({
     id: z.string().optional().describe("Omit to create. Pass an existing pack's id to replace it whole."),
@@ -535,6 +605,25 @@ register({
     // ⚠ The zip's dates are the snapshot's, never now: the same pack zips to the same bytes.
     const zip = zipFiles(files, new Date(s.takenAt));
     return { name: s.name, files: files.map((f) => f.name), bytes: zip.length, base64: bytesToBase64(zip) };
+  },
+});
+
+register({
+  name: "pack.exportPptx",
+  title: "Export a report pack as PPTX…",
+  summary: "Export a produced pack as an editable multi-slide presentation (.pptx)",
+  description:
+    "Export a produced pack (a pack snapshot) as an editable OOXML slide deck (.pptx) with native vector shapes, connectors, text boxes, and images — one slide per frozen page.",
+  kind: "read",
+  params: z.object({ snapshotId: z.string() }),
+  handler: async ({ snapshotId }) => {
+    const s = (store().sheet.snapshots ?? []).find((x) => x.id === snapshotId);
+    if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
+    if (s.kind !== "pack") return { error: `"${s.name}" is a ${s.kind} snapshot; only a produced pack exports to PPTX.` };
+    const c = s.content as PackContent;
+    const { pagesToPptx } = await import("../../output/pptx");
+    const bytes = pagesToPptx(c.pages, { title: s.name, date: new Date(s.takenAt) });
+    return { name: s.name, slides: c.pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },
 });
 

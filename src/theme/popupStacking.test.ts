@@ -267,8 +267,8 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
   },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.
-    values: [3, 4],
-    why: "grid drop indicator and frozen sticky panes, ordered INSIDE the grid's own stacking context — the root scale does not reach them",
+    values: [3, 4, 3],
+    why: "grid header sticky gutter (3), drop indicator (4), and summary footer sticky corner gutter (3) above frozen summary cells (2), ordered INSIDE the grid's own stacking context",
   },
   "render/grid/GridRow.tsx": {
     values: [2, 2],

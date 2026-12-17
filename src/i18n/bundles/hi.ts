@@ -1056,6 +1056,12 @@ const hi: LocaleBundle = {
     "Toggle non-working / weekend shading": "गैर-कार्य / सप्ताहांत छायांकन टॉगल करें",
     "Weekends": "सप्ताहांत",
     "finish drift": "समाप्ति विचलन",
+    "Export swatches and material finish specs as reusable JSON palette": "स्वैच और सामग्री/फ़िनिश विनिर्देशों को पुन: प्रयोज्य JSON पैलेट के रूप में निर्यात करें",
+    "Palette ↗": "पैलेट ↗",
+    "Import a material color palette (.json)": "सामग्री रंग पैलेट (.json) आयात करें",
+    "Palette ↙": "पैलेट ↙",
+    "Copy palette table and CSS custom properties to clipboard": "पैलेट तालिका और CSS कस्टम गुणों को क्लिपबोर्ड पर कॉपी करें",
+    "Copy specs": "विनिर्देश कॉपी करें",
   },
 };
 

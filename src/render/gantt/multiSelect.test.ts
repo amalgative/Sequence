@@ -84,7 +84,7 @@ test("Gantt.tsx: empty space starts the band; the band and the drag both answer 
   assert.match(bandFn, /autoScrollStep\(pointer\.clientY, r\.top, r\.top \+ el\.clientHeight\)/, "scrolls down");
   // A right-click on empty space opens the timeline's menu, by the same `onEmptySpace` the band reads.
   const menu = src.slice(src.indexOf("onContextMenu={(e) => {"), src.indexOf("setMenu({ x: e.clientX"));
-  assert.match(menu, /if \(!hit \|\| onEmptySpace\(hit, onSummary\(e\)\)\) \{[^}]*setTimelineMenu\(\{ x: e\.clientX, y: e\.clientY \}\);\s*return;/);
+  assert.match(menu, /if \(!hit \|\| onEmptySpace\(hit, onSummary\(e\)\)\) \{[^}]*setTimelineMenu\(\{ x: e\.clientX, y: e\.clientY(?:, date)? \}\);\s*return;/);
 });
 
 /* -- below the last row (2026-10-18): no canvas there, so the SURFACE's own press starts the band -- */

@@ -22,7 +22,7 @@ import { useSheetStore } from "../../store/sheetStore";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { conductor } from "../../conductor/actions";
 import { resolveMap, newMap } from "../../conductor/milestoneMap";
-import { fractionAt, milestoneMapPage } from "../../output/milestoneMap";
+import { fractionAt, milestoneMapPage, snapMarkerFraction } from "../../output/milestoneMap";
 import { opToSvg } from "../../output/svg";
 import { SHIPPED_FAMILY, faceMeasurer } from "../../output/faceStore";
 import type { DrawOp } from "../../output/draw";
@@ -92,6 +92,9 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
   const mapParam = savedMap ? { mapId: savedMap.id } : {};
 
   const [drag, setDrag] = useState<{ rowId: string; startY: number; grab: number; y: number; moved: boolean } | null>(null);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapLineY, setSnapLineY] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(1);
   const [note, setNote] = useState<Note>(null);
   const [noteText, setNoteText] = useState("");
   const [newName, setNewName] = useState("");
@@ -151,19 +154,27 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
     if (y === null) return;
     // ⛔ Only y. The pointer's x is not read — see the header.
     const moved = drag.moved || Math.abs(y - drag.startY) > 3;
-    setDrag({ ...drag, moved, y: fractionAt(layout.lanes, y - drag.grab) });
+    const rawFrac = fractionAt(layout.lanes, y - drag.grab);
+    const peers = layout.markers.filter((m) => m.rowId !== drag.rowId).map((m) => m.fraction);
+    const snapped = snapEnabled && !e.altKey ? snapMarkerFraction(rawFrac, peers) : { y: rawFrac, snappedTo: null };
+    setDrag({ ...drag, moved, y: snapped.y });
+    setSnapLineY(moved && snapped.snappedTo !== null ? layout.lanes.y + snapped.snappedTo * layout.lanes.h : null);
   };
   const onPointerUp = () => {
     if (!drag) return;
     if (drag.moved) place(drag.rowId, Math.round(drag.y * 1000) / 1000);
     setDrag(null);
+    setSnapLineY(null);
   };
 
   // Escape abandons a drag and leaves no trace — `App`'s Esc ladder defers to `data-dragging`.
   useEffect(() => {
     if (!drag) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrag(null);
+      if (e.key === "Escape") {
+        setDrag(null);
+        setSnapLineY(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -339,6 +350,44 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
           {map.underlays.length ? "Add underlay…" : "Underlay…"}
         </button>
         <input ref={underlayRef} type="file" accept={PICTURE_ACCEPT} hidden aria-label="Choose an underlay picture" onChange={(e) => void addUnderlay(e)} />
+        <button
+          type="button"
+          className="tool"
+          data-map-snap-toggle
+          aria-pressed={snapEnabled}
+          onClick={() => setSnapEnabled((s) => !s)}
+          title="Snap dragged markers horizontally in alignment with peer markers (hold Alt to bypass)"
+          style={snapEnabled ? { borderColor: "var(--accent)", color: "var(--text)" } : undefined}
+        >
+          Snap
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-map-zoom-out
+          onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+          title="Zoom out milestone map"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-map-zoom-reset
+          onClick={() => setZoom(1)}
+          title="Fit milestone map to pane"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-map-zoom-in
+          onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.25) * 100) / 100))}
+          title="Zoom in milestone map"
+        >
+          +
+        </button>
         <span style={{ flex: 1 }} />
         <button className="tool" title="Show the map without these controls. Esc brings them back." onClick={() => void conductor.dispatch("map.present", { on: true })}>
           Present
@@ -527,11 +576,22 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
           data-map-page
           viewBox={`0 0 ${layout.page.widthPx} ${layout.page.heightPx}`}
           preserveAspectRatio="xMidYMin meet"
-          style={{ width: "100%", height: "100%", minHeight: 240, display: "block", cursor: drag?.moved ? "ns-resize" : "default", touchAction: "none", userSelect: "none" }}
+          style={{
+            width: `${zoom * 100}%`,
+            height: zoom === 1 ? "100%" : `${zoom * 100}%`,
+            minHeight: 240,
+            display: "block",
+            cursor: drag?.moved ? "ns-resize" : "default",
+            touchAction: "none",
+            userSelect: "none",
+          }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={() => setDrag(null)}
+          onPointerCancel={() => {
+            setDrag(null);
+            setSnapLineY(null);
+          }}
         >
           {pieces.map((p, i) =>
             p.kind === "run" ? (
@@ -550,6 +610,19 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
                 style={{ cursor: p.op.from?.startsWith("media:") ? "zoom-in" : undefined }}
               />
             ),
+          )}
+          {snapLineY !== null && (
+            <line
+              data-map-snap-guide
+              x1={layout.lanes.x}
+              x2={layout.lanes.x + layout.lanes.w}
+              y1={snapLineY}
+              y2={snapLineY}
+              stroke="var(--accent)"
+              strokeWidth={1.5}
+              strokeDasharray="5 4"
+              pointerEvents="none"
+            />
           )}
         </svg>
       </div>

@@ -184,7 +184,11 @@ export function Toolbar({
       {/* The trace names its row and says how to end it — Esc, or this ✕. */}
       {view.trace && (
         <span style={chip} data-trace-chip={view.trace.direction}>
-          {view.trace.direction === "drivers" ? "Tracing what drives " : "Tracing what moves with "}
+          {view.trace.direction === "drivers"
+            ? "Tracing what drives "
+            : view.trace.direction === "both"
+              ? "Spotlighting chain for "
+              : "Tracing what moves with "}
           {traceName || "the selected task"}
           <Tooltip content="Clear the trace (Esc)">
             <button onClick={() => setTrace(null)} style={chipX} aria-label="Clear the trace">
@@ -379,7 +383,7 @@ export function Toolbar({
       {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
       <UnderlayControl />
       <GanttMediaControl />
-      <Tooltip content="Highlight driving predecessors for the selected row (or click again to clear)">
+      <Tooltip content="Spotlight the driving chain for the selected row (or click again to clear)">
         <button
           type="button"
           data-gantt-trace-toggle
@@ -387,7 +391,7 @@ export function Toolbar({
           disabled={!view.trace && !primaryId}
           onClick={() => {
             if (view.trace) setTrace(null);
-            else if (primaryId) setTrace({ rowId: primaryId as RowId, direction: "drivers" });
+            else if (primaryId) setTrace({ rowId: primaryId as RowId, direction: "both" });
           }}
           style={{
             ...btn,

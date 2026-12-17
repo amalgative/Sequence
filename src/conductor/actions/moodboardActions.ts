@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { applyMoodboardPaletteSwatches } from "../../model/moodboardPalette";
 import { NO_ARGS, register, store } from "./context";
 import {
   alignMoodboardCards,
@@ -324,6 +325,40 @@ register({
       swatches: prev.swatches.filter((sw) => sw.id !== swatchId),
     }));
     return { removed: swatchId };
+  },
+});
+
+register({
+  name: "moodboard.importPalette",
+  title: "Import material color palette",
+  summary: "Merge or replace color swatches with hex codes and finish specs onto the Mood Board",
+  description: "Import a reusable set of color swatches (hex, label, and optional material/finish spec) onto the active Mood Board in one undoable step.",
+  kind: "mutate",
+  params: z.object({
+    swatches: z
+      .array(
+        z.object({
+          hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+          label: z.string().optional(),
+          spec: z.string().optional(),
+        }),
+      )
+      .min(1),
+    replace: z.boolean().optional(),
+  }),
+  handler: ({ swatches, replace }) => {
+    let added = 0;
+    let total = 0;
+    store().setMoodboardLayout((prev) => {
+      const next = applyMoodboardPaletteSwatches(prev.swatches, swatches, {
+        replace,
+        snapToGrid: prev.snapToGrid,
+      });
+      added = next.added;
+      total = next.swatches.length;
+      return { ...prev, swatches: next.swatches };
+    });
+    return { added, total };
   },
 });
 

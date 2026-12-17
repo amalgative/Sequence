@@ -1072,6 +1072,12 @@ const ko: LocaleBundle = {
     "Toggle non-working / weekend shading": "주말/비근무일 음영 전환",
     "Weekends": "주말",
     "finish drift": "완료일 변동",
+    "Export swatches and material finish specs as reusable JSON palette": "견본과 자재/마감 사양을 재사용 가능한 JSON 팔레트로 내보내기",
+    "Palette ↗": "팔레트 ↗",
+    "Import a material color palette (.json)": "자재 색상 팔레트(.json) 가져오기",
+    "Palette ↙": "팔레트 ↙",
+    "Copy palette table and CSS custom properties to clipboard": "팔레트 표와 CSS 사용자 지정 속성을 클립보드에 복사",
+    "Copy specs": "사양 복사",
   },
 };
 

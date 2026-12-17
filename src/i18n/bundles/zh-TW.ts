@@ -1138,6 +1138,12 @@ const zhTw: LocaleBundle = {
     "Toggle non-working / weekend shading": "切換非工作日／週末陰影",
     "Weekends": "週末",
     "finish drift": "完工偏差",
+    "Export swatches and material finish specs as reusable JSON palette": "將色票與材質／飾面規格匯出為可重複使用的 JSON 調色盤",
+    "Palette ↗": "調色盤 ↗",
+    "Import a material color palette (.json)": "匯入材質色彩調色盤 (.json)",
+    "Palette ↙": "調色盤 ↙",
+    "Copy palette table and CSS custom properties to clipboard": "將調色盤表格與 CSS 自訂屬性複製到剪貼簿",
+    "Copy specs": "複製規格",
   },
 };
 

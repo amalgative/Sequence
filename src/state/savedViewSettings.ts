@@ -153,10 +153,13 @@ export function calendarPersonFromView(
 export function savedViewWords(
   sheet: Sheet,
   pool: readonly { id: string; name: string }[],
-  view: { board?: BoardViewSettings; calendar?: CalendarViewSettings },
+  view: { board?: BoardViewSettings; calendar?: CalendarViewSettings; zoomPxPerDay?: number },
 ): string[] {
   const column = (id: string) => sheet.columns.find((c) => c.id === id)?.name ?? "a removed column";
   const out: string[] = [];
+  if (typeof view.zoomPxPerDay === "number" && Number.isFinite(view.zoomPxPerDay)) {
+    out.push(`zoom ${Math.round(view.zoomPxPerDay)}px/d`);
+  }
   const board: string[] = [];
   const lanes = view.board?.lanes;
   if (typeof lanes === "string") board.push(`lanes by ${column(lanes)}`);

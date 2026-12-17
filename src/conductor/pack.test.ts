@@ -247,3 +247,48 @@ test("⚠ days: a true minus for negative counts, \"+\" only for a signed move, 
   assert.deepEqual([days(-3), days(4), days(0), days(-3, true), days(5, true), days(0, true)], ["−3d", "4d", "0d", "−3d", "+5d", "0d"]);
   assert.ok(!days(-2).includes("-"), "a hyphen-minus crept back in");
 });
+
+test("network part renders PDM layout (including phase swimlanes) inside a pack and exports editable PPTX", async () => {
+  const sheet = demoSheet();
+  const derived = scheduleSheet(sheet);
+  assert.ok(derived);
+  const pack = PackSchema.parse({
+    id: "pck_net",
+    name: "Network Pack",
+    cover: true,
+    contents: false,
+    parts: [
+      { id: "ppt_net", kind: "network", layoutStyle: "phase", criticalOnly: false, showSummaries: false },
+    ],
+  });
+  const produced = await producePack(pack, "Network Pack #1", {
+    sheet,
+    derived,
+    plotPages: async () => [],
+    family: "Liberation Sans",
+  });
+  assert.deepEqual(produced.problems, []);
+  const netSection = produced.assembled.sections.find((s) => s.kind === "network");
+  assert.ok(netSection);
+  assert.equal(netSection.title, "Network diagram");
+  assert.equal(netSection.pageCount, 1);
+  const { pagesToPptx } = await import("../output/pptx");
+  const pptx = pagesToPptx(produced.assembled.pages, { title: "Network Pack #1" });
+  assert.equal(pptx[0], 0x50); // 'P'
+  assert.equal(pptx[1], 0x4b); // 'K'
+  const { useSheetStore } = await import("../store/sheetStore");
+  const { conductor } = await import("./actions");
+  useSheetStore.getState().setSheet(sheet);
+  useSheetStore.getState().savePack(pack);
+  const resProd = await conductor.dispatch("pack.produce", { packId: "pck_net" });
+  assert.equal(resProd.ok, true);
+  const snapshotId = String((resProd.result as { taken?: string }).taken);
+  const resPptx = await conductor.dispatch("pack.exportPptx", { snapshotId });
+  assert.equal(resPptx.ok, true);
+  const payload = resPptx.result as { slides?: number; bytes?: number; base64?: string };
+  assert.equal(payload.slides, produced.assembled.pages.length);
+  assert.ok((payload.bytes ?? 0) > 100);
+  const decoded = Buffer.from(payload.base64!, "base64");
+  assert.equal(decoded[0], 0x50);
+  assert.equal(decoded[1], 0x4b);
+});

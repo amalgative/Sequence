@@ -1096,6 +1096,12 @@ const tr: LocaleBundle = {
     "Toggle non-working / weekend shading": "Hafta sonu / tatil gölgelemeyi aç veya kapat",
     "Weekends": "Hafta sonları",
     "finish drift": "bitiş kayması",
+    "Export swatches and material finish specs as reusable JSON palette": "Renk örneklerini ve malzeme/yüzey özelliklerini yeniden kullanılabilir JSON paleti olarak dışa aktar",
+    "Palette ↗": "Palet ↗",
+    "Import a material color palette (.json)": "Bir malzeme renk paleti (.json) içe aktar",
+    "Palette ↙": "Palet ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Palet tablosunu ve CSS özel özelliklerini panoya kopyala",
+    "Copy specs": "Özellikleri kopyala",
   },
 };
 

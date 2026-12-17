@@ -36,6 +36,11 @@ import {
   type MoodboardSnapGuide,
   type MoodboardStrokeMode,
 } from "../../model/moodboard";
+import {
+  formatPaletteSpecMarkdown,
+  parseMoodboardPalette,
+  serializeMoodboardPalette,
+} from "../../model/moodboardPalette";
 import { companionAppFor } from "../../model/suiteInterop";
 import { formatAttachmentBytes } from "../../model/attachment";
 import { useSheetStore } from "../../store/sheetStore";
@@ -204,6 +209,7 @@ export function MoodboardView({
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const ammbInputRef = useRef<HTMLInputElement>(null);
+  const paletteInputRef = useRef<HTMLInputElement>(null);
   const replaceFileRowRef = useRef<string | null>(null);
   const dragOpRef = useRef<
     | { kind: "pan"; startX: number; startY: number; origPanX: number; origPanY: number }
@@ -1546,6 +1552,86 @@ export function MoodboardView({
             });
           }}
         />
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-palette-export
+          disabled={layout.swatches.length === 0}
+          onClick={() => {
+            void (async () => {
+              const json = serializeMoodboardPalette(sheet.name, layout.swatches, new Date().toISOString());
+              const bytes = new TextEncoder().encode(json);
+              let bin = "";
+              bytes.forEach((b) => {
+                bin += String.fromCharCode(b);
+              });
+              const stem = (sheet.name || "moodboard").replace(/[^\w-]+/g, "_") || "moodboard";
+              await saveAttachedFile(
+                `${stem}-palette.json`,
+                `data:application/json;base64,${btoa(bin)}`,
+                "application/json",
+              );
+              useNoticeStore.getState().show(`Exported ${layout.swatches.length} palette swatches (${stem}-palette.json).`);
+            })();
+          }}
+          title={tr("Export swatches and material finish specs as reusable JSON palette")}
+        >
+          {tr("Palette ↗")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-palette-import
+          onClick={() => paletteInputRef.current?.click()}
+          title={tr("Import a material color palette (.json)")}
+        >
+          {tr("Palette ↙")}
+        </button>
+        <input
+          ref={paletteInputRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            void f.text().then(async (txt) => {
+              const parsed = parseMoodboardPalette(txt);
+              if (!parsed.ok) {
+                useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
+                return;
+              }
+              const r = await conductor.dispatch("moodboard.importPalette", { swatches: parsed.swatches });
+              if (!r.ok) {
+                useNoticeStore.getState().show(r.error, { tone: "refusal", undoAfter: null });
+              } else {
+                const payload = r.result as { added?: number; total?: number };
+                useNoticeStore.getState().show(`Imported ${payload.added ?? 0} swatches (${payload.total ?? 0} total).`);
+              }
+            });
+          }}
+        />
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-palette-copy
+          disabled={layout.swatches.length === 0}
+          onClick={() => {
+            const md = formatPaletteSpecMarkdown(sheet.name, layout.swatches);
+            void (async () => {
+              try {
+                await navigator.clipboard?.writeText(md);
+                useNoticeStore.getState().show("Copied palette specs (Markdown + CSS variables).");
+              } catch {
+                useNoticeStore.getState().show("Could not access clipboard — use Palette ↗ to export.", { tone: "refusal", undoAfter: null });
+              }
+            })();
+          }}
+          title={tr("Copy palette table and CSS custom properties to clipboard")}
+        >
+          {tr("Copy specs")}
+        </button>
 
         {selectedIds.length >= 2 && (
           <div data-moodboard-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -3192,6 +3278,14 @@ export function MoodboardView({
                     }}
                   >
                     {title}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    title={box.pinned ? tr("Unlock") : tr("Lock")}
+                    onClick={() => void conductor.dispatch("moodboard.placeCard", { rowId: id, pinned: !box.pinned })}
+                  >
+                    {box.pinned ? "🔒" : "🔓"}
                   </button>
                   <button
                     type="button"

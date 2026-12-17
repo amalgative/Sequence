@@ -1138,6 +1138,12 @@ const it: LocaleBundle = {
     "Toggle non-working / weekend shading": "Attiva/disattiva ombreggiatura fine settimana",
     "Weekends": "Fine settimana",
     "finish drift": "scostamento fine",
+    "Export swatches and material finish specs as reusable JSON palette": "Esporta campioni e specifiche di materiali/finiture come tavolozza JSON riutilizzabile",
+    "Palette ↗": "Tavolozza ↗",
+    "Import a material color palette (.json)": "Importa una tavolozza colori materiali (.json)",
+    "Palette ↙": "Tavolozza ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Copia la tabella della tavolozza e le proprietà personalizzate CSS negli appunti",
+    "Copy specs": "Copia spec.",
   },
 };
 

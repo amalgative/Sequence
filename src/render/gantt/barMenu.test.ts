@@ -49,7 +49,7 @@ test("the menu offers the task verbs in order, then (in Gantt.tsx) the styling i
   const { id, entries } = demo();
   assert.deepEqual(
     entries(id("Excavate")).map((e) => e.label),
-    ["Mark complete", "Mark not started", "Link to…", "Unlink…", "Set constraint…", "Trace drivers", "Trace successors", "Add a note…", "Open details", "Copy formatting", "Duplicate"],
+    ["Mark complete", "Mark not started", "Link to…", "Unlink…", "Set constraint…", "Trace drivers", "Trace successors", "Spotlight driving chain", "Add a note…", "Open details", "Copy formatting", "Duplicate"],
   );
 });
 
@@ -67,13 +67,14 @@ const traced = (rowId: string, direction: "drivers" | "successors") => {
   return { ...d, list: (forRow: string) => barMenuEntries({ sheet: d.sheet, result: d.result, rowId: forRow, identity: "Dana", nameOf: rowNameOf(d.sheet), trace: { rowId: d.id(rowId), direction } }) };
 };
 
-test("Trace drivers / successors dispatch view.trace for the RIGHT-CLICKED row, each its own direction", () => {
+test("Trace drivers / successors / both dispatch view.trace for the RIGHT-CLICKED row, each its own direction", () => {
   const { id, entries } = demo();
   const list = entries(id("Blinding"));
   assert.deepEqual(byId(list, "traceDrivers").params, { direction: "drivers", row: id("Blinding") });
   assert.deepEqual(byId(list, "traceSuccessors").params, { direction: "successors", row: id("Blinding") });
+  assert.deepEqual(byId(list, "traceBoth").params, { direction: "both", row: id("Blinding") });
   assert.equal(byId(list, "traceDrivers").separatorBefore, true);
-  assert.ok(!byId(list, "traceDrivers").disabled && !byId(list, "traceSuccessors").disabled, "control: live on a task");
+  assert.ok(!byId(list, "traceDrivers").disabled && !byId(list, "traceSuccessors").disabled && !byId(list, "traceBoth").disabled, "control: live on a task");
 });
 
 test("Clear trace appears only while a trace is on, and dispatches direction off", () => {

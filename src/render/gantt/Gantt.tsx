@@ -490,7 +490,7 @@ export function Gantt({
    */
   const [choices, setChoices] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   /** The menu on EMPTY timeline space (`TIMELINE_MENU`) — anchored at the cursor, null when closed. */
-  const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number } | null>(null);
+  const [timelineMenu, setTimelineMenu] = useState<{ x: number; y: number; date: string | null } | null>(null);
   /** *Link to…*'s pick mode: the row a link is being drawn FROM until the next click. */
   const [picking, setPicking] = useState<string | null>(null);
   const boxes = useRef(new Map<string, BarBox>());
@@ -2212,6 +2212,7 @@ export function Gantt({
         return;
       case "traceDrivers":
       case "traceSuccessors":
+      case "traceBoth":
       case "clearTrace":
         // The trace is drawn on the Gantt, which is the feedback; only the action's own note (nothing
         // drives this task, it drives nothing) is worth a sentence — and a refusal, as always.
@@ -3073,7 +3074,10 @@ export function Gantt({
           if (!pressOnBareSurface(e)) return;
           e.preventDefault();
           setMenu(null);
-          setTimelineMenu({ x: e.clientX, y: e.clientY });
+          const ts = tsRef.current;
+          const px = e.clientX - (contentRef.current?.getBoundingClientRect().left ?? 0);
+          const date = ts ? fromDayIndex(dayAt(ts, px)) : null;
+          setTimelineMenu({ x: e.clientX, y: e.clientY, date });
         }}
         /**
          * And a LEFT press there starts the rubber band (2026-10-18) — before, the band's only press
@@ -3235,7 +3239,10 @@ export function Gantt({
             if (!hit || onEmptySpace(hit, onSummary(e))) {
               e.preventDefault();
               setMenu(null);
-              setTimelineMenu({ x: e.clientX, y: e.clientY });
+              const ts = tsRef.current;
+              const px = e.clientX - (contentRef.current?.getBoundingClientRect().left ?? 0);
+              const date = ts ? fromDayIndex(dayAt(ts, px)) : null;
+              setTimelineMenu({ x: e.clientX, y: e.clientY, date });
               return;
             }
             e.preventDefault();
@@ -3284,14 +3291,47 @@ export function Gantt({
             x={timelineMenu.x}
             y={timelineMenu.y}
             onClose={() => setTimelineMenu(null)}
-            items={TIMELINE_MENU.map((t) => ({
-              label: t.label,
-              // As the menu bar runs it (`state/shellActions.ts`); with no shell up (never, in the
-              // app), the action is still dispatched and any refusal said.
-              onClick: () => {
-                if (!runInShell(t.action, t.label)) void announce(t.action, {}, () => null);
-              },
-            }))}
+            items={[
+              ...(sheet.scheduleEnabled
+                ? [
+                    {
+                      label: timelineMenu.date ? `Add milestone on ${timelineMenu.date}` : "Add milestone here",
+                      onClick: () => {
+                        const st = useSheetStore.getState();
+                        const newRowId = st.addRow(st.selection.rowId ?? undefined, "below");
+                        const liveSheet = useSheetStore.getState().sheet;
+                        const nameCol = liveSheet.columns[0];
+                        const durCol = findSystemColumn(liveSheet.columns, "duration");
+                        const cTypeCol = findSystemColumn(liveSheet.columns, "constraint");
+                        const cDateCol = findSystemColumn(liveSheet.columns, "constraintDate");
+                        const writes: { rowId: typeof newRowId; columnId: (typeof liveSheet.columns)[number]["id"]; value: string | number | boolean | string[] | null }[] = [];
+                        if (nameCol) writes.push({ rowId: newRowId, columnId: nameCol.id, value: "New milestone" });
+                        if (durCol) writes.push({ rowId: newRowId, columnId: durCol.id, value: "0d" });
+                        if (timelineMenu.date && cTypeCol && cDateCol) {
+                          writes.push({ rowId: newRowId, columnId: cTypeCol.id, value: "startNoEarlierThan" });
+                          writes.push({ rowId: newRowId, columnId: cDateCol.id, value: timelineMenu.date });
+                        }
+                        if (writes.length > 0) useSheetStore.getState().setCells(writes);
+                        if (nameCol) useSheetStore.getState().select(newRowId, nameCol.id);
+                        const after = useSheetStore.getState().sheet;
+                        useNoticeStore.getState().show(
+                          timelineMenu.date ? `Added milestone on ${timelineMenu.date}.` : "Added milestone.",
+                          { undoAfter: after },
+                        );
+                      },
+                    },
+                  ]
+                : []),
+              ...TIMELINE_MENU.map((t, idx) => ({
+                label: t.label,
+                ...(idx === 0 && sheet.scheduleEnabled ? { separatorBefore: true } : {}),
+                // As the menu bar runs it (`state/shellActions.ts`); with no shell up (never, in the
+                // app), the action is still dispatched and any refusal said.
+                onClick: () => {
+                  if (!runInShell(t.action, t.label)) void announce(t.action, {}, () => null);
+                },
+              })),
+            ]}
           />
         )}
         <input

@@ -261,10 +261,10 @@ export interface ViewState {
   lookAhead: LookAheadViewState;
 }
 
-/** A traced row and which way: what drives it back to the start, or everything it drives. */
+/** A traced row and which way: what drives it, what it drives, or both directions. */
 export interface TraceState {
   rowId: RowId;
-  direction: "drivers" | "successors";
+  direction: "drivers" | "successors" | "both";
 }
 
 /**
@@ -994,6 +994,7 @@ export interface SheetState {
    * §3.4's rule: a view is never a destructive reorder.
    */
   saveView: (name: string, opts?: { description?: string; owner?: string; shared?: boolean }) => string;
+  updateView: (viewId: string) => boolean;
   applyView: (viewId: string) => void;
   duplicateView: (viewId: string, name: string) => string | null;
   deleteView: (viewId: string) => void;

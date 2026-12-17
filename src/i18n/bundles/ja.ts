@@ -1072,6 +1072,12 @@ const ja: LocaleBundle = {
     "Toggle non-working / weekend shading": "週末・非稼働日の網掛けを切り替え",
     "Weekends": "週末",
     "finish drift": "完了日ずれ",
+    "Export swatches and material finish specs as reusable JSON palette": "スウォッチと素材・仕上げ仕様を再利用可能なJSONパレットとしてエクスポート",
+    "Palette ↗": "パレット ↗",
+    "Import a material color palette (.json)": "素材カラーパレット (.json) をインポート",
+    "Palette ↙": "パレット ↙",
+    "Copy palette table and CSS custom properties to clipboard": "パレット表とCSSカスタムプロパティをクリップボードにコピー",
+    "Copy specs": "仕様をコピー",
   },
 };
 

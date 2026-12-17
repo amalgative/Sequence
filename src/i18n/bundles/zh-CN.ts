@@ -1072,6 +1072,12 @@ const zhCN: LocaleBundle = {
     "Toggle non-working / weekend shading": "切换非工作日/周末阴影",
     "Weekends": "周末",
     "finish drift": "完工偏差",
+    "Export swatches and material finish specs as reusable JSON palette": "将色板和材质/饰面规格导出为可复用的 JSON 调色板",
+    "Palette ↗": "调色板 ↗",
+    "Import a material color palette (.json)": "导入材质调色板 (.json)",
+    "Palette ↙": "调色板 ↙",
+    "Copy palette table and CSS custom properties to clipboard": "将调色板表格和 CSS 自定义属性复制到剪贴板",
+    "Copy specs": "复制规格",
   },
 };
 

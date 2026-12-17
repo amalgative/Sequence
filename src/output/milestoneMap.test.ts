@@ -22,6 +22,7 @@ import { estimateTextWidth } from "./draw";
 import {
   autoFractions,
   fractionAt,
+  snapMarkerFraction,
   logicLines,
   MAP_COLOURS,
   mapDate,
@@ -730,4 +731,12 @@ test("⛔ the drawn page: no picture covers another marker's label (the hero's s
     return x0 < frame.x + frame.w && frame.x < x0 + w && y0 < frame.y + frame.h && frame.y < y1;
   });
   assert.deepEqual(hits.map((t) => t.text), [], "text under the picture");
+});
+
+test("snapMarkerFraction snaps magnetically to peer fractions and page centerline within threshold", () => {
+  assert.deepEqual(snapMarkerFraction(0.258, [0.25, 0.75]), { y: 0.25, snappedTo: 0.25 });
+  assert.deepEqual(snapMarkerFraction(0.492, [0.25]), { y: 0.5, snappedTo: 0.5 });
+  const free = snapMarkerFraction(0.35, [0.25, 0.75]);
+  assert.equal(free.snappedTo, null);
+  assert.equal(free.y, 0.35);
 });

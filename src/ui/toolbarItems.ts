@@ -65,7 +65,7 @@ export interface ToolbarItem {
 export interface PressedView {
   highlightCritical: boolean;
   criticalOnly: boolean;
-  trace: { direction: "drivers" | "successors" } | null;
+  trace: { direction: "drivers" | "successors" | "both" } | null;
   /** Copy formatting is armed — holding formatting for the next click. */
   copyingFormat: boolean;
   /** Dock's Row Detail pane is open. */

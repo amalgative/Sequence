@@ -16,6 +16,8 @@ test("isQuickFilterActive detects empty vs active filter states", () => {
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, overdueOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, dueIn7DaysOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, thisWeekOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, inProgressOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, unassignedOnly: true }), true);
 });
 
 test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and overdue combinations", () => {
@@ -143,6 +145,30 @@ test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and ov
       finishDay: toDayIndex("2026-06-19"),
       todayDay: baseDay,
     }),
+    false,
+  );
+
+  // inProgressOnly keeps 0 < pct < 100
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, inProgressOnly: true }, percentComplete: 45 }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, inProgressOnly: true }, percentComplete: 0 }),
+    false,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, inProgressOnly: true }, percentComplete: 100 }),
+    false,
+  );
+
+  // unassignedOnly excludes rows with an assignee
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, unassignedOnly: true }, hasAssignee: false }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, unassignedOnly: true }, hasAssignee: true }),
     false,
   );
 });

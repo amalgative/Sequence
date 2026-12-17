@@ -202,3 +202,17 @@ test("⛔ the Gantt multiplies every bar's and link's alpha by the lens, and dra
   assert.equal((src.match(/s\.alpha \* mute/g) ?? []).length, 4, "both link strokes and both arrowheads take the lens");
   assert.match(src, /if \(emphasis\) for \(const k of emphasis\.links\) shown\.add\(k\)/);
 });
+
+test("trace direction 'both' spotlights upstream drivers and downstream driven chain while muting unrelated tasks", () => {
+  const r = fixture();
+  const both = ganttEmphasis({ result: r, highlightCritical: false, trace: { rowId: "rebar", direction: "both" } })!;
+  for (const id of ["ex", "bl", "rebar", "pour", "cure"]) {
+    assert.equal(rowEmphasisAlpha(both, id), 1, `${id} should be spotlighted`);
+  }
+  assert.equal(rowEmphasisAlpha(both, "order"), MUTED_ALPHA, "slack branch 'order' should stay muted");
+  assert.equal(rowEmphasisAlpha(both, "inspect"), MUTED_ALPHA, "non-driving 'inspect' should stay muted");
+  assert.equal(linkEmphasisAlpha(both, edgeKey("ex", "bl")), 1);
+  assert.equal(linkEmphasisAlpha(both, edgeKey("bl", "rebar")), 1);
+  assert.equal(linkEmphasisAlpha(both, edgeKey("rebar", "pour")), 1);
+  assert.equal(linkEmphasisAlpha(both, edgeKey("ex", "order")), MUTED_ALPHA);
+});

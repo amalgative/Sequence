@@ -66,12 +66,13 @@ export function SnapshotView() {
 
   if (!openId && !compare) return null;
 
-  const exportIt = async (zip = false) => {
+  const exportIt = async (mode: "default" | "zip" | "pptx" = "default") => {
     if (!snap) return;
-    // §12.10 — a produced pack also exports one PDF per section, as a ZIP (owner's ruling).
-    const r = await conductor.dispatch(zip ? "pack.exportZip" : "snapshot.export", {
-      snapshotId: snap.id,
-    });
+    // §12.10 — a produced pack also exports one PDF per section, as a ZIP, or as an editable PPTX deck.
+    const r = await conductor.dispatch(
+      mode === "zip" ? "pack.exportZip" : mode === "pptx" ? "pack.exportPptx" : "snapshot.export",
+      { snapshotId: snap.id },
+    );
     const res = (r.ok ? r.result : { error: r.error }) as {
       csv?: string;
       base64?: string;
@@ -87,11 +88,22 @@ export function SnapshotView() {
           format: ARTIFACT_FORMATS.csv,
           title: "Export snapshot",
         });
-      } else if (res.base64 && zip) {
+      } else if (res.base64 && mode === "zip") {
         const bin = atob(res.base64);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         written = await saveArtifact({ defaultName: `${fileStem(snap.name)}.zip`, data: bytes, mime: "application/zip", format: ARTIFACT_FORMATS.zip, title: "Export one file per part" });
+      } else if (res.base64 && mode === "pptx") {
+        const bin = atob(res.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        written = await saveArtifact({
+          defaultName: `${fileStem(snap.name)}.pptx`,
+          data: bytes,
+          mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          format: ARTIFACT_FORMATS.pptx,
+          title: "Export pack as PPTX",
+        });
       } else if (res.base64) {
         const bin = atob(res.base64);
         const bytes = new Uint8Array(bin.length);
@@ -158,9 +170,19 @@ export function SnapshotView() {
             </button>
           )}
           {snap?.kind === "pack" && (
-            <button className="btn" onClick={() => void exportIt(true)} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
-              Export one file per part…
-            </button>
+            <>
+              <button className="btn" onClick={() => void exportIt("zip")} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
+                Export one file per part…
+              </button>
+              <button
+                className="btn"
+                data-pack-export-pptx
+                onClick={() => void exportIt("pptx")}
+                title="Export all frozen pack pages as an editable multi-slide presentation (.pptx)"
+              >
+                Export as PPTX…
+              </button>
+            </>
           )}
           <button className="tool" onClick={close}>
             Close

@@ -989,6 +989,21 @@ register({
 });
 
 register({
+  name: "view.update",
+  title: "Update saved view from current",
+  summary: "Overwrite an existing saved view with the current filter, sort, zoom, columns, and board/calendar settings",
+  description: "Update an existing saved view in place using the current view state (including zoomPxPerDay) while keeping its name, description, owner, and default status.",
+  kind: "mutate",
+  params: z.object({ viewId: z.string().min(1) }),
+  handler: ({ viewId }) => {
+    const existing = store().sheet.views.find((v) => v.id === viewId);
+    if (!existing) return { error: `No view "${viewId}"` };
+    store().updateView(viewId);
+    return { updated: viewId, name: existing.name };
+  },
+});
+
+register({
   name: "view.list",
   title: "Views…",
   summary: "The views saved on this sheet, and which one is the default",

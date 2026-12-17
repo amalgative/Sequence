@@ -473,6 +473,14 @@ export function ScheduleView() {
             const row = rowById.get(rowId);
             if (!row) return false;
             const task = derived?.tasks.get(rowId);
+            const hasAssignee =
+              (sheet.assignments[row.id]?.length ?? 0) > 0 ||
+              sheet.columns.some((c) => {
+                if (c.system !== "owner" && c.type !== "contact" && c.type !== "resourceAssignment") return false;
+                const v = read(row.id, c.id);
+                if (v === null || v === undefined) return false;
+                return Array.isArray(v) ? v.length > 0 : String(v).trim() !== "";
+              });
             return matchesQuickFilter({
               row,
               columns: sheet.columns,
@@ -485,6 +493,7 @@ export function ScheduleView() {
               finishDay: task?.finishDay,
               deadlineMissed: Boolean(task?.explanation.deadlineMissed),
               todayDay,
+              hasAssignee,
             });
           }
         : undefined;
@@ -713,6 +722,17 @@ export function ScheduleView() {
           void deleteSelectedRowsWithNotice(toDelete);
           return;
         }
+      }
+
+      if ((e.key === "=" || e.key === "+" || e.key === "-") && !isEditableKeyTarget(e.target)) {
+        e.preventDefault();
+        if (!current) {
+          useNoticeStore.getState().show("Select a bar first — then = or - changes its duration.", { tone: "refusal", undoAfter: null });
+          return;
+        }
+        const delta = e.key === "-" ? -1 : 1;
+        void conductor.dispatch("row.resize", { days: delta, rowId: current });
+        return;
       }
 
       // ⚠ From NO selection, Down lands on the first row rather than the second.

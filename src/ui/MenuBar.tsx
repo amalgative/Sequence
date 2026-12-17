@@ -559,6 +559,7 @@ export const MENUS: Menu[] = [
        */
       { action: "view.trace", params: { direction: "drivers" }, label: "Trace drivers" },
       { action: "view.trace", params: { direction: "successors" }, label: "Trace successors" },
+      { action: "view.trace", params: { direction: "both" }, label: "Spotlight driving chain" },
       { action: "view.trace", params: { direction: "off" }, label: "Clear trace" },
       { action: null },
       {

@@ -1,5 +1,4 @@
 import type { Sheet } from "../model";
-import { type ReportResult } from "../model/reportRun";
 import { runProjectReport } from "../engine/projectReport";
 import type { CostCode } from "../model/costCode";
 import { DashboardSchema, type Dashboard } from "../model/dashboard";
@@ -12,6 +11,8 @@ import { qualityScore, type CheckResult } from "../engine/schedule/quality";
 import { snapshotsOf } from "../engine/snapshot";
 import { toDayIndex } from "../model/dates";
 import type { MeasureText, PlottedPage } from "../output/draw";
+import { reportTable } from "../output/reportTable";
+export { reportTable };
 import { dashboardPages } from "../output/dashboardPage";
 import { assemblePack, coverPage, tablePages, textPages, type AssembledPack, type PackSectionPages, type PackStyle, type PackTable } from "../output/packPages";
 import { useSettingsStore } from "../state/settingsStore";
@@ -19,6 +20,7 @@ import { dashboardInputsFor } from "./dashboardInputs";
 import { IMAGE_NOTE, withPrintableImages, type WidgetImageDeps } from "./widgetImages";
 import { layoutMap, resolveMap } from "./milestoneMap";
 import { moodboardPage } from "../output/moodboard";
+import { buildNetworkLayout, networkLayoutToPlottedPage } from "../output/networkDiagram";
 import { lookaheadReaders } from "../model/lookaheadReaders";
 import { LOOKAHEAD_WHY } from "../io/export/lookaheadXlsx";
 import type { Resource } from "../model/resource";
@@ -137,6 +139,36 @@ async function partPages(part: PackPart, title: string, ctx: PartContext): Promi
     case "moodboard":
       return [moodboardPage({ sheet, style, title, snapshotName: ctx.snapshotName })];
 
+    case "network": {
+      const nl = sheet.networkLayout;
+      const layout = buildNetworkLayout(sheet, derived, {
+        criticalOnly: part.criticalOnly,
+        includeSummaries: part.showSummaries,
+        layoutStyle: part.layoutStyle,
+        mode: nl?.mode ?? "schedule",
+        routing: nl?.routing ?? "curved",
+        positions: nl?.positions ?? {},
+        flowEdges: nl?.flowEdges ?? [],
+        nodeColors: nl?.nodeColors ?? {},
+        nodeShapes: nl?.nodeShapes ?? {},
+        defaultNodeShape: nl?.defaultNodeShape,
+        defaultArrowHead: nl?.defaultArrowHead,
+        defaultLineStyle: nl?.defaultLineStyle,
+        defaultStrokeWidth: nl?.defaultStrokeWidth,
+        scheduleEdgeStyles: nl?.scheduleEdgeStyles,
+      });
+      if (layout.nodes.length === 0) {
+        return said("No network diagram tasks match the current filters.");
+      }
+      return [
+        networkLayoutToPlottedPage(layout, {
+          theme: "light",
+          title,
+          routing: nl?.routing ?? "curved",
+        }),
+      ];
+    }
+
     case "lookahead": {
       const dataDate = sheet.schedule.dataDate;
       if (!derived) return said("This sheet has no schedule, so there is no look-ahead.");
@@ -222,28 +254,7 @@ async function dashboardPagesFor(dashboard: Dashboard, title: string, ctx: PartC
   return dashboardPages({ data: { ...data, name: title }, family: ctx.family, gantt, measure: ctx.measure });
 }
 
-/** A §12.1 result as a pack table: group lines bold with their subtotals, summaries after the rows. */
-export function reportTable(title: string, result: ReportResult): PackTable {
-  if (!result.ok) return { title, notes: [], columns: [{ name: "", width: 1 }], rows: [], empty: result.error };
-  const cols = result.columns;
-  return {
-    title,
-    notes: [`${result.rowCount} row${result.rowCount === 1 ? "" : "s"} · ${result.scope}`, ...result.problems.map((p) => `⚠ ${p}`)],
-    columns: cols.map((c, i) => ({ name: c.name, width: i === 0 ? 3 : 1.4, align: /number|currency|percent|duration/.test(c.type) ? "right" : "left" })),
-    rows: [
-      ...result.lines.map((l) =>
-        l.kind === "group"
-          ? { cells: cols.map((c, i) => (i === 0 ? `${l.label} (${l.count})` : (l.subtotals[c.id] ?? ""))), bold: true }
-          : { cells: cols.map((c) => l.text[c.id] ?? "") },
-      ),
-      ...result.summaries.map((s) => ({ cells: cols.map((c, i) => (c.name === s.column ? s.value : i === 0 ? `${s.fn} of ${s.column}` : "")), bold: true })),
-    ],
-    empty: "No rows match this report.",
-  };
-}
-
-/**
- * A look-ahead as a pack table: why each row is in the window, and a critical row in the bad tone.
+/** The look-ahead as a pack table: why each row is in the window, and a critical row in the bad tone.
  * ⚠ Extracted 2026-09-23 so the 0.6.2 mutation sweep could hold it — inside `partPages` nothing ran it.
  */
 export function lookaheadTable(title: string, la: Lookahead): PackTable {

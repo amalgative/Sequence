@@ -1072,6 +1072,12 @@ const de: LocaleBundle = {
     "Toggle non-working / weekend shading": "Wochenend-/arbeitsfreie Schattierung umschalten",
     "Weekends": "Wochenenden",
     "finish drift": "Endtermin-Drift",
+    "Export swatches and material finish specs as reusable JSON palette": "Farbmuster und Material-/Oberflächenangaben als wiederverwendbare JSON-Palette exportieren",
+    "Palette ↗": "Palette ↗",
+    "Import a material color palette (.json)": "Material-Farbpalette (.json) importieren",
+    "Palette ↙": "Palette ↙",
+    "Copy palette table and CSS custom properties to clipboard": "Palettentabelle und benutzerdefinierte CSS-Eigenschaften in die Zwischenablage kopieren",
+    "Copy specs": "Spez. kopieren",
   },
 };
 
