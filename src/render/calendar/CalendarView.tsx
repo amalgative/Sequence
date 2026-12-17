@@ -42,7 +42,9 @@ import { liveSnapSay } from "../dragSnap";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { resolveResource } from "../../model/resource";
 import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
+import { ContextMenu } from "../../common/ContextMenu";
 import { Select } from "../../common/Select";
+import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { ImageLightbox } from "../../common/ImageLightbox";
 import { occurrenceRowIds, recurringTaskReader } from "../../model/recurrence";
 import { shortcutLabel } from "../../keys";
@@ -118,6 +120,7 @@ export function CalendarView() {
   const showImages = useCalendarViewStore((s) => s.showImages);
   const setShowImages = useCalendarViewStore((s) => s.setShowImages);
   const [previewImg, setPreviewImg] = useState<{ title: string; src: string } | null>(null);
+  const [taskMenu, setTaskMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
   const chooser = usePictureChooser((msg, error) =>
     useNoticeStore.getState().show(msg, error ? { tone: "refusal", undoAfter: null } : {}),
   );
@@ -572,6 +575,10 @@ export function CalendarView() {
             if (img.kind === "media") useMilestoneMapViewStore.getState().openMedia(img.id);
             else setPreviewImg({ title: img.name, src: img.src });
           }}
+          onContextMenuRow={(rowId, x, y) => {
+            select(rowId as never, selection.columnId);
+            setTaskMenu({ x, y, rowId });
+          }}
         />
       ) : (
         <>
@@ -756,6 +763,12 @@ export function CalendarView() {
                   title={`${label} — ${task?.start} → ${task?.finish}${holdingUp ? " · not started, holding up work in the look-ahead" : ""}${off ? ` · hatched: not worked on its own calendar (${off.words})` : ""}${occurrence ? ` · one occurrence of ${series}` : ""}`}
                   data-lookahead-predecessor={holdingUp ? "true" : undefined}
                   onClick={() => select(s.rowId as never, selection.columnId)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    select(s.rowId as never, selection.columnId);
+                    setTaskMenu({ x: e.clientX, y: e.clientY, rowId: s.rowId });
+                  }}
                   onFocus={() => {
                     if (useSheetStore.getState().selection.rowId !== s.rowId) select(s.rowId as never, selection.columnId);
                   }}
@@ -941,6 +954,34 @@ export function CalendarView() {
         />
       )}
       {chooser.dialog}
+      {taskMenu && (
+        <ContextMenu
+          x={taskMenu.x}
+          y={taskMenu.y}
+          onClose={() => setTaskMenu(null)}
+          items={[
+            {
+              label: "Comments / Add comment…",
+              onClick: () => {
+                select(taskMenu.rowId as never, selection.columnId);
+                useRowCommentsDialogStore.getState().openForRow(taskMenu.rowId);
+              },
+            },
+            {
+              label: "Open Row Detail",
+              onClick: () => {
+                select(taskMenu.rowId as never, selection.columnId);
+                openPanel("detail");
+              },
+            },
+            {
+              label: "Delete task",
+              separatorBefore: true,
+              onClick: () => void deleteSelectedRowsWithNotice([taskMenu.rowId]),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }
@@ -958,12 +999,14 @@ function AgendaList({
   onSelect,
   rowImages,
   onOpenImage,
+  onContextMenuRow,
 }: {
   entries: ReturnType<typeof agenda>;
   nameOf: (id: string) => string;
   onSelect: (rowId: string) => void;
   rowImages?: Map<string, { id: string; kind: "media" | "attachment"; src: string; name: string }[]>;
   onOpenImage?: (img: { id: string; kind: "media" | "attachment"; src: string; name: string }) => void;
+  onContextMenuRow?: (rowId: string, x: number, y: number) => void;
 }) {
   if (entries.length === 0) {
     return (
@@ -1008,6 +1051,11 @@ function AgendaList({
                 {renderThumbs(s.rowId)}
                 <button
                   onClick={() => onSelect(s.rowId)}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    onContextMenuRow?.(s.rowId, ev.clientX, ev.clientY);
+                  }}
                   style={{
                     display: "block",
                     background: "transparent",
@@ -1031,6 +1079,11 @@ function AgendaList({
                 {renderThumbs(f.rowId)}
                 <button
                   onClick={() => onSelect(f.rowId)}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    onContextMenuRow?.(f.rowId, ev.clientX, ev.clientY);
+                  }}
                   style={{
                     display: "block",
                     background: "transparent",

@@ -652,6 +652,12 @@ body {
   max-height: 760px;
 }
 
+.modal-new-project {
+  width: min(940px, 94vw);
+  max-width: 94vw;
+  max-height: 88vh;
+}
+
 .modal-head,
 .modal-foot {
   display: flex;

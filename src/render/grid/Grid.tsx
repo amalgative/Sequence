@@ -41,6 +41,7 @@ import { planSetHammock } from "../../engine/hammockEdit";
 import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/linkEdit";
 import { descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId } from "../../model";
 import { ContextMenu } from "../../common/ContextMenu";
+import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useColumnDialogStore } from "../../state/columnDialogStore";
 import { useTemplateDialogStore } from "../../state/templateDialogStore";
 import { columnStructureItems, type ColumnMenuKey } from "./columnMenu";
@@ -1612,7 +1613,7 @@ export function Grid({
       },
       openComments: (rowId) => {
         store.select(rowId, columns[0]?.id ?? null);
-        openPanel("comments");
+        useRowCommentsDialogStore.getState().openForRow(String(rowId));
       },
       openWorkflowRequests: (rowId) => {
         store.select(rowId, columns[0]?.id ?? null);
@@ -2765,6 +2766,14 @@ export function Grid({
             {
               label: "Copy row formatting",
               onClick: () => void conductor.dispatch("format.copy", { row: rowMenu.rowId }),
+            },
+            {
+              label: "Comments / Add comment…",
+              separatorBefore: true,
+              onClick: () => {
+                store.select(rowMenu.rowId as never, selection.columnId);
+                useRowCommentsDialogStore.getState().openForRow(String(rowMenu.rowId));
+              },
             },
             ...(painterArmed()
               ? [{ label: "Paste formatting", onClick: () => void paintRows([rowMenu.rowId as string]) }]

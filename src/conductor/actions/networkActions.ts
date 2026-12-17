@@ -1,13 +1,16 @@
 import { z } from "zod";
 import { register, store } from "./context";
 import {
+  ARROW_HEADS,
   computeArrangePositions,
   createFlowEdge,
   defaultNetworkCanvas,
+  EDGE_LINE_STYLES,
   FLOW_EDGE_STYLES,
   NETWORK_ARRANGE_PRESETS,
   NETWORK_MODES,
   NETWORK_ROUTINGS,
+  NODE_SHAPES,
   type NetworkCanvas,
 } from "../../model/networkCanvas";
 
@@ -114,13 +117,17 @@ register({
     style: z.enum(FLOW_EDGE_STYLES).default("solid"),
     label: z.string().default(""),
     color: z.string().optional(),
+    arrowHead: z.enum(ARROW_HEADS).optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).optional(),
+    strokeWidth: z.number().min(1).max(5).optional(),
+    routing: z.enum(NETWORK_ROUTINGS).optional(),
   }),
-  handler: ({ fromRowId, toRowId, style, label, color }) => {
+  handler: ({ fromRowId, toRowId, style, label, color, arrowHead, lineStyle, strokeWidth, routing }) => {
     if (fromRowId === toRowId) return { error: "Cannot connect a card to itself." };
     const s = store();
     const valid = new Set(s.sheet.rows.map((r) => String(r.id)));
     if (!valid.has(fromRowId) || !valid.has(toRowId)) return { error: "One or both target cards no longer exist." };
-    const edge = createFlowEdge(fromRowId, toRowId, { style, label, color });
+    const edge = createFlowEdge(fromRowId, toRowId, { style, label, color, arrowHead, lineStyle, strokeWidth, routing });
     s.setNetworkLayout((prev) => ({ ...prev, flowEdges: [...prev.flowEdges, edge] }));
     return { added: edge.id, edge };
   },
@@ -129,16 +136,20 @@ register({
 register({
   name: "network.updateFlowEdge",
   title: "Update network flow connector",
-  summary: "Edit the style, label, or colour of an existing custom flow connector",
-  description: "Change the label, visual style (`solid`, `dashed`, `bidirectional`, `decision`), or colour of a Network flow edge.",
+  summary: "Edit the style, arrowhead, line dash, thickness, routing, label, or colour of a flow connector",
+  description: "Change the label, visual style, arrowhead, line dash, stroke width, routing, or colour of a Network flow edge.",
   kind: "mutate",
   params: z.object({
     edgeId: z.string().min(1),
     style: z.enum(FLOW_EDGE_STYLES).optional(),
     label: z.string().optional(),
     color: z.string().nullable().optional(),
+    arrowHead: z.enum(ARROW_HEADS).nullable().optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).nullable().optional(),
+    strokeWidth: z.number().min(1).max(5).nullable().optional(),
+    routing: z.enum(NETWORK_ROUTINGS).nullable().optional(),
   }),
-  handler: ({ edgeId, style, label, color }) => {
+  handler: ({ edgeId, style, label, color, arrowHead, lineStyle, strokeWidth, routing }) => {
     const cur = currentLayout();
     const idx = cur.flowEdges.findIndex((e) => e.id === edgeId);
     if (idx < 0) return { error: `No flow connector ${edgeId}.` };
@@ -148,9 +159,13 @@ register({
       ...(style !== undefined ? { style } : {}),
       ...(label !== undefined ? { label: label.trim() } : {}),
       ...(color === null ? { color: undefined } : color !== undefined ? { color } : {}),
+      ...(arrowHead === null ? { arrowHead: undefined } : arrowHead !== undefined ? { arrowHead } : {}),
+      ...(lineStyle === null ? { lineStyle: undefined } : lineStyle !== undefined ? { lineStyle } : {}),
+      ...(strokeWidth === null ? { strokeWidth: undefined } : strokeWidth !== undefined ? { strokeWidth } : {}),
+      ...(routing === null ? { routing: undefined } : routing !== undefined ? { routing } : {}),
     };
     const nextEdges = cur.flowEdges.map((e, i) => (i === idx ? updated : e));
-    store().setNetworkLayout((prev) => ({ ...prev, flowEdges: nextEdges }));
+    store().setNetworkLayout((prevLayout) => ({ ...prevLayout, flowEdges: nextEdges }));
     return { updated: edgeId, edge: updated };
   },
 });
@@ -193,5 +208,109 @@ register({
       return { ...prev, nodeColors: nextColors };
     });
     return { colored: rowIds.length, color };
+  },
+});
+
+register({
+  name: "network.setNodeShape",
+  title: "Set network card shape",
+  summary: "Choose a geometric shape (rectangle, rounded, pill, diamond, hexagon, parallelogram, or document) for cards",
+  description: "Assign or reset the card shape for one or more Network rows, or update the canvas default shape.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).default([]),
+    shape: z.enum(NODE_SHAPES).nullable(),
+    setDefault: z.boolean().optional(),
+  }),
+  handler: ({ rowIds, shape, setDefault }) => {
+    store().setNetworkLayout((prev) => {
+      const nextShapes = { ...(prev.nodeShapes ?? {}) };
+      for (const id of rowIds) {
+        if (!shape) delete nextShapes[id];
+        else nextShapes[id] = shape;
+      }
+      return {
+        ...prev,
+        nodeShapes: nextShapes,
+        ...(setDefault && shape ? { defaultNodeShape: shape } : {}),
+      };
+    });
+    return { shaped: rowIds.length, shape, defaultNodeShape: store().sheet.networkLayout?.defaultNodeShape ?? "rect" };
+  },
+});
+
+register({
+  name: "network.setEdgeDefaults",
+  title: "Set network connector defaults",
+  summary: "Configure default arrowhead, line dash, thickness, and routing for Network links",
+  description: "Update the canvas-wide default arrowhead style, line dash style, stroke width, or path routing (`curved`, `orthogonal`, `straight`).",
+  kind: "mutate",
+  params: z.object({
+    arrowHead: z.enum(ARROW_HEADS).optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).optional(),
+    strokeWidth: z.number().min(1).max(5).optional(),
+    routing: z.enum(NETWORK_ROUTINGS).optional(),
+  }),
+  handler: ({ arrowHead, lineStyle, strokeWidth, routing }) => {
+    store().setNetworkLayout((prev) => ({
+      ...prev,
+      ...(arrowHead !== undefined ? { defaultArrowHead: arrowHead } : {}),
+      ...(lineStyle !== undefined ? { defaultLineStyle: lineStyle } : {}),
+      ...(strokeWidth !== undefined ? { defaultStrokeWidth: strokeWidth } : {}),
+      ...(routing !== undefined ? { routing } : {}),
+    }));
+    const cur = currentLayout();
+    return {
+      defaultArrowHead: cur.defaultArrowHead,
+      defaultLineStyle: cur.defaultLineStyle,
+      defaultStrokeWidth: cur.defaultStrokeWidth,
+      routing: cur.routing,
+    };
+  },
+});
+
+register({
+  name: "network.styleScheduleEdge",
+  title: "Style schedule dependency connector",
+  summary: "Customize arrowhead, dash, colour, routing, width, or label of a CPM predecessor link",
+  description: "Override the visual appearance of a schedule predecessor link (`fromRowId` -> `toRowId`) on the Network canvas.",
+  kind: "mutate",
+  params: z.object({
+    fromRowId: z.string().min(1),
+    toRowId: z.string().min(1),
+    arrowHead: z.enum(ARROW_HEADS).nullable().optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).nullable().optional(),
+    strokeWidth: z.number().min(1).max(5).nullable().optional(),
+    color: z.string().nullable().optional(),
+    label: z.string().nullable().optional(),
+    routing: z.enum(NETWORK_ROUTINGS).nullable().optional(),
+    clear: z.boolean().optional(),
+  }),
+  handler: ({ fromRowId, toRowId, arrowHead, lineStyle, strokeWidth, color, label, routing, clear }) => {
+    const key = `${fromRowId}->${toRowId}`;
+    store().setNetworkLayout((prev) => {
+      const next = { ...(prev.scheduleEdgeStyles ?? {}) };
+      if (clear) {
+        delete next[key];
+      } else {
+        const merged = { ...(next[key] ?? {}) };
+        if (arrowHead === null) delete merged.arrowHead;
+        else if (arrowHead !== undefined) merged.arrowHead = arrowHead;
+        if (lineStyle === null) delete merged.lineStyle;
+        else if (lineStyle !== undefined) merged.lineStyle = lineStyle;
+        if (strokeWidth === null) delete merged.strokeWidth;
+        else if (strokeWidth !== undefined) merged.strokeWidth = strokeWidth;
+        if (color === null || color === "") delete merged.color;
+        else if (color !== undefined) merged.color = color;
+        if (label === null || label === "") delete merged.label;
+        else if (label !== undefined) merged.label = label.trim();
+        if (routing === null) delete merged.routing;
+        else if (routing !== undefined) merged.routing = routing;
+        if (Object.keys(merged).length === 0) delete next[key];
+        else next[key] = merged;
+      }
+      return { ...prev, scheduleEdgeStyles: next };
+    });
+    return { key, style: currentLayout().scheduleEdgeStyles?.[key] ?? null };
   },
 });

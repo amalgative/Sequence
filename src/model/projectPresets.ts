@@ -7,11 +7,11 @@
 
 import { applyChecklistTemplate } from "./checklist";
 import type { ScheduleSystemColumn } from "./column";
-import { DashboardSchema, designPhaseStarterDraft, type Dashboard } from "./dashboard";
+import { DashboardSchema, designPhaseStarterDraft, executiveSummaryStarterDraft, milestoneDeadlinesStarterDraft, portfolioMultiSheetStarterDraft, type Dashboard } from "./dashboard";
 import { appendRow, createColumn, createKanbanSheet, createScheduleSheet } from "./factory";
 import { newId } from "./ids";
 import { DocumentLinkSchema } from "./interop";
-import { NetworkCanvasSchema } from "./networkCanvas";
+import { NetworkCanvasSchema, createFlowEdge, type FlowEdgeStyle, type NodeShape } from "./networkCanvas";
 import type { Row } from "./row";
 import { instantiateTemplate } from "./scheduleTemplate";
 import type { ProjectCalendar } from "./scheduleSettings";
@@ -80,6 +80,25 @@ function attachDashboard(sheet: Sheet, allProjectSheets: boolean): Sheet {
     ...sheet,
     dashboards: [dashboard],
   };
+}
+
+function attachStarterDashboard(
+  sheet: Sheet,
+  kind: "executive" | "portfolio" | "milestones",
+): Sheet {
+  const draft =
+    kind === "portfolio"
+      ? portfolioMultiSheetStarterDraft(sheet, [])
+      : kind === "milestones"
+        ? milestoneDeadlinesStarterDraft(sheet, [])
+        : executiveSummaryStarterDraft(sheet, []);
+  const dashboard: Dashboard = DashboardSchema.parse({
+    id: newId("dashboard"),
+    name: draft.name,
+    columns: draft.columns,
+    widgets: draft.widgets.map((w) => ({ ...w, id: newId("widget") })),
+  });
+  return { ...sheet, dashboards: [dashboard] };
 }
 
 function buildDesignScheduleSheet(start: string, customName?: string, allProjectSheetsDashboard = false): Sheet {
@@ -446,6 +465,220 @@ function buildPhaseGateNetworkSheet(name = "Phase-Gate Workflow"): Sheet {
   });
 }
 
+function buildBlankFlowNetworkSheet(name: string): Sheet {
+  const base = createKanbanSheet(name.trim() || "Flowchart / Network");
+  const titleCol = base.columns[0]!;
+  const statusCol = base.columns.find((c) => c.type === "dropdown") ?? createColumn("Stage", "dropdown", { width: 110, options: { values: ["Start", "Step", "Done"] } });
+  const rows: Row[] = [];
+  const positions: Record<string, { x: number; y: number }> = {};
+  const nodeShapes: Record<string, NodeShape> = {};
+  const nodeColors: Record<string, string> = {};
+
+  const defs: { key: string; title: string; status: string; shape: NodeShape; color: string; x: number; y: number }[] = [
+    { key: "start", title: "Start", status: "Done", shape: "pill", color: "#16a34a", x: 60, y: 120 },
+    { key: "step", title: "Step 1", status: "In Progress", shape: "rect", color: "#2563eb", x: 340, y: 120 },
+    { key: "finish", title: "Finish", status: "To Do", shape: "pill", color: "#7c3aed", x: 620, y: 120 },
+  ];
+  const ids = new Map<string, string>();
+  for (const d of defs) {
+    const r = appendRow(rows, { [titleCol.id]: d.title, [statusCol.id]: d.status });
+    rows.push(r);
+    const id = String(r.id);
+    ids.set(d.key, id);
+    positions[id] = { x: d.x, y: d.y };
+    nodeShapes[id] = d.shape;
+    nodeColors[id] = d.color;
+  }
+  const networkLayout = NetworkCanvasSchema.parse({
+    mode: "flow",
+    routing: "curved",
+    snapToGrid: true,
+    positions,
+    nodeColors,
+    nodeShapes,
+    flowEdges: [
+      createFlowEdge(ids.get("start")!, ids.get("step")!, { id: "fedge_blank_1", style: "solid", label: "" }),
+      createFlowEdge(ids.get("step")!, ids.get("finish")!, { id: "fedge_blank_2", style: "solid", label: "" }),
+    ],
+  });
+  return SheetSchema.parse({
+    ...base,
+    name: name.trim() || "Flowchart / Network",
+    scheduleEnabled: false,
+    rows,
+    networkLayout,
+  });
+}
+
+function buildPlainProcessFlowSheet(name: string): Sheet {
+  const titleCol = createColumn("Step Name", "text", { width: 220 });
+  const stageCol = createColumn("Stage", "dropdown", {
+    width: 120,
+    options: { values: ["Start", "Process", "Decision", "Rework", "Complete"] },
+  });
+  const ownerCol = createColumn("Owner", "contact", { width: 130 });
+  const rows: Row[] = [];
+  const positions: Record<string, { x: number; y: number }> = {};
+  const nodeShapes: Record<string, NodeShape> = {};
+  const nodeColors: Record<string, string> = {};
+  const ids = new Map<string, string>();
+
+  const nodes: { key: string; title: string; stage: string; owner: string; shape: NodeShape; color: string; x: number; y: number }[] = [
+    { key: "start", title: "Start / Trigger", stage: "Start", owner: "Lead", shape: "pill", color: "#16a34a", x: 40, y: 120 },
+    { key: "intake", title: "Intake & Inputs", stage: "Process", owner: "Coordinator", shape: "parallelogram", color: "#2563eb", x: 320, y: 120 },
+    { key: "review", title: "Execute & Review", stage: "Process", owner: "Team", shape: "rect", color: "#2563eb", x: 600, y: 120 },
+    { key: "decide", title: "Approved?", stage: "Decision", owner: "Reviewer", shape: "diamond", color: "#d97706", x: 880, y: 120 },
+    { key: "rework", title: "Revise & Update", stage: "Rework", owner: "Team", shape: "rounded", color: "#dc2626", x: 600, y: 280 },
+    { key: "complete", title: "Complete & Archive", stage: "Complete", owner: "Lead", shape: "document", color: "#16a34a", x: 1160, y: 120 },
+  ];
+  for (const n of nodes) {
+    const r = appendRow(rows, { [titleCol.id]: n.title, [stageCol.id]: n.stage, [ownerCol.id]: n.owner });
+    rows.push(r);
+    const id = String(r.id);
+    ids.set(n.key, id);
+    positions[id] = { x: n.x, y: n.y };
+    nodeShapes[id] = n.shape;
+    nodeColors[id] = n.color;
+  }
+  const edge = (from: string, to: string, label: string, style: FlowEdgeStyle = "solid") =>
+    createFlowEdge(ids.get(from)!, ids.get(to)!, { style, label });
+  const networkLayout = NetworkCanvasSchema.parse({
+    mode: "flow",
+    routing: "orthogonal",
+    snapToGrid: true,
+    positions,
+    nodeColors,
+    nodeShapes,
+    flowEdges: [
+      edge("start", "intake", ""),
+      edge("intake", "review", ""),
+      edge("review", "decide", "Check"),
+      edge("decide", "complete", "Yes", "decision"),
+      edge("decide", "rework", "No / Revise", "dashed"),
+      edge("rework", "review", "Resubmit", "dashed"),
+    ],
+  });
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Process Flow Diagram",
+    scheduleEnabled: false,
+    columns: [titleCol, stageCol, ownerCol],
+    rows,
+    networkLayout,
+  });
+}
+
+function buildPlainHierarchyNetworkSheet(name: string): Sheet {
+  const titleCol = createColumn("Item", "text", { width: 220 });
+  const levelCol = createColumn("Level", "dropdown", { width: 120, options: { values: ["Program", "Workstream", "Deliverable"] } });
+  const rows: Row[] = [];
+  const nodeShapes: Record<string, NodeShape> = {};
+  const nodeColors: Record<string, string> = {};
+  const byKey = new Map<string, Row>();
+  const defs: { key: string; parent?: string; title: string; level: string; shape: NodeShape; color: string }[] = [
+    { key: "root", title: "Program Overview", level: "Program", shape: "hexagon", color: "#7c3aed" },
+    { key: "ws1", parent: "root", title: "Workstream 1 — Planning", level: "Workstream", shape: "rounded", color: "#2563eb" },
+    { key: "ws2", parent: "root", title: "Workstream 2 — Execution", level: "Workstream", shape: "rounded", color: "#16a34a" },
+    { key: "ws3", parent: "root", title: "Workstream 3 — Handover", level: "Workstream", shape: "rounded", color: "#d97706" },
+    { key: "d1a", parent: "ws1", title: "Scope & Requirements", level: "Deliverable", shape: "rect", color: "#2563eb" },
+    { key: "d1b", parent: "ws1", title: "Resource & Budget Plan", level: "Deliverable", shape: "rect", color: "#2563eb" },
+    { key: "d2a", parent: "ws2", title: "Core Build / Delivery", level: "Deliverable", shape: "rect", color: "#16a34a" },
+    { key: "d2b", parent: "ws2", title: "Quality & Testing", level: "Deliverable", shape: "rect", color: "#16a34a" },
+    { key: "d3a", parent: "ws3", title: "Final Sign-Off", level: "Deliverable", shape: "pill", color: "#d97706" },
+  ];
+  for (const d of defs) {
+    const parent = d.parent ? byKey.get(d.parent) : undefined;
+    const r = appendRow(rows, { [titleCol.id]: d.title, [levelCol.id]: d.level }, parent?.id ?? null);
+    rows.push(r);
+    byKey.set(d.key, r);
+    nodeShapes[r.id] = d.shape;
+    nodeColors[r.id] = d.color;
+  }
+  const networkLayout = NetworkCanvasSchema.parse({
+    mode: "hierarchy",
+    routing: "orthogonal",
+    snapToGrid: true,
+    nodeShapes,
+    nodeColors,
+  });
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: name.trim() || "Hierarchy / WBS Map",
+    scheduleEnabled: false,
+    columns: [titleCol, levelCol],
+    rows,
+    networkLayout,
+  });
+}
+
+function buildPlainScheduleSheet(start: string, customName: string, lines: ScheduleLine[], dashboardKind: "executive" | "portfolio" | "milestones" = "executive"): Sheet {
+  const base = createScheduleSheet(customName);
+  const sys = (s: ScheduleSystemColumn) => base.columns.find((c) => c.system === s)!;
+  const statusCol = createColumn("Status", "dropdown", {
+    width: 110,
+    options: {
+      values: ["To Do", "In Progress", "In Review", "Done"],
+      colors: { "To Do": "#475569", "In Progress": "#2563eb", "In Review": "#d97706", Done: "#16a34a" },
+    },
+  });
+  const ownerAt = base.columns.findIndex((c) => c.system === "owner");
+  const columns = [
+    ...base.columns.slice(0, ownerAt + 1),
+    statusCol,
+    ...base.columns.slice(ownerAt + 1),
+  ];
+
+  const nameCol = base.columns[0]!;
+  const byKey = new Map<string, Row>();
+  const rows: Row[] = [];
+  for (const l of lines) {
+    const parent = l.parent ? byKey.get(l.parent) : undefined;
+    const cells: Row["cells"] = { [nameCol.id]: l.name };
+    if (l.duration !== undefined) cells[sys("duration").id] = l.duration;
+    if (l.owner) cells[sys("owner").id] = l.owner;
+    if (l.status) cells[statusCol.id] = l.status;
+    if (l.after?.length) {
+      cells[sys("predecessors").id] = l.after.map((ref) => {
+        const [k, type = "FS", lag = "0"] = ref.split(":");
+        const from = byKey.get(k!);
+        if (!from) throw new Error(`Plain preset unknown predecessor ${k}`);
+        return `${from.id}:${type}:${Number(lag)}`;
+      });
+    }
+    const r = appendRow(rows, cells, parent?.id ?? null);
+    rows.push(r);
+    byKey.set(l.key, r);
+  }
+
+  const populated = SheetSchema.parse({
+    ...base,
+    columns,
+    rows,
+    schedule: { ...base.schedule, projectStart: STARTER_ANCHOR },
+    networkLayout: { mode: "schedule", routing: "curved", snapToGrid: true },
+  });
+  const withDash = attachStarterDashboard(populated, dashboardKind);
+  return instantiateTemplate({ sheet: withDash, anchor: STARTER_ANCHOR }, { start, name: customName });
+}
+
+function buildPlainCpmNetworkSheet(start: string, name?: string): Sheet {
+  return buildPlainScheduleSheet(
+    start,
+    name?.trim() || "Dependency Network (PERT)",
+    [
+      { key: "start", name: "Project Start", duration: "0", owner: "Lead", status: "Done" },
+      { key: "a1", name: "Track A — Research & Spec", duration: "5d", after: ["start"], owner: "Team A", status: "In Progress" },
+      { key: "b1", name: "Track B — Environment Setup", duration: "4d", after: ["start"], owner: "Team B", status: "In Progress" },
+      { key: "a2", name: "Track A — Build Module", duration: "8d", after: ["a1"], owner: "Team A", status: "To Do" },
+      { key: "b2", name: "Track B — Integration Prep", duration: "6d", after: ["b1"], owner: "Team B", status: "To Do" },
+      { key: "int", name: "System Integration", duration: "4d", after: ["a2", "b2"], owner: "Lead", status: "To Do" },
+      { key: "qa", name: "Verification & QA", duration: "3d", after: ["int"], owner: "QA", status: "To Do" },
+      { key: "end", name: "Release / Sign-Off", duration: "0", after: ["qa"], owner: "Sponsor", status: "To Do" },
+    ],
+    "executive",
+  );
+}
+
 export const PROJECT_PRESETS: readonly ProjectPreset[] = [
   {
     id: "preset-aec-full-system",
@@ -549,6 +782,169 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
     badges: ["Board", "No dates"],
     build: ({ name }) => ({
       sheets: [createKanbanSheet(name?.trim() || "Kanban Board")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-blank-network",
+    name: "Blank Flowchart / Network (Plain)",
+    category: "network",
+    tagline: "Clean non-date starter canvas with Start, Step, and Finish cards",
+    description:
+      "Minimal non-date Network canvas ready to customize with shapes (rectangles, diamonds, pills), right-click card additions, and custom arrows.",
+    defaultView: "network",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Network", "Plain", "No dates"],
+    build: ({ name }) => ({
+      sheets: [buildBlankFlowNetworkSheet(name?.trim() || "Flowchart / Network")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-process-flow",
+    name: "Process Flow Diagram (Plain)",
+    category: "network",
+    tagline: "General workflow with decision diamond, rework loop, and document output",
+    description:
+      "Domain-neutral process flowchart demonstrating pills, parallelograms, decision diamonds, rework loop edges, and document terminal cards.",
+    defaultView: "network",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Network", "Process", "Shapes"],
+    build: ({ name }) => ({
+      sheets: [buildPlainProcessFlowSheet(name?.trim() || "Process Flow Diagram")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-hierarchy",
+    name: "Hierarchy / WBS Tree Network (Plain)",
+    category: "network",
+    tagline: "Org & workstream hierarchy diagram without schedule constraints",
+    description:
+      "Top-down hierarchy network organized into Program, Workstreams, and Deliverables with multi-level parent/child connectors.",
+    defaultView: "network",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Network", "Hierarchy", "WBS"],
+    build: ({ name }) => ({
+      sheets: [buildPlainHierarchyNetworkSheet(name?.trim() || "Hierarchy / WBS Map")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-cpm-network",
+    name: "Dependency Network / PERT (Plain)",
+    category: "network",
+    tagline: "Scheduled parallel tracks converging to Integration, QA & Sign-Off",
+    description:
+      "Clean general-purpose CPM dependency graph with critical-path float calculation across parallel Track A and Track B workstreams.",
+    defaultView: "network",
+    scheduleEnabled: true,
+    sheetCount: 1,
+    badges: ["Network", "CPM", "Scheduled"],
+    build: ({ start, name }) => ({
+      sheets: [buildPlainCpmNetworkSheet(start, name)],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-workspace",
+    name: "Multi-View Project Workspace (Plain)",
+    category: "system",
+    tagline: "3 linked plain sheets: Schedule, Kanban Board, and Flow Network",
+    description:
+      "General-purpose 3-sheet project starter pairing a clean Master Schedule with Executive Dashboard, a non-date Task Board, and a Workflow Network.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 3,
+    badges: ["3 sheets", "Plain", "Schedule", "Board", "Network"],
+    build: ({ start, name }) => ({
+      sheets: [
+        buildPlainScheduleSheet(
+          start,
+          name?.trim() || "Project Schedule",
+          [
+            { key: "k0", name: "Kickoff", duration: "0", owner: "Lead", status: "Done" },
+            { key: "p1", name: "Phase 1 — Initiation", owner: "Lead" },
+            { key: "p1a", parent: "p1", name: "Define objectives & scope", duration: "4d", after: ["k0"], owner: "Lead", status: "In Progress" },
+            { key: "p1b", parent: "p1", name: "Confirm team & milestones", duration: "3d", after: ["p1a"], owner: "Coordinator", status: "To Do" },
+            { key: "p2", name: "Phase 2 — Execution", owner: "Team" },
+            { key: "p2a", parent: "p2", name: "Core deliverables", duration: "10d", after: ["p1b"], owner: "Team", status: "To Do" },
+            { key: "p2b", parent: "p2", name: "Review & quality check", duration: "4d", after: ["p2a"], owner: "Reviewer", status: "To Do" },
+            { key: "end", name: "Project Complete", duration: "0", after: ["p2b"], owner: "Sponsor", status: "To Do" },
+          ],
+          "portfolio",
+        ),
+        createKanbanSheet("Task Board"),
+        buildPlainProcessFlowSheet("Workflow Diagram"),
+      ],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-product-launch",
+    name: "Product & Release Launch System (Plain)",
+    category: "system",
+    tagline: "3-sheet launch planner: Roadmap, Execution Board & Release Flow",
+    description:
+      "Multi-sheet product or deliverable launch system linking a dated Roadmap, non-date Backlog Board, Release Approval Flowchart, and Portfolio Dashboard.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 3,
+    badges: ["3 sheets", "Plain", "Launch", "Dashboard"],
+    build: ({ start, name }) => ({
+      sheets: [
+        buildPlainScheduleSheet(
+          start,
+          name?.trim() || "Launch Roadmap",
+          [
+            { key: "k", name: "Launch Kickoff", duration: "0", owner: "Product Lead", status: "Done" },
+            { key: "prep", name: "Readiness & Scope", owner: "Product Lead" },
+            { key: "spec", parent: "prep", name: "Requirements & assets", duration: "5d", after: ["k"], owner: "Product Lead", status: "In Progress" },
+            { key: "build", parent: "prep", name: "Build & staging verification", duration: "8d", after: ["spec"], owner: "Engineering", status: "To Do" },
+            { key: "beta", parent: "prep", name: "Beta validation & sign-off", duration: "5d", after: ["build"], owner: "QA Lead", status: "To Do" },
+            { key: "go", name: "Launch Readiness Gate", duration: "0", after: ["beta"], owner: "Sponsor", status: "To Do" },
+            { key: "pub", name: "Go-Live & Post-Launch Monitoring", duration: "4d", after: ["go"], owner: "Operations", status: "To Do" },
+          ],
+          "portfolio",
+        ),
+        createKanbanSheet("Execution Board"),
+        buildPlainProcessFlowSheet("Release Flow"),
+      ],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-plain-operations",
+    name: "Operations & Event Plan System (Plain)",
+    category: "system",
+    tagline: "3-sheet operational timeline, action board & approval workflow",
+    description:
+      "Flexible operational system with Master Timeline, Action Board, Approval Flow Diagram, and Milestone Watch Dashboard.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 3,
+    badges: ["3 sheets", "Plain", "Operations", "Milestones"],
+    build: ({ start, name }) => ({
+      sheets: [
+        buildPlainScheduleSheet(
+          start,
+          name?.trim() || "Operations Timeline",
+          [
+            { key: "s0", name: "Planning Opens", duration: "0", owner: "Coordinator", status: "Done" },
+            { key: "ops1", name: "Logistics & Vendors", duration: "6d", after: ["s0"], owner: "Operations", status: "In Progress" },
+            { key: "ops2", name: "Staffing & Briefing", duration: "5d", after: ["s0"], owner: "Lead", status: "To Do" },
+            { key: "dry", name: "Dry Run & Readiness Check", duration: "2d", after: ["ops1", "ops2"], owner: "Coordinator", status: "To Do" },
+            { key: "live", name: "Execution Window", duration: "3d", after: ["dry"], owner: "Team", status: "To Do" },
+            { key: "wrap", name: "Post-Action Review & Closeout", duration: "2d", after: ["live"], owner: "Coordinator", status: "To Do" },
+          ],
+          "milestones",
+        ),
+        createKanbanSheet("Action Board"),
+        buildBlankFlowNetworkSheet("Coordination Flow"),
+      ],
       activeIndex: 0,
     }),
   },

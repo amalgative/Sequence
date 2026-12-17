@@ -191,6 +191,20 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
       ? `Updated color on ${plural(num(r.updated) ?? 0, "network card")}.`
       : `Reset color on ${plural(num(r.updated) ?? 0, "network card")}.`,
   }),
+  "network.setNodeShape": (r) => ({
+    kind: "message",
+    text: r.shape
+      ? `Set network card shape to ${str(r.shape) ?? "rect"}.`
+      : "Reset network card shape to default.",
+  }),
+  "network.setEdgeDefaults": () => ({
+    kind: "message",
+    text: "Updated default Network connector arrow, dash, and routing style.",
+  }),
+  "network.styleScheduleEdge": (r) => ({
+    kind: "message",
+    text: r.style ? "Updated schedule connector styling on Network canvas." : "Cleared schedule connector style override.",
+  }),
   "interop.importRedlineMarkups": (r) => ({
     kind: "message",
     text: `Imported ${plural(num(r.imported) ?? 0, "Redline markup")} into "${str(r.sheetName) ?? "sheet"}".`,

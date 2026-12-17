@@ -77,6 +77,7 @@ export function Conversation({
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
+  const [quickName, setQuickName] = useState("");
 
   /**
    * ⚠ `null` is the honest actor for somebody with no identity set — the same
@@ -115,6 +116,38 @@ export function Conversation({
         <div style={{ padding: "8px 12px", color: "var(--danger)", fontSize: 10, lineHeight: 1.5 }}>
           ⚠ No identity is set, so you can read but not post — a comment must be
           attributable, and a mention grants access in your name{specRef("§13.1")}.
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <input
+              aria-label="Your author name"
+              placeholder="Your name…"
+              value={quickName}
+              onChange={(e) => setQuickName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && quickName.trim()) {
+                  e.preventDefault();
+                  useSettingsStore.getState().update((s) => ({
+                    ...s,
+                    collab: { ...s.collab, identity: quickName.trim() },
+                  }));
+                }
+              }}
+              style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+            />
+            <button
+              type="button"
+              disabled={!quickName.trim()}
+              onClick={() => {
+                if (!quickName.trim()) return;
+                useSettingsStore.getState().update((s) => ({
+                  ...s,
+                  collab: { ...s.collab, identity: quickName.trim() },
+                }));
+              }}
+              style={{ fontSize: 11 }}
+            >
+              Set name
+            </button>
+          </div>
         </div>
       )}
 

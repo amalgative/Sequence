@@ -1,19 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
+import { Dialog, DialogField } from "../../common/Dialog";
 import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import {
   alignNodePositions,
+  ARROW_HEADS,
   defaultNetworkCanvas,
   distributeNodePositions,
+  EDGE_LINE_STYLES,
   FLOW_EDGE_STYLES,
   NETWORK_MODES,
+  NETWORK_ROUTINGS,
+  NODE_SHAPES,
   snapPoint,
   type AlignEdge,
+  type ArrowHead,
+  type EdgeLineStyle,
   type FlowEdgeStyle,
   type NetworkMode,
+  type NetworkRouting,
   type NodePosition,
+  type NodeShape,
 } from "../../model/networkCanvas";
-import { RELATIONSHIP_TYPES, type RelationshipType } from "../../model";
+import { findSystemColumn, RELATIONSHIP_TYPES, type RelationshipType } from "../../model";
+import { commentCount } from "../../model/comment";
+import { openPanel } from "../../model/viewSurfaces";
+import { useCommentsStore } from "../../state/commentsStore";
+import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { deleteSelectedRowsWithNotice } from "../deleteSelectedItem";
@@ -23,8 +37,10 @@ import {
   buildProjectNetworkLayout,
   edgeSvgPath,
   nextNetworkNodeId,
+  NODE_HEIGHT,
   NODE_WIDTH,
   type NetworkEdge,
+  type NetworkNode,
   type ProjectNetworkLayout,
 } from "./networkLayout";
 
@@ -41,6 +57,80 @@ const MODE_LABELS: Record<NetworkMode, string> = {
   hierarchy: "Hierarchy (WBS)",
   hybrid: "Hybrid (CPM + Flow)",
 };
+
+const ROUTING_LABELS: Record<NetworkRouting, string> = {
+  curved: "Curved",
+  orthogonal: "Elbow (90°)",
+  straight: "Straight",
+};
+
+const SHAPE_LABELS: Record<NodeShape, string> = {
+  rect: "Rectangle",
+  rounded: "Rounded",
+  pill: "Pill / Terminal",
+  diamond: "Diamond / Decision",
+  hexagon: "Hexagon / Prep",
+  parallelogram: "Data / Input",
+  document: "Document",
+};
+
+const ARROW_HEAD_LABELS: Record<ArrowHead, string> = {
+  filled: "Filled arrow →",
+  open: "Open arrow ➔",
+  diamond: "Diamond ◆",
+  circle: "Circle ●",
+  both: "Bidirectional ↔",
+  none: "Line only —",
+};
+
+const LINE_STYLE_LABELS: Record<EdgeLineStyle, string> = {
+  solid: "Solid",
+  dashed: "Dashed",
+  dotted: "Dotted",
+};
+
+function CardShapeBackdrop({
+  shape,
+  w,
+  h,
+  stroke,
+  strokeWidth,
+  nodeColor,
+}: {
+  shape: NodeShape;
+  w: number;
+  h: number;
+  stroke: string;
+  strokeWidth: number;
+  nodeColor?: string;
+}) {
+  if (shape === "rect" || shape === "rounded" || shape === "pill") return null;
+  const halfH = h / 2;
+  const halfW = w / 2;
+  let pathD = "";
+  if (shape === "diamond") {
+    pathD = `M ${halfW} 1.5 L ${w - 1.5} ${halfH} L ${halfW} ${h - 1.5} L 1.5 ${halfH} Z`;
+  } else if (shape === "hexagon") {
+    pathD = `M 18 1.5 L ${w - 18} 1.5 L ${w - 1.5} ${halfH} L ${w - 18} ${h - 1.5} L 18 ${h - 1.5} L 1.5 ${halfH} Z`;
+  } else if (shape === "parallelogram") {
+    pathD = `M 18 1.5 L ${w - 1.5} 1.5 L ${w - 18} ${h - 1.5} L 1.5 ${h - 1.5} Z`;
+  } else {
+    const waveY = h - 8;
+    pathD = `M 1.5 1.5 L ${w - 1.5} 1.5 L ${w - 1.5} ${waveY} Q ${w * 0.75} ${h - 17} ${halfW} ${waveY} Q ${w * 0.25} ${h + 1} 1.5 ${waveY} Z`;
+  }
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      aria-hidden="true"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <path d={pathD} fill="var(--bg-panel)" stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round" />
+      {nodeColor && <path d={pathD} fill={nodeColor} fillOpacity={0.08} stroke="none" />}
+    </svg>
+  );
+}
 
 const FLOW_COLOR_SWATCHES = [
   { label: "Default", value: "" },
@@ -93,10 +183,14 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const selectedRowId = useSheetStore((s) => s.selection.rowId);
   const select = useSheetStore((s) => s.select);
 
+  const comments = useCommentsStore((s) => s.comments);
   const canvasCfg = sheet.networkLayout ?? DEFAULT_CANVAS;
   const mode = canvasCfg.mode;
   const routing = canvasCfg.routing;
   const snapToGrid = canvasCfg.snapToGrid;
+  const defaultArrowHead = canvasCfg.defaultArrowHead ?? "filled";
+  const defaultLineStyle = canvasCfg.defaultLineStyle ?? "solid";
+  const defaultStrokeWidth = canvasCfg.defaultStrokeWidth ?? 2;
 
   const [zoom, setZoom] = useState(1);
   const [criticalOnly, setCriticalOnly] = useState(false);
@@ -109,11 +203,55 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const [dragMove, setDragMove] = useState<DragMoveState | null>(null);
   const [marquee, setMarquee] = useState<MarqueeState | null>(null);
   const [linkDrag, setLinkDrag] = useState<LinkDragState | null>(null);
+  const [pendingConnectFrom, setPendingConnectFrom] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<
+    | { kind: "node"; x: number; y: number; node: NetworkNode }
+    | { kind: "canvas"; x: number; y: number; canvasPt: NodePosition }
+    | null
+  >(null);
+  const [editModal, setEditModal] = useState<{
+    rowId: string;
+    name: string;
+    status: string;
+    duration: string;
+    shape: NodeShape;
+    color: string;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [scrollViewport, setScrollViewport] = useState({ left: 0, top: 0, width: 640, height: 420 });
-  const [schedDraft, setSchedDraft] = useState<{ type: RelationshipType; lagDays: number }>({ type: "FS", lagDays: 0 });
-  const [flowDraft, setFlowDraft] = useState<{ style: FlowEdgeStyle; label: string; color: string }>({
+  const [schedDraft, setSchedDraft] = useState<{
+    type: RelationshipType;
+    lagDays: number;
+    arrowHead: ArrowHead;
+    lineStyle: EdgeLineStyle;
+    strokeWidth: number;
+    color: string;
+    label: string;
+    routing: "" | NetworkRouting;
+  }>({
+    type: "FS",
+    lagDays: 0,
+    arrowHead: "filled",
+    lineStyle: "solid",
+    strokeWidth: 2,
+    color: "",
+    label: "",
+    routing: "",
+  });
+  const [flowDraft, setFlowDraft] = useState<{
+    style: FlowEdgeStyle;
+    arrowHead: ArrowHead;
+    lineStyle: EdgeLineStyle;
+    strokeWidth: number;
+    routing: "" | NetworkRouting;
+    label: string;
+    color: string;
+  }>({
     style: "solid",
+    arrowHead: "filled",
+    lineStyle: "solid",
+    strokeWidth: 2,
+    routing: "",
     label: "",
     color: "",
   });
@@ -123,6 +261,15 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     () => (dragMove?.moved ? { ...canvasCfg.positions, ...dragMove.preview } : canvasCfg.positions),
     [canvasCfg.positions, dragMove],
   );
+
+  const commentCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of sheet.rows) {
+      const n = commentCount(comments, r.id);
+      if (n > 0) map.set(String(r.id), n);
+    }
+    return map;
+  }, [comments, sheet.rows]);
 
   const layout = useMemo(() => {
     const opts = {
@@ -134,12 +281,39 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
       positions: mergedPositions,
       flowEdges: canvasCfg.flowEdges,
       nodeColors: canvasCfg.nodeColors,
+      nodeShapes: canvasCfg.nodeShapes,
+      defaultNodeShape: canvasCfg.defaultNodeShape,
+      defaultArrowHead,
+      defaultLineStyle,
+      defaultStrokeWidth,
+      scheduleEdgeStyles: canvasCfg.scheduleEdgeStyles,
+      commentCountOf: (rowId: string) => commentCounts.get(rowId) ?? 0,
     };
     if (allSheets && sheets.length > 1) {
       return buildProjectNetworkLayout(sheets, String(sheet.id), derived, opts);
     }
     return buildNetworkLayout(sheet, derived, opts);
-  }, [sheet, sheets, allSheets, derived, criticalOnly, includeSummaries, search, mode, routing, mergedPositions, canvasCfg.flowEdges, canvasCfg.nodeColors]);
+  }, [
+    sheet,
+    sheets,
+    allSheets,
+    derived,
+    criticalOnly,
+    includeSummaries,
+    search,
+    mode,
+    routing,
+    mergedPositions,
+    canvasCfg.flowEdges,
+    canvasCfg.nodeColors,
+    canvasCfg.nodeShapes,
+    canvasCfg.defaultNodeShape,
+    defaultArrowHead,
+    defaultLineStyle,
+    defaultStrokeWidth,
+    canvasCfg.scheduleEdgeStyles,
+    commentCounts,
+  ]);
 
   const sheetBands = (layout as Partial<ProjectNetworkLayout>).sheetBands ?? [];
   const statusLaneCols = useMemo(() => {
@@ -176,15 +350,28 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
       const rel = RELATIONSHIP_TYPES.includes(selectedEdge.type as RelationshipType)
         ? (selectedEdge.type as RelationshipType)
         : "FS";
-      setSchedDraft({ type: rel, lagDays: selectedEdge.lagDays });
+      setSchedDraft({
+        type: rel,
+        lagDays: selectedEdge.lagDays,
+        arrowHead: selectedEdge.arrowHead ?? defaultArrowHead,
+        lineStyle: selectedEdge.lineStyle ?? defaultLineStyle,
+        strokeWidth: selectedEdge.strokeWidth ?? defaultStrokeWidth,
+        color: selectedEdge.color ?? "",
+        label: selectedEdge.label ?? "",
+        routing: selectedEdge.routing ?? "",
+      });
     } else if (selectedEdge.kind === "flow") {
       setFlowDraft({
         style: selectedEdge.style ?? "solid",
+        arrowHead: selectedEdge.arrowHead ?? defaultArrowHead,
+        lineStyle: selectedEdge.lineStyle ?? defaultLineStyle,
+        strokeWidth: selectedEdge.strokeWidth ?? defaultStrokeWidth,
+        routing: selectedEdge.routing ?? "",
         label: selectedEdge.label ?? "",
         color: selectedEdge.color ?? "",
       });
     }
-  }, [selectedEdge?.id]);
+  }, [selectedEdge?.id, defaultArrowHead, defaultLineStyle, defaultStrokeWidth]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -280,6 +467,10 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
     if (e.key === "Escape") {
+      if (pendingConnectFrom) {
+        setPendingConnectFrom(null);
+        return;
+      }
       if (selectedEdgeId) {
         setSelectedEdgeId(null);
         return;
@@ -442,6 +633,122 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
 
   const nodeLabelOf = (rowId: string) => layout.nodes.find((n) => n.rowId === rowId)?.name ?? rowId;
 
+  const primaryCol = sheet.columns[0];
+  const statusCol = useMemo(
+    () => sheet.columns.find((c) => c.type === "dropdown" || c.type === "contact" || c.type === "symbol") ?? null,
+    [sheet.columns],
+  );
+  const durCol = useMemo(() => findSystemColumn(sheet.columns, "duration"), [sheet.columns]);
+
+  const openEditCardModal = (rowId: string) => {
+    const live = useSheetStore.getState().sheet;
+    const liveLayout = useSheetStore.getState().sheet.networkLayout ?? DEFAULT_CANVAS;
+    const row = live.rows.find((r) => String(r.id) === rowId);
+    if (!row) return;
+    const node = layout.nodes.find((n) => n.rowId === rowId);
+    const livePrimaryCol = live.columns[0];
+    const titleVal = livePrimaryCol ? String(row.cells[livePrimaryCol.id] ?? "") : (node?.name ?? "");
+    const statusVal = statusCol ? String(row.cells[statusCol.id] ?? "") : "";
+    const durVal = durCol ? String(row.cells[durCol.id] ?? "") : "";
+    setEditModal({
+      rowId,
+      name: titleVal,
+      status: statusVal,
+      duration: durVal,
+      shape: liveLayout.nodeShapes?.[rowId] ?? liveLayout.defaultNodeShape ?? node?.shape ?? "rect",
+      color: liveLayout.nodeColors?.[rowId] ?? "",
+    });
+  };
+
+  const connectCards = async (fromRowId: string, toRowId: string) => {
+    if (fromRowId === toRowId) return;
+    if (mode === "schedule") {
+      const r = await conductor.dispatch("row.link", { from: fromRowId, to: toRowId, type: "FS", lagDays: 0 });
+      const res = r.ok ? (r.result as { error?: string }) : { error: r.error };
+      if (res?.error) setNotice(res.error);
+      else setNotice(null);
+      return;
+    }
+    await conductor.dispatch("network.addFlowEdge", {
+      fromRowId,
+      toRowId,
+      style: defaultLineStyle === "dashed" ? "dashed" : "solid",
+      arrowHead: defaultArrowHead,
+      lineStyle: defaultLineStyle,
+      strokeWidth: defaultStrokeWidth,
+      label: "",
+    });
+    if (mode === "hierarchy") {
+      await conductor.dispatch("network.setMode", { mode: "hybrid" });
+    }
+    setNotice(null);
+  };
+
+  const createCardAt = async (pt: NodePosition, kind: "card" | "decision" | "milestone") => {
+    const snapped = snapPoint(pt.x - NODE_WIDTH / 2, pt.y - NODE_HEIGHT / 2, snapToGrid);
+    const pos = { x: Math.max(16, snapped.x), y: Math.max(16, snapped.y) };
+    const r = await conductor.dispatch("row.insert", {});
+    const createdId = (r.ok ? (r.result as { rowId?: string } | null)?.rowId : null) ?? null;
+    if (!createdId) return;
+    const writes: { rowId: string; columnId: string; value: unknown }[] = [];
+    if (primaryCol) {
+      writes.push({
+        rowId: createdId,
+        columnId: String(primaryCol.id),
+        value: kind === "decision" ? "Decision gate" : kind === "milestone" ? "Milestone" : "New card",
+      });
+    }
+    if (kind === "milestone" && sheet.scheduleEnabled && durCol) {
+      writes.push({ rowId: createdId, columnId: String(durCol.id), value: 0 });
+    }
+    if (writes.length > 0) {
+      useSheetStore.getState().setCells(writes as never);
+    }
+    await conductor.dispatch("network.moveNodes", { positions: { [createdId]: pos } });
+    if (kind === "decision") {
+      await conductor.dispatch("network.setNodeShape", { rowIds: [createdId], shape: "diamond" });
+    } else if (kind === "milestone") {
+      await conductor.dispatch("network.setNodeShape", { rowIds: [createdId], shape: "pill" });
+    }
+    select(createdId as never, null);
+    setSelectedIds([createdId]);
+    openEditCardModal(createdId);
+  };
+
+  const duplicateCard = async (node: NetworkNode) => {
+    const srcRow = sheet.rows.find((r) => String(r.id) === node.rowId);
+    if (!srcRow) return;
+    const r = await conductor.dispatch("row.insert", { afterRowId: node.rowId });
+    const createdId = (r.ok ? (r.result as { rowId?: string } | null)?.rowId : null) ?? null;
+    if (!createdId) return;
+    const writes: { rowId: string; columnId: string; value: unknown }[] = [];
+    for (const [colId, val] of Object.entries(srcRow.cells)) {
+      if (colId === String(primaryCol?.id)) {
+        writes.push({ rowId: createdId, columnId: colId, value: `${String(val ?? node.name)} (copy)` });
+      } else if (val !== undefined) {
+        writes.push({ rowId: createdId, columnId: colId, value: val });
+      }
+    }
+    if (writes.length > 0) useSheetStore.getState().setCells(writes as never);
+    await conductor.dispatch("network.moveNodes", {
+      positions: { [createdId]: { x: node.x + 30, y: node.y + 30 } },
+    });
+    if (canvasCfg.nodeShapes?.[node.rowId]) {
+      await conductor.dispatch("network.setNodeShape", { rowIds: [createdId], shape: canvasCfg.nodeShapes[node.rowId]! });
+    }
+    if (canvasCfg.nodeColors?.[node.rowId]) {
+      await conductor.dispatch("network.setNodeColor", { rowIds: [createdId], color: canvasCfg.nodeColors[node.rowId]! });
+    }
+    select(createdId as never, null);
+    setSelectedIds([createdId]);
+  };
+
+  const selectedShapeValue: NodeShape = useMemo(() => {
+    if (activeSelection.size === 0) return canvasCfg.defaultNodeShape ?? "rect";
+    const firstId = [...activeSelection][0]!;
+    return layout.nodes.find((n) => n.rowId === firstId)?.shape ?? canvasCfg.defaultNodeShape ?? "rect";
+  }, [activeSelection, canvasCfg.defaultNodeShape, layout.nodes]);
+
   return (
     <div
       data-testid="network-view"
@@ -473,19 +780,30 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           options={NETWORK_MODES.map((m) => ({ value: m, label: MODE_LABELS[m] }))}
           onChange={(nextMode: NetworkMode) => void conductor.dispatch("network.setMode", { mode: nextMode })}
         />
-        <button
-          type="button"
-          className="tool"
-          aria-pressed={routing === "orthogonal"}
-          onClick={() =>
-            void conductor.dispatch("network.setRouting", {
-              routing: routing === "curved" ? "orthogonal" : "curved",
-            })
+        <Select
+          ariaLabel="Edge routing style"
+          value={routing}
+          options={NETWORK_ROUTINGS.map((r) => ({ value: r, label: `Route: ${ROUTING_LABELS[r]}` }))}
+          onChange={(nextRouting: NetworkRouting) =>
+            void conductor.dispatch("network.setEdgeDefaults", { routing: nextRouting })
           }
-          title="Switch between curved Bezier and 90-degree elbow connectors"
-        >
-          {routing === "orthogonal" ? "Routing: Elbow" : "Routing: Curved"}
-        </button>
+        />
+        <Select
+          ariaLabel="Default arrowhead style"
+          value={defaultArrowHead}
+          options={ARROW_HEADS.map((h) => ({ value: h, label: `Arrow: ${ARROW_HEAD_LABELS[h]}` }))}
+          onChange={(nextHead: ArrowHead) =>
+            void conductor.dispatch("network.setEdgeDefaults", { arrowHead: nextHead })
+          }
+        />
+        <Select
+          ariaLabel="Default connector line style"
+          value={defaultLineStyle}
+          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: `Line: ${LINE_STYLE_LABELS[l]}` }))}
+          onChange={(nextLine: EdgeLineStyle) =>
+            void conductor.dispatch("network.setEdgeDefaults", { lineStyle: nextLine })
+          }
+        />
         <button
           type="button"
           className="tool"
@@ -582,31 +900,44 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         </button>
 
         {!allSheets && activeSelection.size >= 1 && (
-          <div data-network-color-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-            <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Color:</span>
-            {FLOW_COLOR_SWATCHES.map((sw) => (
-              <button
-                key={sw.label}
-                type="button"
-                aria-label={`Card color ${sw.label}`}
-                title={`Color selected card(s): ${sw.label}`}
-                onClick={() =>
-                  void conductor.dispatch("network.setNodeColor", {
-                    rowIds: [...activeSelection],
-                    color: sw.value || null,
-                  })
-                }
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: "50%",
-                  padding: 0,
-                  background: sw.value || "var(--bg-app)",
-                  border: "1px solid var(--border)",
-                }}
-              />
-            ))}
-          </div>
+          <>
+            <Select
+              ariaLabel="Selected card shape"
+              value={selectedShapeValue}
+              options={NODE_SHAPES.map((s) => ({ value: s, label: `Shape: ${SHAPE_LABELS[s]}` }))}
+              onChange={(shape: NodeShape) =>
+                void conductor.dispatch("network.setNodeShape", {
+                  rowIds: [...activeSelection],
+                  shape,
+                })
+              }
+            />
+            <div data-network-color-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Color:</span>
+              {FLOW_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.label}
+                  type="button"
+                  aria-label={`Card color ${sw.label}`}
+                  title={`Color selected card(s): ${sw.label}`}
+                  onClick={() =>
+                    void conductor.dispatch("network.setNodeColor", {
+                      rowIds: [...activeSelection],
+                      color: sw.value || null,
+                    })
+                  }
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: "50%",
+                    padding: 0,
+                    background: sw.value || "var(--bg-app)",
+                    border: "1px solid var(--border)",
+                  }}
+                />
+              ))}
+            </div>
+          </>
         )}
 
         {activeSelection.size >= 2 && (
@@ -679,6 +1010,15 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         </div>
       )}
 
+      {pendingConnectFrom && (
+        <div role="status" style={{ padding: "4px 10px", fontSize: 11, borderBottom: "1px solid var(--border)", color: "var(--accent)", background: "var(--bg-panel)", display: "flex", alignItems: "center", gap: 8 }}>
+          <span>Click a target card to connect from “{nodeLabelOf(pendingConnectFrom)}” (or press Esc).</span>
+          <button type="button" className="tool" onClick={() => setPendingConnectFrom(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+
       {!sheet.scheduleEnabled && mode === "schedule" && (
         <div style={{ padding: "8px 12px", fontSize: 12, borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", display: "flex", alignItems: "center", gap: 10 }}>
           <span>Scheduling is turned off on this sheet — CPM dependencies are disabled.</span>
@@ -699,9 +1039,24 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           if (target.closest("[data-network-node]") || target.closest("[data-network-edge]") || target.closest("[data-network-edge-popover]")) {
             return;
           }
+          if (e.button !== 0) return;
           setSelectedEdgeId(null);
+          setPendingConnectFrom(null);
           const pt = toCanvasCoords(e.clientX, e.clientY);
           setMarquee({ startX: pt.x, startY: pt.y, currentX: pt.x, currentY: pt.y });
+        }}
+        onContextMenu={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest("[data-network-node]") || target.closest("[data-network-edge]") || target.closest("[data-network-edge-popover]")) {
+            return;
+          }
+          e.preventDefault();
+          setContextMenu({
+            kind: "canvas",
+            x: e.clientX,
+            y: e.clientY,
+            canvasPt: toCanvasCoords(e.clientX, e.clientY),
+          });
         }}
         aria-label="Network diagram canvas"
         style={{
@@ -790,15 +1145,29 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                 style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
               >
                 <defs>
-                  <marker id="net-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-                    <path d="M0,0 L8,3 L0,6 Z" fill="var(--text-dim)" />
-                  </marker>
-                  <marker id="net-arrow-crit" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-                    <path d="M0,0 L8,3 L0,6 Z" fill="var(--danger)" />
-                  </marker>
-                  <marker id="net-arrow-sel" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-                    <path d="M0,0 L8,3 L0,6 Z" fill="var(--accent)" />
-                  </marker>
+                  {[
+                    { suffix: "", color: "var(--text-dim)" },
+                    { suffix: "-crit", color: "var(--danger)" },
+                    { suffix: "-sel", color: "var(--accent)" },
+                    { suffix: "-c16a34a", color: "#16a34a" },
+                    { suffix: "-c2563eb", color: "#2563eb" },
+                    { suffix: "-cd97706", color: "#d97706" },
+                    { suffix: "-cdc2626", color: "#dc2626" },
+                    { suffix: "-c7c3aed", color: "#7c3aed" },
+                  ].flatMap((t) => [
+                    <marker key={`arrow${t.suffix}`} id={`net-arrow${t.suffix}`} markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                      <path d="M0,0 L8,3 L0,6 Z" fill={t.color} />
+                    </marker>,
+                    <marker key={`open${t.suffix}`} id={`net-open${t.suffix}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                      <path d="M1,1 L7,4 L1,7" fill="none" stroke={t.color} strokeWidth="1.6" />
+                    </marker>,
+                    <marker key={`diamond${t.suffix}`} id={`net-diamond${t.suffix}`} markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+                      <path d="M0,4 L5,1 L10,4 L5,7 Z" fill={t.color} />
+                    </marker>,
+                    <marker key={`circle${t.suffix}`} id={`net-circle${t.suffix}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                      <circle cx="4" cy="4" r="3" fill={t.color} />
+                    </marker>,
+                  ])}
                 </defs>
                 {layout.edges.map((e) => {
                   const isEdgeSel = selectedEdgeId === e.id;
@@ -808,21 +1177,41 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                   const stroke =
                     e.color ??
                     (touchesSelection ? "var(--accent)" : e.critical ? "var(--danger)" : "var(--border)");
-                  const markerEnd = touchesSelection
-                    ? "url(#net-arrow-sel)"
-                    : e.critical
-                      ? "url(#net-arrow-crit)"
-                      : "url(#net-arrow)";
-                  const markerStart = e.style === "bidirectional" ? markerEnd : undefined;
+                  const colorSuffix = e.color
+                    ? `-c${e.color.replace("#", "").toLowerCase()}`
+                    : touchesSelection
+                      ? "-sel"
+                      : e.critical
+                        ? "-crit"
+                        : "";
+                  const head: ArrowHead = e.arrowHead ?? (e.style === "bidirectional" ? "both" : defaultArrowHead);
+                  const markerFor = (kind: "arrow" | "open" | "diamond" | "circle") => {
+                    const known = ["-c16a34a", "-c2563eb", "-cd97706", "-cdc2626", "-c7c3aed", "-sel", "-crit", ""];
+                    const suf = known.includes(colorSuffix) ? colorSuffix : "";
+                    return `url(#net-${kind}${suf})`;
+                  };
+                  const markerStart = head === "both" ? markerFor("arrow") : undefined;
+                  const markerEnd =
+                    head === "none"
+                      ? undefined
+                      : head === "open"
+                        ? markerFor("open")
+                        : head === "diamond"
+                          ? markerFor("diamond")
+                          : head === "circle"
+                            ? markerFor("circle")
+                            : markerFor("arrow");
+                  const lineStyle: EdgeLineStyle =
+                    e.lineStyle ?? (e.style === "dashed" ? "dashed" : e.style === "decision" ? "dotted" : defaultLineStyle);
                   const dash =
                     e.crossSheet
                       ? "6 3"
-                      : e.style === "dashed"
+                      : lineStyle === "dashed"
                         ? "6 4"
-                        : e.style === "decision"
-                          ? "3 3"
+                        : lineStyle === "dotted"
+                          ? "2 3"
                           : undefined;
-                  const pathD = edgeSvgPath(e, routing);
+                  const pathD = edgeSvgPath(e, e.routing ?? routing);
                   const edgeLabel =
                     e.label ||
                     (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
@@ -856,7 +1245,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         d={pathD}
                         fill="none"
                         stroke={stroke}
-                        strokeWidth={isEdgeSel ? 3 : touchesSelection || e.driving || e.critical || e.kind === "flow" ? 2 : 1.35}
+                        strokeWidth={isEdgeSel ? 3 : e.strokeWidth ?? (touchesSelection || e.driving || e.critical || e.kind === "flow" ? defaultStrokeWidth : 1.35)}
                         strokeDasharray={dash}
                         markerStart={markerStart}
                         markerEnd={markerEnd}
@@ -910,12 +1299,37 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       ? "var(--danger)"
                       : "var(--border)";
                 const nodeKey = node.sheetId ? `${node.sheetId}::${node.rowId}` : node.rowId;
+                const isPolygonShape =
+                  node.shape === "diamond" ||
+                  node.shape === "hexagon" ||
+                  node.shape === "parallelogram" ||
+                  node.shape === "document";
+                const borderRadius =
+                  node.shape === "pill" ? 999 : node.shape === "rounded" ? 14 : 4;
+                const contentPad =
+                  node.shape === "diamond"
+                    ? "12px 24px"
+                    : node.shape === "hexagon" || node.shape === "parallelogram"
+                      ? "7px 18px"
+                      : node.shape === "pill"
+                        ? "7px 16px"
+                        : "7px 10px";
                 return (
                   <div
                     key={nodeKey}
                     data-network-node={node.rowId}
+                    data-network-shape={node.shape}
                     role="group"
                     aria-label={`${node.code} ${node.name}`}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!isOtherSheet) {
+                        select(node.rowId as never, null);
+                        if (!activeSelection.has(node.rowId)) setSelectedIds([node.rowId]);
+                        setContextMenu({ kind: "node", x: e.clientX, y: e.clientY, node });
+                      }
+                    }}
                     style={{
                       position: "absolute",
                       left: node.x,
@@ -924,12 +1338,29 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       height: node.h,
                     }}
                   >
+                    <CardShapeBackdrop
+                      shape={node.shape}
+                      w={node.w}
+                      h={node.h}
+                      stroke={borderColor}
+                      strokeWidth={isSelected || node.nodeColor ? 2 : 1.25}
+                      nodeColor={node.nodeColor}
+                    />
                     <button
                       type="button"
                       aria-pressed={isSelected}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (!isOtherSheet) openEditCardModal(node.rowId);
+                      }}
                       onPointerDown={(e) => {
                         if (isOtherSheet || e.button !== 0) return;
                         e.stopPropagation();
+                        if (pendingConnectFrom && pendingConnectFrom !== node.rowId) {
+                          void connectCards(pendingConnectFrom, node.rowId);
+                          setPendingConnectFrom(null);
+                          return;
+                        }
                         const already = activeSelection.has(node.rowId);
                         let nextIds: string[];
                         if (e.shiftKey) {
@@ -969,26 +1400,38 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         if (!e.shiftKey && !dragMove?.moved) setSelectedIds([node.rowId]);
                       }}
                       style={{
+                        position: "relative",
                         width: "100%",
                         height: "100%",
-                        textAlign: "left",
-                        padding: "7px 10px",
+                        textAlign: node.shape === "diamond" ? "center" : "left",
+                        padding: contentPad,
                         boxSizing: "border-box",
-                        borderRadius: node.role === "milestone" ? 12 : 5,
-                        borderTop: node.nodeColor ? `4px solid ${node.nodeColor}` : `${isSelected ? 2 : 1}px solid ${borderColor}`,
-                        borderRight: `${isSelected ? 2 : 1}px solid ${borderColor}`,
-                        borderBottom: `${isSelected ? 2 : 1}px solid ${borderColor}`,
-                        borderLeft: `${isSelected ? 2 : 1}px solid ${borderColor}`,
-                        background: "var(--bg-panel)",
+                        borderRadius: isPolygonShape ? 0 : borderRadius,
+                        borderTop: isPolygonShape
+                          ? "none"
+                          : node.nodeColor
+                            ? `4px solid ${node.nodeColor}`
+                            : `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderRight: isPolygonShape ? "none" : `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderBottom: isPolygonShape ? "none" : `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        borderLeft: isPolygonShape ? "none" : `${isSelected ? 2 : 1}px solid ${borderColor}`,
+                        background: isPolygonShape ? "transparent" : "var(--bg-panel)",
                         color: "var(--text)",
                         display: "flex",
                         flexDirection: "column",
                         justifyContent: "space-between",
-                        cursor: isOtherSheet ? "pointer" : dragMove?.anchorRowId === node.rowId && dragMove.moved ? "grabbing" : "grab",
+                        cursor: pendingConnectFrom
+                          ? "crosshair"
+                          : isOtherSheet
+                            ? "pointer"
+                            : dragMove?.anchorRowId === node.rowId && dragMove.moved
+                              ? "grabbing"
+                              : "grab",
                         userSelect: "none",
-                        boxShadow: isSelected
-                          ? "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)"
-                          : undefined,
+                        boxShadow:
+                          !isPolygonShape && isSelected
+                            ? "0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent)"
+                            : undefined,
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 10, color: "var(--text-dim)", width: "100%" }}>
@@ -1010,7 +1453,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       >
                         {node.name}
                       </div>
-                      {(node.tags?.length || node.checklist) ? (
+                      {(node.tags?.length || node.checklist || (node.commentCount ?? 0) > 0) ? (
                         <div style={{ display: "flex", alignItems: "center", gap: 4, overflow: "hidden", fontSize: 9, width: "100%" }}>
                           {node.tags?.slice(0, 2).map((t) => (
                             <span
@@ -1030,6 +1473,11 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                           {node.checklist && (
                             <span style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>
                               ✓ {node.checklist.done}/{node.checklist.total}
+                            </span>
+                          )}
+                          {(node.commentCount ?? 0) > 0 && (
+                            <span style={{ color: "var(--text-dim)", whiteSpace: "nowrap", marginLeft: "auto" }}>
+                              💬{node.commentCount}
                             </span>
                           )}
                         </div>
@@ -1117,6 +1565,55 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                           style={{ background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text)", padding: "3px 6px" }}
                         />
                       </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                        <Select
+                          ariaLabel="Schedule edge arrowhead"
+                          value={schedDraft.arrowHead}
+                          options={ARROW_HEADS.map((h) => ({ value: h, label: ARROW_HEAD_LABELS[h] }))}
+                          onChange={(v) => setSchedDraft((d) => ({ ...d, arrowHead: v }))}
+                        />
+                        <Select
+                          ariaLabel="Schedule edge line style"
+                          value={schedDraft.lineStyle}
+                          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: LINE_STYLE_LABELS[l] }))}
+                          onChange={(v) => setSchedDraft((d) => ({ ...d, lineStyle: v }))}
+                        />
+                      </div>
+                      <Select
+                        ariaLabel="Schedule edge routing"
+                        value={schedDraft.routing}
+                        options={[
+                          { value: "", label: "Routing: Canvas default" },
+                          ...NETWORK_ROUTINGS.map((r) => ({ value: r, label: `Routing: ${ROUTING_LABELS[r]}` })),
+                        ]}
+                        onChange={(v) => setSchedDraft((d) => ({ ...d, routing: v as "" | NetworkRouting }))}
+                      />
+                      <input
+                        aria-label="Schedule edge label"
+                        placeholder="Label override (optional)"
+                        value={schedDraft.label}
+                        onChange={(e) => setSchedDraft((d) => ({ ...d, label: e.target.value }))}
+                        style={{ background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text)", padding: "3px 6px" }}
+                      />
+                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        {FLOW_COLOR_SWATCHES.map((sw) => (
+                          <button
+                            key={sw.label}
+                            type="button"
+                            aria-label={`Color ${sw.label}`}
+                            aria-pressed={schedDraft.color === sw.value}
+                            onClick={() => setSchedDraft((d) => ({ ...d, color: sw.value }))}
+                            style={{
+                              width: 18,
+                              height: 18,
+                              borderRadius: "50%",
+                              padding: 0,
+                              background: sw.value || "var(--border)",
+                              border: schedDraft.color === sw.value ? "2px solid var(--text)" : "1px solid var(--border)",
+                            }}
+                          />
+                        ))}
+                      </div>
                       <div style={{ display: "flex", gap: 6 }}>
                         <button
                           type="button"
@@ -1128,6 +1625,16 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                               to: selectedEdge.toRowId,
                               type: schedDraft.type,
                               lagDays: schedDraft.lagDays,
+                            });
+                            await conductor.dispatch("network.styleScheduleEdge", {
+                              fromRowId: selectedEdge.fromRowId,
+                              toRowId: selectedEdge.toRowId,
+                              arrowHead: schedDraft.arrowHead,
+                              lineStyle: schedDraft.lineStyle,
+                              strokeWidth: schedDraft.strokeWidth,
+                              color: schedDraft.color || null,
+                              label: schedDraft.label || null,
+                              routing: schedDraft.routing || null,
                             });
                             setSelectedEdgeId(null);
                           }}
@@ -1148,6 +1655,29 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         value={flowDraft.style}
                         options={FLOW_EDGE_STYLES.map((s) => ({ value: s, label: s }))}
                         onChange={(s) => setFlowDraft((d) => ({ ...d, style: s }))}
+                      />
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                        <Select
+                          ariaLabel="Flow edge arrowhead"
+                          value={flowDraft.arrowHead}
+                          options={ARROW_HEADS.map((h) => ({ value: h, label: ARROW_HEAD_LABELS[h] }))}
+                          onChange={(v) => setFlowDraft((d) => ({ ...d, arrowHead: v }))}
+                        />
+                        <Select
+                          ariaLabel="Flow edge line style"
+                          value={flowDraft.lineStyle}
+                          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: LINE_STYLE_LABELS[l] }))}
+                          onChange={(v) => setFlowDraft((d) => ({ ...d, lineStyle: v }))}
+                        />
+                      </div>
+                      <Select
+                        ariaLabel="Flow edge routing"
+                        value={flowDraft.routing}
+                        options={[
+                          { value: "", label: "Routing: Canvas default" },
+                          ...NETWORK_ROUTINGS.map((r) => ({ value: r, label: `Routing: ${ROUTING_LABELS[r]}` })),
+                        ]}
+                        onChange={(v) => setFlowDraft((d) => ({ ...d, routing: v as "" | NetworkRouting }))}
                       />
                       <input
                         aria-label="Connector label"
@@ -1183,6 +1713,10 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                             void conductor.dispatch("network.updateFlowEdge", {
                               edgeId: selectedEdge.flowEdgeId,
                               style: flowDraft.style,
+                              arrowHead: flowDraft.arrowHead,
+                              lineStyle: flowDraft.lineStyle,
+                              strokeWidth: flowDraft.strokeWidth,
+                              routing: flowDraft.routing || null,
                               label: flowDraft.label,
                               color: flowDraft.color || null,
                             });
@@ -1266,6 +1800,245 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
             />
           </svg>
         </div>
+      )}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={() => setContextMenu(null)}
+          items={
+            contextMenu.kind === "node"
+              ? ([
+                  { label: "Edit card…", onClick: () => openEditCardModal(contextMenu.node.rowId) },
+                  {
+                    label:
+                      (contextMenu.node.commentCount ?? 0) > 0
+                        ? `Comments (${contextMenu.node.commentCount}) / Add comment…`
+                        : "Add comment…",
+                    onClick: () => {
+                      select(contextMenu.node.rowId as never, null);
+                      useRowCommentsDialogStore.getState().openForRow(contextMenu.node.rowId);
+                    },
+                  },
+                  {
+                    label: "Open Row Detail",
+                    onClick: () => {
+                      select(contextMenu.node.rowId as never, null);
+                      openPanel("detail");
+                    },
+                  },
+                  {
+                    label: "Connect to another card…",
+                    onClick: () => setPendingConnectFrom(contextMenu.node.rowId),
+                  },
+                  { label: "Shape", caption: true, separatorBefore: true, onClick: () => {} },
+                  ...NODE_SHAPES.map((s) => ({
+                    label: `Shape: ${SHAPE_LABELS[s]}${contextMenu.node.shape === s ? " ✓" : ""}`,
+                    onClick: () =>
+                      void conductor.dispatch("network.setNodeShape", {
+                        rowIds: activeSelection.has(contextMenu.node.rowId)
+                          ? [...activeSelection]
+                          : [contextMenu.node.rowId],
+                        shape: s,
+                      }),
+                  })),
+                  { label: "Accent Color", caption: true, separatorBefore: true, onClick: () => {} },
+                  ...FLOW_COLOR_SWATCHES.map((sw) => ({
+                    label: `Color: ${sw.label}`,
+                    onClick: () =>
+                      void conductor.dispatch("network.setNodeColor", {
+                        rowIds: activeSelection.has(contextMenu.node.rowId)
+                          ? [...activeSelection]
+                          : [contextMenu.node.rowId],
+                        color: sw.value || null,
+                      }),
+                  })),
+                  {
+                    label: "Duplicate card",
+                    separatorBefore: true,
+                    onClick: () => void duplicateCard(contextMenu.node),
+                  },
+                  {
+                    label: "Delete card",
+                    onClick: () =>
+                      void deleteSelectedRowsWithNotice(
+                        activeSelection.has(contextMenu.node.rowId)
+                          ? [...activeSelection]
+                          : [contextMenu.node.rowId],
+                      ).then(() => setSelectedIds([])),
+                  },
+                ] satisfies ContextMenuItem[])
+              : ([
+                  {
+                    label: "+ New card here",
+                    onClick: () => void createCardAt(contextMenu.canvasPt, "card"),
+                  },
+                  {
+                    label: "+ New decision (diamond) here",
+                    onClick: () => void createCardAt(contextMenu.canvasPt, "decision"),
+                  },
+                  {
+                    label: "+ New milestone / gate here",
+                    onClick: () => void createCardAt(contextMenu.canvasPt, "milestone"),
+                  },
+                  {
+                    label: "Auto-arrange: PDM layers",
+                    separatorBefore: true,
+                    onClick: () => void conductor.dispatch("network.autoArrange", { preset: "pdm" }),
+                  },
+                  {
+                    label: "Auto-arrange: WBS Tree",
+                    onClick: () => void conductor.dispatch("network.autoArrange", { preset: "tree" }),
+                  },
+                  {
+                    label: "Auto-arrange: Status lanes",
+                    onClick: () => void conductor.dispatch("network.autoArrange", { preset: "status" }),
+                  },
+                  {
+                    label: "Fit to screen",
+                    separatorBefore: true,
+                    onClick: fitToScreen,
+                  },
+                  {
+                    label: "Reset zoom (100%)",
+                    onClick: () => setZoom(1),
+                  },
+                  {
+                    label: snapToGrid ? "Turn Grid Snap Off" : "Turn Grid Snap On",
+                    onClick: () => void conductor.dispatch("network.setRouting", { snapToGrid: !snapToGrid }),
+                  },
+                ] satisfies ContextMenuItem[])
+          }
+        />
+      )}
+
+      {editModal && (
+        <Dialog
+          title="Edit network card"
+          confirmLabel="Save"
+          onCancel={() => setEditModal(null)}
+          onConfirm={() => {
+            const writes: { rowId: string; columnId: string; value: unknown }[] = [];
+            if (primaryCol && editModal.name.trim()) {
+              writes.push({ rowId: editModal.rowId, columnId: String(primaryCol.id), value: editModal.name.trim() });
+            }
+            if (statusCol) {
+              writes.push({ rowId: editModal.rowId, columnId: String(statusCol.id), value: editModal.status });
+            }
+            if (sheet.scheduleEnabled && durCol && editModal.duration.trim() !== "") {
+              const num = Number(editModal.duration);
+              writes.push({
+                rowId: editModal.rowId,
+                columnId: String(durCol.id),
+                value: Number.isFinite(num) ? num : editModal.duration.trim(),
+              });
+            }
+            if (writes.length > 0) useSheetStore.getState().setCells(writes as never);
+            void conductor.dispatch("network.setNodeShape", { rowIds: [editModal.rowId], shape: editModal.shape });
+            void conductor.dispatch("network.setNodeColor", {
+              rowIds: [editModal.rowId],
+              color: editModal.color || null,
+            });
+            setEditModal(null);
+          }}
+        >
+          <div style={{ display: "grid", gap: 8 }}>
+            <DialogField label="Card title">
+              <input
+                type="text"
+                aria-label="Card title"
+                value={editModal.name}
+                onChange={(e) => setEditModal((m) => (m ? { ...m, name: e.target.value } : null))}
+                style={{ width: "100%" }}
+              />
+            </DialogField>
+            {statusCol && (
+              <DialogField label={statusCol.name}>
+                {statusCol.type === "dropdown" && Array.isArray((statusCol.options as { values?: string[] } | undefined)?.values) ? (
+                  <Select
+                    ariaLabel={statusCol.name}
+                    value={editModal.status}
+                    options={[
+                      { value: "", label: "—" },
+                      ...((statusCol.options as { values: string[] }).values).map((v) => ({ value: v, label: v })),
+                    ]}
+                    onChange={(v) => setEditModal((m) => (m ? { ...m, status: v } : null))}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    aria-label={statusCol.name}
+                    value={editModal.status}
+                    onChange={(e) => setEditModal((m) => (m ? { ...m, status: e.target.value } : null))}
+                  />
+                )}
+              </DialogField>
+            )}
+            {sheet.scheduleEnabled && durCol && (
+              <DialogField label="Duration (days)">
+                <input
+                  type="text"
+                  aria-label="Duration"
+                  value={editModal.duration}
+                  onChange={(e) => setEditModal((m) => (m ? { ...m, duration: e.target.value } : null))}
+                />
+              </DialogField>
+            )}
+            <DialogField label="Card shape">
+              <Select
+                ariaLabel="Card shape"
+                value={editModal.shape}
+                options={NODE_SHAPES.map((s) => ({ value: s, label: SHAPE_LABELS[s] }))}
+                onChange={(s) => setEditModal((m) => (m ? { ...m, shape: s } : null))}
+              />
+            </DialogField>
+            <DialogField label="Accent color">
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                {FLOW_COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.label}
+                    type="button"
+                    aria-label={`Color ${sw.label}`}
+                    aria-pressed={editModal.color === sw.value}
+                    onClick={() => setEditModal((m) => (m ? { ...m, color: sw.value } : null))}
+                    style={{
+                      width: 20,
+                      height: 20,
+                      borderRadius: "50%",
+                      padding: 0,
+                      background: sw.value || "var(--bg-app)",
+                      border: editModal.color === sw.value ? "2px solid var(--text)" : "1px solid var(--border)",
+                    }}
+                  />
+                ))}
+              </div>
+            </DialogField>
+            <div style={{ display: "flex", gap: 8, paddingTop: 4 }}>
+              <button
+                type="button"
+                className="tool"
+                onClick={() => {
+                  const id = editModal.rowId;
+                  setEditModal(null);
+                  useRowCommentsDialogStore.getState().openForRow(id);
+                }}
+              >
+                Comments ({commentCounts.get(editModal.rowId) ?? 0})…
+              </button>
+              <button
+                type="button"
+                className="tool"
+                onClick={() => {
+                  select(editModal.rowId as never, null);
+                  setEditModal(null);
+                  openPanel("detail");
+                }}
+              >
+                Open Row Detail
+              </button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </div>
   );

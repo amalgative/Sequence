@@ -12,7 +12,17 @@ import { dropdownColorFor, isMultiSelectDropdown, parseMultiDropdown } from "../
 import { readLinks } from "../../model/predecessorCell";
 import { arrange } from "../../model/arrange";
 import { rowLabel } from "../../model/rowLabel";
-import type { FlowEdge, FlowEdgeStyle, NetworkMode, NetworkRouting, NodePosition } from "../../model/networkCanvas";
+import type {
+  ArrowHead,
+  EdgeLineStyle,
+  EdgeVisualStyle,
+  FlowEdge,
+  FlowEdgeStyle,
+  NetworkMode,
+  NetworkRouting,
+  NodePosition,
+  NodeShape,
+} from "../../model/networkCanvas";
 import type { ScheduleResult } from "../../engine/schedule/types";
 
 export const NODE_WIDTH = 220;
@@ -44,7 +54,9 @@ export interface NetworkNode {
   readonly sheetId?: string;
   readonly sheetName?: string;
   readonly nodeColor?: string;
+  readonly shape: NodeShape;
   readonly statusGroup?: string;
+  readonly commentCount?: number;
 }
 
 export interface NetworkEdge {
@@ -61,6 +73,10 @@ export interface NetworkEdge {
   readonly style?: FlowEdgeStyle;
   readonly label?: string;
   readonly color?: string;
+  readonly arrowHead?: ArrowHead;
+  readonly lineStyle?: EdgeLineStyle;
+  readonly strokeWidth?: number;
+  readonly routing?: NetworkRouting;
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
@@ -85,14 +101,24 @@ export interface NetworkLayoutOptions {
   readonly positions?: Readonly<Record<string, NodePosition>>;
   readonly flowEdges?: readonly FlowEdge[];
   readonly nodeColors?: Readonly<Record<string, string>>;
+  readonly nodeShapes?: Readonly<Record<string, NodeShape>>;
+  readonly defaultNodeShape?: NodeShape;
+  readonly defaultArrowHead?: ArrowHead;
+  readonly defaultLineStyle?: EdgeLineStyle;
+  readonly defaultStrokeWidth?: number;
+  readonly scheduleEdgeStyles?: Readonly<Record<string, EdgeVisualStyle>>;
+  readonly commentCountOf?: (rowId: string) => number;
 }
 
-/** Build an SVG path `d` string for an edge using either `curved` Bezier or `orthogonal` 90° elbow routing. */
+/** Build an SVG path `d` string for an edge using `curved`, `orthogonal`, or `straight` routing. */
 export function edgeSvgPath(
   edge: Pick<NetworkEdge, "x1" | "y1" | "x2" | "y2">,
   routing: NetworkRouting = "curved",
 ): string {
   const { x1, y1, x2, y2 } = edge;
+  if (routing === "straight") {
+    return `M ${x1} ${y1} L ${x2} ${y2}`;
+  }
   if (routing === "orthogonal") {
     if (x2 >= x1 + 16) {
       const midX = Math.round((x1 + x2) / 2);
@@ -296,6 +322,11 @@ export function buildNetworkLayout(
       const statusCol = sheet.columns.find((c) => c.type === "dropdown" || c.type === "contact" || c.type === "symbol");
       const statusGroup = statusCol ? String(a.row.cells[statusCol.id] ?? "").trim() || "Uncategorized" : "Uncategorized";
       const nodeColor = opts.nodeColors?.[String(a.row.id)];
+      const shape: NodeShape =
+        opts.nodeShapes?.[String(a.row.id)] ??
+        opts.defaultNodeShape ??
+        (role === "milestone" ? "pill" : "rect");
+      const commentCount = opts.commentCountOf ? opts.commentCountOf(String(a.row.id)) : 0;
 
       const node: NetworkNode = {
         rowId: String(a.row.id),
@@ -317,7 +348,9 @@ export function buildNetworkLayout(
         ...(tags && tags.length > 0 ? { tags } : {}),
         ...(checklist ? { checklist } : {}),
         ...(nodeColor ? { nodeColor } : {}),
+        shape,
         statusGroup,
+        ...(commentCount > 0 ? { commentCount } : {}),
       };
       nodes.push(node);
       nodeById.set(node.rowId, node);
@@ -336,8 +369,10 @@ export function buildNetworkLayout(
         if (!fromNode) continue;
         const driving = mode !== "hierarchy" && drivingPredId === fromNode.rowId;
         const pts = edgeEndpoints(fromNode, toNode);
+        const edgeKey = `${fromNode.rowId}->${toNode.rowId}`;
+        const custom = mode === "hierarchy" ? undefined : opts.scheduleEdgeStyles?.[edgeKey];
         edges.push({
-          id: `${mode === "hierarchy" ? "wbs:" : ""}${fromNode.rowId}->${toNode.rowId}`,
+          id: `${mode === "hierarchy" ? "wbs:" : ""}${edgeKey}`,
           kind: mode === "hierarchy" ? "hierarchy" : "schedule",
           fromRowId: fromNode.rowId,
           toRowId: toNode.rowId,
@@ -345,6 +380,12 @@ export function buildNetworkLayout(
           lagDays: l.lagDays,
           driving,
           critical: driving && fromNode.critical && toNode.critical,
+          ...(custom?.arrowHead ?? opts.defaultArrowHead ? { arrowHead: custom?.arrowHead ?? opts.defaultArrowHead } : {}),
+          ...(custom?.lineStyle ?? opts.defaultLineStyle ? { lineStyle: custom?.lineStyle ?? opts.defaultLineStyle } : {}),
+          ...(custom?.strokeWidth ?? opts.defaultStrokeWidth ? { strokeWidth: custom?.strokeWidth ?? opts.defaultStrokeWidth } : {}),
+          ...(custom?.color ? { color: custom.color } : {}),
+          ...(custom?.label ? { label: custom.label } : {}),
+          ...(custom?.routing ? { routing: custom.routing } : {}),
           ...pts,
         });
       }
@@ -357,6 +398,10 @@ export function buildNetworkLayout(
       const toNode = nodeById.get(fe.toRowId);
       if (!fromNode || !toNode || fromNode.rowId === toNode.rowId) continue;
       const pts = edgeEndpoints(fromNode, toNode);
+      const effectiveArrowHead: ArrowHead =
+        fe.arrowHead ?? (fe.style === "bidirectional" ? "both" : opts.defaultArrowHead ?? "filled");
+      const effectiveLineStyle: EdgeLineStyle =
+        fe.lineStyle ?? (fe.style === "dashed" ? "dashed" : fe.style === "decision" ? "dotted" : opts.defaultLineStyle ?? "solid");
       edges.push({
         id: `flow:${fe.id}`,
         kind: "flow",
@@ -370,6 +415,10 @@ export function buildNetworkLayout(
         style: fe.style,
         label: fe.label,
         ...(fe.color ? { color: fe.color } : {}),
+        arrowHead: effectiveArrowHead,
+        lineStyle: effectiveLineStyle,
+        strokeWidth: fe.strokeWidth ?? opts.defaultStrokeWidth ?? 2,
+        ...(fe.routing ? { routing: fe.routing } : {}),
         ...pts,
       });
     }
@@ -421,6 +470,12 @@ export function buildProjectNetworkLayout(
       positions: sh.networkLayout?.positions,
       flowEdges: sh.networkLayout?.flowEdges,
       nodeColors: sh.networkLayout?.nodeColors ?? (isActive ? opts.nodeColors : undefined),
+      nodeShapes: sh.networkLayout?.nodeShapes ?? (isActive ? opts.nodeShapes : undefined),
+      defaultNodeShape: sh.networkLayout?.defaultNodeShape ?? opts.defaultNodeShape,
+      defaultArrowHead: sh.networkLayout?.defaultArrowHead ?? opts.defaultArrowHead,
+      defaultLineStyle: sh.networkLayout?.defaultLineStyle ?? opts.defaultLineStyle,
+      defaultStrokeWidth: sh.networkLayout?.defaultStrokeWidth ?? opts.defaultStrokeWidth,
+      scheduleEdgeStyles: sh.networkLayout?.scheduleEdgeStyles ?? (isActive ? opts.scheduleEdgeStyles : undefined),
     });
     const bandHeight = Math.max(160, sub.height + HEADER_H);
     bands.push({
@@ -558,6 +613,31 @@ function escapeXml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function svgNodeShapeElement(n: NetworkNode, fill: string, stroke: string, sw: number): string {
+  const { x, y, w, h, shape } = n;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  switch (shape) {
+    case "rounded":
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    case "pill":
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.round(h / 2)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    case "diamond":
+      return `<polygon points="${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    case "hexagon":
+      return `<polygon points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${cy} ${x + w - 18},${y + h} ${x + 18},${y + h} ${x},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    case "parallelogram":
+      return `<polygon points="${x + 18},${y} ${x + w},${y} ${x + w - 18},${y + h} ${x},${y + h}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    case "document": {
+      const waveY = y + h - 8;
+      return `<path d="M ${x} ${y} L ${x + w} ${y} L ${x + w} ${waveY} Q ${x + w * 0.75} ${y + h - 18} ${cx} ${waveY} Q ${x + w * 0.25} ${y + h + 2} ${x} ${waveY} Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    }
+    case "rect":
+    default:
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  }
+}
+
 /** Render the active Network Diagram layout into a self-contained SVG document for SVG/PNG export. */
 export function buildNetworkSvg(
   layout: NetworkLayout,
@@ -586,26 +666,62 @@ export function buildNetworkSvg(
   const selectedId = opts?.selectedRowId ?? null;
   const w = Math.max(1, Math.round(layout.width));
   const h = Math.max(1, Math.round(layout.height));
+  const markerGroup = (suffix: string, color: string) => [
+    `<marker id="net-arrow${suffix}" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${color}"/></marker>`,
+    `<marker id="net-open${suffix}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M1,1 L7,4 L1,7" fill="none" stroke="${color}" stroke-width="1.6"/></marker>`,
+    `<marker id="net-diamond${suffix}" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,4 L5,1 L10,4 L5,7 Z" fill="${color}"/></marker>`,
+    `<marker id="net-circle${suffix}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><circle cx="4" cy="4" r="3" fill="${color}"/></marker>`,
+  ];
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
     opts?.title ? `<title>${escapeXml(opts.title)}</title>` : "",
     `<defs>`,
-    `<marker id="net-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${palette.dim}"/></marker>`,
-    `<marker id="net-arrow-crit" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${palette.danger}"/></marker>`,
-    `<marker id="net-arrow-sel" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${palette.accent}"/></marker>`,
+    ...markerGroup("", palette.dim),
+    ...markerGroup("-crit", palette.danger),
+    ...markerGroup("-sel", palette.accent),
     `</defs>`,
     `<rect x="0" y="0" width="${w}" height="${h}" fill="${palette.bg}"/>`,
   ];
 
+  const resolveMarker = (head: ArrowHead, suffix: string): { start: string; end: string } => {
+    switch (head) {
+      case "none":
+        return { start: "", end: "" };
+      case "open":
+        return { start: "", end: `url(#net-open${suffix})` };
+      case "diamond":
+        return { start: "", end: `url(#net-diamond${suffix})` };
+      case "circle":
+        return { start: "", end: `url(#net-circle${suffix})` };
+      case "both":
+        return { start: `url(#net-arrow${suffix})`, end: `url(#net-arrow${suffix})` };
+      case "filled":
+      default:
+        return { start: "", end: `url(#net-arrow${suffix})` };
+    }
+  };
+
   for (const e of layout.edges) {
     const touchesSelection = selectedId !== null && (e.fromRowId === selectedId || e.toRowId === selectedId);
     const stroke = e.color ?? (touchesSelection ? palette.accent : e.critical ? palette.danger : palette.border);
-    const marker = touchesSelection ? "url(#net-arrow-sel)" : e.critical ? "url(#net-arrow-crit)" : "url(#net-arrow)";
-    const markerStart = e.style === "bidirectional" ? ` marker-start="${marker}"` : "";
-    const dash = e.style === "dashed" ? ` stroke-dasharray="6 4"` : e.style === "decision" ? ` stroke-dasharray="3 3"` : "";
-    const sw = touchesSelection || e.driving || e.critical || e.kind === "flow" ? 2 : 1.25;
-    const d = edgeSvgPath(e, opts?.routing ?? "curved");
-    parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash}${markerStart} marker-end="${marker}"/>`);
+    const suffix = touchesSelection ? "-sel" : e.critical ? "-crit" : "";
+    const head: ArrowHead = e.arrowHead ?? (e.style === "bidirectional" ? "both" : "filled");
+    const { start, end } = resolveMarker(head, suffix);
+    const markerStart = start ? ` marker-start="${start}"` : "";
+    const markerEnd = end ? ` marker-end="${end}"` : "";
+    const lineStyle: EdgeLineStyle =
+      e.lineStyle ?? (e.style === "dashed" ? "dashed" : e.style === "decision" ? "dotted" : "solid");
+    const dash =
+      e.crossSheet
+        ? ` stroke-dasharray="6 3"`
+        : lineStyle === "dashed"
+          ? ` stroke-dasharray="6 4"`
+          : lineStyle === "dotted"
+            ? ` stroke-dasharray="2 3"`
+            : "";
+    const sw = e.strokeWidth ?? (touchesSelection || e.driving || e.critical || e.kind === "flow" ? 2 : 1.25);
+    const d = edgeSvgPath(e, e.routing ?? opts?.routing ?? "curved");
+    parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash}${markerStart}${markerEnd}/>`);
     const edgeText =
       e.label ||
       (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
@@ -620,21 +736,21 @@ export function buildNetworkSvg(
 
   for (const n of layout.nodes) {
     const isSel = selectedId === n.rowId;
-    const stroke = isSel ? palette.accent : n.critical ? palette.danger : palette.border;
-    const sw = isSel ? 2 : 1;
-    const rx = n.role === "milestone" ? 12 : 5;
+    const stroke = isSel ? palette.accent : n.nodeColor ?? (n.critical ? palette.danger : palette.border);
+    const sw = isSel || n.nodeColor ? 2 : 1;
     const title = n.name.length > 28 ? `${n.name.slice(0, 27)}…` : n.name;
     const durText = n.role === "milestone" ? "Milestone" : `${n.durationDays}d`;
     const dates = n.start && n.finish ? `${n.start} → ${n.finish}` : "Unscheduled";
     const tfColor = n.critical ? palette.danger : palette.dim;
+    const padX = n.shape === "diamond" ? 26 : n.shape === "hexagon" || n.shape === "parallelogram" ? 20 : n.shape === "pill" ? 18 : 9;
     parts.push(
       `<g>`,
-      `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${rx}" fill="${palette.panel}" stroke="${stroke}" stroke-width="${sw}"/>`,
-      `<text x="${n.x + 9}" y="${n.y + 18}" font-family="sans-serif" font-size="10" fill="${palette.dim}">${escapeXml(n.code || n.role)}</text>`,
-      `<text x="${n.x + n.w - 9}" y="${n.y + 18}" font-family="sans-serif" font-size="10" text-anchor="end" fill="${palette.dim}">${escapeXml(`${durText} · ${n.percentComplete}%`)}</text>`,
-      `<text x="${n.x + 9}" y="${n.y + 48}" font-family="sans-serif" font-size="12" font-weight="600" fill="${palette.text}">${escapeXml(title)}</text>`,
-      `<text x="${n.x + 9}" y="${n.y + n.h - 10}" font-family="sans-serif" font-size="10" fill="${palette.dim}">${escapeXml(dates)}</text>`,
-      `<text x="${n.x + n.w - 9}" y="${n.y + n.h - 10}" font-family="sans-serif" font-size="10" text-anchor="end" fill="${tfColor}">TF ${n.totalFloat ?? "—"}d</text>`,
+      svgNodeShapeElement(n, palette.panel, stroke, sw),
+      `<text x="${n.x + padX}" y="${n.y + 18}" font-family="sans-serif" font-size="10" fill="${palette.dim}">${escapeXml(n.code || n.role)}</text>`,
+      `<text x="${n.x + n.w - padX}" y="${n.y + 18}" font-family="sans-serif" font-size="10" text-anchor="end" fill="${palette.dim}">${escapeXml(`${durText} · ${n.percentComplete}%`)}</text>`,
+      `<text x="${n.x + n.w / 2}" y="${n.y + 48}" font-family="sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="${palette.text}">${escapeXml(title)}</text>`,
+      `<text x="${n.x + padX}" y="${n.y + n.h - 12}" font-family="sans-serif" font-size="10" fill="${palette.dim}">${escapeXml(dates)}</text>`,
+      `<text x="${n.x + n.w - padX}" y="${n.y + n.h - 12}" font-family="sans-serif" font-size="10" text-anchor="end" fill="${tfColor}">TF ${n.totalFloat ?? "—"}d</text>`,
       `</g>`,
     );
   }

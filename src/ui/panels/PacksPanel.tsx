@@ -7,6 +7,7 @@ import { Select } from "../../common/Select";
 import { PERIOD_UNITS } from "../../model/dashboard";
 import { PACK_CADENCES, PACK_DELIVERY_MODES, PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart, type PackSchedule } from "../../model/pack";
 import { computeNextPackDue, dueScheduledPacks, validateWebhookUrl } from "../../engine/packSchedule";
+import { PACK_PRESETS } from "../../model/packPresets";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
@@ -171,20 +172,55 @@ export function PacksPanel() {
       )}
 
       {!draft && (
-        <div style={{ padding: "4px 12px", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
-            New pack
-          </button>
-          {packs.some((p) => p.schedule?.enabled) && (
-            <button
-              className="tool"
-              disabled={busy !== null}
-              onClick={() => void runDue()}
-              title="Produce all enabled scheduled packs that are currently due"
-            >
-              {busy === "runDue" ? "Running…" : `Run due (${duePacks.length})`}
+        <div style={{ padding: "4px 12px", display: "grid", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
+              New pack
             </button>
-          )}
+            {packs.some((p) => p.schedule?.enabled) && (
+              <button
+                className="tool"
+                disabled={busy !== null}
+                onClick={() => void runDue()}
+                title="Produce all enabled scheduled packs that are currently due"
+              >
+                {busy === "runDue" ? "Running…" : `Run due (${duePacks.length})`}
+              </button>
+            )}
+          </div>
+          <div style={{ display: "grid", gap: 4 }}>
+            <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
+              Premade report packs
+            </span>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              {PACK_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="tool"
+                  title={preset.description}
+                  style={{ fontSize: 11, textAlign: "left", whiteSpace: "normal", lineHeight: 1.25, padding: "4px 6px" }}
+                  onClick={async () => {
+                    const spec = preset.build(
+                      {
+                        name: sheet.name,
+                        scheduleEnabled: sheet.scheduleEnabled,
+                        reports: sheet.reports?.map((r) => ({ id: r.id, name: r.name })),
+                        dashboards: sheet.dashboards?.map((d) => ({ id: d.id, name: d.name })),
+                      },
+                      packs.map((p) => p.name),
+                    );
+                    const r = await conductor.dispatch("pack.save", spec);
+                    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+                    if (res.error) return setMessage({ text: res.error, error: true });
+                    setMessage({ text: `Saved “${spec.name}”. Click Produce to generate the document.` });
+                  }}
+                >
+                  {preset.title}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
       {!draft &&

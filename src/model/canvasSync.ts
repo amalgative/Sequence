@@ -8,13 +8,19 @@
 import { z } from "zod";
 import { ChecklistItemSchema, type ChecklistItem } from "./checklist";
 import {
+  ARROW_HEADS,
   defaultNetworkCanvas,
+  EDGE_LINE_STYLES,
+  EdgeVisualStyleSchema,
   FLOW_EDGE_STYLES,
   FlowEdgeSchema,
   NETWORK_MODES,
   NETWORK_ROUTINGS,
+  NODE_SHAPES,
   NodePositionSchema,
+  type EdgeVisualStyle,
   type NetworkCanvas,
+  type NodeShape,
 } from "./networkCanvas";
 
 export const ChecklistOpSchema = z
@@ -38,6 +44,12 @@ export const NetworkOpSchema = z
     removedPositions: z.array(z.string().min(1)).optional(),
     flowEdges: z.array(FlowEdgeSchema).optional(),
     nodeColors: z.record(z.string().nullable()).optional(),
+    nodeShapes: z.record(z.enum(NODE_SHAPES).nullable()).optional(),
+    defaultNodeShape: z.enum(NODE_SHAPES).optional(),
+    defaultArrowHead: z.enum(ARROW_HEADS).optional(),
+    defaultLineStyle: z.enum(EDGE_LINE_STYLES).optional(),
+    defaultStrokeWidth: z.number().min(1).max(5).optional(),
+    scheduleEdgeStyles: z.record(EdgeVisualStyleSchema.nullable()).optional(),
     ts: z.number().int().nonnegative(),
     actor: z.string().optional(),
   })
@@ -160,6 +172,51 @@ export function diffNetworkLayout(
     changed = true;
   }
 
+  const prevShapes = prev.nodeShapes ?? {};
+  const nextShapes = next.nodeShapes ?? {};
+  const shapePatch: Record<string, NodeShape | null> = {};
+  for (const [id, s] of Object.entries(nextShapes)) {
+    if (prevShapes[id] !== s) shapePatch[id] = s;
+  }
+  for (const id of Object.keys(prevShapes)) {
+    if (!(id in nextShapes)) shapePatch[id] = null;
+  }
+  if (Object.keys(shapePatch).length > 0) {
+    patch.nodeShapes = shapePatch;
+    changed = true;
+  }
+
+  if (prev.defaultNodeShape !== next.defaultNodeShape) {
+    patch.defaultNodeShape = next.defaultNodeShape;
+    changed = true;
+  }
+  if (prev.defaultArrowHead !== next.defaultArrowHead) {
+    patch.defaultArrowHead = next.defaultArrowHead;
+    changed = true;
+  }
+  if (prev.defaultLineStyle !== next.defaultLineStyle) {
+    patch.defaultLineStyle = next.defaultLineStyle;
+    changed = true;
+  }
+  if (prev.defaultStrokeWidth !== next.defaultStrokeWidth) {
+    patch.defaultStrokeWidth = next.defaultStrokeWidth;
+    changed = true;
+  }
+
+  const prevEdgeStyles = prev.scheduleEdgeStyles ?? {};
+  const nextEdgeStyles = next.scheduleEdgeStyles ?? {};
+  const edgeStylePatch: Record<string, EdgeVisualStyle | null> = {};
+  for (const [id, st] of Object.entries(nextEdgeStyles)) {
+    if (JSON.stringify(prevEdgeStyles[id]) !== JSON.stringify(st)) edgeStylePatch[id] = { ...st };
+  }
+  for (const id of Object.keys(prevEdgeStyles)) {
+    if (!(id in nextEdgeStyles)) edgeStylePatch[id] = null;
+  }
+  if (Object.keys(edgeStylePatch).length > 0) {
+    patch.scheduleEdgeStyles = edgeStylePatch;
+    changed = true;
+  }
+
   return changed ? patch : null;
 }
 
@@ -183,6 +240,18 @@ export function applyNetworkOp(
     else nextColors[id] = color;
   }
 
+  const nextShapes = { ...(cur.nodeShapes ?? {}) };
+  for (const [id, shape] of Object.entries(op.nodeShapes ?? {})) {
+    if (shape === null) delete nextShapes[id];
+    else nextShapes[id] = shape;
+  }
+
+  const nextEdgeStyles = { ...(cur.scheduleEdgeStyles ?? {}) };
+  for (const [id, st] of Object.entries(op.scheduleEdgeStyles ?? {})) {
+    if (st === null) delete nextEdgeStyles[id];
+    else nextEdgeStyles[id] = { ...st };
+  }
+
   return {
     mode: op.mode ?? cur.mode,
     routing: op.routing ?? cur.routing,
@@ -190,6 +259,12 @@ export function applyNetworkOp(
     positions: nextPositions,
     flowEdges: op.flowEdges ? op.flowEdges.map((e) => ({ ...e })) : [...cur.flowEdges],
     nodeColors: nextColors,
+    nodeShapes: nextShapes,
+    defaultNodeShape: op.defaultNodeShape ?? cur.defaultNodeShape,
+    defaultArrowHead: op.defaultArrowHead ?? cur.defaultArrowHead,
+    defaultLineStyle: op.defaultLineStyle ?? cur.defaultLineStyle,
+    defaultStrokeWidth: op.defaultStrokeWidth ?? cur.defaultStrokeWidth,
+    scheduleEdgeStyles: nextEdgeStyles,
   };
 }
 

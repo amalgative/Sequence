@@ -11,11 +11,20 @@ import { z } from "zod";
 export const NETWORK_MODES = ["schedule", "flow", "hierarchy", "hybrid"] as const;
 export type NetworkMode = (typeof NETWORK_MODES)[number];
 
-export const NETWORK_ROUTINGS = ["curved", "orthogonal"] as const;
+export const NETWORK_ROUTINGS = ["curved", "orthogonal", "straight"] as const;
 export type NetworkRouting = (typeof NETWORK_ROUTINGS)[number];
 
 export const FLOW_EDGE_STYLES = ["solid", "dashed", "bidirectional", "decision"] as const;
 export type FlowEdgeStyle = (typeof FLOW_EDGE_STYLES)[number];
+
+export const NODE_SHAPES = ["rect", "rounded", "pill", "diamond", "hexagon", "parallelogram", "document"] as const;
+export type NodeShape = (typeof NODE_SHAPES)[number];
+
+export const ARROW_HEADS = ["filled", "open", "diamond", "circle", "both", "none"] as const;
+export type ArrowHead = (typeof ARROW_HEADS)[number];
+
+export const EDGE_LINE_STYLES = ["solid", "dashed", "dotted"] as const;
+export type EdgeLineStyle = (typeof EDGE_LINE_STYLES)[number];
 
 export const NETWORK_GRID_STEP = 20;
 
@@ -27,6 +36,18 @@ export const NodePositionSchema = z
   .strict();
 export type NodePosition = z.infer<typeof NodePositionSchema>;
 
+export const EdgeVisualStyleSchema = z
+  .object({
+    arrowHead: z.enum(ARROW_HEADS).optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).optional(),
+    strokeWidth: z.number().min(1).max(5).optional(),
+    color: z.string().optional(),
+    label: z.string().optional(),
+    routing: z.enum(NETWORK_ROUTINGS).optional(),
+  })
+  .strict();
+export type EdgeVisualStyle = z.infer<typeof EdgeVisualStyleSchema>;
+
 export const FlowEdgeSchema = z
   .object({
     id: z.string().min(1),
@@ -35,6 +56,10 @@ export const FlowEdgeSchema = z
     style: z.enum(FLOW_EDGE_STYLES).default("solid"),
     label: z.string().default(""),
     color: z.string().optional(),
+    arrowHead: z.enum(ARROW_HEADS).optional(),
+    lineStyle: z.enum(EDGE_LINE_STYLES).optional(),
+    strokeWidth: z.number().min(1).max(5).optional(),
+    routing: z.enum(NETWORK_ROUTINGS).optional(),
   })
   .strict();
 export type FlowEdge = z.infer<typeof FlowEdgeSchema>;
@@ -47,6 +72,12 @@ export const NetworkCanvasSchema = z
     positions: z.record(NodePositionSchema).default({}),
     flowEdges: z.array(FlowEdgeSchema).default([]),
     nodeColors: z.record(z.string()).default({}),
+    nodeShapes: z.record(z.enum(NODE_SHAPES)).default({}),
+    defaultNodeShape: z.enum(NODE_SHAPES).default("rect"),
+    defaultArrowHead: z.enum(ARROW_HEADS).default("filled"),
+    defaultLineStyle: z.enum(EDGE_LINE_STYLES).default("solid"),
+    defaultStrokeWidth: z.number().min(1).max(5).default(2),
+    scheduleEdgeStyles: z.record(EdgeVisualStyleSchema).default({}),
   })
   .strict();
 export type NetworkCanvas = z.infer<typeof NetworkCanvasSchema>;
@@ -59,6 +90,12 @@ export function defaultNetworkCanvas(): NetworkCanvas {
     positions: {},
     flowEdges: [],
     nodeColors: {},
+    nodeShapes: {},
+    defaultNodeShape: "rect",
+    defaultArrowHead: "filled",
+    defaultLineStyle: "solid",
+    defaultStrokeWidth: 2,
+    scheduleEdgeStyles: {},
   };
 }
 
@@ -73,7 +110,16 @@ export function snapPoint(x: number, y: number, enabled: boolean, gridSize = NET
 export function createFlowEdge(
   fromRowId: string,
   toRowId: string,
-  opts: { id?: string; style?: FlowEdgeStyle; label?: string; color?: string } = {},
+  opts: {
+    id?: string;
+    style?: FlowEdgeStyle;
+    label?: string;
+    color?: string;
+    arrowHead?: ArrowHead;
+    lineStyle?: EdgeLineStyle;
+    strokeWidth?: number;
+    routing?: NetworkRouting;
+  } = {},
 ): FlowEdge {
   const id =
     opts.id ??
@@ -85,6 +131,10 @@ export function createFlowEdge(
     style: opts.style ?? "solid",
     label: opts.label?.trim() ?? "",
     ...(opts.color ? { color: opts.color } : {}),
+    ...(opts.arrowHead ? { arrowHead: opts.arrowHead } : {}),
+    ...(opts.lineStyle ? { lineStyle: opts.lineStyle } : {}),
+    ...(opts.strokeWidth !== undefined ? { strokeWidth: opts.strokeWidth } : {}),
+    ...(opts.routing ? { routing: opts.routing } : {}),
   };
 }
 

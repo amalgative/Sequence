@@ -27,6 +27,7 @@ import { useModalFocus } from "./modalFocus";
 export interface DialogProps {
   title: string;
   children: ReactNode;
+  className?: string;
   /** Called when the confirm button is pressed, or Enter in a single-line field. */
   onConfirm: () => void;
   onCancel: () => void;
@@ -44,6 +45,7 @@ export interface DialogProps {
 export function Dialog({
   title,
   children,
+  className,
   onConfirm,
   onCancel,
   confirmLabel = "OK",
@@ -88,7 +90,7 @@ export function Dialog({
     <div className="modal-backdrop" onMouseDown={onCancel}>
       <div
         ref={ref}
-        className="modal"
+        className={className ? `modal ${className}` : "modal"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

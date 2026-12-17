@@ -16,6 +16,7 @@ import {
   type ReportSourceKind,
   type ReportSummaryFn,
 } from "../../model/report";
+import { REPORT_PRESETS } from "../../model/reportPresets";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 
@@ -250,10 +251,40 @@ export function ReportsPanel() {
           Query this schedule or across project sheets, as rows or one summary row per sheet.
         </div>
         {!draft && (
-          <div className="rail-row">
-            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
-              New report
-            </button>
+          <div style={{ display: "grid", gap: 6 }}>
+            <div className="rail-row">
+              <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
+                New report
+              </button>
+            </div>
+            <div style={{ display: "grid", gap: 4 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
+                Premade reports (1-click)
+              </span>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                {REPORT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="rail-btn"
+                    title={preset.description}
+                    onClick={async () => {
+                      const spec = preset.build(
+                        { columns: sheet.columns, scheduleEnabled: sheet.scheduleEnabled },
+                        reports.map((r) => r.name),
+                      );
+                      const r = await conductor.dispatch("report.save", spec);
+                      const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+                      if (res.error) return setMessage({ text: res.error, error: true });
+                      setMessage({ text: `Created “${spec.name}”.` });
+                      if (res.saved) openReport(res.saved);
+                    }}
+                  >
+                    {preset.title}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

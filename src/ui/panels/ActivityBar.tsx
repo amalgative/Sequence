@@ -25,6 +25,7 @@ import { ContextMenu } from "../../common/ContextMenu";
 import { isPanelEnabled } from "../../panels/panels";
 import { PANELS, VISIBLE_PANELS, type PanelDef, type PanelId } from "../../panels/panels";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { useUiDockStore } from "../../state/uiDockStore";
 import { dragReorder, fullOrder, insertionIndex, railAreas, railSeparators } from "../../model/railOrder";
 import { RailIcon } from "../railIcons";
 import { conductor } from "../../conductor/actions";
@@ -53,6 +54,7 @@ export function ActivityBar({
    * That is `reconcileSystemColumns`'s rule for §2.3's columns, applied here.
    */
   const rail = useWorkspaceStore((s) => s.workspace.rail);
+  const detailOpen = useUiDockStore((s) => s.detailOpen);
   const { top, bottom } = railAreas(VISIBLE_PANELS, rail);
   /** Thin lines between neighbouring icons of different groups — over the CURRENT order. */
   const separated = new Set(railSeparators(top));
@@ -130,7 +132,7 @@ export function ActivityBar({
 
   const hiddenSet = new Set(rail.hidden);
   const icon = (p: PanelDef) => {
-    const on = active === p.id;
+    const on = p.id === "detail" ? detailOpen : active === p.id;
     return (
       // An icon-only rail is unreadable without labels, and native `title`
       // is unreliable in the Tauri webview — which is why the family has

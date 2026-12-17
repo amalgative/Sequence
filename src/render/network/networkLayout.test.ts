@@ -86,3 +86,34 @@ test("buildProjectNetworkLayout combines multi-sheet bands and renders cross-she
   assert.ok(proj.edges.some((e) => e.crossSheet === true && e.fromRowId === String(s1.rows[0]!.id) && e.toRowId === String(s2.rows[0]!.id)));
   assert.equal(proj.nodes.find((n) => n.rowId === String(s1.rows[0]!.id))?.nodeColor, "#16a34a");
 });
+
+test("buildNetworkLayout and buildNetworkSvg render all card shapes, arrow styles, straight routing, and comment counts", () => {
+  const kanban = createKanbanSheet("Shape Test");
+  const r0 = String(kanban.rows[0]!.id);
+  const r1 = String(kanban.rows[1]!.id);
+  const fe = createFlowEdge(r0, r1, {
+    style: "solid",
+    arrowHead: "diamond",
+    lineStyle: "dotted",
+    routing: "straight",
+    label: "Check",
+  });
+
+  const layout = buildNetworkLayout(kanban, null, {
+    mode: "flow",
+    flowEdges: [fe],
+    nodeShapes: { [r0]: "diamond", [r1]: "hexagon" },
+    commentCountOf: (id) => (id === r0 ? 3 : 0),
+  });
+
+  const straight = edgeSvgPath(layout.edges[0]!, "straight");
+  assert.match(straight, /^M \d+ \d+ L \d+ \d+$/);
+  assert.equal(layout.nodes.find((n) => n.rowId === r0)?.shape, "diamond");
+  assert.equal(layout.nodes.find((n) => n.rowId === r0)?.commentCount, 3);
+  assert.equal(layout.nodes.find((n) => n.rowId === r1)?.shape, "hexagon");
+
+  const svg = buildNetworkSvg(layout, { theme: "dark" });
+  assert.ok(svg.includes("<polygon"), "SVG exports polygon shapes for diamond and hexagon");
+  assert.ok(svg.includes("url(#net-diamond)"), "SVG uses diamond arrowhead marker");
+  assert.ok(svg.includes('stroke-dasharray="2 3"'), "SVG renders dotted edge line style");
+});

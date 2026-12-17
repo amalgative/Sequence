@@ -322,12 +322,13 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       title="New project or schedule"
+      className="modal-new-project"
       onConfirm={create}
       onCancel={onClose}
       confirmLabel={unsaved ? "Discard changes and create" : "Create"}
       error={error}
     >
-      <div style={{ minWidth: "min(600px, 84vw)" }}>
+      <div style={{ width: "100%", minWidth: 0, overflowX: "hidden" }}>
         <div
           role="tablist"
           aria-label="Filter template categories"
@@ -362,12 +363,14 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
           role="radiogroup"
           aria-label="Start from"
           data-surface="new-schedule"
-          style={{ display: "flex", flexDirection: "column", gap: 3, maxHeight: "44vh", overflowY: "auto", paddingRight: 2 }}
+          style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "48vh", overflowY: "auto", overflowX: "hidden", paddingRight: 4 }}
         >
           {visibleShipped.length > 0 && (
             <>
               <div style={heading}>Start from</div>
-              {visibleShipped.map(renderChoice)}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(360px, 100%), 1fr))", gap: 6 }}>
+                {visibleShipped.map(renderChoice)}
+              </div>
             </>
           )}
           {(filterTab === "all" || filterTab === "saved") && (
@@ -378,7 +381,9 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
                   None yet. Use File ▸ Save as template… on a schedule to add one here.
                 </div>
               ) : (
-                visibleSaved.map(renderChoice)
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(360px, 100%), 1fr))", gap: 6 }}>
+                  {visibleSaved.map(renderChoice)}
+                </div>
               )}
             </>
           )}
@@ -392,10 +397,10 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
               value={name}
               placeholder={picked.kind === "blank" ? "Schedule" : picked.name}
               onChange={(e) => (setName(e.target.value), setError(null))}
-              style={{ flex: "1 1 auto" }}
+              style={{ flex: "1 1 auto", minWidth: 0 }}
             />
           </DialogField>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
             <DialogField
               label="Start date"
               hint={

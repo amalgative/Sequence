@@ -85,6 +85,7 @@ const AutomationQuestions = lazy(() => import("./AutomationQuestions").then((m) 
 const SearchPanel = lazy(() => import("./SearchPanel").then((m) => ({ default: m.SearchPanel })));
 const FindReplacePanel = lazy(() => import("./FindReplacePanel").then((m) => ({ default: m.FindReplacePanel })));
 const UnsavedCloseDialog = lazy(() => import("./UnsavedCloseDialog").then((m) => ({ default: m.UnsavedCloseDialog })));
+const RowCommentsDialog = lazy(() => import("./RowCommentsDialog").then((m) => ({ default: m.RowCommentsDialog })));
 const RailPanelContent = lazy(() => import("./RailPanelContent").then((m) => ({ default: m.RailPanelContent })));
 
 const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
@@ -193,7 +194,9 @@ import {
   setShowCalendar,
   setShowGrid,
   setShowNetwork,
+  setToggleDetail,
 } from "../model/viewSurfaces";
+import { useUiDockStore } from "../state/uiDockStore";
 import { describe } from "./resultSentence";
 import { selectionChordFor } from "./selectionChords";
 import { undoChordFor } from "./undoChords";
@@ -978,19 +981,25 @@ export default function App() {
    * which is the least durable reason a sentence can be right.
    */
   const toggleDockPanel = useCallback(
-    (id: DockPanelId) => {
+    (id: DockPanelId): "opened" | "closed" => {
       const api = dockApi.current;
       const existing = api?.getPanel(id);
-      // Only close when it is already the one in front. Clicking the rail for a
-      // panel buried behind a sibling tab should bring it forward, not remove
-      // it — closing something the user cannot currently see is a surprise.
-      if (existing && existing.api.isActive) {
+      // Close when it is currently visible (critical for split-docked panes like
+      // Row Detail whose group sits below Schedule/Board/Network while another pane
+      // holds active focus) or active.
+      if (existing && (existing.api.isVisible || existing.api.isActive)) {
         // ⚠ Never leave the window empty. Closing the last panel would give a
         // blank shell with no obvious way back, which reads as a crash.
-        if ((api?.panels.length ?? 0) > 1) api!.removePanel(existing);
-        return;
+        if ((api?.panels.length ?? 0) > 1) {
+          api!.removePanel(existing);
+          if (id === "detail") useUiDockStore.getState().setDetailOpen(false);
+          return "closed";
+        }
+        return "opened";
       }
       showDockPanel(id);
+      if (id === "detail") useUiDockStore.getState().setDetailOpen(Boolean(api?.getPanel("detail")));
+      return "opened";
     },
     [showDockPanel],
   );
@@ -1134,6 +1143,10 @@ export default function App() {
       showDockPanel("schedule");
       return "opened";
     });
+    setToggleDetail(() => {
+      if (!dockApi.current) return null;
+      return toggleDockPanel("detail");
+    });
     // §6.5 — the same toggle, plus a non-toggling `show` for `map.open`.
     setOpenMilestoneMap((mode) => {
       if (mode === "toggle") return toggler("map")();
@@ -1174,6 +1187,7 @@ export default function App() {
       setOpenNetwork(null);
       setShowNetwork(null);
       setShowGrid(null);
+      setToggleDetail(null);
       setOpenMilestoneMap(null);
       setOpenPanel(null);
     };
@@ -1485,6 +1499,7 @@ export default function App() {
     if (detail.sizeToHeight) {
       api.getPanel("detail")?.api.setSize({ height: Math.round(api.height * 0.26) });
     }
+    useUiDockStore.getState().setDetailOpen(Boolean(api.getPanel("detail")));
   }, [dockReady, settingsHydrated]);
 
   /** Keep Dockview dimensions synchronized with its flex wrapper when viewport resizes (e.g. 900x700 -> 1280x800). */
@@ -1546,13 +1561,18 @@ export default function App() {
       for (const group of event.api.groups) {
         group.model.header.hidden = group.panels.length <= 1;
       }
+      useUiDockStore.getState().setDetailOpen(Boolean(event.api.getPanel("detail")));
     };
     syncHeaders();
     event.api.onDidLayoutChange(syncHeaders);
+    event.api.onDidAddPanel(() => {
+      useUiDockStore.getState().setDetailOpen(Boolean(event.api.getPanel("detail")));
+    });
     // §6.5 — closing the map panel leaves presentation mode, so reopening it shows the controls.
     // ⚠ Here, not in the panel's unmount: StrictMode's rehearsal unmount would clear it on entry.
     event.api.onDidRemovePanel((p) => {
       if (p.id === "map") useMilestoneMapViewStore.getState().setPresenting(false);
+      useUiDockStore.getState().setDetailOpen(Boolean(event.api.getPanel("detail")));
     });
     const wantedView = consumePendingInitialView();
     if (wantedView && wantedView !== "grid") {
@@ -1808,6 +1828,7 @@ export default function App() {
 
       <Suspense fallback={null}>
         <CommandPalette onResult={showResult} />
+        <RowCommentsDialog />
         {/* §11 — the catch-up question and paused runs, asked whatever panel is open. */}
         <AutomationQuestions />
         {/* §19's search — beside the palette and shaped like it: one finds commands, this finds content. */}

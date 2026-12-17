@@ -21,6 +21,25 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.11 — 2026-12-16
+### Added
+
+- **Network Card Shapes, Connector Styles, Right-Click & Double-Click Editing:** Choose from 7 card shapes (`Rectangle`, `Rounded`, `Pill / Terminal`, `Diamond / Decision`, `Hexagon / Prep`, `Data / Input`, `Document`) per card or canvas, configure connector arrowheads (`Filled`, `Open`, `Diamond`, `Circle`, `Bidirectional`, `Line only`), dash styles (`Solid`, `Dashed`, `Dotted`), thickness, and routing (`Curved`, `Elbow`, `Straight`) across both CPM schedule links and flow edges (`SVG` export parity included), right-click cards or canvas whitespace to add/duplicate/style/connect cards, and double-click any card to edit its title, status, duration, shape, color, and comments (`network.setNodeShape`, `network.setEdgeDefaults`, `network.styleScheduleEdge`).
+- **Row & Card Comments Across Every View:** Added a dedicated **Comments** modal (`RowCommentsDialog`) with inline author quick-set (no need to visit Settings first), threaded replies, reactions, edits, resolve/unresolve, and `@mentions`, wired to Grid rows, Board card footers & right-click menus, Calendar task bar menus, and Network card menus/badges.
+- **Additional Premade Dashboards, Reports & Report Packs:** Added 5 new premade Dashboard starters (**Multi-Sheet Portfolio Overview**, **Milestones & Deadlines Watch**, **Weekly Field & Team Lookahead**, **Risk, Critical Path & Float Watch**, and **Kanban Flow & WIP** — 10 total), 8 one-click premade **Reports**, and 5 premade **Report Packs**.
+- **Plain Network & Plain Project System Presets:** Added 4 domain-neutral Network starters (**Blank Flowchart / Network**, **Process Flow Diagram**, **Hierarchy / WBS Tree Network**, **Dependency Network / PERT**) and 3 domain-neutral Project Systems (**Multi-View Project Workspace**, **Product & Release Launch System**, **Operations & Event Plan System**) in the **New project or schedule** chooser.
+- **Universal Row Detail Toggle:** Added the `view.detail` action, a **Row Detail** toggle button in the toolbar, Activity Bar state syncing, and an inline **Hide ✕** button inside Row Detail so it can be toggled off and back on cleanly in every view (Schedule, Board, Calendar, and Network).
+
+### Changed
+
+### Fixed
+
+- **Wider Responsive New Project / Schedule Dialog:** Widened the **New project or schedule** modal (`.modal-new-project`) with a responsive multi-column card grid so desktop viewports show presets cleanly without horizontal scrolling.
+
+### Removed
+
+---
+
 ## 0.9.10 — 2026-12-16
 ### Added
 

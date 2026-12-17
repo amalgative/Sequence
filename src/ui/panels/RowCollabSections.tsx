@@ -262,6 +262,7 @@ export function RowComments() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
+  const [quickName, setQuickName] = useState("");
   /**
    * A SHARED scenario on screen (0.6.6) — one of this person's they shared, or a colleague's open to
    * look at: the selected task's comments are that scenario's task's, on its own thread
@@ -438,6 +439,40 @@ export function RowComments() {
         )}
         {!actor && " Set an identity in Settings ▸ Collaboration to post."}
       </div>
+      {!actor && (
+        <div style={{ display: "flex", gap: 6, padding: "0 10px 8px", alignItems: "center" }}>
+          <input
+            aria-label="Your author name"
+            placeholder="Your name…"
+            value={quickName}
+            onChange={(e) => setQuickName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && quickName.trim()) {
+                e.preventDefault();
+                useSettingsStore.getState().update((s) => ({
+                  ...s,
+                  collab: { ...s.collab, identity: quickName.trim() },
+                }));
+              }
+            }}
+            style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+          />
+          <button
+            type="button"
+            disabled={!quickName.trim()}
+            onClick={() => {
+              if (!quickName.trim()) return;
+              useSettingsStore.getState().update((s) => ({
+                ...s,
+                collab: { ...s.collab, identity: quickName.trim() },
+              }));
+            }}
+            style={{ fontSize: 11 }}
+          >
+            Set name
+          </button>
+        </div>
+      )}
       {roots.length === 0 && (
         <div style={{ padding: "0 10px 8px", fontSize: 12, color: "var(--text-dim)" }}>
           {sharedScenario !== null ? "No comments on this task in the scenario." : "No comments on this row."}

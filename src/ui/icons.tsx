@@ -465,6 +465,7 @@ export type ActionIconId =
   | "board"
   | "calendar"
   | "network"
+  | "detail"
   | "zoomIn"
   | "zoomOut"
   | "fit"
@@ -539,6 +540,12 @@ const ACTION_PATHS: Record<ActionIconId, React.ReactNode> = {
       <rect x="15" y="4" width="6" height="5" rx="1" {...STROKE} />
       <rect x="15" y="15" width="6" height="5" rx="1" {...STROKE} />
       <path d="M9 7.5h6M9 7.5l6 10" {...STROKE} />
+    </>
+  ),
+  detail: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="1" {...STROKE} />
+      <path d="M4 13.5h16M8 16.5h8" {...STROKE} />
     </>
   ),
   zoomIn: (

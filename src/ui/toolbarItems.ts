@@ -74,6 +74,8 @@ export interface PressedView {
   trace: { direction: "drivers" | "successors" } | null;
   /** Copy formatting is armed — holding formatting for the next click. */
   copyingFormat: boolean;
+  /** Dock's Row Detail pane is open. */
+  detailOpen: boolean;
 }
 
 export interface ToolbarGroup {
@@ -123,6 +125,7 @@ export const TOOLBAR_GROUPS: readonly ToolbarGroup[] = [
       { action: "view.board", label: "Board", icon: "board" },
       { action: "view.calendar", label: "Calendar", icon: "calendar" },
       { action: "view.network", label: "Network", icon: "network" },
+      { action: "view.detail", label: "Row Detail", icon: "detail", pressed: (v) => v.detailOpen },
     ],
   },
   {

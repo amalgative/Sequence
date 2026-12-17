@@ -39,6 +39,7 @@ import { TOOLBAR_GROUPS, TOOLBAR_METRICS, fitToolbar, type ToolbarItem } from ".
 import { MENU_SURFACE } from "./MenuBar";
 import { useColumnDialogStore } from "../state/columnDialogStore";
 import { useFormatPainterStore } from "../state/formatPainterStore";
+import { useUiDockStore } from "../state/uiDockStore";
 
 /**
  * The chord a tooltip names for an item, or null.
@@ -67,6 +68,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
   const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
   const trace = useSheetStore((s) => s.view.trace);
   const copyingFormat = useFormatPainterStore((s) => s.held !== null);
+  const detailOpen = useUiDockStore((s) => s.detailOpen);
   // ⚠ Subscribed for the RE-RENDER only: a rebind replaces the registry's user layer
   // and this is what makes the tooltips read it again.
   useKeybindingsStore((s) => s.bindings);
@@ -161,7 +163,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
     const reason = live ? null : why(item);
     const chord = toolbarChord(item, desktop);
     // A switch shows which way it is; a verb has no `pressed` and no aria-pressed at all.
-    const pressed = item.pressed ? item.pressed({ highlightCritical, criticalOnly, trace, copyingFormat }) : undefined;
+    const pressed = item.pressed ? item.pressed({ highlightCritical, criticalOnly, trace, copyingFormat, detailOpen }) : undefined;
     return (
       <Tooltip
         key={key}
@@ -274,7 +276,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
                   <span style={{ flex: 1 }}>
                     {item.label}
                     {/* A switch in the overflow says it is on — there is no pressed button to see. */}
-                    {item.pressed?.({ highlightCritical, criticalOnly, trace, copyingFormat }) && <span style={{ color: "var(--text-dim)" }}> · on</span>}
+                    {item.pressed?.({ highlightCritical, criticalOnly, trace, copyingFormat, detailOpen }) && <span style={{ color: "var(--text-dim)" }}> · on</span>}
                   </span>
                   {chord && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{chord}</span>}
                 </span>

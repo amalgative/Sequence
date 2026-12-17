@@ -7,6 +7,7 @@ import { explainCalendar } from "../../engine/resourceCalendar";
 import { explainPausesFor } from "../../engine/schedule/explainPauses";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSheetStore } from "../../store/sheetStore";
+import { toggleDetail } from "../../model/viewSurfaces";
 import { SpecRef } from "../specRef";
 import {
   DetailSectionTitle,
@@ -78,12 +79,42 @@ export function WhyPanel() {
   const subDayDuration = hasSubDayDuration(sheet.schedule, durationCell);
   const pauseLines = selection.rowId && r ? explainPausesFor(sheet, selection.rowId, r) : [];
 
+  const DetailHeader = () => (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        paddingBottom: 8,
+        marginBottom: 8,
+        borderBottom: "1px solid var(--border)",
+      }}
+    >
+      <strong style={{ fontSize: 12, letterSpacing: 0.2 }}>Row Detail</strong>
+      <button
+        type="button"
+        className="tool"
+        aria-label="Hide Row Detail panel"
+        data-hide-row-detail=""
+        onClick={() => {
+          toggleDetail();
+        }}
+        title="Hide Row Detail panel (toggle back from Toolbar or left rail)"
+        style={{ fontSize: 11, padding: "2px 8px" }}
+      >
+        Hide ✕
+      </button>
+    </div>
+  );
+
   // §3.7 — the panel exists for ANY row; §4.9's explanation is the part that
   // needs a scheduled one. A row with no schedule result still shows its fields,
   // which on a plain table (§1.2) is the whole panel.
   if (!r) {
     return (
-      <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
+      <div style={{ padding: "10px 18px 14px", overflow: "auto", height: "100%", boxSizing: "border-box" }}>
+        <DetailHeader />
         {selection.rowId ? (
           <>
             <RowDetailFields />
@@ -176,7 +207,8 @@ export function WhyPanel() {
     </div>
   );
   return (
-    <div style={{ padding: "14px 18px", overflow: "auto", height: "100%" }}>
+    <div style={{ padding: "10px 18px 14px", overflow: "auto", height: "100%", boxSizing: "border-box" }}>
+      <DetailHeader />
       {/* §3.7's own first clause — every column, hidden ones marked. */}
       <RowDetailFields />
       <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>

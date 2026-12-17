@@ -245,7 +245,7 @@ test("⚠ collapse order is by PRIORITY: the outputs go first, then the critical
 // ── the critical path switches ──────────────────────────────────────────────
 
 test("⚠ the critical path switches show pressed exactly while their mode is on — and no verb claims a state", () => {
-  const off = { highlightCritical: false, criticalOnly: false, trace: null, copyingFormat: false };
+  const off = { highlightCritical: false, criticalOnly: false, trace: null, copyingFormat: false, detailOpen: false };
   const byLabel = (l: string) => ITEMS.find((i) => i.label === l)!;
   const highlight = byLabel("Highlight critical path");
   const only = byLabel("Show only critical");
@@ -261,7 +261,7 @@ test("⚠ the critical path switches show pressed exactly while their mode is on
   // Verbs carry no pressed state at all — an aria-pressed on Save would announce a mode that does not exist.
   const switches = ITEMS.filter((i) => i.pressed).map((i) => i.label);
   // Copy formatting is a mode too (armed until spent or stopped) — pressed while it holds formatting.
-  assert.deepEqual(switches, ["Copy formatting", "Highlight critical path", "Show only critical", "Trace drivers"]);
+  assert.deepEqual(switches, ["Copy formatting", "Row Detail", "Highlight critical path", "Show only critical", "Trace drivers"]);
   const brush = byLabel("Copy formatting");
   assert.equal(brush.pressed?.(off), false);
   assert.equal(brush.pressed?.({ ...off, copyingFormat: true }), true);

@@ -2,8 +2,13 @@ import {
   costAndChangesStarterDraft,
   designPhaseStarterDraft,
   executiveSummaryStarterDraft,
+  kanbanThroughputStarterDraft,
+  milestoneDeadlinesStarterDraft,
+  portfolioMultiSheetStarterDraft,
+  riskFloatStarterDraft,
   scheduleHealthStarterDraft,
   trackerBoardStarterDraft,
+  weeklyLookaheadStarterDraft,
   type DashboardDraftSpec,
   type StarterSheetHint,
 } from "../model/dashboard";
@@ -57,7 +62,17 @@ export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Rec
 }
 
 export interface StarterOption {
-  id: "executive" | "health" | "tracker" | "cost" | "designPhase";
+  id:
+    | "executive"
+    | "health"
+    | "tracker"
+    | "cost"
+    | "designPhase"
+    | "milestones"
+    | "portfolio"
+    | "lookahead"
+    | "riskFloat"
+    | "kanbanWip";
   title: string;
   description: string;
   build: (sheet: StarterSheetHint, existingNames: readonly string[]) => DashboardDraftSpec;
@@ -69,6 +84,12 @@ export const DASHBOARD_STARTERS: readonly StarterOption[] = [
     title: "Executive Summary",
     description: "Key metrics, status breakdown chart, quality summary, and timeline snapshot.",
     build: (sheet, names) => executiveSummaryStarterDraft(sheet, names),
+  },
+  {
+    id: "portfolio",
+    title: "Multi-Sheet Portfolio Overview",
+    description: "Live workbook rollup bound directly to All project sheets without pre-built reports.",
+    build: (sheet, names) => portfolioMultiSheetStarterDraft(sheet, names),
   },
   {
     id: "designPhase",
@@ -83,10 +104,34 @@ export const DASHBOARD_STARTERS: readonly StarterOption[] = [
     build: (sheet, names) => scheduleHealthStarterDraft(sheet, names),
   },
   {
+    id: "milestones",
+    title: "Milestones & Deadlines Watch",
+    description: "Earliest start, latest finish, breakdown by phase/status, and timeline focus.",
+    build: (sheet, names) => milestoneDeadlinesStarterDraft(sheet, names),
+  },
+  {
+    id: "lookahead",
+    title: "Weekly Field & Team Lookahead",
+    description: "Owner workload bar chart, status split, weekly resource heatmap, and near-term Gantt.",
+    build: (sheet, names) => weeklyLookaheadStarterDraft(sheet, names),
+  },
+  {
+    id: "riskFloat",
+    title: "Risk, Critical Path & Float Watch",
+    description: "Minimum total/free float thresholds, criticality pie, and critical-path exposure.",
+    build: (sheet, names) => riskFloatStarterDraft(sheet, names),
+  },
+  {
     id: "tracker",
     title: "Board & Tracker Overview",
     description: "Work items, status lanes chart, owner/priority chart, and notes (no schedule widgets).",
     build: (sheet, names) => trackerBoardStarterDraft(sheet, names),
+  },
+  {
+    id: "kanbanWip",
+    title: "Kanban Flow & WIP",
+    description: "Stacked lane breakdown, tag/label distribution donut, and WIP guidance for boards.",
+    build: (sheet, names) => kanbanThroughputStarterDraft(sheet, names),
   },
   {
     id: "cost",

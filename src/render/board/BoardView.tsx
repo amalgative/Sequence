@@ -51,7 +51,9 @@ import {
   type BoardDensity,
   type BoardSortBy,
 } from "./layout";
+import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import { Select } from "../../common/Select";
+import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { ImageLightbox } from "../../common/ImageLightbox";
 import { Dialog, DialogField } from "../../common/Dialog";
 import { specRef } from "../../specRef";
@@ -102,6 +104,7 @@ export function BoardView() {
   const setShowCovers = useBoardViewStore((s) => s.setShowCovers);
   const hideDates = useBoardViewStore((s) => s.hideDates);
   const setHideDates = useBoardViewStore((s) => s.setHideDates);
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; card: BoardCard } | null>(null);
   const collapsedLanes = useBoardViewStore((s) => s.collapsedLanes);
   const toggleCollapsedLane = useBoardViewStore((s) => s.toggleCollapsedLane);
   const collapsedSwimlanes = useBoardViewStore((s) => s.collapsedSwimlanes);
@@ -1313,17 +1316,7 @@ export function BoardView() {
                             : rowFmt.barStroke
                               ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
                               : "1px solid var(--border)";
-                      const showMetaRow =
-                        density !== "compact" &&
-                        Boolean(
-                          card.finishDate ||
-                            card.isMilestone ||
-                            (card.assignees && card.assignees.length > 0) ||
-                            card.attachmentCount ||
-                            card.commentCount ||
-                            card.checklist ||
-                            (card.tags && card.tags.length > 0),
-                        );
+                      const showMetaRow = density !== "compact";
                       return (
                       <div
                         key={card.rowId}
@@ -1351,6 +1344,12 @@ export function BoardView() {
                           if (e.shiftKey) {
                             shiftAnchorRef.current = String(useSheetStore.getState().selection.rowId ?? "") || null;
                           }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          select(card.rowId as never, selection.columnId);
+                          setCardMenu({ x: e.clientX, y: e.clientY, card });
                         }}
                         onClick={(e) => {
                           if (e.shiftKey) {
@@ -1643,28 +1642,35 @@ export function BoardView() {
                                 📎{card.attachmentCount}
                               </button>
                             )}
-                            {(card.commentCount ?? 0) > 0 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  select(card.rowId as never, selection.columnId);
-                                  openPanel("comments");
-                                }}
-                                title={`${card.commentCount} comment(s)`}
-                                style={{
-                                  background: "var(--bg-panel)",
-                                  border: "1px solid var(--border)",
-                                  borderRadius: 4,
-                                  color: "var(--text-dim)",
-                                  fontSize: 10,
-                                  padding: "0 4px",
-                                  cursor: "pointer",
-                                }}
-                              >
-                                💬{card.commentCount}
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                select(card.rowId as never, selection.columnId);
+                                useRowCommentsDialogStore.getState().openForRow(card.rowId);
+                              }}
+                              aria-label={
+                                (card.commentCount ?? 0) > 0
+                                  ? `${card.commentCount} comment(s) on ${card.title}`
+                                  : `Add comment on ${card.title}`
+                              }
+                              title={
+                                (card.commentCount ?? 0) > 0
+                                  ? `${card.commentCount} comment(s) — click to view or add`
+                                  : "Add or view comments"
+                              }
+                              style={{
+                                background: "var(--bg-panel)",
+                                border: "1px solid var(--border)",
+                                borderRadius: 4,
+                                color: "var(--text-dim)",
+                                fontSize: 10,
+                                padding: "0 4px",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {(card.commentCount ?? 0) > 0 ? `💬${card.commentCount}` : "💬"}
+                            </button>
                             {card.assignees?.slice(0, 3).map((person) => {
                               const bg = contactBadgeColor(person);
                               return (
@@ -2007,6 +2013,50 @@ export function BoardView() {
           title={previewCover.title}
           src={previewCover.src}
           onClose={() => setPreviewCover(null)}
+        />
+      )}
+      {cardMenu && (
+        <ContextMenu
+          x={cardMenu.x}
+          y={cardMenu.y}
+          onClose={() => setCardMenu(null)}
+          items={[
+            {
+              label:
+                (cardMenu.card.commentCount ?? 0) > 0
+                  ? `Comments (${cardMenu.card.commentCount}) / Add comment…`
+                  : "Comments / Add comment…",
+              onClick: () => {
+                select(cardMenu.card.rowId as never, selection.columnId);
+                useRowCommentsDialogStore.getState().openForRow(cardMenu.card.rowId);
+              },
+            },
+            {
+              label: "Open Row Detail",
+              onClick: () => {
+                select(cardMenu.card.rowId as never, selection.columnId);
+                openPanel("detail");
+              },
+            },
+            {
+              label: "Rename card",
+              separatorBefore: true,
+              onClick: () => {
+                setEditingCardId(cardMenu.card.rowId);
+                setCardTitleDraft(cardMenu.card.title);
+              },
+            },
+            {
+              label: "Duplicate card",
+              onClick: () =>
+                void conductor.dispatch("rows.duplicate", { rows: [cardMenu.card.rowId] }),
+            },
+            {
+              label: "Delete card",
+              separatorBefore: true,
+              onClick: () => void deleteSelectedRowsWithNotice([cardMenu.card.rowId]),
+            },
+          ] satisfies ContextMenuItem[]}
         />
       )}
       <span id={keysHintId} style={HIDDEN}>

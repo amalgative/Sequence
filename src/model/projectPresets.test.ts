@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scheduleSheet } from "../engine/bridge";
+import { NETWORK_MODES } from "./networkCanvas";
 import { PROJECT_PRESETS, listProjectPresets, resolveProjectPreset } from "./projectPresets";
 import { SheetSchema } from "./sheet";
 
-test("PROJECT_PRESETS build valid multi-sheet AEC systems, schedules, boards, networks, and dashboards", () => {
+test("PROJECT_PRESETS build valid AEC and plain project systems, schedules, boards, networks, and dashboards", () => {
   const metas = listProjectPresets();
   assert.equal(metas.length, PROJECT_PRESETS.length);
-  assert.ok(metas.length >= 6);
+  assert.ok(metas.length >= 13);
 
   for (const preset of PROJECT_PRESETS) {
     const built = preset.build({ start: "2026-11-02" });
@@ -32,9 +33,16 @@ test("PROJECT_PRESETS build valid multi-sheet AEC systems, schedules, boards, ne
 
     if (preset.defaultView === "network") {
       assert.ok(active.networkLayout, `${preset.id}: has networkLayout`);
-      assert.equal(active.networkLayout!.mode, "flow");
-      assert.ok(active.networkLayout!.flowEdges.length >= 8);
-      assert.ok(Object.keys(active.networkLayout!.nodeColors).length >= 8);
+      assert.ok(NETWORK_MODES.includes(active.networkLayout!.mode), `${preset.id}: valid mode`);
+      if (preset.id === "preset-design-network") {
+        assert.equal(active.networkLayout!.mode, "flow");
+        assert.ok(active.networkLayout!.flowEdges.length >= 8);
+        assert.ok(Object.keys(active.networkLayout!.nodeColors).length >= 8);
+      }
+      if (preset.id === "preset-plain-process-flow") {
+        assert.equal(active.networkLayout!.mode, "flow");
+        assert.ok(Object.values(active.networkLayout!.nodeShapes).includes("diamond"));
+      }
     }
 
     if (preset.defaultView === "dashboard") {

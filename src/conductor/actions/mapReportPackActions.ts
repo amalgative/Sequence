@@ -2,7 +2,7 @@ import { NO_ARGS, register, store } from "./context";
 import { rowLabel } from "../../model/rowLabel";
 import { z } from "zod";
 import { newId } from "../../model/ids";
-import { openBoard, openCalendar, openMilestoneMap, openNetwork } from "../../model/viewSurfaces";
+import { openBoard, openCalendar, openMilestoneMap, openNetwork, toggleDetail } from "../../model/viewSurfaces";
 import type { PlottedPage } from "../../output/draw";
 import { bytesToBase64 } from "../../sync/publish";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
@@ -954,6 +954,19 @@ register({
   handler: () => {
     const result = openNetwork();
     return result ? { [result]: "network" } : { error: "The workspace is not ready yet." };
+  },
+});
+
+register({
+  name: "view.detail",
+  title: "Toggle Row Detail panel",
+  summary: "Show or hide the Row Detail inspector panel across any view",
+  description: "Toggle the dock's Row Detail panel open or closed in Schedule, Board, Calendar, and Network views.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const result = toggleDetail();
+    return result ? { [result]: "detail" } : { error: "The workspace is not ready yet." };
   },
 });
 

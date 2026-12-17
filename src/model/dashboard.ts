@@ -330,3 +330,127 @@ export function designPhaseStarterDraft(
     widgets,
   };
 }
+
+/** Build a Milestone & Deadlines Watch starter dashboard. */
+export function milestoneDeadlinesStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const finishCol = pickColName(sheet, (c) => c.system === "finish" || c.type === "date", titleCol);
+  const startCol = pickColName(sheet, (c) => c.system === "start" || c.type === "date", finishCol);
+  const catCol = pickCategoryCol(sheet);
+  const widgets: Record<string, unknown>[] = [
+    { kind: "metric", title: "Total items", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+    { kind: "metric", title: "Earliest start", span: 1, column: startCol, fn: "earliest", source: { reportId: null }, good: null, bad: null },
+    { kind: "metric", title: "Latest finish", span: 1, column: finishCol, fn: "latest", source: { reportId: null }, good: null, bad: null },
+    { kind: "chart", title: `Work by ${catCol}`, span: 2, chart: "bar", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+    { kind: "quality", title: "Schedule quality", span: 1 },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "gantt", title: "Milestone & Schedule Watch", span: 3, templateId: null });
+  }
+  return {
+    name: uniqueDashboardName("Milestones & Deadlines Watch", existingNames),
+    columns: 3,
+    widgets,
+  };
+}
+
+/** Build a Multi-Sheet Portfolio Overview dashboard bound directly to all project sheets. */
+export function portfolioMultiSheetStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const catCol = pickCategoryCol(sheet);
+  const pctCol = pickColName(sheet, (c) => c.system === "percentCompleteDuration" || c.type === "percent", titleCol);
+  const source = { reportId: null, allProjectSheets: true };
+  const widgets: Record<string, unknown>[] = [
+    { kind: "metric", title: "Total Project Items", span: 1, column: titleCol, fn: "count", source, good: null, bad: null },
+    { kind: "metric", title: "Portfolio % Complete", span: 1, column: pctCol, fn: "average", source, good: 0.75, bad: 0.25 },
+    { kind: "quality", title: "Active Sheet Health", span: 1 },
+    { kind: "chart", title: `All Sheets by ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source, series: null },
+    { kind: "text", title: "Portfolio Scope", span: 1, text: "Metrics and charts aggregate every sheet in this workbook live. Click any bar to cross-filter.", image: null },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "gantt", title: "Master Timeline Preview", span: 3, templateId: null });
+  }
+  return {
+    name: uniqueDashboardName("Multi-Sheet Portfolio Overview", existingNames),
+    columns: 3,
+    widgets,
+  };
+}
+
+/** Build a Weekly Field & Team Lookahead starter dashboard. */
+export function weeklyLookaheadStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const ownerCol = pickColName(sheet, (c) => c.type === "contact" || c.system === "owner" || c.type === "resourceAssignment", pickCategoryCol(sheet));
+  const statusCol = pickCategoryCol(sheet);
+  const widgets: Record<string, unknown>[] = [
+    { kind: "metric", title: "Active items", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+    { kind: "chart", title: `Workload by ${ownerCol}`, span: 2, chart: "bar", category: ownerCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+    { kind: "chart", title: `By ${statusCol}`, span: 1, chart: "donut", category: statusCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+    { kind: "resourceLoad", title: "Weekly Resource Load", span: 2, unit: "week", resourceId: null },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "gantt", title: "Near-Term Lookahead", span: 3, templateId: null });
+  }
+  return {
+    name: uniqueDashboardName("Weekly Field & Team Lookahead", existingNames),
+    columns: 3,
+    widgets,
+  };
+}
+
+/** Build a Risk, Critical Path & Float Watch starter dashboard. */
+export function riskFloatStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const floatCol = pickColName(sheet, (c) => c.system === "totalFloat", titleCol);
+  const freeFloatCol = pickColName(sheet, (c) => c.system === "freeFloat", floatCol);
+  const critCol = pickColName(sheet, (c) => c.system === "critical", pickCategoryCol(sheet));
+  const catCol = pickCategoryCol(sheet);
+  return {
+    name: uniqueDashboardName("Risk, Critical Path & Float Watch", existingNames),
+    columns: 3,
+    widgets: [
+      { kind: "metric", title: "Lowest Total Float (d)", span: 1, column: floatCol, fn: "min", source: { reportId: null }, good: 5, bad: 0 },
+      { kind: "metric", title: "Lowest Free Float (d)", span: 1, column: freeFloatCol, fn: "min", source: { reportId: null }, good: 3, bad: 0 },
+      { kind: "quality", title: "Logic & Quality Score", span: 1 },
+      { kind: "chart", title: `Criticality (${critCol})`, span: 1, chart: "pie", category: critCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+      { kind: "chart", title: `Exposure by ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+      { kind: "gantt", title: "Critical Chain Timeline", span: 3, templateId: null },
+    ],
+  };
+}
+
+/** Build a Kanban Flow & Workload (No Dates) starter dashboard with stacked breakdown. */
+export function kanbanThroughputStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Card";
+  const laneCol = pickCategoryCol(sheet);
+  const splitCol =
+    sheet.columns.find((c) => c.name !== laneCol && (c.type === "dropdown" || c.type === "contact" || c.type === "symbol"))?.name ??
+    null;
+  const tagCol = sheet.columns.find((c) => c.type === "dropdown" && c.options?.multiSelect === true)?.name ?? laneCol;
+  return {
+    name: uniqueDashboardName("Kanban Flow & WIP", existingNames),
+    columns: 3,
+    widgets: [
+      { kind: "metric", title: "Total Cards", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+      { kind: "metric", title: "Categorised", span: 1, column: laneCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+      { kind: "text", title: "WIP Guidance", span: 1, text: "Click any bar or slice below to filter this dashboard and jump directly to matching cards.", image: null },
+      { kind: "chart", title: `Cards by ${laneCol}`, span: 2, chart: splitCol ? "stacked" : "column", category: laneCol, value: titleCol, fn: "count", source: { reportId: null }, series: splitCol },
+      { kind: "chart", title: `Tags / Labels (${tagCol})`, span: 1, chart: "donut", category: tagCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+    ],
+  };
+}
