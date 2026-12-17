@@ -19,6 +19,8 @@ import {
 import { REPORT_PRESETS } from "../../model/reportPresets";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { fileStem } from "../resultSentence";
 import { useT } from "../../i18n";
 
 /**
@@ -203,6 +205,53 @@ export function ReportsPanel() {
           <span>Portfolio rollup</span>
           <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>
             {portfolio.sheetCount} sheet{portfolio.sheetCount === 1 ? "" : "s"} · {portfolio.averagePercentComplete}% avg
+          </span>
+          <span style={{ display: "inline-flex", gap: 4 }}>
+            <button
+              type="button"
+              className="rail-btn"
+              data-portfolio-export-csv
+              style={{ fontSize: 10, padding: "1px 6px", minHeight: 20 }}
+              onClick={async () => {
+                const r = await conductor.dispatch("portfolio.exportCsv", {});
+                const res = (r.ok ? r.result : { error: r.error }) as { name?: string; csv?: string; error?: string };
+                if (typeof res.csv !== "string") return setMessage({ text: res.error ?? "Export failed.", error: true });
+                const written = await saveArtifact({
+                  defaultName: `${fileStem(res.name || sheet.name || "portfolio")}-portfolio.csv`,
+                  data: res.csv,
+                  mime: "text/csv",
+                  format: ARTIFACT_FORMATS.csv,
+                  title: "Export Portfolio Rollup CSV",
+                });
+                if (written) setMessage({ text: `Saved ${written}` });
+              }}
+            >
+              CSV…
+            </button>
+            <button
+              type="button"
+              className="rail-btn"
+              data-portfolio-export-xlsx
+              style={{ fontSize: 10, padding: "1px 6px", minHeight: 20 }}
+              onClick={async () => {
+                const r = await conductor.dispatch("portfolio.exportXlsx", {});
+                const res = (r.ok ? r.result : { error: r.error }) as { name?: string; base64?: string; error?: string };
+                if (!res.base64) return setMessage({ text: res.error ?? "Export failed.", error: true });
+                const bin = atob(res.base64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                const written = await saveArtifact({
+                  defaultName: `${fileStem(res.name || sheet.name || "portfolio")}-portfolio.xlsx`,
+                  data: bytes,
+                  mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  format: ARTIFACT_FORMATS.xlsx,
+                  title: "Export Portfolio Rollup XLSX",
+                });
+                if (written) setMessage({ text: `Saved ${written}` });
+              }}
+            >
+              XLSX…
+            </button>
           </span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4, fontSize: 10 }}>

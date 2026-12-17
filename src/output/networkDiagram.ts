@@ -32,6 +32,8 @@ export interface NetworkPhaseBand {
   readonly label: string;
   readonly y: number;
   readonly height: number;
+  readonly collapsed?: boolean;
+  readonly hiddenCount?: number;
 }
 
 export const NODE_WIDTH = 220;
@@ -119,6 +121,7 @@ export interface NetworkLayoutOptions {
   readonly defaultStrokeWidth?: number;
   readonly scheduleEdgeStyles?: Readonly<Record<string, EdgeVisualStyle>>;
   readonly commentCountOf?: (rowId: string) => number;
+  readonly collapsedPhases?: ReadonlySet<string>;
 }
 
 /** Build an SVG path `d` string for an edge using `curved`, `orthogonal`, or `straight` routing. */
@@ -309,8 +312,20 @@ export function buildNetworkLayout(
       else phases.set(label, [a]);
     }
     const PHASE_HDR_H = 26;
+    const COLLAPSED_BAND_H = 30;
     let bandTop = PAD_Y;
     for (const [label, members] of phases) {
+      if (opts.collapsedPhases?.has(label)) {
+        phaseBands.push({
+          label,
+          y: bandTop,
+          height: COLLAPSED_BAND_H,
+          collapsed: true,
+          hiddenCount: members.length,
+        });
+        bandTop += COLLAPSED_BAND_H + 10;
+        continue;
+      }
       const bandByLayer = new Map<number, (typeof candidates)[number][]>();
       for (const a of members) {
         const l = layerOf.get(String(a.row.id)) ?? 0;
@@ -331,7 +346,7 @@ export function buildNetworkLayout(
         }
       }
       const bandH = PHASE_HDR_H + maxInBand * NODE_HEIGHT + Math.max(0, maxInBand - 1) * nodeGapY + 14;
-      phaseBands.push({ label, y: bandTop, height: bandH });
+      phaseBands.push({ label, y: bandTop, height: bandH, collapsed: false, hiddenCount: 0 });
       bandTop += bandH + 14;
     }
   } else {

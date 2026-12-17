@@ -56,9 +56,12 @@ export const COMMANDS: Record<string, (a: CommandArgs) => void> = {
 
   "grid.fillDown": ({ store, row, col, rows, rowIndex, rangeIds }) => {
     if (!row || !col) return;
-    const { rowIds } = rangeIds();
+    const { rowIds, columnIds } = rangeIds();
     const count = rowIds.length > 1 ? rowIds.length - 1 : rows.length - rowIndex - 1;
-    store.fillDown(rowIds[0] ?? row.id, col.id, count);
+    const targetCols = columnIds.length > 0 ? columnIds : [col.id];
+    for (const cId of targetCols) {
+      store.fillDown(rowIds[0] ?? row.id, cId, count);
+    }
   },
   "grid.fillRight": ({ store, columns, colIndex, rangeIds }) => {
     const { rowIds, columnIds } = rangeIds();

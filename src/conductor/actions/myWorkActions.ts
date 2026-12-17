@@ -1,7 +1,10 @@
 import { z } from "zod";
-import { localToday, register, store } from "./context";
+import { localToday, NO_ARGS, register, store } from "./context";
 import type { RowId } from "../../model";
 import { buildMyWorkUpdateCells, evaluateMyWork, MY_WORK_ROLES } from "../../engine/myWork";
+import { computePortfolioSummary } from "../../engine/portfolioSummary";
+import { myWorkToCsv, myWorkToXlsx, portfolioRollupToCsv, portfolioRollupToXlsx } from "../../io/export/workExport";
+import { bytesToBase64 } from "../../sync/publish";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useMyWorkViewStore } from "../../state/myWorkViewStore";
 
@@ -106,5 +109,101 @@ register({
       markComplete: Boolean(markComplete),
       ...(percentPhysical !== undefined ? { percentPhysical } : {}),
     };
+  },
+});
+
+const workExportParams = z.object({
+  person: z.string().optional(),
+  role: z.enum(MY_WORK_ROLES).default("all"),
+  includeCompleted: z.boolean().default(false),
+  sheetId: z.string().optional(),
+  search: z.string().optional(),
+});
+
+function buildWorkExportData(p: z.infer<typeof workExportParams>) {
+  const s = store();
+  const effectiveAsOf = s.sheet.schedule.dataDate ?? localToday();
+  const data = evaluateMyWork({
+    activeSheet: s.sheet,
+    sheets: s.sheets,
+    pool: useResourcePoolStore.getState().pool,
+    activeDerived: s.derived,
+    person: p.person ?? null,
+    role: p.role,
+    asOf: effectiveAsOf,
+    includeCompleted: p.includeCompleted,
+  });
+  const q = p.search?.trim().toLowerCase() ?? "";
+  const items = data.items.filter((it) => {
+    if (p.sheetId && it.sheetId !== p.sheetId) return false;
+    if (q && !it.name.toLowerCase().includes(q) && !it.sheetName.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  return { name: s.sheet.name || "my-work", data, items };
+}
+
+register({
+  name: "work.exportCsv",
+  title: "Export My Work as CSV…",
+  summary: "Export filtered cross-sheet My Work tasks as RFC 4180 CSV",
+  description: "Evaluates owned and assigned tasks across project sheets and exports them as RFC 4180 CSV.",
+  kind: "read",
+  params: workExportParams,
+  handler: (p) => {
+    const { name, data, items } = buildWorkExportData(p);
+    return { name, count: items.length, csv: myWorkToCsv(data, items) };
+  },
+});
+
+register({
+  name: "work.exportXlsx",
+  title: "Export My Work as XLSX…",
+  summary: "Export filtered cross-sheet My Work tasks as a spreadsheet workbook (.xlsx)",
+  description: "Evaluates owned and assigned tasks across project sheets and exports them as an `.xlsx` spreadsheet workbook (base64-encoded).",
+  kind: "read",
+  params: workExportParams,
+  handler: (p) => {
+    const { name, data, items } = buildWorkExportData(p);
+    const bytes = myWorkToXlsx(data, items, Date.now());
+    return { name, count: items.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
+  },
+});
+
+register({
+  name: "portfolio.exportCsv",
+  title: "Export Portfolio Rollup as CSV…",
+  summary: "Export multi-sheet Portfolio Rollup metrics as RFC 4180 CSV",
+  description: "Computes cross-sheet portfolio metrics (tasks, milestones, completion, overdue, critical, span) and exports them as RFC 4180 CSV.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const s = store();
+    const rollup = computePortfolioSummary(
+      s.sheets.length > 0 ? s.sheets : [s.sheet],
+      String(s.sheet.id),
+      s.derived,
+      localToday(),
+    );
+    return { name: s.sheet.name || "portfolio", sheets: rollup.sheetCount, csv: portfolioRollupToCsv(rollup) };
+  },
+});
+
+register({
+  name: "portfolio.exportXlsx",
+  title: "Export Portfolio Rollup as XLSX…",
+  summary: "Export multi-sheet Portfolio Rollup metrics as a spreadsheet workbook (.xlsx)",
+  description: "Computes cross-sheet portfolio metrics and exports them as an `.xlsx` spreadsheet workbook (base64-encoded).",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const s = store();
+    const rollup = computePortfolioSummary(
+      s.sheets.length > 0 ? s.sheets : [s.sheet],
+      String(s.sheet.id),
+      s.derived,
+      localToday(),
+    );
+    const bytes = portfolioRollupToXlsx(rollup, Date.now());
+    return { name: s.sheet.name || "portfolio", sheets: rollup.sheetCount, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },
 });

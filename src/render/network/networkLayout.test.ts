@@ -141,3 +141,23 @@ test("Network Diagram V2 supports compact & phase swimlane layout modes and vect
   assert.equal(pptx[0], 0x50);
   assert.equal(pptx[1], 0x4b);
 });
+
+test("Network Diagram V3 collapsible phase swimlanes omit hidden nodes and compact layout height", () => {
+  const sheet = demoSheet();
+  const derived = scheduleSheet(sheet);
+  const full = buildNetworkLayout(sheet, derived, { layoutStyle: "phase" });
+  assert.ok((full.phaseBands?.length ?? 0) >= 1);
+  const firstBand = full.phaseBands![0]!;
+  const collapsed = buildNetworkLayout(sheet, derived, {
+    layoutStyle: "phase",
+    collapsedPhases: new Set([firstBand.label]),
+  });
+  const collapsedBand = collapsed.phaseBands!.find((b) => b.label === firstBand.label);
+  assert.ok(collapsedBand);
+  assert.equal(collapsedBand.collapsed, true);
+  assert.equal(collapsedBand.height, 30);
+  assert.ok(collapsedBand.height < firstBand.height);
+  assert.ok((collapsedBand.hiddenCount ?? 0) >= 1);
+  assert.ok(collapsed.nodes.length < full.nodes.length);
+  assert.ok(collapsed.edges.length <= full.edges.length);
+});

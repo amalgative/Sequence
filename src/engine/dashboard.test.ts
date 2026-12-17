@@ -382,3 +382,45 @@ test("metric and report widgets aggregate across all sheets when bound to an all
     assert.ok((r.result?.lines.filter((l) => l.kind === "row").length ?? 0) >= 12);
   }
 });
+
+test("globalFilter narrows metric and chart widgets by text, owner, date range, and criticality", () => {
+  const inp = inputs();
+  const baseCount = widgetData(widget({ kind: "metric", column: "Task Name", fn: "count" }), inp);
+  assert.equal(baseCount.kind, "metric");
+  const totalWorkRows = baseCount.kind === "metric" ? Number(baseCount.raw ?? 0) : 0;
+  assert.ok(totalWorkRows > 2);
+
+  // Critical only
+  const critCount = widgetData(widget({ kind: "metric", column: "Task Name", fn: "count" }), {
+    ...inp,
+    globalFilter: { criticalOnly: true },
+  });
+  assert.equal(critCount.kind, "metric");
+  if (critCount.kind === "metric") {
+    assert.ok(Number(critCount.raw ?? 0) > 0 && Number(critCount.raw ?? 0) <= totalWorkRows);
+  }
+
+  // Text search on first work row's exact task name
+  const firstCol = inp.sheet.columns[0]!;
+  const firstWork = inp.sheet.rows.find((r) => r.parentId && typeof r.cells[firstCol.id] === "string");
+  assert.ok(firstWork);
+  const query = String(firstWork.cells[firstCol.id]).slice(0, 5);
+  const textCount = widgetData(widget({ kind: "metric", column: "Task Name", fn: "count" }), {
+    ...inp,
+    globalFilter: { text: query },
+  });
+  assert.equal(textCount.kind, "metric");
+  if (textCount.kind === "metric") {
+    assert.ok(Number(textCount.raw ?? 0) >= 1 && Number(textCount.raw ?? 0) < totalWorkRows);
+  }
+
+  // Out-of-window date filter returns 0
+  const emptyWindow = widgetData(widget({ kind: "metric", column: "Task Name", fn: "count" }), {
+    ...inp,
+    globalFilter: { startFrom: "2099-01-01", finishTo: "2099-12-31" },
+  });
+  assert.equal(emptyWindow.kind, "metric");
+  if (emptyWindow.kind === "metric") {
+    assert.equal(emptyWindow.raw, 0);
+  }
+});

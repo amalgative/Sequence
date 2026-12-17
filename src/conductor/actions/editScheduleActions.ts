@@ -20,6 +20,10 @@ import { qualityScore } from "../../engine/schedule/quality";
 import { qualityChecksFor } from "../../engine/schedule/qualityFor";
 import { proposeDataDate } from "../../engine/proposal";
 import { useSettingsStore } from "../../state/settingsStore";
+import { qualityChecksToCsv, qualityChecksToPdfPages } from "../../output/qualityReport";
+import { pagesToPdf } from "../../output/pdf";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+import { bytesToBase64 } from "../../sync/publish";
 
 // ---------------------------------------------------------------------------
 // Edit and Insert
@@ -315,6 +319,46 @@ register({
     // answer is the check's, and a rule it sets off lands in that rule's history.
     void qualityCompleted(checks);
     return { score: qualityScore(checks), checks };
+  },
+});
+
+register({
+  name: "schedule.exportQualityCsv",
+  title: "Export schedule quality scorecard (CSV)…",
+  summary: "Export the DCMA 14-point and schedule health checks as RFC 4180 CSV",
+  description: "Evaluates schedule health checks with active quality thresholds and formats the full scorecard and flagged row numbers as CSV.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality)!;
+    const rowNumberOf = (id: string) => sheet.rows.findIndex((r) => r.id === id) + 1;
+    const csv = qualityChecksToCsv(sheet.name, checks, rowNumberOf);
+    return { name: sheet.name, csv };
+  },
+});
+
+register({
+  name: "schedule.exportQualityPdf",
+  title: "Export schedule quality scorecard (PDF)…",
+  summary: "Export the DCMA 14-point and schedule health checks as a paginated vector PDF",
+  description: "Evaluates schedule health checks with active quality thresholds and plots a printable vector PDF scorecard (base64-encoded).",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality)!;
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const rowNumberOf = (id: string) => sheet.rows.findIndex((r) => r.id === id) + 1;
+    const pages = qualityChecksToPdfPages(sheet.name, checks, {
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      rowNumberOf,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    return { name: sheet.name, pages: pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },
 });
 

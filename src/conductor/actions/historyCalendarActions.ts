@@ -12,6 +12,19 @@ import { HISTORY_EXPORT_FORMATS, filterHistory, toAuditJson, toCsv } from "../..
 import { clearDiagnostics, getDiagnostics } from "../../state/diagnosticsStore";
 import { CALENDAR_APPLY_TARGETS, type ProjectCalendar } from "../../model/scheduleSettings";
 import { useCalendarLibraryStore } from "../../state/calendarLibraryStore";
+import { fromDayIndex } from "../../model/dates";
+import { calendarToPdfPages, type CalendarExportRow } from "../../output/calendarPage";
+import { pagesToPdf } from "../../output/pdf";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
 
 // ---------------------------------------------------------------------------
 // §13.4 — restoring a row to a prior state
@@ -394,5 +407,47 @@ register({
     if (!found) return { error: `No workspace calendar with id "${id}".` };
     lib.remove(id);
     return { removed: found.name, id, count: useCalendarLibraryStore.getState().calendars.length };
+  },
+});
+
+register({
+  name: "calendar.exportPdf",
+  title: "Export calendar as PDF…",
+  summary: "Print active schedule tasks and milestones from the Calendar view as a vector PDF",
+  description:
+    "Formats visible scheduled tasks and milestones ordered chronologically into a landscape PDF document (base64-encoded).",
+  kind: "read",
+  params: z.object({
+    mode: z.enum(["month", "week", "agenda"]).optional(),
+    anchor: z.string().optional(),
+  }),
+  handler: async ({ mode = "month", anchor }) => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const titleColId = sheet.columns[0]?.id;
+    const rows: CalendarExportRow[] = [];
+    for (const r of sheet.rows) {
+      const t = derived.tasks.get(r.id);
+      if (!t || t.role === "summary") continue;
+      rows.push({
+        date: fromDayIndex(t.startDay),
+        endDate: fromDayIndex(t.finishDay),
+        name: String((titleColId ? r.cells[titleColId] : "") ?? "").trim() || "(Untitled)",
+        critical: t.critical,
+        milestone: t.role === "milestone",
+      });
+    }
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const effectiveAnchor = anchor ?? sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "2026-01-05";
+    const pages = calendarToPdfPages({
+      title: sheet.name || "Schedule",
+      mode,
+      anchor: effectiveAnchor,
+      rows,
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    return { name: sheet.name, pages: pages.length, bytes: bytes.length, base64: toBase64(bytes) };
   },
 });

@@ -8,7 +8,8 @@ import { useOutputStore } from "../state/outputStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { conductor } from "../conductor/actions";
 import { dashboardInputsFor } from "../conductor/dashboardInputs";
-import { dashboardData, loadSeverity, type WidgetData } from "../engine/dashboard";
+import { dashboardData, loadSeverity, type DashboardGlobalFilter, type WidgetData } from "../engine/dashboard";
+import { openPanel } from "../model/viewSurfaces";
 import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, uniqueDashboardName, type Dashboard, type Widget } from "../model/dashboard";
 import { REPORT_SUMMARY_FNS } from "../model/report";
 import { sequenceHost } from "../licensing/sequenceHost";
@@ -50,9 +51,11 @@ export function DashboardView() {
   const [titleDraft, setTitleDraft] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
+  const [globalFilter, setGlobalFilter] = useState<DashboardGlobalFilter>({});
 
   useEffect(() => {
     setCrossFilter(null);
+    setGlobalFilter({});
     setConfigIndex(null);
     setShowGallery(false);
     setNote(null);
@@ -63,12 +66,32 @@ export function DashboardView() {
     if (dashboard && !editing) setTitleDraft(dashboard.name);
   }, [dashboard?.name, editing]);
 
+  const ownerOptions = useMemo(() => {
+    const names = new Set<string>();
+    const ownerCols = sheet.columns.filter((c) => c.system === "owner" || c.type === "contact");
+    for (const row of sheet.rows) {
+      for (const c of ownerCols) {
+        const v = row.cells[c.id];
+        if (typeof v === "string" && v.trim()) names.add(v.trim());
+      }
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [sheet.columns, sheet.rows]);
+
+  const hasGlobalFilter = Boolean(
+    globalFilter.text?.trim() ||
+      globalFilter.owner?.trim() ||
+      globalFilter.startFrom?.trim() ||
+      globalFilter.finishTo?.trim() ||
+      globalFilter.criticalOnly,
+  );
+
   const data = useMemo(
     () =>
       dashboard
-        ? dashboardData(dashboard, { ...dashboardInputsFor(sheet, derived, dashboard.id, sheets), crossFilter })
+        ? dashboardData(dashboard, { ...dashboardInputsFor(sheet, derived, dashboard.id, sheets), crossFilter, globalFilter })
         : null,
-    [dashboard, sheet, derived, sheets, crossFilter],
+    [dashboard, sheet, derived, sheets, crossFilter, globalFilter],
   );
 
   useEffect(() => {
@@ -318,6 +341,93 @@ export function DashboardView() {
           </div>
         )}
 
+        {!showStarterView && dashboard && (
+          <div
+            data-dashboard-filter-bar
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              padding: "6px 14px",
+              borderBottom: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              fontSize: 11,
+            }}
+          >
+            <input
+              type="search"
+              aria-label="Filter dashboard tasks"
+              data-dashboard-filter-text
+              placeholder={tr("Filter tasks…")}
+              value={globalFilter.text ?? ""}
+              onChange={(e) => setGlobalFilter((g) => ({ ...g, text: e.target.value }))}
+              style={{ ...inlineInput, width: 160, fontSize: 11 }}
+            />
+            {ownerOptions.length > 0 && (
+              <div style={{ width: 150 }}>
+                <Select
+                  ariaLabel="Filter dashboard by owner"
+                  value={globalFilter.owner ?? ""}
+                  options={[{ value: "", label: tr("All owners") }, ...ownerOptions.map((o) => ({ value: o, label: o }))]}
+                  onChange={(v) => setGlobalFilter((g) => ({ ...g, owner: v }))}
+                />
+              </div>
+            )}
+            <label style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+              <span>{tr("From")}</span>
+              <input
+                type="date"
+                aria-label="Dashboard filter start date"
+                data-dashboard-filter-from
+                value={globalFilter.startFrom ?? ""}
+                onChange={(e) => setGlobalFilter((g) => ({ ...g, startFrom: e.target.value }))}
+                style={{ ...inlineInput, width: 122, fontSize: 11 }}
+              />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+              <span>{tr("To")}</span>
+              <input
+                type="date"
+                aria-label="Dashboard filter finish date"
+                data-dashboard-filter-to
+                value={globalFilter.finishTo ?? ""}
+                onChange={(e) => setGlobalFilter((g) => ({ ...g, finishTo: e.target.value }))}
+                style={{ ...inlineInput, width: 122, fontSize: 11 }}
+              />
+            </label>
+            <button
+              type="button"
+              className={globalFilter.criticalOnly ? "btn" : "tool"}
+              data-dashboard-filter-critical
+              aria-pressed={Boolean(globalFilter.criticalOnly)}
+              onClick={() => setGlobalFilter((g) => ({ ...g, criticalOnly: !g.criticalOnly }))}
+            >
+              {tr("Critical only")}
+            </button>
+            {hasGlobalFilter && (
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  data-dashboard-apply-grid
+                  onClick={() => {
+                    const query = (globalFilter.text?.trim() || globalFilter.owner?.trim() || "").trim();
+                    if (query) void conductor.dispatch("view.filter", { search: query });
+                    if (globalFilter.criticalOnly) void conductor.dispatch("view.criticalOnly", { on: true });
+                    close();
+                  }}
+                >
+                  {tr("Apply to Grid")}
+                </button>
+                <button type="button" className="tool" onClick={() => setGlobalFilter({})}>
+                  {tr("Clear")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         {!showStarterView && dashboard && crossFilter && (
           <div
             role="status"
@@ -460,6 +570,35 @@ export function DashboardView() {
                   <WidgetBody
                     data={w.data}
                     onChartElementClick={w.data.kind === "chart" ? (label) => toggleCrossFilter(w.id, rawWidget, label) : undefined}
+                    onDrilldown={
+                      w.data.kind === "quality"
+                        ? () => {
+                            close();
+                            openPanel("quality");
+                          }
+                        : w.data.kind === "metric"
+                          ? () => {
+                              if (rawWidget?.kind === "metric" && rawWidget.source.reportId) {
+                                close();
+                                useReportViewStore.getState().open(rawWidget.source.reportId);
+                              } else {
+                                const query = (globalFilter.text?.trim() || globalFilter.owner?.trim() || "").trim();
+                                if (query) void conductor.dispatch("view.filter", { search: query });
+                                if (globalFilter.criticalOnly) void conductor.dispatch("view.criticalOnly", { on: true });
+                                close();
+                              }
+                            }
+                          : undefined
+                    }
+                    drilldownLabel={
+                      w.data.kind === "quality"
+                        ? tr("Inspect checks →")
+                        : w.data.kind === "metric"
+                          ? rawWidget?.kind === "metric" && rawWidget.source.reportId
+                            ? tr("Open report →")
+                            : tr("View in Grid →")
+                          : undefined
+                    }
                   />
                   {w.data.kind === "chart" && (
                     <div style={{ marginTop: 4, fontSize: 10, color: "var(--text-dim)" }}>
@@ -491,10 +630,14 @@ export function WidgetBody({
   data,
   frozenGanttSvg,
   onChartElementClick,
+  onDrilldown,
+  drilldownLabel,
 }: {
   data: WidgetData;
   frozenGanttSvg?: string | null;
   onChartElementClick?: (label: string) => void;
+  onDrilldown?: () => void;
+  drilldownLabel?: string;
 }) {
   switch (data.kind) {
     case "metric":
@@ -511,6 +654,11 @@ export function WidgetBody({
             <div data-metric-trend={data.trend.direction} style={{ fontSize: 11, marginTop: 4 }}>
               {data.trend.direction === "up" ? "▲" : data.trend.direction === "down" ? "▼" : "▶"} {data.trend.text ?? `${data.trend.delta > 0 ? "+" : ""}${Math.round(data.trend.delta * 100) / 100}`} since {data.trend.since}
             </div>
+          )}
+          {onDrilldown && drilldownLabel && (
+            <button type="button" className="tool" data-widget-drilldown="metric" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
+              {drilldownLabel}
+            </button>
           )}
         </div>
       );
@@ -591,6 +739,11 @@ export function WidgetBody({
                 <li key={c.name}>{c.name}</li>
               ))}
           </ul>
+          {onDrilldown && drilldownLabel && (
+            <button type="button" className="tool" data-widget-drilldown="quality" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
+              {drilldownLabel}
+            </button>
+          )}
         </div>
       ) : (
         <Empty />

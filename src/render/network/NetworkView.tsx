@@ -32,6 +32,8 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { deleteSelectedRowsWithNotice } from "../deleteSelectedItem";
 import { useT } from "../../i18n";
+import { ganttEmphasis, MUTED_ALPHA } from "../gantt/emphasis";
+import { edgeKey as ganttEdgeKey } from "../gantt/linkVisibility";
 import {
   buildNetworkLayout,
   buildNetworkSvg,
@@ -170,6 +172,8 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const derived = useSheetStore((s) => s.derived);
   const selectedRowId = useSheetStore((s) => s.selection.rowId);
   const select = useSheetStore((s) => s.select);
+  const viewTrace = useSheetStore((s) => s.view.trace);
+  const setTrace = useSheetStore((s) => s.setTrace);
 
   const comments = useCommentsStore((s) => s.comments);
   const canvasCfg = sheet.networkLayout ?? DEFAULT_CANVAS;
@@ -181,13 +185,16 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const defaultStrokeWidth = canvasCfg.defaultStrokeWidth ?? 2;
 
   const [zoom, setZoom] = useState(1);
-  const { t } = useT();
+  const { t, tr } = useT();
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
   const [layoutStyle, setLayoutStyle] = useState<NetworkLayoutStyle>("standard");
+  const [collapsedPhases, setCollapsedPhases] = useState<Set<string>>(() => new Set());
   const [allSheets, setAllSheets] = useState(false);
   const [showStatusLanes, setShowStatusLanes] = useState(false);
   const [search, setSearch] = useState("");
+  const [quickDurDraft, setQuickDurDraft] = useState("");
+  const [quickPctDraft, setQuickPctDraft] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [dragMove, setDragMove] = useState<DragMoveState | null>(null);
@@ -279,6 +286,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
       defaultStrokeWidth,
       scheduleEdgeStyles: canvasCfg.scheduleEdgeStyles,
       commentCountOf: (rowId: string) => commentCounts.get(rowId) ?? 0,
+      collapsedPhases,
     };
     if (allSheets && sheets.length > 1) {
       return buildProjectNetworkLayout(sheets, String(sheet.id), derived, opts);
@@ -294,6 +302,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     search,
     mode,
     layoutStyle,
+    collapsedPhases,
     routing,
     mergedPositions,
     canvasCfg.flowEdges,
@@ -330,6 +339,26 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     if (selectedId) set.add(selectedId);
     return set;
   }, [selectedIds, selectedId]);
+
+  const traceEmphasis = useMemo(
+    () => (derived && viewTrace ? ganttEmphasis({ result: derived, highlightCritical: false, trace: viewTrace }) : null),
+    [derived, viewTrace],
+  );
+
+  const singleSelectedNode = useMemo(() => {
+    if (allSheets || !selectedId || activeSelection.size > 1) return null;
+    return layout.nodes.find((n) => n.rowId === selectedId && (!n.sheetId || n.sheetId === String(sheet.id))) ?? null;
+  }, [allSheets, selectedId, activeSelection.size, layout.nodes, sheet.id]);
+
+  useEffect(() => {
+    if (!singleSelectedNode) {
+      setQuickDurDraft("");
+      setQuickPctDraft("");
+      return;
+    }
+    setQuickDurDraft(String(singleSelectedNode.durationDays));
+    setQuickPctDraft(String(singleSelectedNode.percentComplete));
+  }, [singleSelectedNode?.rowId, singleSelectedNode?.durationDays, singleSelectedNode?.percentComplete]);
 
   const selectedEdge: NetworkEdge | null = useMemo(
     () => (selectedEdgeId ? layout.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
@@ -926,6 +955,25 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         >
           {t("network.statusLanes")}
         </button>
+        {sheet.scheduleEnabled && (
+          <button
+            type="button"
+            className="tool"
+            data-network-trace-toggle
+            aria-pressed={Boolean(viewTrace)}
+            disabled={!viewTrace && !selectedId}
+            onClick={() => {
+              if (viewTrace) setTrace(null);
+              else if (selectedId) setTrace({ rowId: selectedId as never, direction: "both" });
+            }}
+            style={{
+              borderColor: viewTrace ? "var(--accent)" : undefined,
+              color: viewTrace ? "var(--accent)" : undefined,
+            }}
+          >
+            {tr("Chain spotlight")}
+          </button>
+        )}
 
         {!allSheets && activeSelection.size >= 1 && (
           <>
@@ -1189,9 +1237,39 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                     pointerEvents: "none",
                   }}
                 >
-                  <div style={{ padding: "4px 10px", fontSize: 10, fontWeight: 600, color: "var(--text-dim)" }}>
-                    {band.label}
-                  </div>
+                  <button
+                    type="button"
+                    data-network-phase-toggle={band.label}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCollapsedPhases((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(band.label)) next.delete(band.label);
+                        else next.add(band.label);
+                        return next;
+                      });
+                    }}
+                    style={{
+                      pointerEvents: "auto",
+                      background: "transparent",
+                      border: 0,
+                      padding: "4px 10px",
+                      font: "inherit",
+                      fontSize: 10,
+                      fontWeight: 600,
+                      color: "var(--text-dim)",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    <span>{band.collapsed ? "▸" : "▾"}</span>
+                    <span>{band.label}</span>
+                    {band.collapsed && (band.hiddenCount ?? 0) > 0 && (
+                      <span style={{ fontWeight: 400 }}>({band.hiddenCount} hidden)</span>
+                    )}
+                  </button>
                 </div>
               ))}
               <svg
@@ -1272,8 +1350,11 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                     (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
                       ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
                       : "");
+                  const edgeMuted =
+                    traceEmphasis !== null &&
+                    !traceEmphasis.links.has(ganttEdgeKey(e.fromRowId, e.toRowId));
                   return (
-                    <g key={e.id}>
+                    <g key={e.id} opacity={edgeMuted ? MUTED_ALPHA : 1}>
                       <path
                         d={pathD}
                         fill="none"
@@ -1346,6 +1427,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
               {layout.nodes.map((node) => {
                 const isOtherSheet = Boolean(allSheets && node.sheetId && node.sheetId !== String(sheet.id));
                 const isSelected = !isOtherSheet && activeSelection.has(node.rowId);
+                const nodeMuted = !isOtherSheet && traceEmphasis !== null && !traceEmphasis.rows.has(node.rowId);
                 const borderColor = isSelected
                   ? "var(--accent)"
                   : node.nodeColor
@@ -1391,6 +1473,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       top: node.y,
                       width: node.w,
                       height: node.h,
+                      opacity: nodeMuted ? MUTED_ALPHA : 1,
                     }}
                   >
                     <CardShapeBackdrop
@@ -1797,13 +1880,109 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         )}
       </div>
 
+      {singleSelectedNode && (
+        <div
+          data-network-quick-edit
+          style={{
+            flex: "0 0 auto",
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            padding: "5px 12px",
+            borderTop: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            fontSize: 11,
+          }}
+        >
+          <strong style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {singleSelectedNode.code} {singleSelectedNode.name}
+          </strong>
+          {sheet.scheduleEnabled && findSystemColumn(sheet.columns, "duration") && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+              <span>{tr("Duration (d)")}</span>
+              <input
+                type="number"
+                min={0}
+                aria-label="Quick edit duration"
+                data-network-quick-duration
+                value={quickDurDraft}
+                onChange={(e) => setQuickDurDraft(e.target.value)}
+                onBlur={() => {
+                  const dCol = findSystemColumn(sheet.columns, "duration");
+                  const n = Number(quickDurDraft);
+                  if (dCol && Number.isFinite(n) && n >= 0 && n !== singleSelectedNode.durationDays) {
+                    useSheetStore.getState().setCell(singleSelectedNode.rowId as never, dCol.id, n);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                }}
+                style={{
+                  width: 58,
+                  padding: "2px 6px",
+                  fontSize: 11,
+                  background: "var(--bg-app)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 3,
+                  color: "var(--text)",
+                }}
+              />
+            </label>
+          )}
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+            <span>%</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              aria-label="Quick edit percent complete"
+              data-network-quick-pct
+              value={quickPctDraft}
+              onChange={(e) => setQuickPctDraft(e.target.value)}
+              onBlur={() => {
+                const n = Number(quickPctDraft);
+                if (Number.isFinite(n) && n >= 0 && n <= 100 && n !== singleSelectedNode.percentComplete) {
+                  void conductor.dispatch("work.updateItem", {
+                    sheetId: String(sheet.id),
+                    rowId: singleSelectedNode.rowId,
+                    percentPhysical: n,
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+              style={{
+                width: 58,
+                padding: "2px 6px",
+                fontSize: 11,
+                background: "var(--bg-app)",
+                border: "1px solid var(--border)",
+                borderRadius: 3,
+                color: "var(--text)",
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="tool"
+            onClick={() =>
+              void conductor.dispatch("row.markComplete", { rowIds: [singleSelectedNode.rowId] })
+            }
+          >
+            100%
+          </button>
+        </div>
+      )}
+
       {layout.nodes.length >= 4 && (
         <div
           data-network-minimap
           style={{
             position: "absolute",
             right: 14,
-            bottom: 14,
+            bottom: singleSelectedNode ? 52 : 14,
             width: 168,
             height: 108,
             border: "1px solid var(--border)",

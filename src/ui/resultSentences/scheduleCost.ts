@@ -7,6 +7,7 @@ import {
   CONSTRAINT,
   calendarWho,
   durationNote,
+  fileStem,
   finishNote,
   levellingSentence,
   num,
@@ -22,6 +23,14 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
 
   /* ---- data that already has a panel -------------------------------------- */
   "schedule.checkQuality": () => ({ kind: "panel", panel: "quality" }),
+  "schedule.exportQualityCsv": (r) =>
+    typeof r.csv === "string"
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "schedule")}-quality.csv`, mime: "text/csv", artifact: "csv", text: r.csv }] }
+      : null,
+  "schedule.exportQualityPdf": (r) =>
+    str(r.base64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "schedule")}-quality.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
+      : null,
   "schedule.lookAhead": () => ({ kind: "panel", panel: "lookahead" }),
   // The window it set is what the panel shows, anchor and step included.
   "schedule.setLookAhead": () => ({ kind: "panel", panel: "lookahead" }),

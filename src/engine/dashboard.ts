@@ -1,4 +1,5 @@
 import type { Column, Row, Sheet } from "../model";
+import { findSystemColumn } from "../model";
 import { formatCell } from "../model/coerce";
 import { currencySymbol } from "../model/costSettings";
 import { isMultiSelectDropdown, parseMultiDropdown } from "../model/dropdownValues";
@@ -54,6 +55,14 @@ export interface SCurveData {
   notes: string[];
 }
 
+export interface DashboardGlobalFilter {
+  text?: string;
+  owner?: string;
+  startFrom?: string;
+  finishTo?: string;
+  criticalOnly?: boolean;
+}
+
 export interface DashboardInputs {
   sheet: Sheet;
   read: ValueReader;
@@ -96,6 +105,8 @@ export interface DashboardInputs {
   costCodes?: readonly CostCode[];
   /** Optional interactive cross-filter triggered by clicking a chart bar or slice. */
   crossFilter?: { column: string; value: string; sourceWidgetId?: string } | null;
+  /** Optional dashboard-wide filter bar state (text, owner, date range, criticality). */
+  globalFilter?: DashboardGlobalFilter | null;
 }
 
 /** The most periods a resource-load widget lays across — past this it says so and stops. */
@@ -245,6 +256,75 @@ interface SourceEntry {
   row: Row;
   readCell: (colName: string) => unknown;
   colNamed: (colName: string) => Column | undefined;
+  ownerText?: string;
+  startIso?: string;
+  finishIso?: string;
+  isCritical?: boolean;
+  searchText?: string;
+}
+
+function makeSourceEntry(sh: Sheet, shRead: ValueReader, row: Row): SourceEntry {
+  const startCol = findSystemColumn(sh.columns, "start");
+  const finishCol = findSystemColumn(sh.columns, "finish");
+  const critCol = findSystemColumn(sh.columns, "critical");
+  const ownerCol = sh.columns.find((c) => c.system === "owner" || c.type === "contact");
+  const assignCol = sh.columns.find((c) => c.system === "resourceAssignment" || c.type === "resourceAssignment");
+  const rawOwner = ownerCol ? shRead(row.id, ownerCol.id) : undefined;
+  const rawAssign = assignCol ? shRead(row.id, assignCol.id) : undefined;
+  const ownerText = [rawOwner, rawAssign]
+    .filter((v) => v != null && String(v).trim() !== "")
+    .map((v) => String(v).trim())
+    .join(" ");
+  const startRaw = startCol ? shRead(row.id, startCol.id) : undefined;
+  const finishRaw = finishCol ? shRead(row.id, finishCol.id) : undefined;
+  const startIso = typeof startRaw === "string" && /^\d{4}-\d{2}-\d{2}/.test(startRaw) ? startRaw.slice(0, 10) : undefined;
+  const finishIso = typeof finishRaw === "string" && /^\d{4}-\d{2}-\d{2}/.test(finishRaw) ? finishRaw.slice(0, 10) : undefined;
+  const critRaw = critCol ? shRead(row.id, critCol.id) : undefined;
+  const isCritical = critRaw === true || critRaw === "●" || critRaw === "true";
+  const searchParts: string[] = [];
+  for (const c of sh.columns) {
+    const v = shRead(row.id, c.id);
+    if (v != null && String(v).trim() !== "") searchParts.push(formatCell(v as never, c));
+  }
+  return {
+    row,
+    readCell: (colName) => {
+      const c = columnByName(sh, colName);
+      return c ? shRead(row.id, c.id) : undefined;
+    },
+    colNamed: (colName) => columnByName(sh, colName),
+    ownerText,
+    startIso,
+    finishIso,
+    isCritical,
+    searchText: searchParts.join(" ").toLowerCase(),
+  };
+}
+
+export function applyGlobalFilter(
+  entries: SourceEntry[],
+  gf: DashboardInputs["globalFilter"],
+): SourceEntry[] {
+  if (!gf) return entries;
+  const text = gf.text?.trim().toLowerCase() ?? "";
+  const owner = gf.owner?.trim().toLowerCase() ?? "";
+  const startFrom = gf.startFrom?.trim() ?? "";
+  const finishTo = gf.finishTo?.trim() ?? "";
+  const critOnly = gf.criticalOnly === true;
+  if (!text && !owner && !startFrom && !finishTo && !critOnly) return entries;
+  return entries.filter((entry) => {
+    if (critOnly && !entry.isCritical) return false;
+    if (text && !(entry.searchText ?? "").includes(text)) return false;
+    if (owner && !(entry.ownerText ?? "").toLowerCase().includes(owner)) return false;
+    if (startFrom || finishTo) {
+      const s = entry.startIso ?? entry.finishIso ?? "";
+      const f = entry.finishIso ?? entry.startIso ?? "";
+      if (!s || !f) return false;
+      if (startFrom && f < startFrom) return false;
+      if (finishTo && s > finishTo) return false;
+    }
+    return true;
+  });
 }
 
 function applyCrossFilter(
@@ -274,7 +354,10 @@ function sourceRows(
   widgetId?: string,
 ): SourceEntry[] | null {
   const { sheet, read } = inputs;
-  const filter = (list: SourceEntry[]) => (widgetId ? applyCrossFilter(list, widgetId, inputs.crossFilter) : list);
+  const filter = (list: SourceEntry[]) => {
+    const globalFiltered = applyGlobalFilter(list, inputs.globalFilter);
+    return widgetId ? applyCrossFilter(globalFiltered, widgetId, inputs.crossFilter) : globalFiltered;
+  };
   if (!source.reportId && source.allProjectSheets) {
     const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [sheet];
     const entries: SourceEntry[] = [];
@@ -293,14 +376,7 @@ function sourceRows(
       }
       for (const row of sh.rows) {
         if (shParents.has(String(row.id))) continue;
-        entries.push({
-          row,
-          readCell: (colName) => {
-            const c = columnByName(sh, colName);
-            return c ? shRead(row.id, c.id) : undefined;
-          },
-          colNamed: (colName) => columnByName(sh, colName),
-        });
+        entries.push(makeSourceEntry(sh, shRead, row));
       }
     }
     return filter(entries);
@@ -311,14 +387,7 @@ function sourceRows(
     return filter(
       sheet.rows
         .filter((r) => !parents.has(String(r.id)))
-        .map((row) => ({
-          row,
-          readCell: (colName) => {
-            const c = columnByName(sheet, colName);
-            return c ? read(row.id, c.id) : undefined;
-          },
-          colNamed: (colName) => columnByName(sheet, colName),
-        })),
+        .map((row) => makeSourceEntry(sheet, read, row)),
     );
   }
   const report = (sheet.reports ?? []).find((r) => r.id === reportId);
@@ -350,17 +419,11 @@ function sourceRows(
       if (!row) continue;
       let originRead = readerCache.get(String(origin.id));
       if (!originRead) {
-        originRead = makeValueReader(origin.columns, origin.rows, null);
+        const derived = origin.scheduleEnabled ? scheduleSheet(origin) : null;
+        originRead = makeValueReader(origin.columns, origin.rows, derived, activeBaseline(origin));
         readerCache.set(String(origin.id), originRead);
       }
-      entries.push({
-        row,
-        readCell: (colName) => {
-          const c = columnByName(origin, colName);
-          return c ? originRead!(row.id, c.id) : undefined;
-        },
-        colNamed: (colName) => columnByName(origin, colName),
-      });
+      entries.push(makeSourceEntry(origin, originRead, row));
     }
     return filter(entries);
   }
@@ -373,14 +436,7 @@ function sourceRows(
   return filter(
     sheet.rows
       .filter((r) => ids.has(r.id))
-      .map((row) => ({
-        row,
-        readCell: (colName) => {
-          const c = columnByName(sheet, colName);
-          return c ? read(row.id, c.id) : undefined;
-        },
-        colNamed: (colName) => columnByName(sheet, colName),
-      })),
+      .map((row) => makeSourceEntry(sheet, read, row)),
   );
 }
 

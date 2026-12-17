@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.18 — 2026-12-17
+### Added
+- **Dashboard V2 — Global Filter Bar & Widget Drill-Down (`DashboardView`, `engine/dashboard.ts`)**: Added `DashboardGlobalFilter` and `applyGlobalFilter` (`text`, `owner`, date window, `criticalOnly`), rendered a live dashboard-wide filter bar (`[data-dashboard-filter-bar]`) with **Apply to Grid**, and added widget drill-down actions (`Inspect checks →`, `Open report →`, `View in Grid →`).
+- **Grid Power Editing (`Grid`, `columnAutoFit`, `gridCommands`)**: Added `computeColumnAutoFitWidth` / `computeAllColumnAutoFitWidths` (`src/model/columnAutoFit.ts`), registered `column.autoFit`, wired double-click on column resize handles (`[data-col-resize-handle]`) and column header menu **Auto-fit column** / **Auto-fit all columns**, and extended `grid.fillDown` (`Mod+D`) across multi-column selections.
+- **Interactive Schedule Health / DCMA 14-Point Drill-Down & Exports (`QualityPanel`, `qualityReport`)**: Added `qualityChecksToCsv` and `qualityChecksToPdfPages` (`src/output/qualityReport.ts`), registered `schedule.exportQualityCsv` and `schedule.exportQualityPdf`, and added **Failing only** filter (`[data-quality-failing-only]`), **Select all (N)** multi-row selection (`[data-quality-select-all]`), task-name tooltips, and CSV/PDF export buttons in `QualityPanel`.
+- **Calendar View V2 — Live Search, Agenda Summary & PDF/ICS Exports (`CalendarView`, `calendarPage`)**: Added `calendarToPdfPages` (`src/output/calendarPage.ts`), registered `calendar.exportPdf`, added live `[data-cal-search]` filtering across Month/Week/Agenda modes, agenda transition counts (`[data-cal-agenda-count]`), and direct **PDF…** (`[data-cal-export-pdf]`) and **ICS…** (`[data-cal-export-ics]`) export buttons.
+- **Network / PERT Diagram V3 — Collapsible Phase Swimlanes, Chain Spotlight & Node Quick-Edit (`NetworkView`, `networkDiagram`)**: Added `collapsedPhases` compaction to `buildNetworkLayout`, interactive `[data-network-phase-toggle]` swimlane headers, synced **Chain spotlight** toggle (`[data-network-trace-toggle]`) using Gantt `"both"` trace emphasis, and docked inline `[data-network-quick-edit]` bar for editing duration, % complete, and 100% completion directly on selected nodes.
+- **Cross-Sheet `MyWorkView` & Portfolio Rollup Search, Sort & Exports (`MyWorkView`, `ReportsPanel`, `workExport`)**: Created `myWorkToCsv`, `myWorkToXlsx`, `portfolioRollupToCsv`, and `portfolioRollupToXlsx` (`src/io/export/workExport.ts`), registered `work.exportCsv`, `work.exportXlsx`, `portfolio.exportCsv`, and `portfolio.exportXlsx`, and added `[data-my-work-search]`, `[data-my-work-sort]` (`bucket`, `dueAsc`, `sheet`, `pctAsc`, `criticalFirst`), and CSV/XLSX export buttons to both `MyWorkView` and `ReportsPanel`'s Portfolio Rollup card.
+- **Localization & Release Verification**: Synced 18 new UI phrases across all 20 locale bundles (`ar`, `da`, `de`, `es`, `fr`, `he`, `hi`, `it`, `ja`, `ko`, `nl`, `no`, `pl`, `pt-BR`, `sv`, `tr`, `vi`, `zh-CN`, `zh-TW`, `en`), updated `surface.json` and `COMMAND_REGISTER.html`, and verified `v0.9.17` CI green across all 5 desktop and web workflows.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.17 — 2026-12-17
 ### Added
 - **Report Packs V2 (`network` Part & Multi-Slide PPTX Export)**: Added `network` part support to Report Packs (`src/model/pack.ts`, `src/conductor/pack.ts`, `PacksPanel`) with `Standard`, `Compact`, and `Phase swimlanes` layout options rendered via `src/output/networkDiagram.ts` + `plottedPageToPdf` / `pageToSvg`, `pack.exportPptx` OOXML multi-slide export across report/network/map/dashboard/moodboard parts, and **Export as PPTX…** directly inside `SnapshotView` (`[data-pack-export-pptx]`).

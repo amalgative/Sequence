@@ -372,6 +372,54 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "report")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
       : null,
 
+  "column.autoFit": (r) => ({
+    kind: "message",
+    text: `Auto-fitted ${plural(num(r.resized) ?? 0, "column")}.`,
+  }),
+  "calendar.exportPdf": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [{ filename: `${fileStem(str(r.name) ?? "calendar")}-calendar.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }],
+        }
+      : null,
+  "work.exportCsv": (r) =>
+    typeof r.csv === "string"
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "my-work")}-my-work.csv`, mime: "text/csv", artifact: "csv", text: r.csv }] }
+      : null,
+  "work.exportXlsx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.name) ?? "my-work")}-my-work.xlsx`,
+              mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              artifact: "xlsx",
+              base64: str(r.base64),
+            },
+          ],
+        }
+      : null,
+  "portfolio.exportCsv": (r) =>
+    typeof r.csv === "string"
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "portfolio")}-portfolio.csv`, mime: "text/csv", artifact: "csv", text: r.csv }] }
+      : null,
+  "portfolio.exportXlsx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.name) ?? "portfolio")}-portfolio.xlsx`,
+              mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              artifact: "xlsx",
+              base64: str(r.base64),
+            },
+          ],
+        }
+      : null,
+
   // ⚠ Picked from a dialog, so nothing else on screen confirms which baseline the variance now reads.
   "view.compareBaseline": (r) => {
     const c = rec(r.comparing);

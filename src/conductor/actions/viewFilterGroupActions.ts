@@ -11,6 +11,10 @@ import { collapsedForLevel } from "../../model/row";
 import { SYMBOL_SET_IDS } from "../../model/symbols";
 import { resolveInsertAfter } from "../../model/columnPlacement";
 import { previewConversion } from "../../model/convert";
+import { computeAllColumnAutoFitWidths, computeColumnAutoFitWidth } from "../../model/columnAutoFit";
+import { makeValueReader } from "../../model/formatting";
+import { formatCell } from "../../model/coerce";
+import { activeBaseline } from "../../model/baseline";
 import { LINK_MODES, isFiltering } from "../../model/view";
 import { drivenForward, drivingPathBack } from "../../engine/schedule/drivingPath";
 import { criticalFilterMatch } from "../../engine/schedule/critical";
@@ -528,6 +532,42 @@ register({
 
     s.convertColumnType(column.id as never, to as never);
     return { applied: true, column: column.name, from: column.type, to, ...preview };
+  },
+});
+
+register({
+  name: "column.autoFit",
+  title: "Auto-fit column widths",
+  summary: "Size one column or every visible column to fit its header and cell text",
+  description:
+    "Measures the header title and formatted values across visible rows and resizes the specified column (or all visible columns when `all` is true or `columnId` is omitted) to fit cleanly.",
+  kind: "mutate",
+  params: z.object({
+    columnId: z.string().optional(),
+    all: z.boolean().optional(),
+  }),
+  handler: ({ columnId, all }) => {
+    const s = store();
+    const { sheet, derived } = s;
+    const read = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet));
+    const readDisplay = (r: Sheet["rows"][number], c: Column) => formatCell(read(r.id, c.id) as never, c);
+
+    if (all || !columnId) {
+      const widths = computeAllColumnAutoFitWidths(sheet, readDisplay);
+      const ids: string[] = [];
+      for (const [id, w] of Object.entries(widths)) {
+        s.setColumnWidth(id as ColumnId, w);
+        ids.push(id);
+      }
+      return { resized: ids.length, columns: ids };
+    }
+
+    const idx = sheet.columns.findIndex((c) => c.id === columnId);
+    if (idx < 0) return { error: `No column ${columnId} on this sheet.` };
+    const col = sheet.columns[idx]!;
+    const width = computeColumnAutoFitWidth(col, sheet.rows, readDisplay, { primary: idx === 0 });
+    s.setColumnWidth(col.id, width);
+    return { resized: 1, columns: [col.id], width };
   },
 });
 

@@ -2306,6 +2306,11 @@ export function Grid({
                   window.addEventListener("mousemove", onMove);
                   window.addEventListener("mouseup", onUp);
                 }}
+                data-col-resize-handle={c.id}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  void conductor.dispatch("column.autoFit", { columnId: c.id });
+                }}
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   position: "absolute",
@@ -2953,6 +2958,17 @@ export function Grid({
               onClick: act[e.key],
             }));
             const visibleIdx = columns.findIndex((c) => c.id === columnId);
+            const autoFitItems = [
+              {
+                label: "Auto-fit column",
+                separatorBefore: true,
+                onClick: () => void conductor.dispatch("column.autoFit", { columnId: colMenu.columnId }),
+              },
+              {
+                label: "Auto-fit all columns",
+                onClick: () => void conductor.dispatch("column.autoFit", { all: true }),
+              },
+            ];
             const freezeItems = [
               ...(visibleIdx >= 0 && columns.length > 1
                 ? [
@@ -2996,6 +3012,7 @@ export function Grid({
             });
             return [
               ...structure,
+              ...autoFitItems,
               ...freezeItems,
               { ...toggle("required", "Required"), separatorBefore: true },
               toggle("unique", "Must be unique"),

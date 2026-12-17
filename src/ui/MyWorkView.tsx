@@ -13,7 +13,11 @@ import type { ColumnId, RowId, SheetId } from "../model";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useMyWorkViewStore } from "../state/myWorkViewStore";
 import { useSheetStore } from "../store/sheetStore";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
+import { fileStem } from "./resultSentence";
 import { useT } from "../i18n";
+
+type MyWorkSortKey = "bucket" | "dueAsc" | "sheet" | "pctAsc" | "criticalFirst";
 
 const BUCKET_LABELS: Record<MyWorkBucket, string> = {
   overdue: "Overdue",
@@ -50,6 +54,8 @@ export function MyWorkView() {
 
   const [role, setRole] = useState<MyWorkRoleFilter>("all");
   const [sheetFilter, setSheetFilter] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [sortBy, setSortBy] = useState<MyWorkSortKey>("bucket");
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pctDrafts, setPctDrafts] = useState<Record<string, string>>({});
@@ -150,12 +156,76 @@ export function MyWorkView() {
     { value: "", label: "All sheets" },
     ...sheets.map((s) => ({ value: String(s.id), label: s.name })),
   ];
-  const visibleGroups = sheetFilter
-    ? data.groups
-        .map((g) => ({ ...g, items: g.items.filter((i) => i.sheetId === sheetFilter) }))
-        .filter((g) => g.items.length > 0)
-    : data.groups;
+  const q = search.trim().toLowerCase();
+  const baseGroups = data.groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => {
+        if (sheetFilter && i.sheetId !== sheetFilter) return false;
+        if (q && !i.name.toLowerCase().includes(q) && !i.sheetName.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    }))
+    .filter((g) => g.items.length > 0);
+  const visibleGroups: { bucket: MyWorkBucket; label?: string; items: MyWorkItem[] }[] =
+    sortBy === "bucket"
+      ? baseGroups
+      : (() => {
+          const flat = baseGroups.flatMap((g) => g.items);
+          flat.sort((a, b) => {
+            if (sortBy === "dueAsc") {
+              return (a.finish ?? "9999-12-31").localeCompare(b.finish ?? "9999-12-31") || a.name.localeCompare(b.name);
+            }
+            if (sortBy === "sheet") {
+              return a.sheetName.localeCompare(b.sheetName) || a.name.localeCompare(b.name);
+            }
+            if (sortBy === "pctAsc") {
+              return (a.percentPhysical ?? -1) - (b.percentPhysical ?? -1) || a.name.localeCompare(b.name);
+            }
+            return Number(b.critical) - Number(a.critical) || (a.finish ?? "9999-12-31").localeCompare(b.finish ?? "9999-12-31");
+          });
+          return flat.length > 0 ? [{ bucket: flat[0]!.bucket, label: "All matching tasks", items: flat }] : [];
+        })();
   const visibleCount = visibleGroups.reduce((n, g) => n + g.items.length, 0);
+
+  const exportWork = async (kind: "csv" | "xlsx") => {
+    const action = kind === "csv" ? "work.exportCsv" : "work.exportXlsx";
+    const r = await conductor.dispatch(action, {
+      ...(person ? { person } : {}),
+      role,
+      includeCompleted,
+      ...(sheetFilter ? { sheetId: sheetFilter } : {}),
+      ...(q ? { search: q } : {}),
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { name?: string; csv?: string; base64?: string; error?: string };
+    if (res.error) {
+      setStatusMessage(res.error);
+      return;
+    }
+    const stem = fileStem(res.name || sheet.name || "my-work");
+    if (kind === "csv" && typeof res.csv === "string") {
+      const written = await saveArtifact({
+        defaultName: `${stem}-my-work.csv`,
+        data: res.csv,
+        mime: "text/csv",
+        format: ARTIFACT_FORMATS.csv,
+        title: "Export My Work CSV",
+      });
+      if (written) setStatusMessage(`Saved ${written}`);
+    } else if (kind === "xlsx" && res.base64) {
+      const bin = atob(res.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const written = await saveArtifact({
+        defaultName: `${stem}-my-work.xlsx`,
+        data: bytes,
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        format: ARTIFACT_FORMATS.xlsx,
+        title: "Export My Work XLSX",
+      });
+      if (written) setStatusMessage(`Saved ${written}`);
+    }
+  };
 
   return (
     <div
@@ -183,6 +253,38 @@ export function MyWorkView() {
             As of {data.asOf} · {data.sheetCount} project sheet{data.sheetCount === 1 ? "" : "s"}
           </span>
           <span style={{ flex: 1 }} />
+          <input
+            type="search"
+            aria-label="Search My Work tasks"
+            data-my-work-search
+            placeholder={tr("Filter tasks…")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{
+              width: 145,
+              padding: "3px 7px",
+              fontSize: 11,
+              background: "var(--bg-app)",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text)",
+              fontFamily: "inherit",
+            }}
+          />
+          <div style={{ width: 140 }} data-my-work-sort>
+            <Select
+              ariaLabel="Sort my work"
+              value={sortBy}
+              options={[
+                { value: "bucket", label: tr("Bucket (default)") },
+                { value: "dueAsc", label: tr("Due date ↑") },
+                { value: "sheet", label: tr("Sheet") },
+                { value: "pctAsc", label: tr("% Complete ↑") },
+                { value: "criticalFirst", label: tr("Critical first") },
+              ]}
+              onChange={(v) => setSortBy(v as MyWorkSortKey)}
+            />
+          </div>
           <div style={{ width: 170 }}>
             <Select
               ariaLabel="Filter by person"
@@ -217,6 +319,12 @@ export function MyWorkView() {
             />
             Show completed
           </label>
+          <button type="button" className="btn" data-my-work-export-csv onClick={() => void exportWork("csv")}>
+            CSV…
+          </button>
+          <button type="button" className="btn" data-my-work-export-xlsx onClick={() => void exportWork("xlsx")}>
+            XLSX…
+          </button>
           <button className="tool" onClick={close}>
             Close
           </button>
@@ -300,16 +408,16 @@ export function MyWorkView() {
             </p>
           ) : (
             visibleGroups.map((grp) => (
-              <div key={grp.bucket} style={{ marginBottom: 14 }}>
+              <div key={grp.label ?? grp.bucket} style={{ marginBottom: 14 }}>
                 <div
                   style={{
                     fontSize: 11,
                     fontWeight: 600,
-                    color: grp.bucket === "overdue" ? "var(--danger)" : "var(--text-dim)",
+                    color: !grp.label && grp.bucket === "overdue" ? "var(--danger)" : "var(--text-dim)",
                     marginBottom: 4,
                   }}
                 >
-                  {BUCKET_LABELS[grp.bucket]} ({grp.items.length})
+                  {grp.label ?? BUCKET_LABELS[grp.bucket]} ({grp.items.length})
                 </div>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                   <thead>

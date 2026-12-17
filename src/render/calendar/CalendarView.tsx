@@ -59,6 +59,7 @@ import { isImageAttachment } from "../../model/attachment";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { PICTURE_ACCEPT, usePictureChooser } from "../milestoneMap/usePictureChooser";
 import { longMonths, useT } from "../../i18n";
+import { saveAttachedFile } from "../../state/fileExplorerStore";
 
 const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
   diamond: "◆",
@@ -121,6 +122,7 @@ export function CalendarView() {
   const [taskMenu, setTaskMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
   const [showShading, setShowShading] = useState(true);
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [search, setSearch] = useState("");
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState("");
   const chooser = usePictureChooser((msg, error) =>
@@ -357,8 +359,12 @@ export function CalendarView() {
     if (overdueOnly) {
       base = base.filter((id) => overdueRowIds.has(String(id)));
     }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      base = base.filter((id) => nameOf(String(id)).toLowerCase().includes(q));
+    }
     return base;
-  }, [derived, sheet, lens, person, criticalOnly, overdueOnly, overdueRowIds]);
+  }, [derived, sheet, lens, person, criticalOnly, overdueOnly, overdueRowIds, search]);
 
   const grid = useMemo(() => {
     if (!derived) return null;
@@ -515,6 +521,23 @@ export function CalendarView() {
           </span>
         )}
         <span style={{ flex: 1 }} />
+        <input
+          type="search"
+          aria-label="Filter calendar tasks"
+          data-cal-search
+          placeholder={tr("Filter tasks…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{
+            background: "var(--bg-input, var(--bg-app))",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 7px",
+            width: 135,
+          }}
+        />
         {people.length > 0 && (
           <Select
             ariaLabel="Show the tasks of"
@@ -594,6 +617,47 @@ export function CalendarView() {
         </>)}
         <button type="button" onClick={() => openPanel("rules")} style={btn}>
           Style…
+        </button>
+        <button
+          type="button"
+          data-cal-export-pdf
+          onClick={async () => {
+            const r = await conductor.dispatch("calendar.exportPdf", { mode, anchor });
+            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; base64?: string; error?: string };
+            if (!res.base64) {
+              useNoticeStore.getState().show(res.error ?? "Calendar PDF export failed.", { tone: "refusal", undoAfter: null });
+              return;
+            }
+            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
+            const fileName = `${stem}-calendar.pdf`;
+            await saveAttachedFile(fileName, `data:application/pdf;base64,${res.base64}`, "application/pdf");
+            useNoticeStore.getState().show(`Saved ${fileName}`);
+          }}
+          style={btn}
+        >
+          PDF…
+        </button>
+        <button
+          type="button"
+          data-cal-export-ics
+          onClick={async () => {
+            const r = await conductor.dispatch("file.exportIcs", { scope: "all" });
+            const res = (r.ok ? r.result : { error: r.error }) as { filename?: string; text?: string; error?: string };
+            if (typeof res.text !== "string") {
+              useNoticeStore.getState().show(res.error ?? "ICS export failed.", { tone: "refusal", undoAfter: null });
+              return;
+            }
+            const stem = (sheet.name || "schedule").replace(/[^\w-]+/g, "_") || "schedule";
+            const fileName = res.filename || `${stem}.ics`;
+            const bytes = new TextEncoder().encode(res.text);
+            let bin = "";
+            for (const b of bytes) bin += String.fromCharCode(b);
+            await saveAttachedFile(fileName, `data:text/calendar;charset=utf-8;base64,${btoa(bin)}`, "text/calendar;charset=utf-8");
+            useNoticeStore.getState().show(`Saved ${fileName}`);
+          }}
+          style={btn}
+        >
+          ICS…
         </button>
       </div>
       {(preview || ownOff.size > 0) && mode !== "agenda" && (
@@ -1130,8 +1194,12 @@ function AgendaList({
         }}
       />
     ));
+  const totalEvents = entries.reduce((sum, e) => sum + e.starting.length + e.finishing.length, 0);
   return (
     <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: "6px 10px" }}>
+      <div style={{ fontSize: 10, color: "var(--text-dim)", paddingBottom: 4, borderBottom: "1px solid var(--border)" }} data-cal-agenda-count>
+        {entries.length} day{entries.length === 1 ? "" : "s"} · {totalEvents} transition{totalEvents === 1 ? "" : "s"} — click a task to select it
+      </div>
       {entries.map((e) => (
         <div key={e.day} style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
           <div style={{ width: 92, flex: "0 0 auto", fontSize: 11, color: "var(--text-dim)" }}>
