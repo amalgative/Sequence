@@ -1432,3 +1432,21 @@ test("page logo image annotation and CJK/Hebrew/Arabic Unicode text with FontLib
   const boldSvg = pageToSvg(boldPages[0]!);
   assert.match(boldSvg, /font-weight="700"/);
 });
+
+test("Output Designer V5 helpers alignPageAnnotations and snapAnnotationPosition work cleanly", async () => {
+  const { createAnnotation, alignPageAnnotations, snapAnnotationPosition } = await import("./annotation");
+  const a1 = createAnnotation({ kind: "text", text: "A", anchor: { kind: "page", x: 0.12, y: 0.2, onPage: null } });
+  const a2 = createAnnotation({ kind: "text", text: "B", anchor: { kind: "page", x: 0.64, y: 0.52, onPage: null } });
+
+  const aligned = alignPageAnnotations([a1, a2], [a1.id, a2.id], "left");
+  assert.equal((aligned[0]!.anchor as { x: number }).x, 0.12);
+  assert.equal((aligned[1]!.anchor as { x: number }).x, 0.12);
+
+  const alignedTop = alignPageAnnotations([a1, a2], [a1.id, a2.id], "top");
+  assert.equal((alignedTop[1]!.anchor as { y: number }).y, 0.2);
+
+  const snap = snapAnnotationPosition(0.496, 0.205, [{ x: 0.75, y: 0.2 }]);
+  assert.equal(snap.x, 0.5);
+  assert.equal(snap.y, 0.2);
+  assert.equal(snap.guides.length, 2);
+});

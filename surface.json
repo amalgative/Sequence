@@ -514,6 +514,7 @@
     "view.zoom",
     "view.zoomToFit",
     "view.zoomToSelection",
+    "window.newWindow",
     "work.myWork",
     "work.openMyWork",
     "work.updateItem",

@@ -44,12 +44,12 @@ import { SCHEDULE_STATUSES, ScheduleStatusEntrySchema } from "./scheduleStatus";
  * found — a second copy of this is what let a coupling skip silently next door.
  */
 const sibling = siblingPath;
-/** ⚠ `quantities` is the vendoring app's sibling KEY, not its folder name — see `SIBLING_REPOS`. */
-const BUILD_DOC = "quantities/src/io/scheduleStatus.ts";
+/** ⚠ BIM's `.amsts` contract now lives inside Draft (`Draft/src/bim/io/scheduleStatus.ts`). */
+const BUILD_DOC = "Draft/src/bim/io/scheduleStatus.ts";
 
 const ABSENT =
-  `the quantities app's checkout is not present at ${sibling(BUILD_DOC)} — on a machine that has it, ` +
-  "map the key `quantities` in sibling-repos.local.json";
+  `the Draft checkout is not present at ${sibling(BUILD_DOC)} — on a machine that has it, ` +
+  "map the key `Draft` in sibling-repos.local.json";
 
 function readSibling(relative: string): string | null {
   try {

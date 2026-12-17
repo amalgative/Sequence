@@ -428,6 +428,8 @@ export const ViewSchema = z
      * on 0 and 1 being ordinary values, so neither may stand in for "unset".
      */
     splitRatio: z.number().min(0).max(1).nullable().default(null),
+    /** Optional saved Gantt zoom (`pxPerDay`); absent means leave current zoom unchanged. */
+    zoomPxPerDay: z.number().finite().positive().optional(),
     /**
      * §6.6's underlays behind the Gantt's bars — "the underlay is a VIEW property, not sheet data".
      * Carried like `linkMode` and `barLabels`: in the live view state, and in every saved view.

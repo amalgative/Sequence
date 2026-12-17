@@ -2,7 +2,7 @@
   "name": "amalgative-sequence",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.9.15",
+  "version": "0.9.16",
   "type": "module",
   "scripts": {
     "dev": "vite",

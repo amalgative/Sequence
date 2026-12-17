@@ -6,15 +6,18 @@
  * taken, because it is what a delay claim is argued against.
  */
 
+import { useMemo } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { coverage } from "../../model/baseline";
+import { computeBaselineTrend } from "../../engine/baselineTrend";
 import { useT } from "../../i18n";
 
 export function BaselinesPanel() {
   const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
+  const derived = useSheetStore((s) => s.derived);
   const setPrimary = useSheetStore((s) => s.setPrimaryBaseline);
   const secondaryBaselineId = useSheetStore((s) => s.view.secondaryBaselineId ?? null);
   const setSecondaryBaseline = useSheetStore((s) => s.setSecondaryBaseline);
@@ -22,6 +25,7 @@ export function BaselinesPanel() {
   /** A baseline records the LIVE schedule, so none is taken while a scenario is open for editing. */
   const scenarioOpen = useSheetStore((s) => s.scenarioEdit !== null);
   const rowIds = sheet.rows.map((r) => r.id as string);
+  const trend = useMemo(() => computeBaselineTrend(sheet, derived), [sheet, derived]);
 
   return (
     <div className="rail-panel-body">
@@ -77,6 +81,67 @@ export function BaselinesPanel() {
           checks 11 and 14 report <em>not applicable</em> rather than passing.
         </div>
       )}
+
+      {trend.length >= 2 && (() => {
+        const currentPt = trend[trend.length - 1]!;
+        const minDrift = Math.min(0, ...trend.map((pt) => pt.finishDriftDays));
+        const maxDrift = Math.max(1, ...trend.map((pt) => pt.finishDriftDays));
+        const span = Math.max(1, maxDrift - minDrift);
+        const W = 236;
+        const H = 64;
+        const PAD_X = 12;
+        const PAD_Y = 12;
+        const pts = trend.map((pt, idx) => {
+          const x = trend.length === 1 ? W / 2 : PAD_X + (idx / (trend.length - 1)) * (W - PAD_X * 2);
+          const y = PAD_Y + (1 - (pt.finishDriftDays - minDrift) / span) * (H - PAD_Y * 2);
+          return { x, y, pt };
+        });
+        const zeroY = PAD_Y + (1 - (0 - minDrift) / span) * (H - PAD_Y * 2);
+        const poly = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        const drift = currentPt.finishDriftDays;
+        const driftLabel = drift === 0 ? "0d" : `${drift > 0 ? `+${drift}` : drift}d`;
+        return (
+          <div className="rail-card" data-baseline-trend-chart style={{ gap: 6 }}>
+            <div className="rail-card-head">
+              <strong style={{ fontSize: 11, color: "var(--text)" }}>{tr("Baseline & float erosion")}</strong>
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: drift > 0 ? "var(--danger)" : drift < 0 ? "var(--accent)" : "var(--text-dim)",
+                }}
+              >
+                {driftLabel} {tr("finish drift")}
+              </span>
+            </div>
+            <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: "block", overflow: "visible" }} role="img" aria-label={tr("Finish drift across captured baselines")}>
+              <line x1={PAD_X} y1={zeroY} x2={W - PAD_X} y2={zeroY} stroke="var(--border)" strokeDasharray="3 3" strokeWidth={1} />
+              <polyline fill="none" stroke="var(--accent)" strokeWidth={1.75} points={poly} />
+              {pts.map(({ x, y, pt }) => (
+                <g key={pt.id}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={pt.isCurrent ? 3.5 : 2.8}
+                    fill={pt.finishDriftDays > 0 ? "var(--danger)" : "var(--accent)"}
+                  >
+                    <title>{`${pt.label}: ${pt.projectFinish ?? "—"} (${pt.finishDriftDays >= 0 ? `+${pt.finishDriftDays}` : pt.finishDriftDays}d)`}</title>
+                  </circle>
+                </g>
+              ))}
+            </svg>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 10, color: "var(--text-dim)" }}>
+              <span>{tr("Slipped")}: <strong style={{ color: "var(--text)" }}>{currentPt.slippedRows}</strong></span>
+              {currentPt.criticalCount !== null && (
+                <span>{tr("Critical")}: <strong style={{ color: "var(--text)" }}>{currentPt.criticalCount}</strong></span>
+              )}
+              {currentPt.avgFloatDays !== null && (
+                <span>{tr("Avg float")}: <strong style={{ color: "var(--text)" }}>{currentPt.avgFloatDays}d</strong></span>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {sheet.baselines.map((b) => {
         const primary = b.id === sheet.schedule.primaryBaselineId;

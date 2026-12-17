@@ -459,6 +459,7 @@ export type ActionIconId =
   | "addColumn"
   | "indent"
   | "outdent"
+  | "link"
   | "grid"
   | "split"
   | "gantt"
@@ -507,6 +508,13 @@ const ACTION_PATHS: Record<ActionIconId, React.ReactNode> = {
   // Outline rows, the lower one pushed right (indent) or pulled left (outdent).
   indent: <path d="M4 6h16M10 12h10M10 18h10M4 10l3 2-3 2" {...STROKE} />,
   outdent: <path d="M4 6h16M10 12h10M10 18h10M7 10l-3 2 3 2" {...STROKE} />,
+  link: (
+    <>
+      <path d="M10 14l4-4" {...STROKE} />
+      <path d="M9 7l1.5-1.5a3.5 3.5 0 0 1 5 5L14 12" {...STROKE} />
+      <path d="M15 17l-1.5 1.5a3.5 3.5 0 0 1-5-5L10 12" {...STROKE} />
+    </>
+  ),
   grid: (
     <>
       <rect x="4" y="5" width="16" height="14" rx="1" {...STROKE} />

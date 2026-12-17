@@ -37,18 +37,22 @@ import {
   buildNetworkSvg,
   buildProjectNetworkLayout,
   edgeSvgPath,
+  networkLayoutToPlottedPage,
   nextNetworkNodeId,
   NODE_HEIGHT,
   NODE_WIDTH,
   type NetworkEdge,
+  type NetworkLayoutStyle,
   type NetworkNode,
   type ProjectNetworkLayout,
 } from "./networkLayout";
+import { pagesToPdf } from "../../output/pdf";
+import { pagesToPptx } from "../../output/pptx";
 
 export type NetworkSaveFn = (
-  kind: "svg" | "png",
+  kind: "svg" | "png" | "pdf" | "pptx",
   defaultName: string,
-  data: string | Blob,
+  data: Uint8Array | string | Blob,
   mime: string,
 ) => Promise<unknown> | void;
 
@@ -180,6 +184,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const { t } = useT();
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
+  const [layoutStyle, setLayoutStyle] = useState<NetworkLayoutStyle>("standard");
   const [allSheets, setAllSheets] = useState(false);
   const [showStatusLanes, setShowStatusLanes] = useState(false);
   const [search, setSearch] = useState("");
@@ -262,6 +267,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
       includeSummaries: mode === "hierarchy" ? true : includeSummaries,
       search,
       mode,
+      layoutStyle,
       routing,
       positions: mergedPositions,
       flowEdges: canvasCfg.flowEdges,
@@ -287,6 +293,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     includeSummaries,
     search,
     mode,
+    layoutStyle,
     routing,
     mergedPositions,
     canvasCfg.flowEdges,
@@ -426,6 +433,32 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     };
     img.onerror = () => URL.revokeObjectURL(svgUrl);
     img.src = svgUrl;
+  };
+
+  const exportPdf = () => {
+    const page = networkLayoutToPlottedPage(layout, {
+      theme: themeKind(),
+      title: `${sheet.name || "Schedule"} — Network Diagram`,
+      routing,
+    });
+    const bytes = pagesToPdf([page]);
+    void save?.("pdf", "network-diagram.pdf", bytes, "application/pdf");
+  };
+
+  const exportPptx = () => {
+    const title = `${sheet.name || "Schedule"} — Network Diagram`;
+    const page = networkLayoutToPlottedPage(layout, {
+      theme: themeKind(),
+      title,
+      routing,
+    });
+    const bytes = pagesToPptx([page], { title });
+    void save?.(
+      "pptx",
+      "network-diagram.pptx",
+      bytes,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
   };
 
   const toCanvasCoords = (clientX: number, clientY: number): NodePosition => {
@@ -802,6 +835,16 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           Snap 20px
         </button>
         <Select
+          ariaLabel="Network layout density"
+          value={layoutStyle}
+          options={[
+            { value: "standard", label: "Layout: Standard" },
+            { value: "compact", label: "Layout: Compact" },
+            { value: "phase", label: "Layout: Phase swimlanes" },
+          ]}
+          onChange={(nextStyle: NetworkLayoutStyle) => setLayoutStyle(nextStyle)}
+        />
+        <Select
           ariaLabel="Auto-arrange network canvas"
           value=""
           placeholder="Arrange…"
@@ -984,6 +1027,12 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         <button type="button" className="tool" aria-label="Export network as PNG" disabled={layout.nodes.length === 0} onClick={exportPng}>
           PNG
         </button>
+        <button type="button" className="tool" data-network-export-pdf aria-label="Export network as PDF" disabled={layout.nodes.length === 0} onClick={exportPdf}>
+          PDF
+        </button>
+        <button type="button" className="tool" data-network-export-pptx aria-label="Export network as PPTX" disabled={layout.nodes.length === 0} onClick={exportPptx}>
+          PPTX
+        </button>
       </div>
 
       {notice && (
@@ -1121,6 +1170,27 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                 >
                   <div style={{ padding: "4px 8px", fontSize: 10, fontWeight: 600, color: "var(--text-dim)" }}>
                     {lane.label}
+                  </div>
+                </div>
+              ))}
+              {(layout.phaseBands ?? []).map((band) => (
+                <div
+                  key={band.label}
+                  data-network-phase-band={band.label}
+                  style={{
+                    position: "absolute",
+                    left: 12,
+                    top: band.y,
+                    width: Math.max(120, layout.width - 24),
+                    height: band.height,
+                    border: "1px dashed var(--border)",
+                    borderRadius: 6,
+                    background: "color-mix(in srgb, var(--bg-panel) 24%, transparent)",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <div style={{ padding: "4px 10px", fontSize: 10, fontWeight: 600, color: "var(--text-dim)" }}>
+                    {band.label}
                   </div>
                 </div>
               ))}

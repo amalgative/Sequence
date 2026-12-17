@@ -250,11 +250,13 @@ register({
   params: z.object({
     label: z.string().default("New Swatch"),
     hex: z.string().min(1).default("#2E7D32"),
+    spec: z.string().optional(),
     x: z.number().finite().default(80),
     y: z.number().finite().default(80),
   }),
-  handler: ({ label, hex, x, y }) => {
+  handler: ({ label, hex, spec, x, y }) => {
     const id = newId("mbSwatch");
+    const cleanSpec = spec?.trim() || undefined;
     store().setMoodboardLayout((prev) => ({
       ...prev,
       swatches: [
@@ -263,6 +265,7 @@ register({
           id,
           label: label.trim() || hex,
           hex,
+          ...(cleanSpec ? { spec: cleanSpec } : {}),
           x: snapMoodboardCoord(x, prev.snapToGrid),
           y: snapMoodboardCoord(y, prev.snapToGrid),
         },
@@ -282,10 +285,11 @@ register({
     swatchId: z.string().min(1),
     label: z.string().optional(),
     hex: z.string().optional(),
+    spec: z.string().optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
   }),
-  handler: ({ swatchId, label, hex, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, x, y }) => {
     store().setMoodboardLayout((prev) => ({
       ...prev,
       swatches: prev.swatches.map((sw) =>
@@ -294,6 +298,7 @@ register({
               ...sw,
               label: label !== undefined ? label.trim() || sw.label : sw.label,
               hex: hex ?? sw.hex,
+              ...(spec !== undefined ? { spec: spec.trim() || undefined } : {}),
               x: x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x,
               y: y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y,
             }

@@ -14,13 +14,7 @@
  * Calendar · Zoom out, Zoom in, Zoom to fit, Zoom to selection, Today · Highlight critical path, Show only critical, Trace
  * drivers · Reports, Dashboards, Report packs.**
  *
- * - ⚠⚠ **No *Link* button.** `keymap.md`'s *Link selected rows finish-to-start*
- *   (`Mod+L`) sits in `UNWIRED` — "Not built yet" — and no action exists to
- *   dispatch. A button naming a phantom action is the defect `MenuBar.tsx`
- *   records five times (`view.grid`, `window.resetLayout`…): greyed in a dev
- *   build, it reads as unbuilt; dropped elsewhere, it is a promise made in code
- *   only. Links are made in the Predecessors cell and by dragging between bars.
- *   It joins the toolbar the day `row.link` is registered.
+ *   Links are made in the Predecessors cell, by dragging between bars, and via the Link button (`rows.link`, `Mod+L`).
  * - **No *Dashboard* VIEW button** (`view.dashboard`, `Mod+5`) beside the
  *   Dashboards PANEL button: two dashboard glyphs one group apart is a guessing
  *   game, and the panel opens every dashboard where the view opens only the
@@ -113,6 +107,7 @@ export const TOOLBAR_GROUPS: readonly ToolbarGroup[] = [
       { action: "column.insert", label: "Insert column", icon: "addColumn" },
       { action: "row.indent", label: "Indent", icon: "indent" },
       { action: "row.outdent", label: "Outdent", icon: "outdent" },
+      { action: "rows.link", label: "Link", icon: "link" },
     ],
   },
   {

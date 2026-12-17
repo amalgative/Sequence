@@ -204,72 +204,8 @@ const menuActions = (): [string, string][] =>
  * taking a `level` param, and this list fired the moment it was registered,
  * which is what it is for.
  */
-const GREYED = [
-  // `automate.approval` and `automate.updateRequest` are now wired via WorkflowRequestDialog + direct request creation.
-  // ⚠⚠ `column.insert` was here, and the note above it read "greyed because
-  // nothing anywhere adds a column — `createColumn`'s only callers are sheet
-  // creation and the two importers, so this is a genuine product gap rather
-  // than a dead door". It was, for as long as the menu has existed. Built
-  // 2026-08-20, which also unblocks §4.1's per-ROW calendars: a row names its
-  // calendar through a `calendar` COLUMN.
-  // ⚠ `edit.find` was here and is BUILT (2026-10-06): the row is now `edit.findReplace`, the
-  // Find and replace dialog, and its replacing is `edit.replace`.
-  // ⚠ `file.exportCsv`, `file.exportIcs` and `file.exportXlsx` were here
-  // until §12.11's data exports landed.
-  // ⚠⚠ `file.exportSchedule` was here too and its ROW IS GONE — removed
-  // 2026-08-31 by ruling, because the capability it stood for now ships as
-  // `file.exportXer`. It is not in this list because it is no longer a menu
-  // item at all; this list pins rows that RENDER GREYED, and a deleted row
-  // renders nothing.
-  /*
-   * ⚠⚠ `file.importP6` IS GONE — the same shape as `file.exportSchedule` above.
-   * It was a placeholder for an unbuilt direction; XER import shipped 2026-09-17
-   * as `file.importXer`, and the menu row now names the registered action and
-   * carries a file picker. This list pins rows that RENDER GREYED, and a row that
-   * is no longer a menu item renders nothing.
-   * ⚠ The guard fired on the same run as the command register's own probe and its
-   * ledger checkoff — three, in sequence, none of which had to be remembered.
-   */
-  // ⚠ `file.importXlsx` was here and is BUILT. The docblock above says this list
-  // "fires the moment it is registered, which is what it is for" — and it did,
-  // on the same run that the command register checked `interchange-xlsx-import`
-  // off. Two guards, in sequence, neither of which had to be remembered.
-  // ⚠ `output.pack` was here and is BUILT (§12.10, 2026-09-24) — the row is now "Report packs…",
-  // `panel.packs`, beside Reports… and Dashboards….
-  // ⚠ `output.snapshot`, `report.dashboards` and `report.new` were here and are BUILT (§12.1–12.3,
-  // 2026-09-23/24): the rows were removed, not rewired. Reports… and Dashboards… above them open
-  // the panels that write both, and a snapshot is taken from the open report or dashboard, which
-  // is what it freezes. The docs capture found the duplicate "Dashboards…" row.
-  // ⚠ `panel.automation` was here and is BUILT (§11, 2026-09-24).
-  // ⚠ `panel.documents` shipped in Workstream 3.1 (§10.3 Linked documents panel).
-  // ⚠ `schedule.calendars` was here until 2026-08-20 and was greyed HONESTLY —
-  // §4.1's engine was built and nothing could supply it a calendar. It points at
-  // `schedule.setCalendar` now, which opens the editor rather than dispatching,
-  // because an array of weekdays is not something a prompt box can collect.
-  // ⚠ `schedule.compareBaseline` was here and was a MISNAMING, not a gap —
-  // `Schedule ▸ Baselines ▸ Compare against…` now dispatches
-  // `schedule.setPrimaryBaseline`, whose description is literally "which
-  // baseline §5.2's variance columns compare against". 2026-08-20.
-  /**
-   * ⚠⚠ **`schedule.recalculate` is honestly greyed and I nearly removed it.**
-   * The reasoning that it "can never do anything" is wrong: the engine
-   * recomputing on every edit is the DEFAULT, and `spec.md` §4.3 ends "a
-   * per-sheet **manual calculation** mode with an explicit Recalculate command
-   * exists for bulk editing". The mode is unbuilt, so the item is exactly what
-   * this list means. **Deleting it would have recorded a refusal from silence**
-   * — the 2026-08-18 failure that struck schedule interchange from the roadmap
-   * and had to be reverted. ⚠ ROADMAP 1.5 said "✅" for §4.3 and mentioned none
-   * of this until 2026-08-20.
-   */
-  // ⚠⚠ `schedule.recalculate` was here and was greyed HONESTLY — §4.3 specifies
-  // "a per-sheet manual calculation mode with an explicit Recalculate command"
-  // and the mode did not exist: `sheet.schedule.autoCalculate` was declared,
-  // read by nothing and written by nothing. I nearly DELETED this item on
-  // 2026-08-20 on the reasoning that the engine always recomputes so it could
-  // never do anything, which would have recorded a refusal from silence. Built
-  // instead, later the same day.
-  "window.newWindow",
-];
+// Every item on MENUS is now built and registered (including `window.newWindow`).
+const GREYED: readonly string[] = [];
 
 test("⚠ the sweep is actually reading the menus", () => {
   // A reader that finds nothing PASSES and reports every item wired forever.

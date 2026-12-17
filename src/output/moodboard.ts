@@ -568,7 +568,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         op: "text",
         x: x + 6 * scale,
         y: y + chipH + labelSize * 2 + 5 * scale,
-        text: fitText(sw.hex.toUpperCase(), Math.max(5.5, labelSize - 1), w - 12 * scale, measure),
+        text: fitText(sw.spec ? `${sw.hex.toUpperCase()} · ${sw.spec}` : sw.hex.toUpperCase(), Math.max(5.5, labelSize - 1), w - 12 * scale, measure),
         size: Math.max(5.5, labelSize - 1),
         family: style.family,
         fill: C.dim,

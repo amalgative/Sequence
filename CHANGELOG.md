@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.16 — 2026-12-17
+### Added
+
+- **New Window, Toolbar `Link` Button & Saved View Zoom (`window.newWindow`, `rows.link`):** Wired `window.newWindow` on both desktop (multi-window Tauri `WebviewWindowBuilder`) and web (opening a workspace tab) to clear the last greyed menu item; added the `Link` (`Mod+L`) button to the main toolbar; and saved/restored Gantt timescale zoom (`zoomPxPerDay`) inside saved views.
+- **Board & Calendar Interactive Power-Ups:** Added `Ctrl`/`Cmd`+click card multi-selection, bulk owner assignment (`Set owner`), and `Collapse/Expand lanes` to the Board toolbar; added `Weekends` shading toggle, `Overdue` filter counter, and double-click inline task renaming directly on Calendar bars.
+- **Network Diagram V2 (Layout Modes & PDF/PPTX Export):** Added `Layout: Standard / Compact / Phase swimlanes` modes (grouping cards into horizontal WBS phase bands) plus direct vector `PDF` and editable native-shape `PPTX` exports beside `SVG` and `PNG`.
+- **Mood Board V8 (Material/Finish Swatches & Studio Snapping):** Added inline material/finish specification editing (`Add spec…` / `spec`) on color swatches across canvas drag and PDF/SVG/PNG/PPTX exports, live magnetic alignment guides while dragging shapes, and `data-moodboard-snap-toggle` / align bar accessibility markers.
+- **Output Designer V5 (`Print / plot…`):** Added `Shift+click` multi-selection across page annotations, multi-annotation arrow-key nudging and deletion, a `Left`/`Center`/`Right`/`Top`/`Middle`/`Bottom` alignment bar, and live margin/center/sibling `Snap guides` while dragging.
+- **Schedule Analytics Depth (Baseline & Float Erosion + Resource Calendars):** Added a chronological **Baseline & float erosion** finish-drift chart and summary metrics (`Slipped`, `Critical`, `Avg float`) in the **Baselines** panel, plus resource-calendar attribution with one-click **Open Resources** jump inside **Row Detail / Why is this date?**.
+
+### Changed
+
+- Audited `ai.*` settings, `RUST` standard library third-party notice metadata, and 20-locale i18n translations across all new UI controls.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.15 — 2026-12-17
 ### Added
 

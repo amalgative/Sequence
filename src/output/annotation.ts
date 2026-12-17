@@ -533,3 +533,91 @@ export function anchorRowChoices(
   const chosen = [...shown, ...kept];
   return { rowIds: chosen, omitted: Math.max(0, rowIds.length - chosen.length) };
 }
+
+export type AnnotationAlignOp = "left" | "centerX" | "right" | "top" | "middleY" | "bottom";
+
+/**
+ * Align selected page-anchored annotations along their bounding box.
+ * Row/date-anchored annotations inside the selection are preserved untouched.
+ */
+export function alignPageAnnotations(
+  annotations: readonly Annotation[],
+  selectedIds: readonly string[],
+  op: AnnotationAlignOp,
+): Annotation[] {
+  const idSet = new Set(selectedIds);
+  const targets = annotations.filter(
+    (a): a is Annotation & { anchor: Extract<Anchor, { kind: "page" }> } =>
+      idSet.has(a.id) && a.anchor.kind === "page",
+  );
+  if (targets.length < 2) return [...annotations];
+
+  const xs = targets.map((a) => a.anchor.x);
+  const ys = targets.map((a) => a.anchor.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const clampFrac = (v: number) => Math.max(0.02, Math.min(0.98, +v.toFixed(4)));
+
+  return annotations.map((a) => {
+    if (!idSet.has(a.id) || a.anchor.kind !== "page") return a;
+    let nextX = a.anchor.x;
+    let nextY = a.anchor.y;
+    if (op === "left") nextX = minX;
+    else if (op === "right") nextX = maxX;
+    else if (op === "centerX") nextX = (minX + maxX) / 2;
+    else if (op === "top") nextY = minY;
+    else if (op === "bottom") nextY = maxY;
+    else if (op === "middleY") nextY = (minY + maxY) / 2;
+    return {
+      ...a,
+      anchor: { ...a.anchor, x: clampFrac(nextX), y: clampFrac(nextY) },
+    };
+  });
+}
+
+export interface AnnotationSnapGuide {
+  axis: "x" | "y";
+  value: number;
+}
+
+/**
+ * Snap a fractional page coordinate `[0..1]` to page margins, centerlines,
+ * and sibling annotation coordinates, returning active alignment guides.
+ */
+export function snapAnnotationPosition(
+  x: number,
+  y: number,
+  siblings: readonly { x: number; y: number }[],
+  threshold = 0.014,
+): { x: number; y: number; guides: AnnotationSnapGuide[] } {
+  const candX = [0.05, 0.5, 0.95, ...siblings.map((s) => s.x)];
+  const candY = [0.05, 0.5, 0.95, ...siblings.map((s) => s.y)];
+  let bestX = x;
+  let bestDx = threshold + 1e-6;
+  let snappedX = false;
+  for (const cx of candX) {
+    const d = Math.abs(x - cx);
+    if (d <= bestDx) {
+      bestDx = d;
+      bestX = cx;
+      snappedX = true;
+    }
+  }
+  let bestY = y;
+  let bestDy = threshold + 1e-6;
+  let snappedY = false;
+  for (const cy of candY) {
+    const d = Math.abs(y - cy);
+    if (d <= bestDy) {
+      bestDy = d;
+      bestY = cy;
+      snappedY = true;
+    }
+  }
+  const guides: AnnotationSnapGuide[] = [];
+  if (snappedX) guides.push({ axis: "x", value: bestX });
+  if (snappedY) guides.push({ axis: "y", value: bestY });
+  return { x: bestX, y: bestY, guides };
+}

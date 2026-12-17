@@ -669,3 +669,18 @@ export async function setUnsaved(unsaved: boolean): Promise<void> {
   if (!hasTauri()) return;
   await invoke("set_unsaved", { unsaved });
 }
+
+export async function openNewWindow(): Promise<{ opened: true; mode: "desktop" | "web"; label?: string } | { opened: false; error: string }> {
+  if (hasTauri()) {
+    const label = await invoke<string>("open_new_window");
+    return { opened: true, mode: "desktop", label };
+  }
+  if (typeof window !== "undefined" && typeof window.open === "function") {
+    const win = window.open(window.location.href, "_blank", "noopener,noreferrer");
+    if (!win) {
+      return { opened: false, error: "Popup blocked while opening a new window." };
+    }
+    return { opened: true, mode: "web" };
+  }
+  return { opened: false, error: "Window creation is unavailable in this environment." };
+}

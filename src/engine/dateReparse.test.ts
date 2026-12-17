@@ -92,6 +92,8 @@ const STORED_OR_INPUT: readonly string[] = [
   // A BASELINE snapshot — stored dates, genuinely strings on disk.
   "engine/earnedValue.ts: baselineRow.finish",
   "engine/earnedValue.ts: baselineRow.start",
+  // Chronological baseline trend reads stored baseline finish dates (`BaselineRow.finish`).
+  "engine/baselineTrend.ts: blRow.finish",
   "output/plotGantt.ts: bl.finish",
   "output/plotGantt.ts: bl.start",
   "output/plotGantt.ts: bl.start",

@@ -51,6 +51,10 @@ export interface TimelineControl {
    * Gantt image (`output/ganttImage.ts`). ⚠ Optional so a test double need not implement it.
    */
   visible?: () => ViewportSnapshot;
+  /** Current Gantt zoom in pixels per day, for persisting into saved views. */
+  getZoom?: () => number;
+  /** Restore a saved Gantt zoom in pixels per day when applying a saved view. */
+  setZoom?: (pxPerDay: number) => TimelineResult;
 }
 
 /**
@@ -86,6 +90,14 @@ export function timelineZoom(direction: ZoomDirection): TimelineResult {
 
 export function timelineToday(): TimelineResult {
   return control ? control.today() : { ok: false, reason: NO_TIMELINE };
+}
+
+export function timelineGetZoom(): number | null {
+  return control?.getZoom ? control.getZoom() : null;
+}
+
+export function timelineSetZoom(pxPerDay: number): TimelineResult {
+  return control?.setZoom ? control.setZoom(pxPerDay) : { ok: false, reason: NO_TIMELINE };
 }
 
 /** Scroll a row's line and bar into view — `reveal` above. */

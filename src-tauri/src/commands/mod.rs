@@ -17,6 +17,21 @@ pub use amsq::*;
 pub use config::*;
 pub use fs::*;
 
+static NEXT_WINDOW_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+#[tauri::command]
+pub fn open_new_window(app: tauri::AppHandle) -> Result<String, String> {
+    let seq = NEXT_WINDOW_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("sequence-win-{}", seq);
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+        .title("Amalgative Sequence")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(800.0, 600.0)
+        .build()
+        .map_err(|e| format!("Failed to open new window: {}", e))?;
+    Ok(label)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

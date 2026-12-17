@@ -109,6 +109,7 @@ export const MoodboardSwatchSchema = z
     id: idSchema("mbSwatch"),
     label: z.string().default("Swatch"),
     hex: z.string().min(1).default("#2E7D32"),
+    spec: z.string().optional(),
     x: z.number().finite(),
     y: z.number().finite(),
   })

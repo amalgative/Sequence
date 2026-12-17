@@ -148,6 +148,7 @@ export function BoardView() {
   const [compChecklist, setCompChecklist] = useState("");
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const [bulkOwnerDraft, setBulkOwnerDraft] = useState<string>("");
   const shiftAnchorRef = useRef<string | null>(null);
   const refocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -161,6 +162,10 @@ export function BoardView() {
 
   const tagCol = useMemo(
     () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,
+    [sheet.columns],
+  );
+  const ownerCol = useMemo(
+    () => sheet.columns.find((c) => c.type === "contact" || /\b(owner|assignee)\b/i.test(c.name)) ?? null,
     [sheet.columns],
   );
   const candidateFieldColumns = useMemo(
@@ -886,6 +891,31 @@ export function BoardView() {
         </button>
         <button
           type="button"
+          data-board-collapse-all
+          onClick={() => {
+            const anyExpanded = board.laneKeys.some((k) => !collapsedLanes[k]);
+            useBoardViewStore.setState({
+              collapsedLanes: anyExpanded
+                ? Object.fromEntries(board.laneKeys.map((k) => [k, true]))
+                : {},
+            });
+          }}
+          title="Collapse or expand all board lanes"
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            cursor: "pointer",
+            font: "inherit",
+            fontSize: 11,
+            padding: "2px 7px",
+          }}
+        >
+          {board.laneKeys.some((k) => !collapsedLanes[k]) ? tr("Collapse lanes") : tr("Expand lanes")}
+        </button>
+        <button
+          type="button"
           onClick={() => openPanel("rules")}
           style={{
             background: "transparent",
@@ -982,6 +1012,55 @@ export function BoardView() {
                 ...valuesFor(tagCol).map((tag) => ({ value: tag, label: tag })),
               ]}
             />
+          )}
+          {ownerCol && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const owner = bulkOwnerDraft.trim();
+                useSheetStore.getState().runAsOneStep(() => {
+                  const st = useSheetStore.getState();
+                  for (const id of validSelectedIds) {
+                    st.setCell(id as never, ownerCol.id as never, owner);
+                  }
+                });
+                setBulkOwnerDraft("");
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+            >
+              <input
+                type="text"
+                data-board-bulk-owner
+                aria-label={tr("Bulk set owner")}
+                placeholder={`${tr("Set owner")}…`}
+                value={bulkOwnerDraft}
+                onChange={(e) => setBulkOwnerDraft(e.target.value)}
+                style={{
+                  fontSize: 11,
+                  padding: "2px 6px",
+                  width: 110,
+                  background: "var(--bg-app)",
+                  color: "var(--text)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 4,
+                }}
+              />
+              <button
+                type="submit"
+                data-board-bulk-owner-apply
+                style={{
+                  background: "transparent",
+                  border: "1px solid var(--border)",
+                  borderRadius: 4,
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  fontSize: 11,
+                  padding: "2px 7px",
+                }}
+              >
+                {tr("Apply")}
+              </button>
+            </form>
           )}
           <button
             type="button"
@@ -1422,6 +1501,7 @@ export function BoardView() {
                         key={card.rowId}
                         data-card={`${swim.key}|${card.rowId}`}
                         data-board-card={card.rowId}
+                        data-board-card-selected={isBulkSelected ? "true" : undefined}
                         role="group"
                         tabIndex={0}
                         aria-describedby={keysHintId}
@@ -1453,7 +1533,7 @@ export function BoardView() {
                           setCardMenu({ x: e.clientX, y: e.clientY, card });
                         }}
                         onClick={(e) => {
-                          if (e.shiftKey) {
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) {
                             const anchor = shiftAnchorRef.current;
                             shiftAnchorRef.current = null;
                             setSelectedCardIds((prev) => {
@@ -1527,6 +1607,7 @@ export function BoardView() {
                             <input
                               type="text"
                               autoFocus
+                              data-board-card-title-input
                               aria-label="Edit card title"
                               value={cardTitleDraft}
                               onClick={(e) => e.stopPropagation()}
@@ -1571,6 +1652,7 @@ export function BoardView() {
                           {density !== "compact" && editingCardId !== card.rowId && (
                             <button
                               type="button"
+                              data-board-card-rename
                               aria-label="Edit card title"
                               title="Rename task"
                               onClick={(e) => {

@@ -4,10 +4,11 @@ import { freeFloatConsumer, totalFloatConsumer } from "../../engine/schedule/flo
 import { formatLag } from "../../model/predecessorCell";
 import { hasSubDayDuration } from "../../model/scheduleSettings";
 import { explainCalendar } from "../../engine/resourceCalendar";
+import { assignmentsFor } from "../../model/assignment";
 import { explainPausesFor } from "../../engine/schedule/explainPauses";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSheetStore } from "../../store/sheetStore";
-import { toggleDetail } from "../../model/viewSurfaces";
+import { openPanel, toggleDetail } from "../../model/viewSurfaces";
 import { SpecRef } from "../specRef";
 import { useT } from "../../i18n";
 import {
@@ -44,6 +45,7 @@ function Placeholder({ title, note }: { title: string; note: string }) {
  * passes emit it as they go.
  */
 export function WhyPanel() {
+  const { tr } = useT();
   const selection = useSheetStore((s) => s.selection);
   const derived = useSheetStore((s) => s.derived);
   const sheet = useSheetStore((s) => s.sheet);
@@ -305,6 +307,51 @@ export function WhyPanel() {
       <Item label="Calendar">
         {explainCalendar(e.calendar, (id) => useResourcePoolStore.getState().pool.find((p) => p.id === id)?.name)}
       </Item>
+      {(() => {
+        const assigned = assignmentsFor(sheet.assignments, r.id);
+        const resCals = sheet.resourceCalendars ?? {};
+        const pool = useResourcePoolStore.getState().pool;
+        const calEntries = assigned
+          .map((a) => {
+            const rc = resCals[a.resourceId];
+            if (!rc) return null;
+            const res = pool.find((p) => p.id === a.resourceId);
+            const parts: string[] = [];
+            if (rc.workdays?.length) parts.push(`${rc.workdays.length}d/wk`);
+            if (typeof rc.hoursPerDay === "number") parts.push(`${rc.hoursPerDay}h/d`);
+            if (rc.exceptions.length) parts.push(`${rc.exceptions.length} exception${rc.exceptions.length === 1 ? "" : "s"}`);
+            if (parts.length === 0 && rc.baseCalendarId) parts.push(`base ${rc.baseCalendarId}`);
+            return {
+              id: a.resourceId,
+              name: res?.name ?? a.resourceId,
+              driving: a.driving !== false,
+              summary: parts.length ? parts.join(", ") : "custom",
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        if (calEntries.length === 0) return null;
+        return (
+          <Item label="Resource calendars">
+            <div data-why-resource-calendars style={{ display: "grid", gap: 3 }}>
+              {calEntries.map((ce) => (
+                <div key={ce.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span>
+                    {ce.name} ({ce.summary}{ce.driving ? "" : ", non-driving"})
+                  </span>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="rail-btn"
+                onClick={() => openPanel("resources")}
+                style={{ justifySelf: "start", fontSize: 10, padding: "1px 6px", minHeight: 20 }}
+              >
+                {tr("Open Resources")}
+              </button>
+            </div>
+          </Item>
+        );
+      })()}
       {/*
         * §4.9 item 4 is "Total and free float, AND WHAT WOULD CONSUME THEM". The
         * two numbers alone were the least actionable lines in this panel: `7d`

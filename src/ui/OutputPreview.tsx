@@ -30,7 +30,16 @@ import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
 import { regionHandles, moveRegion, type RegionId } from "./output/regions";
 import { isTemplateLocked, type OutputTemplate } from "../output/template";
-import { createAnnotation, resolveAnchor, type Anchor, type Annotation } from "../output/annotation";
+import {
+  alignPageAnnotations,
+  createAnnotation,
+  resolveAnchor,
+  snapAnnotationPosition,
+  type Anchor,
+  type Annotation,
+  type AnnotationAlignOp,
+  type AnnotationSnapGuide,
+} from "../output/annotation";
 import { pagesToPdf } from "../output/pdf";
 import { pagesToPptx } from "../output/pptx";
 import { faceLibrary, faceMeasurer, fallbackNote } from "../output/faceStore";
@@ -160,6 +169,9 @@ export function OutputPreview() {
 
   /** §12.11 — the annotation the pointer selected, by `OpSource.from`. */
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [snapGuidesEnabled, setSnapGuidesEnabled] = useState(true);
+  const [snapGuides, setSnapGuides] = useState<AnnotationSnapGuide[]>([]);
   /** Read by the Escape handler, which is registered once per opening. */
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
@@ -254,6 +266,7 @@ export function OutputPreview() {
       const targetId = ensureEditableTemplate();
       updateTemplate(targetId, { annotations: [...template.annotations, ann] });
       setSelected(ann.id);
+      setSelectedIds([ann.id]);
     },
     [current, selectionRowId, sheet.rows, ensureEditableTemplate, template.annotations, updateTemplate],
   );
@@ -292,6 +305,7 @@ export function OutputPreview() {
         const targetId = ensureEditableTemplate();
         updateTemplate(targetId, { annotations: [...template.annotations, ann] });
         setSelected(ann.id);
+        setSelectedIds([ann.id]);
       } catch (e) {
         setExportError(e instanceof Error ? e.message : String(e));
       }
@@ -334,18 +348,33 @@ export function OutputPreview() {
     const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
     updateTemplate(targetId, { annotations: [...cur.annotations, copy] });
     setSelected(copy.id);
+    setSelectedIds([copy.id]);
   }, [selectedAnn, ensureEditableTemplate, template, updateTemplate]);
 
   const removeSelectedAnn = useCallback(() => {
-    if (!selectedAnn) return;
+    const removeSet = new Set(selectedIds.length > 0 ? selectedIds : selectedAnn ? [selectedAnn.id] : []);
+    if (removeSet.size === 0) return;
     pendingSelectIdRef.current = null;
     const targetId = ensureEditableTemplate();
     const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
     updateTemplate(targetId, {
-      annotations: cur.annotations.filter((a) => a.id !== selectedAnn.id),
+      annotations: cur.annotations.filter((a) => !removeSet.has(a.id)),
     });
     setSelected(null);
-  }, [selectedAnn, ensureEditableTemplate, template, updateTemplate]);
+    setSelectedIds([]);
+  }, [selectedAnn, selectedIds, ensureEditableTemplate, template, updateTemplate]);
+
+  const alignSelectedAnns = useCallback(
+    (op: AnnotationAlignOp) => {
+      if (selectedIds.length < 2) return;
+      const targetId = ensureEditableTemplate();
+      const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+      updateTemplate(targetId, {
+        annotations: alignPageAnnotations(cur.annotations, selectedIds, op),
+      });
+    },
+    [selectedIds, ensureEditableTemplate, template, updateTemplate],
+  );
 
   /**
    * Where to draw the outline, measured from the DOM rather than recomputed
@@ -554,6 +583,7 @@ export function OutputPreview() {
       const d = dragRef.current;
       dragRef.current = null;
       setDragOffset(null);
+      setSnapGuides([]);
       if (!d || !commit || !d.live || !d.next) return;
       // ⚠ The edit is to the TEMPLATE, not to the page. A page is a rendering.
       const next = d.next;
@@ -601,7 +631,10 @@ export function OutputPreview() {
       e.stopPropagation();
       if (step === "cancel-region") endRegionDrag(false);
       else if (step === "cancel-drag") endDrag(false);
-      else if (step === "deselect") setSelected(null);
+      else if (step === "deselect") {
+        setSelected(null);
+        setSelectedIds([]);
+      }
       else if (step === "close") close();
     };
     window.addEventListener("keydown", onKey, true);
@@ -649,13 +682,26 @@ export function OutputPreview() {
         const stepPx = (e.shiftKey ? 10 : 2) * frame.mmToPx;
         const dx = e.key === "ArrowLeft" ? -stepPx : e.key === "ArrowRight" ? stepPx : 0;
         const dy = e.key === "ArrowUp" ? -stepPx : e.key === "ArrowDown" ? stepPx : 0;
-        const moved = moveAnchor(selectedAnn.anchor, { dx, dy }, frame);
-        if (moved) patchSelectedAnn({ anchor: moved.anchor });
+        if (selectedIds.length > 1) {
+          const targetId = ensureEditableTemplate();
+          const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+          const idSet = new Set(selectedIds);
+          updateTemplate(targetId, {
+            annotations: cur.annotations.map((a) => {
+              if (!idSet.has(a.id)) return a;
+              const moved = moveAnchor(a.anchor, { dx, dy }, frame);
+              return moved ? { ...a, anchor: moved.anchor } : a;
+            }),
+          });
+        } else {
+          const moved = moveAnchor(selectedAnn.anchor, { dx, dy }, frame);
+          if (moved) patchSelectedAnn({ anchor: moved.anchor });
+        }
       }
     };
     window.addEventListener("keydown", onEditKey, true);
     return () => window.removeEventListener("keydown", onEditKey, true);
-  }, [open, frame, selectedAnn, patchSelectedAnn, removeSelectedAnn, undoTemplate, redoTemplate]);
+  }, [open, frame, selectedAnn, selectedIds, ensureEditableTemplate, template, updateTemplate, patchSelectedAnn, removeSelectedAnn, undoTemplate, redoTemplate]);
 
   /**
    * ⚠ Focus in on open, kept in by Tab, back on close — `modalFocus.ts`. Until 2026-10-06 the
@@ -1145,6 +1191,22 @@ export function OutputPreview() {
             </button>
           </Tooltip>
 
+          <Tooltip content="Snap annotations to margins, page center, and sibling guides while dragging">
+            <button
+              type="button"
+              data-testid="output-snap-toggle"
+              aria-pressed={snapGuidesEnabled}
+              onClick={() => setSnapGuidesEnabled((v) => !v)}
+              style={{
+                ...navStyle,
+                borderColor: snapGuidesEnabled ? "var(--accent)" : undefined,
+                color: snapGuidesEnabled ? "var(--accent)" : undefined,
+              }}
+            >
+              {tr("Snap guides")}
+            </button>
+          </Tooltip>
+
           <button
             aria-label={settingsOpen ? "Hide template settings" : "Show template settings"}
             aria-pressed={settingsOpen}
@@ -1467,6 +1529,32 @@ export function OutputPreview() {
             <button type="button" onClick={removeSelectedAnn} style={navStyle}>
               {tr("Remove")}
             </button>
+            {selectedIds.length >= 2 && (
+              <div data-testid="output-align-bar" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                <span style={{ color: "var(--text-dim)" }}>| {selectedIds.length}:</span>
+                {(
+                  [
+                    ["left", "L"],
+                    ["centerX", "C"],
+                    ["right", "R"],
+                    ["top", "T"],
+                    ["middleY", "M"],
+                    ["bottom", "B"],
+                  ] as const
+                ).map(([op, label]) => (
+                  <button
+                    key={op}
+                    type="button"
+                    data-testid={`output-align-${op}`}
+                    onClick={() => alignSelectedAnns(op)}
+                    style={{ ...navStyle, padding: "1px 6px" }}
+                    title={`${tr("Align")} ${op}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
               {tr("Arrow keys nudge 2mm (Shift: 10mm) · Del removes")}
             </span>
@@ -1525,7 +1613,15 @@ export function OutputPreview() {
                 const el = (e.target as Element).closest?.("[data-from]");
                 const id = el?.getAttribute("data-from") ?? null;
                 setSelected(id);
+                if (id && e.shiftKey) {
+                  setSelectedIds((prev) =>
+                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                  );
+                } else {
+                  setSelectedIds(id ? [id] : []);
+                }
                 setDragOffset(null);
+                setSnapGuides([]);
                 /**
                  * §12.11's drag begins on the same press that selects.
                  *
@@ -1569,9 +1665,24 @@ export function OutputPreview() {
                 if (!scale) return;
                 const move = moveAnchor(d.anchor, { dx: sdx * scale, dy: sdy * scale }, frame);
                 if (!move) return;
-                d.next = move.anchor;
-                // Back to screen pixels for the overlay, from the CLAMPED move.
-                setDragOffset({ dx: move.moved.dx / scale, dy: move.moved.dy / scale });
+                let finalAnchor = move.anchor;
+                let extraDx = 0;
+                let extraDy = 0;
+                if (snapGuidesEnabled && finalAnchor.kind === "page") {
+                  const siblings = template.annotations
+                    .filter((a) => a.id !== d.id && a.anchor.kind === "page")
+                    .map((a) => a.anchor as Extract<Anchor, { kind: "page" }>);
+                  const snapped = snapAnnotationPosition(finalAnchor.x, finalAnchor.y, siblings);
+                  extraDx = (snapped.x - finalAnchor.x) * frame.contentWidth;
+                  extraDy = (snapped.y - finalAnchor.y) * frame.contentHeight;
+                  finalAnchor = { ...finalAnchor, x: snapped.x, y: snapped.y };
+                  setSnapGuides(snapped.guides);
+                } else {
+                  setSnapGuides([]);
+                }
+                d.next = finalAnchor;
+                // Back to screen pixels for the overlay, from the CLAMPED (+ snapped) move.
+                setDragOffset({ dx: (move.moved.dx + extraDx) / scale, dy: (move.moved.dy + extraDy) / scale });
               }}
               onPointerUp={() => endDrag(true)}
               /**
@@ -1615,6 +1726,40 @@ export function OutputPreview() {
                 pointerEvents: "none",
               }}
             />
+          )}
+          {snapGuides.length > 0 && (
+            <svg
+              data-testid="output-snap-guides"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+            >
+              {snapGuides.map((g, idx) =>
+                g.axis === "x" ? (
+                  <line
+                    key={`gx-${idx}`}
+                    x1={g.value * 100}
+                    y1={0}
+                    x2={g.value * 100}
+                    y2={100}
+                    stroke="var(--accent)"
+                    strokeWidth={0.35}
+                    strokeDasharray="1.5 1.5"
+                  />
+                ) : (
+                  <line
+                    key={`gy-${idx}`}
+                    x1={0}
+                    y1={g.value * 100}
+                    x2={100}
+                    y2={g.value * 100}
+                    stroke="var(--accent)"
+                    strokeWidth={0.35}
+                    strokeDasharray="1.5 1.5"
+                  />
+                ),
+              )}
+            </svg>
           )}
           {(() => {
             const scale = scaleNow();

@@ -4,7 +4,9 @@ import { createKanbanSheet, demoSheet } from "../../model/factory";
 import { scheduleSheet } from "../../engine/bridge";
 import { computeArrangePositions, createFlowEdge, NETWORK_MODES } from "../../model/networkCanvas";
 import { encodeLink } from "../../model/predecessorCell";
-import { buildNetworkLayout, buildNetworkSvg, buildProjectNetworkLayout, edgeSvgPath } from "./networkLayout";
+import { buildNetworkLayout, buildNetworkSvg, buildProjectNetworkLayout, edgeSvgPath, networkLayoutToPlottedPage } from "./networkLayout";
+import { pagesToPdf } from "../../output/pdf";
+import { pagesToPptx } from "../../output/pptx";
 
 test("NETWORK_MODES and buildNetworkLayout support schedule, flow, hierarchy, and hybrid modes", () => {
   assert.deepEqual(NETWORK_MODES, ["schedule", "flow", "hierarchy", "hybrid"]);
@@ -116,4 +118,26 @@ test("buildNetworkLayout and buildNetworkSvg render all card shapes, arrow style
   assert.ok(svg.includes("<polygon"), "SVG exports polygon shapes for diamond and hexagon");
   assert.ok(svg.includes("url(#net-diamond)"), "SVG uses diamond arrowhead marker");
   assert.ok(svg.includes('stroke-dasharray="2 3"'), "SVG renders dotted edge line style");
+});
+
+test("Network Diagram V2 supports compact & phase swimlane layout modes and vector PDF/PPTX export", () => {
+  const sheet = demoSheet();
+  const derived = scheduleSheet(sheet);
+  const standard = buildNetworkLayout(sheet, derived, { layoutStyle: "standard" });
+  const compact = buildNetworkLayout(sheet, derived, { layoutStyle: "compact" });
+  assert.ok(compact.width <= standard.width && compact.height <= standard.height);
+
+  const phase = buildNetworkLayout(sheet, derived, { layoutStyle: "phase" });
+  assert.ok((phase.phaseBands?.length ?? 0) >= 1, "phase layout emits swimlane bands");
+  const svg = buildNetworkSvg(phase, { theme: "light", title: "Phase Net" });
+  assert.ok(svg.includes(phase.phaseBands![0]!.label));
+
+  const page = networkLayoutToPlottedPage(phase, { theme: "light", title: "Phase Net" });
+  assert.ok(page.ops.length > 5);
+  const pdf = pagesToPdf([page]);
+  assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
+  const pptx = pagesToPptx([page], { title: "Phase Net" });
+  // PK zip header
+  assert.equal(pptx[0], 0x50);
+  assert.equal(pptx[1], 0x4b);
 });

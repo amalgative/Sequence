@@ -66,6 +66,7 @@ pub fn run() {
             commands::create_file,
             closeguard::set_unsaved,
             appmenu::set_app_menu,
+            commands::open_new_window,
         ])
         .on_menu_event(|app, event| appmenu::on_menu_event(app, event))
         /*

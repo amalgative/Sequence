@@ -119,6 +119,10 @@ export function CalendarView() {
   const setShowImages = useCalendarViewStore((s) => s.setShowImages);
   const [previewImg, setPreviewImg] = useState<{ title: string; src: string } | null>(null);
   const [taskMenu, setTaskMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
+  const [showShading, setShowShading] = useState(true);
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [editingTitleDraft, setEditingTitleDraft] = useState("");
   const chooser = usePictureChooser((msg, error) =>
     useNoticeStore.getState().show(msg, error ? { tone: "refusal", undoAfter: null } : {}),
   );
@@ -317,6 +321,14 @@ export function CalendarView() {
 
   const nameOf = (id: string) =>
     String(sheet.rows.find((r) => r.id === id)?.cells[sheet.columns[0]?.id ?? ""] ?? "");
+  const commitCalendarRename = (rowId: string) => {
+    const titleCol = sheet.columns[0];
+    const next = editingTitleDraft.trim();
+    if (titleCol && next && next !== nameOf(rowId)) {
+      useSheetStore.getState().setCell(rowId as never, titleCol.id, next);
+    }
+    setEditingRowId(null);
+  };
   const personName = (id: string) => resolveResource(pool, id)?.name ?? "Unknown resource";
 
   const people = useMemo(() => {
@@ -324,12 +336,29 @@ export function CalendarView() {
     return [...ids].map((id) => ({ id, name: personName(id) })).sort((a, b) => a.name.localeCompare(b.name));
   }, [sheet.assignments, pool]);
 
+  const overdueRowIds = useMemo(() => {
+    const out = new Set<string>();
+    if (!derived) return out;
+    const cutoffDay = toDayIndex(sheet.schedule.dataDate || todayIso);
+    for (const [id, t] of derived.tasks) {
+      if (t.role !== "summary" && t.finishDay < cutoffDay && t.status !== "complete") {
+        out.add(String(id));
+      }
+    }
+    return out;
+  }, [derived, sheet.schedule.dataDate, todayIso]);
+
   const shownRowIds = useMemo(() => {
     if (!derived) return [];
-    const base = calendarRowIds(sheet, derived, person, NOBODY_ASSIGNED, lens ? lens.rows.rowIds : null);
-    if (lens || !criticalOnly) return base;
-    return base.filter((id) => derived.tasks.get(id)?.critical === true);
-  }, [derived, sheet, lens, person, criticalOnly]);
+    let base = calendarRowIds(sheet, derived, person, NOBODY_ASSIGNED, lens ? lens.rows.rowIds : null);
+    if (!lens && criticalOnly) {
+      base = base.filter((id) => derived.tasks.get(id)?.critical === true);
+    }
+    if (overdueOnly) {
+      base = base.filter((id) => overdueRowIds.has(String(id)));
+    }
+    return base;
+  }, [derived, sheet, lens, person, criticalOnly, overdueOnly, overdueRowIds]);
 
   const grid = useMemo(() => {
     if (!derived) return null;
@@ -507,6 +536,31 @@ export function CalendarView() {
         >
           Images
         </button>
+        <button
+          type="button"
+          data-cal-shading-toggle
+          aria-pressed={showShading}
+          onClick={() => setShowShading((v) => !v)}
+          title={tr("Toggle non-working / weekend shading")}
+          style={{ ...btn, opacity: showShading ? 1 : 0.6 }}
+        >
+          {tr("Weekends")}
+        </button>
+        <button
+          type="button"
+          data-cal-overdue-toggle
+          aria-pressed={overdueOnly}
+          onClick={() => setOverdueOnly((v) => !v)}
+          title={tr("Show only overdue unfinished tasks")}
+          style={{
+            ...btn,
+            opacity: overdueOnly || overdueRowIds.size > 0 ? 1 : 0.6,
+            borderColor: overdueOnly ? "var(--danger, #c0392b)" : undefined,
+            color: overdueOnly ? "var(--danger, #c0392b)" : undefined,
+          }}
+        >
+          {tr("Overdue")} ({overdueRowIds.size})
+        </button>
         {!lens && (<>
         <button
           type="button"
@@ -646,7 +700,7 @@ export function CalendarView() {
                     // surfaces showing the same fact do not disagree about how
                     // it looks — and a wash rather than a hue, so it reads as
                     // "nothing happens here" without competing with the spans.
-                    background: working(d) ? "transparent" : "rgba(var(--wash-rgb), 0.035)",
+                    background: !showShading || working(d) ? "transparent" : "rgba(var(--wash-rgb), 0.035)",
                     boxShadow: target ? "inset 0 0 0 2px var(--accent, #2c6fb5)" : undefined,
                     // Days from the neighbouring month are real and carry real
                     // spans; they are dimmed, never hidden.
@@ -761,6 +815,11 @@ export function CalendarView() {
                   title={`${label} — ${task?.start} → ${task?.finish}${holdingUp ? " · not started, holding up work in the look-ahead" : ""}${off ? ` · hatched: not worked on its own calendar (${off.words})` : ""}${occurrence ? ` · one occurrence of ${series}` : ""}`}
                   data-lookahead-predecessor={holdingUp ? "true" : undefined}
                   onClick={() => select(s.rowId as never, selection.columnId)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setEditingRowId(s.rowId);
+                    setEditingTitleDraft(label);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -893,16 +952,50 @@ export function CalendarView() {
                         }}
                       />
                     ))}
-                  <span
-                    style={{
-                      position: "relative",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      color: fgCss,
-                    }}
-                  >
-                    {rowFmt.barLabel !== undefined ? rowFmt.barLabel : label}
-                  </span>
+                  {editingRowId === s.rowId ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      data-cal-bar-rename-input
+                      aria-label={tr("Rename task")}
+                      value={editingTitleDraft}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setEditingTitleDraft(e.target.value)}
+                      onBlur={() => commitCalendarRename(s.rowId)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitCalendarRename(s.rowId);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setEditingRowId(null);
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 11,
+                        padding: "0 4px",
+                        border: "1px solid var(--accent)",
+                        borderRadius: 2,
+                        background: "var(--bg-app)",
+                        color: "var(--text)",
+                      }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        position: "relative",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        color: fgCss,
+                      }}
+                    >
+                      {rowFmt.barLabel !== undefined ? rowFmt.barLabel : label}
+                    </span>
+                  )}
                   {edge && (
                     <span
                       aria-hidden

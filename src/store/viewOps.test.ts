@@ -28,6 +28,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { useSheetStore } from "./sheetStore";
+import { setTimelineControl } from "../model/timelineSurface";
 import { createScheduleSheet, createRow } from "../model/factory";
 import { ViewSchema } from "../model/view";
 import { newId } from "../model/ids";
@@ -191,4 +192,28 @@ test("⚠ a view hiding a column OTHER than the first still hides it — the rul
   const sheet = seeded((sh) => [{ name: "Names only", columnIds: [sh.columns[0].id] }]);
   s().applyView(viewIds()[0]);
   assert.deepEqual(visible(), [sheet.columns[0].id]);
+});
+
+test("saveView and applyView round-trip zoomPxPerDay when a timeline control is attached", () => {
+  seeded(() => [{ name: "Initial" }]);
+  let liveZoom = 28;
+  setTimelineControl({
+    zoom: () => ({ ok: true, pxPerDay: liveZoom }),
+    today: () => ({ ok: true, pxPerDay: liveZoom }),
+    getZoom: () => liveZoom,
+    setZoom: (px) => {
+      liveZoom = px;
+      return { ok: true, pxPerDay: liveZoom };
+    },
+  });
+  try {
+    const savedId = s().saveView("Zoomed in");
+    const saved = views().find((v) => v.id === savedId)!;
+    assert.equal(saved.zoomPxPerDay, 28);
+    liveZoom = 14;
+    s().applyView(savedId);
+    assert.equal(liveZoom, 28);
+  } finally {
+    setTimelineControl(null);
+  }
 });

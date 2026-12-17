@@ -60,6 +60,8 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "file.open": () => ({ kind: "quiet" }), // the file is on screen, or the chooser was cancelled
   "file.openRecent": () => ({ kind: "quiet" }),
   "settings.open": () => ({ kind: "panel", panel: "settings" }),
+  "window.newWindow": (r) =>
+    r.opened ? { kind: "message", text: "Opened a new window." } : { kind: "quiet" },
 
   /* ---- §11 automation ---------------------------------------------------- */
   "automation.list": () => ({ kind: "panel", panel: "automation" }),

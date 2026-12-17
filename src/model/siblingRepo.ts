@@ -90,9 +90,8 @@ export const WORKSPACE_ROOT = ROOT;
  */
 export const SIBLING_REPOS: readonly { repo: string; gates: string }[] = [
   { repo: "Redline", gates: "common/chooserDrift, publishDrift, sharedUiIndex" },
-  { repo: "Draft", gates: "publishDrift, common/chooserDrift (fileDialogTyped.ts)" },
+  { repo: "Draft", gates: "publishDrift, common/chooserDrift (fileDialogTyped.ts), model/quantityLink.drift, model/scheduleStatus.drift" },
   { repo: "amalgative-support", gates: "licensingVendorDrift (resolved from each file's own banner)" },
-  { repo: "quantities", gates: "model/quantityLink.drift, model/scheduleStatus.drift" },
   { repo: "Server", gates: "sync/protocol.drift" },
 ];
 

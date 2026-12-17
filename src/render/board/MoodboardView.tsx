@@ -170,6 +170,8 @@ export function MoodboardView({
   const [frameTitleDraft, setFrameTitleDraft] = useState("");
   const [editingSwatchId, setEditingSwatchId] = useState<string | null>(null);
   const [swatchLabelDraft, setSwatchLabelDraft] = useState("");
+  const [editingSwatchSpecId, setEditingSwatchSpecId] = useState<string | null>(null);
+  const [swatchSpecDraft, setSwatchSpecDraft] = useState("");
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -429,6 +431,7 @@ export function MoodboardView({
 
       let nextSnapGuides: MoodboardSnapGuide[] = [];
       let singleCardSnapped: { id: string; x: number; y: number } | null = null;
+      let singleShapeSnapped: { id: string; x: number; y: number } | null = null;
       if (op.kind === "cardMove") {
         const entryIds = Object.keys(op.origins);
         if (entryIds.length === 1) {
@@ -445,6 +448,33 @@ export function MoodboardView({
           nextSnapGuides = guideSnap.guides;
           singleCardSnapped = {
             id: singleId,
+            x: guideSnap.guides.some((g) => g.axis === "x")
+              ? guideSnap.x
+              : snapMoodboardCoord(rawX, st.sheet.moodboard?.snapToGrid ?? true),
+            y: guideSnap.guides.some((g) => g.axis === "y")
+              ? guideSnap.y
+              : snapMoodboardCoord(rawY, st.sheet.moodboard?.snapToGrid ?? true),
+          };
+        }
+        setSnapGuides(nextSnapGuides);
+      } else if (op.kind === "shapeMove") {
+        const curShapes = st.sheet.moodboard?.shapes ?? [];
+        const movingShape = curShapes.find((s) => s.id === op.shapeId);
+        if (movingShape && !movingShape.locked) {
+          const rawX = Math.max(0, op.origX + dx);
+          const rawY = Math.max(0, op.origY + dy);
+          const peers = [
+            ...Object.values(st.sheet.moodboard?.cards ?? {}),
+            ...curShapes.filter((s) => s.id !== op.shapeId),
+          ];
+          const guideSnap = computeMoodboardSnapGuides(
+            { x: rawX, y: rawY, w: movingShape.w, h: movingShape.h },
+            peers,
+            8,
+          );
+          nextSnapGuides = guideSnap.guides;
+          singleShapeSnapped = {
+            id: op.shapeId,
             x: guideSnap.guides.some((g) => g.axis === "x")
               ? guideSnap.x
               : snapMoodboardCoord(rawX, st.sheet.moodboard?.snapToGrid ?? true),
@@ -551,8 +581,8 @@ export function MoodboardView({
               sh.id === op.shapeId && !sh.locked
                 ? {
                     ...sh,
-                    x: snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
-                    y: snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
+                    x: singleShapeSnapped?.id === sh.id ? singleShapeSnapped.x : snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
+                    y: singleShapeSnapped?.id === sh.id ? singleShapeSnapped.y : snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
                   }
                 : sh,
             ),
@@ -1378,6 +1408,7 @@ export function MoodboardView({
         <button
           type="button"
           className="tool"
+          data-moodboard-snap-toggle
           aria-pressed={layout.snapToGrid}
           onClick={() => void conductor.dispatch("moodboard.setBackground", { snapToGrid: !layout.snapToGrid })}
           style={{
@@ -1517,7 +1548,7 @@ export function MoodboardView({
         />
 
         {selectedIds.length >= 2 && (
-          <>
+          <div data-moodboard-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
             <span style={{ fontSize: 10, color: "var(--text-dim)" }} data-moodboard-selection-count>
               {selectedIds.length} {tr("selected")}
@@ -1587,7 +1618,7 @@ export function MoodboardView({
             <button type="button" className="tool" onClick={() => setSelectedIds([])}>
               {tr("Clear")}
             </button>
-          </>
+          </div>
         )}
 
         <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
@@ -2982,6 +3013,59 @@ export function MoodboardView({
                 >
                   {sw.hex.toUpperCase()}
                 </button>
+                {editingSwatchSpecId === sw.id ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    data-moodboard-swatch-spec-input
+                    aria-label={tr("Material or finish spec")}
+                    placeholder={tr("Finish / spec…")}
+                    value={swatchSpecDraft}
+                    onChange={(e) => setSwatchSpecDraft(e.target.value)}
+                    onBlur={() => {
+                      void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, spec: swatchSpecDraft });
+                      setEditingSwatchSpecId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, spec: swatchSpecDraft });
+                        setEditingSwatchSpecId(null);
+                      } else if (e.key === "Escape") {
+                        setEditingSwatchSpecId(null);
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      fontSize: 9,
+                      marginTop: 2,
+                      padding: "1px 3px",
+                      background: "var(--bg-app)",
+                      color: "var(--text)",
+                      border: "1px solid var(--accent)",
+                      borderRadius: 3,
+                    }}
+                  />
+                ) : (
+                  <div
+                    data-moodboard-swatch-spec={sw.id}
+                    onClick={() => {
+                      setEditingSwatchSpecId(sw.id);
+                      setSwatchSpecDraft(sw.spec ?? "");
+                    }}
+                    title={tr("Click to set material / finish specification")}
+                    style={{
+                      fontSize: 9,
+                      color: "var(--text-dim)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      cursor: "text",
+                      marginTop: 1,
+                    }}
+                  >
+                    {sw.spec || tr("Add spec…")}
+                  </div>
+                )}
               </div>
               <button
                 type="button"

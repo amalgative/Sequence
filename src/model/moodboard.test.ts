@@ -280,3 +280,10 @@ test("nudgeMoodboardShape respects locked shapes and grid snapping", () => {
   const locked = MoodboardShapeSchema.parse({ id: "mbp_2", kind: "rect", x: 16, y: 32, text: "B", locked: true });
   assert.deepEqual(nudgeMoodboardShape(locked, 24, 24, false), locked);
 });
+
+test("MoodboardSwatchSchema and MoodboardLayoutSchema preserve material/finish spec metadata", () => {
+  const layout = MoodboardLayoutSchema.parse({
+    swatches: [{ id: "mbs_spec1", label: "Brass Trim", hex: "#C8A951", spec: "Brushed 304", x: 40, y: 60 }],
+  });
+  assert.equal(layout.swatches[0]?.spec, "Brushed 304");
+});

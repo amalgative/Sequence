@@ -47,7 +47,7 @@ import { measureScreenText } from "./textMetrics";
 import { sharedScenarioList, useSheetStore } from "../store/sheetStore";
 import { selectedRowIds } from "../store/rowSelection";
 import { setDisplayOrderReader } from "../store/displayOrder";
-import { zoomIn, zoomOut } from "./gantt/hitTest";
+import { MAX_PX_PER_DAY, MIN_PX_PER_DAY, zoomIn, zoomOut } from "./gantt/hitTest";
 import { visibleSpan } from "../output/ganttImage";
 import { fitView, panStep, programmeSpan, scrollLeftToCentre, scrollLeftToEnd, scrollLeftToStart, selectionPad, spanOfRows, timelineWindow, todayLocal, todayOffTimeline, WINDOW_PAD, type FitView } from "./gantt/viewport";
 import type { LabelReach } from "./gantt/labelEdges";
@@ -376,6 +376,13 @@ export function ScheduleView() {
         if (!el || el.clientWidth === 0 || !win) return { rowIds, gridWidthPx, timeline: null };
         const span = visibleSpan(win.from, el.scrollLeft, el.clientWidth, pxPerDayRef.current);
         return { rowIds, gridWidthPx, timeline: { ...span, widthPx: el.clientWidth } };
+      },
+      getZoom: () => pxPerDayRef.current,
+      setZoom: (px) => {
+        if (!Number.isFinite(px) || px <= 0) return { ok: false, reason: "Invalid zoom value." };
+        const clamped = Math.max(MIN_PX_PER_DAY, Math.min(MAX_PX_PER_DAY, px));
+        setPxPerDay(clamped);
+        return { ok: true, pxPerDay: clamped };
       },
     });
     return () => setTimelineControl(null);

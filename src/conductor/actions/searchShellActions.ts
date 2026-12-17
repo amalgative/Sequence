@@ -5,7 +5,7 @@ import { newId } from "../../model/ids";
 import { costOfFor } from "../../engine/cost";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
-import { hasTauri } from "../../ipc/commands";
+import { hasTauri, openNewWindow } from "../../ipc/commands";
 import { useSheetStore, hasUnsavedWork, liveSheet } from "../../store/sheetStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { PANELS, VISIBLE_PANELS } from "../../panels/panels";
@@ -634,5 +634,20 @@ register({
     const w = ws().workspace;
     ws().setWorkspace({ ...w, rail: { ...w.rail, hidden: [], order: [] } });
     return { visible: railVisible() };
+  },
+});
+
+register({
+  name: "window.newWindow",
+  title: "New window",
+  summary: "Open a new Amalgative Sequence window",
+  description:
+    "Open a second independent Amalgative Sequence window on desktop, or a fresh workspace tab on the web.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: async () => {
+    const res = await openNewWindow();
+    if (!res.opened) return { error: res.error };
+    return res;
   },
 });

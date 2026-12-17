@@ -11,6 +11,7 @@ import { useCalendarViewStore } from "../../state/calendarViewStore";
 import { boardChoiceFromView, boardSettingsToSave, calendarPersonFromView, calendarSettingsToSave } from "../../state/savedViewSettings";
 import { planCreateRecurring, planEditRecurrence, planStopRecurrence } from "../../model/recurrence";
 import { ViewSchema } from "../../model/view";
+import { timelineGetZoom, timelineSetZoom } from "../../model/timelineSurface";
 import { FormatRuleSchema } from "../../model/formatting";
 import { applyRuleSet as addRuleSet } from "../../model/ruleSet";
 import { PeriodBandSchema } from "../../model/periodBand";
@@ -236,6 +237,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             // can be taken to either extreme" IS how a standalone Gantt is made,
             // and a saved view that dropped it could not record one.
             splitRatio: view.splitRatio,
+            ...(timelineGetZoom() !== null ? { zoomPxPerDay: timelineGetZoom()! } : {}),
             // §6.6 — the Gantt's underlays are a view property, so a saved view carries them.
             underlays: view.underlays,
             // §6.3 — soft per-lane board WIP limits travel with the view.
@@ -321,6 +323,9 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
       });
       const calendar = useCalendarViewStore.getState();
       calendar.setPerson(calendarPersonFromView(sheetNow, useResourcePoolStore.getState().pool, v.calendar, calendar.person));
+      if (typeof v.zoomPxPerDay === "number" && Number.isFinite(v.zoomPxPerDay)) {
+        timelineSetZoom(v.zoomPxPerDay);
+      }
 
       // ⚠ Column visibility DOES live on the sheet, so restoring it is a commit
       // — it is the one part of a view that is not purely a way of looking.

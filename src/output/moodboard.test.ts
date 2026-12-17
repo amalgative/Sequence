@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKanbanSheet } from "../model/factory";
 import { MediaSchema } from "../model/milestoneMap";
-import { MoodboardConnectorSchema, MoodboardShapeSchema, MoodboardStrokeSchema } from "../model/moodboard";
+import { MoodboardConnectorSchema, MoodboardLayoutSchema, MoodboardShapeSchema, MoodboardStrokeSchema } from "../model/moodboard";
 import { PROJECT_PRESETS } from "../model/projectPresets";
 import { bytesToImageSrc, encodePng } from "./image";
 import { moodboardPage } from "./moodboard";
@@ -144,4 +144,16 @@ test("moodboardPage handles an empty sheet gracefully without throwing", () => {
     style: { size: "A4 landscape", family: "sans-serif" },
   });
   assert.ok(page.ops.some((op) => op.op === "text" && op.text.includes("Mood Board is empty")));
+});
+
+test("moodboardPage prints swatch material specification alongside hex color", () => {
+  const sheet = createKanbanSheet("Swatch Spec Sheet");
+  sheet.moodboard = MoodboardLayoutSchema.parse({
+    swatches: [{ id: "mbs_1", label: "Limestone", hex: "#D6CFC2", spec: "Honed 20mm", x: 40, y: 40 }],
+  });
+  const page = moodboardPage({
+    sheet,
+    style: { size: "A3 landscape", family: "sans-serif" },
+  });
+  assert.ok(page.ops.some((op) => op.op === "text" && op.text.includes("#D6CFC2") && op.text.includes("Honed 20mm")));
 });

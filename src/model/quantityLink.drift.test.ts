@@ -62,16 +62,17 @@ import {
 const sibling = siblingPath;
 
 /**
- * ⚠ `quantities` is the authoring app's sibling KEY, not its folder name — see `SIBLING_REPOS`.
- * Where its checkout carries another name, `sibling-repos.local.json` maps it, and these run.
+ * ⚠ BIM's `.amqty` contract now lives inside Draft's lazy BIM workspace (`Draft/src/bim/...`).
+ * `Draft` is resolved automatically via `normaliseRepoDir("Amalgative Draft")`, or via
+ * `sibling-repos.local.json` when checked out under another folder name.
  */
-const BUILD_DOC = "quantities/src/io/quantityLink.ts";
-const BUILD_MEASURES = "quantities/src/element/quantityLink.ts";
+const BUILD_DOC = "Draft/src/bim/io/quantityLink.ts";
+const BUILD_MEASURES = "Draft/src/bim/element/quantityLink.ts";
 
 /** The skip reason: where it looked, and how a machine that HAS the checkout makes these run. */
 const absent = (relative: string) =>
-  `the quantities app's checkout is not present at ${sibling(relative)} — on a machine that has it, ` +
-  "map the key `quantities` in sibling-repos.local.json";
+  `the Draft checkout is not present at ${sibling(relative)} — on a machine that has it, ` +
+  "map the key `Draft` in sibling-repos.local.json";
 
 function readSibling(relative: string): string | null {
   try {

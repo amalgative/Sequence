@@ -24,6 +24,15 @@ import type {
   NodeShape,
 } from "../../model/networkCanvas";
 import type { ScheduleResult } from "../../engine/schedule/types";
+import type { DrawOp, PlottedPage } from "../../output/draw";
+
+export type NetworkLayoutStyle = "standard" | "compact" | "phase";
+
+export interface NetworkPhaseBand {
+  readonly label: string;
+  readonly y: number;
+  readonly height: number;
+}
 
 export const NODE_WIDTH = 220;
 export const NODE_HEIGHT = 96;
@@ -90,6 +99,7 @@ export interface NetworkLayout {
   readonly height: number;
   readonly criticalCount: number;
   readonly cycleCount: number;
+  readonly phaseBands?: readonly NetworkPhaseBand[];
 }
 
 export interface NetworkLayoutOptions {
@@ -97,6 +107,7 @@ export interface NetworkLayoutOptions {
   readonly includeSummaries?: boolean;
   readonly search?: string;
   readonly mode?: NetworkMode;
+  readonly layoutStyle?: NetworkLayoutStyle;
   readonly routing?: NetworkRouting;
   readonly positions?: Readonly<Record<string, NodePosition>>;
   readonly flowEdges?: readonly FlowEdge[];
@@ -265,26 +276,95 @@ export function buildNetworkLayout(
     }
   }
 
-  // Group nodes per layer preserving arranged row order for clean reading top-to-bottom.
-  const byLayer = new Map<number, typeof candidates>();
-  for (const a of candidates) {
-    const l = layerOf.get(String(a.row.id)) ?? 0;
-    const list = byLayer.get(l);
-    if (list) list.push(a);
-    else byLayer.set(l, [a]);
+  const layoutStyle: NetworkLayoutStyle = opts.layoutStyle ?? "standard";
+  const layerGapX = layoutStyle === "compact" ? 42 : LAYER_GAP_X;
+  const nodeGapY = layoutStyle === "compact" ? 12 : NODE_GAP_Y;
+
+  const rowById = new Map(sheet.rows.map((r) => [String(r.id), r]));
+  const rootPhaseLabel = (rowId: string): string => {
+    let cur = rowById.get(rowId);
+    let topSummaryName: string | null = null;
+    const seen = new Set<string>();
+    while (cur && !seen.has(String(cur.id))) {
+      seen.add(String(cur.id));
+      if (!cur.parentId) break;
+      const parent = rowById.get(String(cur.parentId));
+      if (!parent) break;
+      topSummaryName = rowLabel([parent], sheet.columns, String(parent.id));
+      cur = parent;
+    }
+    return topSummaryName?.trim() || "General";
+  };
+
+  type PlacementEntry = { a: (typeof candidates)[number]; layer: number; autoX: number; autoY: number };
+  const placements: PlacementEntry[] = [];
+  const phaseBands: NetworkPhaseBand[] = [];
+
+  if (layoutStyle === "phase" && candidates.length > 0) {
+    const phases = new Map<string, (typeof candidates)[number][]>();
+    for (const a of candidates) {
+      const label = rootPhaseLabel(String(a.row.id));
+      const list = phases.get(label);
+      if (list) list.push(a);
+      else phases.set(label, [a]);
+    }
+    const PHASE_HDR_H = 26;
+    let bandTop = PAD_Y;
+    for (const [label, members] of phases) {
+      const bandByLayer = new Map<number, (typeof candidates)[number][]>();
+      for (const a of members) {
+        const l = layerOf.get(String(a.row.id)) ?? 0;
+        const list = bandByLayer.get(l);
+        if (list) list.push(a);
+        else bandByLayer.set(l, [a]);
+      }
+      let maxInBand = 1;
+      for (const [layer, group] of [...bandByLayer.entries()].sort((a, b) => a[0] - b[0])) {
+        if (group.length > maxInBand) maxInBand = group.length;
+        for (let idx = 0; idx < group.length; idx++) {
+          placements.push({
+            a: group[idx]!,
+            layer,
+            autoX: PAD_X + layer * (NODE_WIDTH + layerGapX),
+            autoY: bandTop + PHASE_HDR_H + idx * (NODE_HEIGHT + nodeGapY),
+          });
+        }
+      }
+      const bandH = PHASE_HDR_H + maxInBand * NODE_HEIGHT + Math.max(0, maxInBand - 1) * nodeGapY + 14;
+      phaseBands.push({ label, y: bandTop, height: bandH });
+      bandTop += bandH + 14;
+    }
+  } else {
+    // Group nodes per layer preserving arranged row order for clean reading top-to-bottom.
+    const byLayer = new Map<number, typeof candidates>();
+    for (const a of candidates) {
+      const l = layerOf.get(String(a.row.id)) ?? 0;
+      const list = byLayer.get(l);
+      if (list) list.push(a);
+      else byLayer.set(l, [a]);
+    }
+    const sortedLayers = [...byLayer.keys()].sort((a, b) => a - b);
+    for (const layer of sortedLayers) {
+      const group = byLayer.get(layer) ?? [];
+      for (let idx = 0; idx < group.length; idx++) {
+        placements.push({
+          a: group[idx]!,
+          layer,
+          autoX: PAD_X + layer * (NODE_WIDTH + layerGapX),
+          autoY: PAD_Y + idx * (NODE_HEIGHT + nodeGapY),
+        });
+      }
+    }
   }
 
   const nodes: NetworkNode[] = [];
   const nodeById = new Map<string, NetworkNode>();
-  let maxBottom = PAD_Y * 2;
+  let maxBottom = phaseBands.length > 0 ? Math.max(...phaseBands.map((b) => b.y + b.height)) + PAD_Y : PAD_Y * 2;
   let maxRight = PAD_X * 2;
   let criticalCount = 0;
 
-  const sortedLayers = [...byLayer.keys()].sort((a, b) => a - b);
-  for (const layer of sortedLayers) {
-    const group = byLayer.get(layer) ?? [];
-    for (let idx = 0; idx < group.length; idx++) {
-      const a = group[idx]!;
+  for (const { a, layer, autoX, autoY } of placements) {
+    {
       const t = derived?.tasks.get(a.row.id);
       const role = t?.role ?? (a.hasChildren ? "summary" : "task");
       const rawPct = pctCol ? Number(a.row.cells[pctCol.id]) : NaN;
@@ -302,8 +382,6 @@ export function buildNetworkLayout(
       const critical = Boolean(t?.critical);
       if (critical && role !== "summary") criticalCount += 1;
 
-      const autoX = PAD_X + layer * (NODE_WIDTH + LAYER_GAP_X);
-      const autoY = PAD_Y + idx * (NODE_HEIGHT + NODE_GAP_Y);
       const customPos = opts.positions?.[String(a.row.id)];
       const x = customPos ? Math.max(16, Math.round(customPos.x)) : autoX;
       const y = customPos ? Math.max(16, Math.round(customPos.y)) : autoY;
@@ -431,6 +509,7 @@ export function buildNetworkLayout(
     height: Math.max(320, maxBottom),
     criticalCount,
     cycleCount: derived?.cycles.length ?? 0,
+    ...(phaseBands.length > 0 ? { phaseBands } : {}),
   };
 }
 
@@ -683,6 +762,13 @@ export function buildNetworkSvg(
     `<rect x="0" y="0" width="${w}" height="${h}" fill="${palette.bg}"/>`,
   ];
 
+  for (const band of layout.phaseBands ?? []) {
+    parts.push(
+      `<rect x="12" y="${band.y}" width="${Math.max(100, w - 24)}" height="${band.height}" rx="6" fill="none" stroke="${palette.border}" stroke-dasharray="4 3"/>`,
+      `<text x="20" y="${band.y + 16}" font-family="sans-serif" font-size="11" font-weight="600" fill="${palette.dim}">${escapeXml(band.label)}</text>`,
+    );
+  }
+
   const resolveMarker = (head: ArrowHead, suffix: string): { start: string; end: string } => {
     switch (head) {
       case "none":
@@ -757,4 +843,228 @@ export function buildNetworkSvg(
 
   parts.push(`</svg>`);
   return parts.filter(Boolean).join("");
+}
+
+/**
+ * Convert the Network Diagram layout into a vector `PlottedPage` (A3 landscape)
+ * so both PDF and editable native-shape PPTX exports reuse the exact layout.
+ */
+export function networkLayoutToPlottedPage(
+  layout: NetworkLayout,
+  opts?: { theme?: "dark" | "light"; title?: string; routing?: NetworkRouting },
+): PlottedPage {
+  const palette =
+    opts?.theme === "light"
+      ? {
+          bg: "#f8fafc",
+          panel: "#ffffff",
+          border: "#cbd5e1",
+          text: "#0f172a",
+          dim: "#475569",
+          accent: "#157a3a",
+          danger: "#dc2626",
+        }
+      : {
+          bg: "#121518",
+          panel: "#1b2026",
+          border: "#343c47",
+          text: "#e8edf2",
+          dim: "#94a3b8",
+          accent: "#22c55e",
+          danger: "#ef4444",
+        };
+  const headerH = 44;
+  const pageW = Math.max(960, Math.round(layout.width + 32));
+  const pageH = Math.max(640, Math.round(layout.height + headerH + 24));
+  const ox = 16;
+  const oy = headerH + 8;
+  const ops: DrawOp[] = [
+    { op: "rect", x: 0, y: 0, w: pageW, h: pageH, fill: palette.bg, layer: "chrome" },
+    {
+      op: "text",
+      x: 18,
+      y: 26,
+      text: opts?.title || "Network Diagram",
+      size: 16,
+      family: "sans-serif",
+      weight: 700,
+      fill: palette.text,
+      layer: "chrome",
+    },
+    {
+      op: "text",
+      x: pageW - 18,
+      y: 26,
+      text: `${layout.nodes.length} nodes · ${layout.edges.length} links`,
+      size: 10,
+      family: "sans-serif",
+      anchor: "end",
+      fill: palette.dim,
+      layer: "chrome",
+    },
+  ];
+
+  for (const band of layout.phaseBands ?? []) {
+    ops.push(
+      {
+        op: "rect",
+        x: ox + 8,
+        y: oy + band.y,
+        w: Math.max(120, layout.width - 16),
+        h: band.height,
+        radius: 6,
+        stroke: palette.border,
+        strokeWidth: 1,
+        dash: [4, 3],
+        layer: "grid",
+      },
+      {
+        op: "text",
+        x: ox + 18,
+        y: oy + band.y + 16,
+        text: band.label,
+        size: 11,
+        family: "sans-serif",
+        weight: 600,
+        fill: palette.dim,
+        layer: "grid",
+      },
+    );
+  }
+
+  for (const e of layout.edges) {
+    const stroke = e.color ?? (e.critical ? palette.danger : palette.border);
+    const sw = e.strokeWidth ?? (e.driving || e.critical || e.kind === "flow" ? 1.8 : 1.2);
+    const route = e.routing ?? opts?.routing ?? "curved";
+    const x1 = ox + e.x1;
+    const y1 = oy + e.y1;
+    const x2 = ox + e.x2;
+    const y2 = oy + e.y2;
+    const pts: [number, number][] =
+      route === "orthogonal" && x2 >= x1 + 16
+        ? [
+            [x1, y1],
+            [Math.round((x1 + x2) / 2), y1],
+            [Math.round((x1 + x2) / 2), y2],
+            [x2, y2],
+          ]
+        : [
+            [x1, y1],
+            [x2, y2],
+          ];
+    ops.push({
+      op: "polyline",
+      points: pts,
+      stroke,
+      strokeWidth: sw,
+      arrow: (e.arrowHead ?? "filled") !== "none",
+      layer: "links",
+    });
+    const edgeText =
+      e.label ||
+      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
+        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
+        : "");
+    if (edgeText) {
+      ops.push({
+        op: "text",
+        x: (x1 + x2) / 2,
+        y: (y1 + y2) / 2 - 4,
+        text: edgeText,
+        size: 9,
+        family: "sans-serif",
+        anchor: "middle",
+        fill: palette.dim,
+        layer: "links",
+      });
+    }
+  }
+
+  for (const n of layout.nodes) {
+    const stroke = n.nodeColor ?? (n.critical ? palette.danger : palette.border);
+    const nx = ox + n.x;
+    const ny = oy + n.y;
+    const title = n.name.length > 28 ? `${n.name.slice(0, 27)}…` : n.name;
+    const durText = n.role === "milestone" ? "Milestone" : `${n.durationDays}d`;
+    const dates = n.start && n.finish ? `${n.start} → ${n.finish}` : "Unscheduled";
+    ops.push(
+      {
+        op: "rect",
+        x: nx,
+        y: ny,
+        w: n.w,
+        h: n.h,
+        radius: n.shape === "pill" ? Math.round(n.h / 2) : 6,
+        fill: palette.panel,
+        stroke,
+        strokeWidth: n.nodeColor || n.critical ? 1.8 : 1,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: nx + 10,
+        y: ny + 18,
+        text: n.code || n.role,
+        size: 9,
+        family: "sans-serif",
+        fill: palette.dim,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: nx + n.w - 10,
+        y: ny + 18,
+        text: `${durText} · ${n.percentComplete}%`,
+        size: 9,
+        family: "sans-serif",
+        anchor: "end",
+        fill: palette.dim,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: nx + n.w / 2,
+        y: ny + 48,
+        text: title,
+        size: 11,
+        family: "sans-serif",
+        weight: 600,
+        anchor: "middle",
+        fill: palette.text,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: nx + 10,
+        y: ny + n.h - 12,
+        text: dates,
+        size: 9,
+        family: "sans-serif",
+        fill: palette.dim,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: nx + n.w - 10,
+        y: ny + n.h - 12,
+        text: `TF ${n.totalFloat ?? "—"}d`,
+        size: 9,
+        family: "sans-serif",
+        anchor: "end",
+        fill: n.critical ? palette.danger : palette.dim,
+        layer: "bars",
+      },
+    );
+  }
+
+  return {
+    index: 1,
+    total: 1,
+    widthPx: pageW,
+    heightPx: pageH,
+    widthMm: 420,
+    heightMm: 297,
+    bleedPx: 0,
+    ops,
+  };
 }
