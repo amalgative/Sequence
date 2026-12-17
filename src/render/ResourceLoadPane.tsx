@@ -67,6 +67,7 @@ export function ResourceLoadPane({
   const unit: LoadUnit = unitChoice === "auto" ? autoUnit(pxPerDay) : unitChoice;
   const proposedResult = useLevellingReviewStore((s) => (s.open && s.basis?.sheet === sheet ? s.result : null));
   const [showProposal, setShowProposal] = useState(true);
+  const [activeOverPeriod, setActiveOverPeriod] = useState<string | null>(null);
   const proposing = proposedResult !== null && showProposal;
   const multiSheet = scope === "allProjectSheets" && sheets.length > 1 && !proposing;
 
@@ -151,6 +152,19 @@ export function ResourceLoadPane({
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState<number>(-1);
   const [pinned, setPinned] = useState<number>(-1);
+
+  const jumpToOverPeriod = useCallback(
+    (fromIso: string) => {
+      timelineReveal(fromIso);
+      setActiveOverPeriod(fromIso);
+      if (!series) return;
+      const idx = series.buckets.findIndex(
+        (b) => b.over && ((b.start <= fromIso && b.end >= fromIso) || b.end >= fromIso),
+      );
+      if (idx >= 0) setPinned(idx);
+    },
+    [series, setPinned],
+  );
 
   // Follow the Gantt's horizontal scroll. ⚠ The element can arrive after this mounts
   // (the Gantt sets its ref in a callback), so it is looked for again each frame until
@@ -650,14 +664,45 @@ export function ResourceLoadPane({
                   "Never over capacity in this range."
                 ) : (
                   <>
-                    <span style={{ color: "var(--text)" }}>▲ Over capacity:</span>
-                    <ul style={{ margin: "2px 0 0", paddingLeft: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                      <span style={{ color: "var(--text)" }}>▲ Over capacity:</span>
+                      <button
+                        type="button"
+                        className="tool"
+                        data-load-next-overload
+                        onClick={() => {
+                          const curIdx = activeOverPeriod ? periods.findIndex((p) => p.from === activeOverPeriod) : -1;
+                          const next = periods[(curIdx + 1) % periods.length]!;
+                          jumpToOverPeriod(next.from);
+                        }}
+                        style={{ fontSize: 10, padding: "1px 6px" }}
+                      >
+                        Next overload
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
                       {periods.slice(0, 6).map((p) => (
-                        <li key={p.from}>{overPeriodWords(p)}</li>
+                        <button
+                          key={p.from}
+                          type="button"
+                          className="tool"
+                          data-load-over-period={p.from}
+                          aria-pressed={activeOverPeriod === p.from}
+                          onClick={() => jumpToOverPeriod(p.from)}
+                          style={{
+                            fontSize: 10,
+                            padding: "1px 5px",
+                            borderColor: activeOverPeriod === p.from ? "var(--accent)" : undefined,
+                            color: activeOverPeriod === p.from ? "var(--accent)" : undefined,
+                          }}
+                          title="Jump timeline to this overload period"
+                        >
+                          {overPeriodWords(p)}
+                        </button>
                       ))}
-                    </ul>
+                    </div>
                     {/* ⚠ Invariant 8 — a truncated list says it was truncated. */}
-                    {periods.length > 6 && <div>…and {periods.length - 6} more.</div>}
+                    {periods.length > 6 && <div style={{ marginTop: 2 }}>…and {periods.length - 6} more.</div>}
                   </>
                 )}
               </div>

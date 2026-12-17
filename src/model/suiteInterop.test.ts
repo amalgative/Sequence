@@ -131,4 +131,21 @@ test("companionAppFor matches Redline PDFs and Draft drawings safely", () => {
   assert.ok(webDraft?.desktopUrl?.startsWith("amalgative-draft://open?doc="));
   assert.equal(companionAppFor({ name: "photo.png", mime: "image/png" }), null);
   assert.equal(normalizeMarkupStatusToLane("Accepted"), "Done");
+
+  const redlineDeep = companionAppFor({
+    name: "A-101.pdf",
+    mime: "application/pdf",
+    page: 4,
+    anchor: "detail-A",
+  });
+  assert.equal(redlineDeep?.desktopUrl, "amalgative-redline://open?doc=A-101.pdf&page=4&anchor=detail-A");
+  assert.equal(redlineDeep?.url, "https://redline.amalgative.com/?doc=A-101.pdf&page=4&anchor=detail-A");
+
+  const webRedline = companionAppFor({
+    url: "https://redline.amalgative.com/?doc=S-201.pdf#page=5",
+    anchor: "call-3",
+  });
+  assert.equal(webRedline?.app, "redline");
+  assert.ok(webRedline?.url.includes("page=5") && webRedline?.url.includes("anchor=call-3"));
+  assert.ok(webRedline?.desktopUrl?.includes("page=5") && webRedline?.desktopUrl?.includes("anchor=call-3"));
 });

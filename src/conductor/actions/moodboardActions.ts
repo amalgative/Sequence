@@ -15,9 +15,13 @@ import {
   MOODBOARD_CONNECTOR_STYLES,
   MOODBOARD_FRAMES,
   MOODBOARD_IMAGE_FITS,
+  MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
   MoodboardConnectorSchema,
+  MoodboardShapeSchema,
   MoodboardStrokeSchema,
+  parseMoodboardTemplate,
+  serializeMoodboardTemplate,
   snapMoodboardCoord,
   type MoodboardCardLayout,
   type MoodboardLayout,
@@ -84,11 +88,12 @@ register({
     frame: z.enum(MOODBOARD_FRAMES).optional(),
     bgColor: z.string().nullable().optional(),
     pinned: z.boolean().optional(),
+    hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, imageFit, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, bringToFront, sendToBack }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
@@ -124,6 +129,10 @@ register({
       if (pinned !== undefined) {
         if (pinned) nextCard.pinned = true;
         else delete nextCard.pinned;
+      }
+      if (hidden !== undefined) {
+        if (hidden) nextCard.hidden = true;
+        else delete nextCard.hidden;
       }
       if (imageFit !== undefined) nextCard.imageFit = imageFit;
       resultCard = nextCard;
@@ -879,5 +888,152 @@ register({
     const before = (currentMoodboard().strokes ?? []).length;
     store().setMoodboardLayout((prev) => ({ ...prev, strokes: [] }));
     return { cleared: before };
+  },
+});
+
+register({
+  name: "moodboard.addShape",
+  title: "Add mood board canvas shape or label",
+  summary: "Place a freeform shape (rect, circle, callout) or standalone text label on the Mood Board",
+  description: "Add a vector shape or standalone canvas text label without creating a schedule row.",
+  kind: "mutate",
+  params: z.object({
+    kind: z.enum(MOODBOARD_SHAPE_KINDS).default("rect"),
+    x: z.number().default(96),
+    y: z.number().default(96),
+    w: z.number().min(40).max(1600).default(180),
+    h: z.number().min(28).max(1600).default(96),
+    text: z.string().default(""),
+    color: z.string().default("#1f2937"),
+    fill: z.string().nullable().default(null),
+    fontSize: z.number().min(9).max(48).default(13),
+  }),
+  handler: ({ kind, x, y, w, h, text, color, fill, fontSize }) => {
+    const layout = currentMoodboard();
+    const shape = MoodboardShapeSchema.parse({
+      id: newId("mbShape"),
+      kind,
+      x: snapMoodboardCoord(Math.max(0, x), layout.snapToGrid),
+      y: snapMoodboardCoord(Math.max(0, y), layout.snapToGrid),
+      w,
+      h,
+      text: text || (kind === "text" ? "Label" : kind === "callout" ? "Callout" : ""),
+      color,
+      fill: fill ?? (kind === "callout" ? "#fef9c3" : null),
+      fontSize,
+    });
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      shapes: [...(prev.shapes ?? []), shape],
+    }));
+    return { shapeId: shape.id, kind: shape.kind };
+  },
+});
+
+register({
+  name: "moodboard.updateShape",
+  title: "Update mood board shape",
+  summary: "Move, resize, retext, or style a shape or standalone label on the Mood Board",
+  description: "Update geometry, text, kind, color, fill, or fontSize for an existing Mood Board shape.",
+  kind: "mutate",
+  params: z.object({
+    shapeId: z.string().min(1),
+    kind: z.enum(MOODBOARD_SHAPE_KINDS).optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    w: z.number().min(40).max(1600).optional(),
+    h: z.number().min(28).max(1600).optional(),
+    text: z.string().optional(),
+    color: z.string().optional(),
+    fill: z.string().nullable().optional(),
+    fontSize: z.number().min(9).max(48).optional(),
+    locked: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+  }),
+  handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, locked, hidden }) => {
+    const exists = (currentMoodboard().shapes ?? []).some((s) => s.id === shapeId);
+    if (!exists) return { error: `No shape "${shapeId}" on the Mood Board.` };
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      shapes: (prev.shapes ?? []).map((s) =>
+        s.id !== shapeId
+          ? s
+          : {
+              ...s,
+              ...(kind !== undefined ? { kind } : {}),
+              ...(x !== undefined ? { x: snapMoodboardCoord(Math.max(0, x), prev.snapToGrid) } : {}),
+              ...(y !== undefined ? { y: snapMoodboardCoord(Math.max(0, y), prev.snapToGrid) } : {}),
+              ...(w !== undefined ? { w: Math.round(w) } : {}),
+              ...(h !== undefined ? { h: Math.round(h) } : {}),
+              ...(text !== undefined ? { text } : {}),
+              ...(color !== undefined ? { color } : {}),
+              ...(fill !== undefined ? { fill } : {}),
+              ...(fontSize !== undefined ? { fontSize } : {}),
+              ...(locked !== undefined ? { locked: locked || undefined } : {}),
+              ...(hidden !== undefined ? { hidden: hidden || undefined } : {}),
+            },
+      ),
+    }));
+    return { updated: shapeId };
+  },
+});
+
+register({
+  name: "moodboard.removeShape",
+  title: "Remove mood board shape",
+  summary: "Delete a shape or standalone text label from the Mood Board",
+  description: "Remove a Mood Board canvas shape or standalone label by id.",
+  kind: "mutate",
+  params: z.object({ shapeId: z.string().min(1) }),
+  handler: ({ shapeId }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      shapes: (prev.shapes ?? []).filter((s) => s.id !== shapeId),
+    }));
+    return { removed: shapeId };
+  },
+});
+
+register({
+  name: "moodboard.exportTemplate",
+  title: "Export mood board template (.ammb)",
+  summary: "Save frames, palette swatches, shapes, strokes, and backdrop as a reusable .ammb template",
+  description: "Exports the active Mood Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.",
+  kind: "read",
+  params: z.object({ name: z.string().optional() }),
+  handler: ({ name }) => {
+    const label = name?.trim() || `${store().sheet.name} Board`;
+    const json = serializeMoodboardTemplate({ name: label, layout: currentMoodboard() });
+    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "mood-board";
+    return { filename: `${slug}.ammb`, name: label, json };
+  },
+});
+
+register({
+  name: "moodboard.importTemplate",
+  title: "Import mood board template (.ammb)",
+  summary: "Apply a saved .ammb Mood Board template onto the active board",
+  description: "Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Mood Board.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    const parsed = parseMoodboardTemplate(json);
+    if (!parsed.ok) return { error: parsed.error };
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      background: parsed.layout.background,
+      snapToGrid: parsed.layout.snapToGrid,
+      frames: parsed.layout.frames,
+      swatches: parsed.layout.swatches,
+      shapes: parsed.layout.shapes ?? [],
+      strokes: parsed.layout.strokes ?? [],
+    }));
+    useBoardViewStore.getState().setMode("moodboard");
+    return {
+      name: parsed.name,
+      frames: parsed.layout.frames.length,
+      swatches: parsed.layout.swatches.length,
+      shapes: (parsed.layout.shapes ?? []).length,
+    };
   },
 });

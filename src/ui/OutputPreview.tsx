@@ -38,7 +38,8 @@ import { hasTauri } from "../ipc/commands";
 import { pageToPng } from "../output/png";
 import { Select } from "../common/Select";
 import { Tooltip } from "../common/Tooltip";
-import { OutputSettings } from "./OutputSettings";
+import { OutputSettings, normaliseImage } from "./OutputSettings";
+import { imageByteLength, MAX_IMAGE_BYTES } from "../output/image";
 
 /**
  * ⚠⚠ **A `download()` helper stood here and produced NO FILE on the desktop.**
@@ -164,6 +165,8 @@ export function OutputPreview() {
   selectedRef.current = selected;
   const pendingSelectIdRef = useRef<string | null>(null);
   const annTextInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceLogoRef = useRef(false);
   const [selectionBox, setSelectionBox] = useState<Box | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
 
@@ -255,27 +258,94 @@ export function OutputPreview() {
     [current, selectionRowId, sheet.rows, ensureEditableTemplate, template.annotations, updateTemplate],
   );
 
+  const handleLogoPicked = useCallback(
+    async (file: File, replaceSelected: boolean) => {
+      setExportError(null);
+      try {
+        const norm = await normaliseImage(file, "#ffffff");
+        if (imageByteLength(norm.src) > MAX_IMAGE_BYTES) {
+          setExportError("Prepared logo image exceeds 512 KB limit; use a smaller image.");
+          return;
+        }
+        const ratio = norm.height > 0 ? norm.width / norm.height : 1.75;
+        const wMm = Math.max(12, Math.min(60, Math.round(20 * ratio)));
+        const hMm = Math.max(10, Math.min(40, Math.round(wMm / ratio)));
+        if (replaceSelected && selectedAnn?.kind === "image") {
+          const targetId = ensureEditableTemplate();
+          const cur = useOutputStore.getState().templates.find((x) => x.id === targetId);
+          if (!cur) return;
+          updateTemplate(targetId, {
+            annotations: cur.annotations.map((a) => (a.id === selectedAnn.id ? { ...a, src: norm.src } : a)),
+          });
+          return;
+        }
+        const pageNo = current?.index && current.index > 0 ? current.index : null;
+        const ann = createAnnotation({
+          kind: "image",
+          src: norm.src,
+          width: wMm,
+          height: hMm,
+          opacity: 1,
+          anchor: { kind: "page", x: 0.08, y: 0.06, onPage: pageNo },
+        });
+        pendingSelectIdRef.current = ann.id;
+        const targetId = ensureEditableTemplate();
+        updateTemplate(targetId, { annotations: [...template.annotations, ann] });
+        setSelected(ann.id);
+      } catch (e) {
+        setExportError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [current, selectedAnn, ensureEditableTemplate, template.annotations, updateTemplate],
+  );
+
   const patchSelectedAnn = useCallback(
     (patch: Partial<Annotation>) => {
       if (!selectedAnn) return;
       pendingSelectIdRef.current = selectedAnn.id;
       const targetId = ensureEditableTemplate();
+      const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
       updateTemplate(targetId, {
-        annotations: template.annotations.map((a) => (a.id === selectedAnn.id ? { ...a, ...patch } : a)),
+        annotations: cur.annotations.map((a) => (a.id === selectedAnn.id ? { ...a, ...patch } : a)),
       });
     },
-    [selectedAnn, ensureEditableTemplate, template.annotations, updateTemplate],
+    [selectedAnn, ensureEditableTemplate, template, updateTemplate],
   );
+
+  const duplicateSelectedAnn = useCallback(() => {
+    if (!selectedAnn) return;
+    const nudgeAnchor = (a: Anchor): Anchor => {
+      if (a.kind === "page") {
+        return { ...a, x: Math.min(0.95, +(a.x + 0.025).toFixed(4)), y: Math.min(0.95, +(a.y + 0.025).toFixed(4)) };
+      }
+      if (a.kind === "row") {
+        return { ...a, dx: a.dx + 6, dy: a.dy + 6 };
+      }
+      return { ...a, dx: a.dx + 6, y: Math.min(0.95, +(a.y + 0.025).toFixed(4)) };
+    };
+    const { id: _oldId, ...restSelected } = selectedAnn;
+    const copy = createAnnotation({
+      ...restSelected,
+      anchor: nudgeAnchor(selectedAnn.anchor),
+      to: selectedAnn.to ? nudgeAnchor(selectedAnn.to) : null,
+    });
+    pendingSelectIdRef.current = copy.id;
+    const targetId = ensureEditableTemplate();
+    const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+    updateTemplate(targetId, { annotations: [...cur.annotations, copy] });
+    setSelected(copy.id);
+  }, [selectedAnn, ensureEditableTemplate, template, updateTemplate]);
 
   const removeSelectedAnn = useCallback(() => {
     if (!selectedAnn) return;
     pendingSelectIdRef.current = null;
     const targetId = ensureEditableTemplate();
+    const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
     updateTemplate(targetId, {
-      annotations: template.annotations.filter((a) => a.id !== selectedAnn.id),
+      annotations: cur.annotations.filter((a) => a.id !== selectedAnn.id),
     });
     setSelected(null);
-  }, [selectedAnn, ensureEditableTemplate, template.annotations, updateTemplate]);
+  }, [selectedAnn, ensureEditableTemplate, template, updateTemplate]);
 
   /**
    * Where to draw the outline, measured from the DOM rather than recomputed
@@ -453,9 +523,10 @@ export function OutputPreview() {
       regionRef.current = null;
       setRegionOffset(null);
       if (!d || !commit || !d.live || !d.next) return;
-      updateTemplate(template.id, d.next);
+      const targetId = ensureEditableTemplate();
+      updateTemplate(targetId, d.next);
     },
-    [template.id, updateTemplate],
+    [ensureEditableTemplate, updateTemplate],
   );
 
   const endCalloutTipDrag = useCallback(
@@ -465,15 +536,17 @@ export function OutputPreview() {
       setCalloutTipOffset(null);
       if (!d || !commit || !d.live || !d.next) return;
       const next = d.next;
-      updateTemplate(template.id, {
-        annotations: template.annotations.map((a) =>
+      const targetId = ensureEditableTemplate();
+      const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+      updateTemplate(targetId, {
+        annotations: cur.annotations.map((a) =>
           a.id === d.id && (a.kind === "callout" || a.kind === "arrow" || a.kind === "line")
             ? { ...a, to: next }
             : a,
         ),
       });
     },
-    [template, updateTemplate],
+    [ensureEditableTemplate, template, updateTemplate],
   );
 
   const endDrag = useCallback(
@@ -484,11 +557,13 @@ export function OutputPreview() {
       if (!d || !commit || !d.live || !d.next) return;
       // ⚠ The edit is to the TEMPLATE, not to the page. A page is a rendering.
       const next = d.next;
-      updateTemplate(template.id, {
-        annotations: template.annotations.map((a) => (a.id === d.id ? { ...a, anchor: next } : a)),
+      const targetId = ensureEditableTemplate();
+      const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+      updateTemplate(targetId, {
+        annotations: cur.annotations.map((a) => (a.id === d.id ? { ...a, anchor: next } : a)),
       });
     },
-    [template, updateTemplate],
+    [ensureEditableTemplate, template, updateTemplate],
   );
 
   /**
@@ -646,6 +721,26 @@ export function OutputPreview() {
             {template.page.sizeId.toUpperCase()} {template.page.orientation}
             {current ? ` · ${current.widthMm}×${current.heightMm}mm` : ""}
           </span>
+
+          <Tooltip content="Toggle page orientation between Landscape and Portrait">
+            <button
+              type="button"
+              data-testid="output-toggle-orientation"
+              onClick={() => {
+                const targetId = ensureEditableTemplate();
+                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+                updateTemplate(targetId, {
+                  page: {
+                    ...cur.page,
+                    orientation: cur.page.orientation === "landscape" ? "portrait" : "landscape",
+                  },
+                });
+              }}
+              style={navStyle}
+            >
+              {template.page.orientation === "landscape" ? tr("Landscape") : tr("Portrait")}
+            </button>
+          </Tooltip>
 
           <span style={{ flex: 1 }} />
 
@@ -921,6 +1016,32 @@ export function OutputPreview() {
 
           <button
             type="button"
+            data-testid="output-add-logo"
+            onClick={() => {
+              replaceLogoRef.current = false;
+              logoInputRef.current?.click();
+            }}
+            style={navStyle}
+            title={tr("Add page logo or image stamp")}
+          >
+            {tr("+ Logo")}
+          </button>
+          <input
+            ref={logoInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              const replaceSel = replaceLogoRef.current;
+              replaceLogoRef.current = false;
+              e.target.value = "";
+              if (f) void handleLogoPicked(f, replaceSel);
+            }}
+          />
+
+          <button
+            type="button"
             data-testid="output-undo"
             disabled={!canUndo}
             onClick={undoTemplate}
@@ -995,11 +1116,12 @@ export function OutputPreview() {
               type="button"
               data-testid="output-dock-title"
               aria-pressed={template.titleBlockPosition === "bottom"}
-              onClick={() =>
-                updateTemplate(template.id, {
+              onClick={() => {
+                const targetId = ensureEditableTemplate();
+                updateTemplate(targetId, {
                   titleBlockPosition: template.titleBlockPosition === "top" ? "bottom" : "top",
-                })
-              }
+                });
+              }}
               style={navStyle}
             >
               {template.titleBlockPosition === "top" ? tr("Title: Top") : tr("Title: Bottom")}
@@ -1011,11 +1133,12 @@ export function OutputPreview() {
               type="button"
               data-testid="output-dock-legend"
               aria-pressed={template.legendPosition === "top"}
-              onClick={() =>
-                updateTemplate(template.id, {
+              onClick={() => {
+                const targetId = ensureEditableTemplate();
+                updateTemplate(targetId, {
                   legendPosition: template.legendPosition === "bottom" ? "top" : "bottom",
-                })
-              }
+                });
+              }}
               style={navStyle}
             >
               {template.legendPosition === "bottom" ? tr("Legend: Bottom") : tr("Legend: Top")}
@@ -1056,11 +1179,61 @@ export function OutputPreview() {
                 ? tr("Callout")
                 : selectedAnn.kind === "qr"
                   ? "QR"
-                  : selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse"
-                    ? tr("Shape")
-                    : tr("Annotation")}
+                  : selectedAnn.kind === "image"
+                    ? tr("Logo")
+                    : selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse"
+                      ? tr("Shape")
+                      : tr("Annotation")}
             </span>
-            {selectedAnn.kind === "qr" ? (
+            {selectedAnn.kind === "image" ? (
+              <>
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  W(mm)
+                  <input
+                    type="number"
+                    min={4}
+                    max={250}
+                    value={Math.round(selectedAnn.width || 28)}
+                    onChange={(e) => patchSelectedAnn({ width: Math.max(4, Number(e.target.value) || 28) })}
+                    style={{ width: 52, padding: "2px 4px", fontSize: 11, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4 }}
+                  />
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  H(mm)
+                  <input
+                    type="number"
+                    min={4}
+                    max={250}
+                    value={Math.round(selectedAnn.height || 16)}
+                    onChange={(e) => patchSelectedAnn({ height: Math.max(4, Number(e.target.value) || 16) })}
+                    style={{ width: 52, padding: "2px 4px", fontSize: 11, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4 }}
+                  />
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  {tr("Opacity")}
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={1}
+                    step={0.1}
+                    value={selectedAnn.opacity ?? 1}
+                    onChange={(e) => patchSelectedAnn({ opacity: Math.max(0.1, Math.min(1, Number(e.target.value) || 1)) })}
+                    style={{ width: 48, padding: "2px 4px", fontSize: 11, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4 }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="output-ann-replace-logo"
+                  onClick={() => {
+                    replaceLogoRef.current = true;
+                    logoInputRef.current?.click();
+                  }}
+                  style={navStyle}
+                >
+                  {tr("Replace image")}
+                </button>
+              </>
+            ) : selectedAnn.kind === "qr" ? (
               <>
                 <input
                   type="text"
@@ -1158,7 +1331,93 @@ export function OutputPreview() {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  data-testid="output-ann-bold"
+                  aria-pressed={Boolean(selectedAnn.bold)}
+                  onClick={() => patchSelectedAnn({ bold: !selectedAnn.bold })}
+                  style={{
+                    ...navStyle,
+                    fontWeight: 700,
+                    background: selectedAnn.bold ? "var(--accent)" : undefined,
+                    color: selectedAnn.bold ? "var(--accent-fg)" : undefined,
+                    borderColor: selectedAnn.bold ? "var(--accent)" : undefined,
+                  }}
+                  title={tr("Bold text")}
+                >
+                  B
+                </button>
               </>
+            )}
+            {(selectedAnn.kind === "callout" ||
+              selectedAnn.kind === "rect" ||
+              selectedAnn.kind === "ellipse" ||
+              selectedAnn.kind === "arrow" ||
+              selectedAnn.kind === "line" ||
+              selectedAnn.kind === "note") && (
+              <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                {tr("Stroke")}
+                <select
+                  data-testid="output-ann-stroke-width"
+                  aria-label={tr("Stroke width")}
+                  value={String(selectedAnn.strokeWidth ?? 1)}
+                  onChange={(e) => patchSelectedAnn({ strokeWidth: Number(e.target.value) || 1 })}
+                  style={{
+                    padding: "2px 4px",
+                    fontSize: 11,
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                >
+                  {[0.5, 1, 1.5, 2, 3].map((sw) => (
+                    <option key={sw} value={sw}>
+                      {sw}pt
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {(selectedAnn.kind === "callout" ||
+              selectedAnn.kind === "rect" ||
+              selectedAnn.kind === "ellipse" ||
+              selectedAnn.kind === "note") && (
+              <div data-testid="output-ann-fill" style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                <span>{tr("Fill")}</span>
+                <button
+                  type="button"
+                  onClick={() => patchSelectedAnn({ fill: null })}
+                  style={{
+                    fontSize: 10,
+                    padding: "1px 5px",
+                    background: !selectedAnn.fill ? "var(--bg-panel)" : "transparent",
+                    color: "var(--text-dim)",
+                    border: !selectedAnn.fill ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    borderRadius: 3,
+                    cursor: "pointer",
+                  }}
+                >
+                  {tr("None")}
+                </button>
+                {["#fef9c3", "#dcfce7", "#dbeafe", "#fee2e2", "#f3f4f6"].map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`${tr("Fill")} ${hex}`}
+                    onClick={() => patchSelectedAnn({ fill: hex })}
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: "50%",
+                      background: hex,
+                      border: (selectedAnn.fill || "").toLowerCase() === hex ? "2px solid var(--text)" : "1px solid var(--border)",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  />
+                ))}
+              </div>
             )}
             <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               {["#1a1c20", "#2e7d32", "#1d4ed8", "#b45309", "#b91c1c"].map((hex) => (
@@ -1187,7 +1446,24 @@ export function OutputPreview() {
                   }}
                 />
               ))}
+              <input
+                type="color"
+                data-testid="output-ann-color-custom"
+                aria-label={tr("Custom color")}
+                value={selectedAnn.stroke ?? selectedAnn.color ?? "#1a1c20"}
+                onChange={(e) =>
+                  patchSelectedAnn(
+                    selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse" || selectedAnn.kind === "arrow"
+                      ? { stroke: e.target.value }
+                      : { color: e.target.value },
+                  )
+                }
+                style={{ width: 20, height: 18, padding: 0, border: "1px solid var(--border)", borderRadius: 3, background: "transparent", cursor: "pointer" }}
+              />
             </div>
+            <button type="button" data-testid="output-ann-duplicate" onClick={duplicateSelectedAnn} style={navStyle}>
+              {tr("Duplicate")}
+            </button>
             <button type="button" onClick={removeSelectedAnn} style={navStyle}>
               {tr("Remove")}
             </button>

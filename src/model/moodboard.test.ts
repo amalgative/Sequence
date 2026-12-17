@@ -16,7 +16,11 @@ import {
   isPreviewableImageName,
   matchMoodboardCardSizes,
   MoodboardLayoutSchema,
+  MoodboardShapeSchema,
   MoodboardStrokeSchema,
+  nudgeMoodboardShape,
+  parseMoodboardTemplate,
+  serializeMoodboardTemplate,
   snapMoodboardCoord,
 } from "./moodboard";
 import { BoardViewSettingsSchema } from "./view";
@@ -233,4 +237,46 @@ test("MoodboardStrokeSchema and matchMoodboardCardSizes", () => {
   const matchedH = matchMoodboardCardSizes(cards, ["a", "b"], "height");
   assert.equal(matchedH.b!.w, 180);
   assert.equal(matchedH.b!.h, 210);
+});
+
+test("MoodboardShapeSchema and .ammb template serialization round-trip cleanly", () => {
+  const sh = MoodboardShapeSchema.parse({
+    id: "mbp_shape1",
+    kind: "callout",
+    x: 120,
+    y: 80,
+    w: 210,
+    h: 90,
+    text: "Key facade detail",
+    color: "#1f2937",
+    fill: "#fef9c3",
+    fontSize: 13,
+  });
+  assert.equal(sh.kind, "callout");
+
+  const layout = MoodboardLayoutSchema.parse({
+    background: "grid",
+    snapToGrid: true,
+    shapes: [sh],
+    swatches: [{ id: "mbs_sw1", label: "Timber", hex: "#8b5a2b", x: 40, y: 40 }],
+  });
+  const json = serializeMoodboardTemplate({ name: "Facade Review", layout });
+  const parsed = parseMoodboardTemplate(json);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.name, "Facade Review");
+  assert.equal(parsed.layout.background, "grid");
+  assert.equal(parsed.layout.shapes.length, 1);
+  assert.equal(parsed.layout.swatches.length, 1);
+  assert.equal(parseMoodboardTemplate("not json").ok, false);
+});
+
+test("nudgeMoodboardShape respects locked shapes and grid snapping", () => {
+  const unlocked = MoodboardShapeSchema.parse({ id: "mbp_1", kind: "rect", x: 16, y: 32, text: "A" });
+  const moved = nudgeMoodboardShape(unlocked, 10, -50, true);
+  assert.equal(moved.x, 32);
+  assert.equal(moved.y, 0);
+
+  const locked = MoodboardShapeSchema.parse({ id: "mbp_2", kind: "rect", x: 16, y: 32, text: "B", locked: true });
+  assert.deepEqual(nudgeMoodboardShape(locked, 24, 24, false), locked);
 });

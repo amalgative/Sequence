@@ -9,11 +9,15 @@
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { coverage } from "../../model/baseline";
+import { useT } from "../../i18n";
 
 export function BaselinesPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const setPrimary = useSheetStore((s) => s.setPrimaryBaseline);
+  const secondaryBaselineId = useSheetStore((s) => s.view.secondaryBaselineId ?? null);
+  const setSecondaryBaseline = useSheetStore((s) => s.setSecondaryBaseline);
   const takeBaseline = useSheetStore((s) => s.takeBaseline);
   /** A baseline records the LIVE schedule, so none is taken while a scenario is open for editing. */
   const scenarioOpen = useSheetStore((s) => s.scenarioEdit !== null);
@@ -84,13 +88,34 @@ export function BaselinesPanel() {
               {primary ? (
                 <span style={{ fontSize: 10, color: "var(--accent)", fontWeight: 500 }}>primary</span>
               ) : (
-                <button
-                  onClick={() => setPrimary(b.id)}
-                  className="rail-btn"
-                  style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}
-                >
-                  compare against this
-                </button>
+                <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                  {sheet.baselines.length >= 2 && (
+                    <button
+                      type="button"
+                      data-baseline-secondary={b.id}
+                      aria-pressed={secondaryBaselineId === b.id}
+                      onClick={() => setSecondaryBaseline(secondaryBaselineId === b.id ? null : b.id)}
+                      className="rail-btn"
+                      style={{
+                        fontSize: 10,
+                        padding: "2px 7px",
+                        minHeight: 22,
+                        borderColor: secondaryBaselineId === b.id ? "var(--accent)" : undefined,
+                        color: secondaryBaselineId === b.id ? "var(--accent)" : undefined,
+                      }}
+                      title={tr("Overlay this baseline beside the primary baseline bars in Gantt")}
+                    >
+                      {tr("2nd overlay")}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setPrimary(b.id)}
+                    className="rail-btn"
+                    style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}
+                  >
+                    compare against this
+                  </button>
+                </div>
               )}
             </div>
             <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>

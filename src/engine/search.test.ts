@@ -61,13 +61,18 @@ function fixture() {
     CommentSchema.parse({ id: newId("comment"), rowId: null, author: "Ana", at: 2, body: "Programme review on Friday" }),
     CommentSchema.parse({ id: newId("comment"), rowId: pour.id, author: "Sam", at: 3, body: "", deletedAt: 5 }),
   ];
-  return { sheet, derived, comments, excavate, pour, name, finish, site, due };
+  const history = [
+    { id: "hist_1", at: 1000, author: "Maya", kind: "cell" as const, rowId: String(pour.id), columnId: String(due.id), before: "2026-10-05", after: "2026-11-18" },
+    { id: "hist_2", at: 2000, author: null, kind: "structure" as const, summary: "Calendar updated to 6-day structural shift" },
+  ];
+  return { sheet, derived, comments, history, excavate, pour, name, finish, site, due };
 }
 
 const src = (f: ReturnType<typeof fixture>, extra: Partial<SearchSources> = {}): SearchSources => ({
   sheet: f.sheet,
   derived: f.derived,
   comments: f.comments,
+  history: f.history,
   workspaceRooms: [{ roomId: "room-exec-alpha", projectId: "tower-project", sheetIds: [String(f.sheet.id)] }],
   ...extra,
 });
@@ -78,6 +83,8 @@ test("⛔⛔ every source the owner listed is found, each under its own kind", (
   const found = (q: string) => idx.query(q).hits.map((h) => `${h.kind}:${h.title}`);
   assert.deepEqual(found("rock"), ["row:Excavate east stair"], "a row, by a column other than its name");
   assert.deepEqual(found("granite"), ["comment:Need a breaker for the granite"], "a row's comment");
+  assert.deepEqual(found("2026-10-05"), ["history:Due: 2026-10-05 → 2026-11-18"], "a history entry, by previous cell value");
+  assert.deepEqual(found("structural shift"), ["history:Calendar updated to 6-day structural shift"], "a structural history summary");
   assert.deepEqual(found("programme review"), ["comment:Programme review on Friday"], "the sheet's own conversation");
   assert.deepEqual(found("moved this week"), ["report:Weekly progress"], "a report, by its description");
   assert.deepEqual(found("crane hire"), ["dashboard:Board meeting"], "a dashboard, by a text widget");
@@ -91,7 +98,7 @@ test("⛔⛔ every source the owner listed is found, each under its own kind", (
   assert.ok(found("autosave").includes("setting:Autosave every"), "a setting, by its label");
   assert.ok(found("zero turns it off").includes("setting:Autosave every"), "a setting, by what it does");
   // ⚠ The control: every kind the owner named has been found above.
-  const kinds = new Set(["rock", "granite", "moved", "crane hire", "facade", "#3", "lifting", "amber", "executive milestones", "excavation permit", "room-exec-alpha", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
+  const kinds = new Set(["rock", "granite", "2026-10-05", "moved", "crane hire", "facade", "#3", "lifting", "amber", "executive milestones", "excavation permit", "room-exec-alpha", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
   assert.deepEqual([...kinds].sort(), [...SEARCH_KINDS].sort());
 });
 

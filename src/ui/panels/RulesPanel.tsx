@@ -1088,6 +1088,27 @@ function ScheduleLookSection() {
             checked={ganttLook.neckCollapsedSummaries}
             onChange={(v) => setGantt("neckCollapsedSummaries", v)}
           />
+          <Toggle
+            inline
+            label="Progress line"
+            checked={ganttLook.showProgressLine}
+            onChange={(v) => setGantt("showProgressLine", v)}
+          />
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
+            Progress line colour
+            <input
+              type="color"
+              aria-label="Progress line colour"
+              value={ganttLook.progressLineColor || "#2e7d32"}
+              onChange={(e) => setGantt("progressLineColor", e.target.value)}
+              style={{ width: 22, height: 20, padding: 0, border: "1px solid var(--border)", borderRadius: 3, background: "transparent" }}
+            />
+            {ganttLook.progressLineColor && (
+              <button type="button" onClick={() => setGantt("progressLineColor", "")} style={{ ...btn, fontSize: 10 }}>
+                Auto
+              </button>
+            )}
+          </label>
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, marginTop: 2, display: "flex", flexDirection: "column", gap: 6 }}>

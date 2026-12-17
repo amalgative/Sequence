@@ -11,6 +11,8 @@ type ViewSlice = Pick<
   | "setFlatten"
   | "toggleFilter"
   | "setCompareBaseline"
+  | "setSecondaryBaseline"
+  | "setShowGanttBadges"
   | "setCompareScenario"
   | "setFilter"
   | "setGroupBy"
@@ -57,7 +59,21 @@ export function createViewSlice(set: SheetSet, get: SheetGet): ViewSlice {
     },
 
     setCompareBaseline: (baselineId) =>
-      set((s) => ({ view: { ...s.view, compareBaselineId: baselineId } })),
+      set((s) => ({
+        view: {
+          ...s.view,
+          compareBaselineId: baselineId,
+          ...(s.view.secondaryBaselineId && s.view.secondaryBaselineId === baselineId
+            ? { secondaryBaselineId: null }
+            : {}),
+        },
+      })),
+
+    setSecondaryBaseline: (baselineId) =>
+      set((s) => ({ view: { ...s.view, secondaryBaselineId: baselineId } })),
+
+    setShowGanttBadges: (show) =>
+      set((s) => ({ view: { ...s.view, showGanttBadges: show } })),
 
     setCompareScenario: (scenarioId) =>
       set((s) => ({ view: { ...s.view, compareScenarioId: scenarioId } })),

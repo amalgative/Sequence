@@ -236,6 +236,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
   for (const { box } of cards) expand(box.x, box.y, box.w, box.h);
   for (const f of layout.frames) expand(f.x, f.y, f.w, f.h);
   for (const sw of layout.swatches) expand(sw.x, sw.y, 136, 76);
+  for (const sh of layout.shapes ?? []) expand(sh.x, sh.y, sh.w, sh.h);
   for (const sk of layout.strokes ?? []) {
     for (const [px, py] of sk.points) expand(px, py, 2, 2);
   }
@@ -654,7 +655,60 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
       }
     }
 
-    // 5. Freehand ink & highlighter strokes
+    // 5. Canvas shapes & standalone text labels
+    for (const sh of layout.shapes ?? []) {
+      const sx = tx(sh.x);
+      const sy = ty(sh.y);
+      const sw = ts(sh.w);
+      const shH = ts(sh.h);
+      const stroke = sh.color || "#1f2937";
+      const fill = sh.fill ?? (sh.kind === "callout" ? "#fef9c3" : "transparent");
+      if (sh.kind === "circle") {
+        const r = Math.max(4, Math.min(sw, shH) / 2);
+        ops.push({
+          op: "circle",
+          cx: sx + sw / 2,
+          cy: sy + shH / 2,
+          r,
+          fill: fill === "transparent" ? "none" : fill,
+          stroke,
+          strokeWidth: 1.2,
+          layer: "annotations",
+          from: `shape:${sh.id}`,
+        });
+      } else if (sh.kind !== "text") {
+        ops.push({
+          op: "rect",
+          x: sx,
+          y: sy,
+          w: sw,
+          h: shH,
+          ...(fill !== "transparent" ? { fill } : {}),
+          stroke,
+          strokeWidth: 1.2,
+          radius: sh.kind === "callout" ? 8 : 3,
+          layer: "annotations",
+          from: `shape:${sh.id}`,
+        });
+      }
+      if (sh.text.trim()) {
+        const fSize = Math.max(7, sh.fontSize * Math.min(scale, 1.1));
+        ops.push({
+          op: "text",
+          x: sh.kind === "text" ? sx + 4 : sx + sw / 2,
+          y: sh.kind === "text" ? sy + fSize : sy + shH / 2 + fSize * 0.35,
+          text: fitText(sh.text.trim(), fSize, Math.max(24, sw - 8), measure),
+          size: fSize,
+          family: style.family,
+          fill: stroke,
+          anchor: sh.kind === "text" ? "start" : "middle",
+          layer: "annotations",
+          from: `shape:${sh.id}`,
+        });
+      }
+    }
+
+    // 6. Freehand ink & highlighter strokes
     for (const sk of layout.strokes ?? []) {
       if (sk.points.length < 2) continue;
       ops.push({

@@ -447,6 +447,20 @@ export const SETTINGS_TREE: SettingGroup[] = [
             scope: "user",
             type: { kind: "boolean" },
           },
+          {
+            path: "gantt.showProgressLine",
+            label: "Show progress line",
+            hint: "Draw the jagged progress line anchored at the data date across rows.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+          {
+            path: "gantt.progressLineColor",
+            label: "Progress line colour",
+            hint: "Custom hex colour for the Gantt progress line (leave blank to use the active theme accent).",
+            scope: "user",
+            type: { kind: "text", placeholder: "#2e7d32" },
+          },
         ],
       },
       /**

@@ -289,3 +289,32 @@ test("⚠ a date rule's catch-up counts its offset in words: 1 day, 2 days", asy
   const asked = catchUpOnOpen(at("2026-03-09", "09:00"));
   assert.deepEqual(asked.map((a) => a.summary), ["1 row reached Due minus 1 day", "1 row reached Due plus 2 days"]);
 });
+
+test("automation.dryRun previews saved and draft rules with zero side effects", async () => {
+  const beforeBudget = cell("Excavate", "Budget");
+  const saved = await call("automation.save", {
+    name: "Flag Excavate",
+    trigger: { kind: "valueChanged", columnId: col("Status").id },
+    conditions: {
+      combinator: "and",
+      groups: [{ combinator: "and", conditions: [{ columnId: store().sheet.columns[0]!.id, op: "equals", value: "Excavate" }] }],
+    },
+    actions: [{ kind: "setCell", columnId: col("Budget").id, value: "999" }],
+  });
+  const dry = await call("automation.dryRun", { ruleId: saved.saved });
+  assert.deepEqual(dry.matchedRowIds, [row("Excavate").id]);
+  assert.equal(cell("Excavate", "Budget"), beforeBudget, "dry-run must not mutate target cell");
+  assert.equal(runs().length, 0, "dry-run must not append an automation run record");
+
+  const draftDry = await call("automation.dryRun", {
+    rule: {
+      id: "aut_preview",
+      name: "Draft preview",
+      trigger: { kind: "rowAdded" },
+      conditions: { combinator: "and", groups: [] },
+      actions: [{ kind: "alert", to: { owner: false, me: true, people: [] }, message: "{row}" }],
+    },
+  });
+  assert.equal((draftDry.matchedRowIds as string[]).length, store().sheet.rows.length);
+  assert.equal(runs().length, 0);
+});

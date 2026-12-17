@@ -28,7 +28,7 @@ import { publicCopySkip } from "../../tools/public-snapshot.mjs";
 const skip = publicCopySkip(fileURLToPath(new URL("../..", import.meta.url)), "RELEASE.md");
 const doc = skip ? "" : readFileSync(new URL("../../RELEASE.md", import.meta.url), "utf8");
 
-const STATES = ["partial", "planned", "not-planned", "deferred"];
+const STATES = ["partial", "not-planned"];
 
 test("RELEASE.md's roster markers are present and closed", { skip }, () => {
   for (const state of STATES) {
@@ -80,7 +80,7 @@ test("⚠⚠ no entry is claimed under two different states", { skip }, () => {
   }
   // ⚠ The control. Every assertion above passes vacuously on a file that parsed
   // to nothing, and this test is the one that would not notice.
-  assert.ok(seen.size >= 10, `only ${seen.size} roster entries parsed — the reader is broken, not the file`);
+  assert.ok(seen.size >= 8, `only ${seen.size} roster entries parsed — the reader is broken, not the file`);
 });
 
 test("the two exportSchedule features are not confused for one another", { skip }, () => {

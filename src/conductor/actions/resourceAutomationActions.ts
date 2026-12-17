@@ -28,7 +28,7 @@ import {
   type RecurrencePattern,
 } from "../../model/recurrence";
 import { ruleSentence } from "../../model/automationSentence";
-import { findLoop, loopSentence, ruleProblems } from "../../engine/automation";
+import { dryRunAutomationRule, findLoop, loopSentence, ruleProblems } from "../../engine/automation";
 import { answerCatchUp, answerPaused, automationNow, checkDue, MAX_DEPTH, runNow, sentenceNames, workflowEvent } from "../automation";
 import { useAutomationStore } from "../../state/automationStore";
 import { z } from "zod";
@@ -1071,6 +1071,37 @@ register({
   handler: async ({ pausedId, run }) => {
     const r = await answerPaused(pausedId, run);
     return r.error ? { error: r.error } : { pausedId, ran: run };
+  },
+});
+
+register({
+  name: "automation.dryRun",
+  title: "Preview / test automation rule",
+  summary: "Dry-run a saved or draft automation rule to see matched rows without mutating the sheet",
+  description:
+    "Evaluates a saved rule (`ruleId`) or draft rule (`rule`) against the live sheet without making any edits, returning `matchedRowIds`, `matchedRows`, `wouldPause`, and a summary `note`.",
+  kind: "read",
+  params: z.object({
+    ruleId: z.string().optional(),
+    rule: z.unknown().optional(),
+  }),
+  handler: ({ ruleId, rule }) => {
+    const s = store();
+    let target: AutomationRule | null = null;
+    if (ruleId) {
+      target = (s.sheet.automations ?? []).find((x) => x.id === ruleId) ?? null;
+      if (!target) return { error: `No automation rule "${ruleId}" on this sheet.` };
+    } else if (rule !== undefined) {
+      const parsed = AutomationRuleSchema.safeParse(rule);
+      if (!parsed.success) {
+        return { error: `Invalid automation rule draft: ${parsed.error.issues[0]?.message ?? "schema error"}` };
+      }
+      target = parsed.data;
+    } else {
+      return { error: "Provide `ruleId` or a draft `rule` object." };
+    }
+    const askAboveRows = useSettingsStore.getState().settings.automation.askAboveRows;
+    return dryRunAutomationRule(target, s.sheet, s.derived, { pauseThreshold: askAboveRows });
   },
 });
 

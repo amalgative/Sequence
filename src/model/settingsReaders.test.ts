@@ -176,6 +176,14 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
     ["render/gantt/Gantt.tsx", /ganttLook\.neckCollapsedSummaries/],
   ],
+  "gantt.showProgressLine": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.showProgressLine/],
+  ],
+  "gantt.progressLineColor": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.progressLineColor/],
+  ],
   "grid.firstDayOfWeek": [
     ["render/gantt/Gantt.tsx", /const weekStart = useSettingsStore\(\(s\) => s\.settings\.grid\.firstDayOfWeek\)/],
     // ⚠ BOTH calls: the header's and the one that sizes the label room. One

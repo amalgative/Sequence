@@ -4,6 +4,7 @@ import { RECORD_TIME_FEED_MODES, type RecordTimeFeedMode } from "../../model/int
 import { parseTimeCaptureInput } from "../../model/timeCaptureImport";
 import { planRecordTimeFeed } from "../../engine/interopBridge";
 import { conductor } from "../../conductor/actions";
+import { useT } from "../../i18n";
 import { field } from "./resourcePanelStyles";
 
 /**
@@ -13,6 +14,7 @@ import { field } from "./resourcePanelStyles";
  * overwriting Physical % complete), and apply approved hours.
  */
 export function TimeCaptureSection() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const mode: RecordTimeFeedMode = sheet.recordTimeFeedMode ?? "suggest";
   const [rawInput, setRawInput] = useState("");
@@ -84,23 +86,55 @@ export function TimeCaptureSection() {
         </select>
       </label>
 
-      <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
-        Load CSV / JSON
-        <input
-          aria-label="Upload approved hours CSV or JSON"
-          type="file"
-          accept=".csv,.json,text/csv,application/json"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            const text = await file.text();
-            setRawInput(text);
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
+        <label style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
+          Load CSV / JSON
+          <input
+            aria-label="Upload approved hours CSV or JSON"
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const text = await file.text();
+              setRawInput(text);
+              setStatus(null);
+            }}
+            style={{ ...field, fontSize: 10 }}
+          />
+        </label>
+        <button
+          type="button"
+          data-time-capture-sample
+          className="tool"
+          onClick={() => {
+            const nameCol = sheet.columns.find((c) => c.type === "text") ?? sheet.columns[0];
+            const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+            const leafNames = nameCol
+              ? sheet.rows
+                  .filter((r) => !parentIds.has(r.id))
+                  .map((r) => String(r.cells[nameCol.id] ?? "").trim())
+                  .filter(Boolean)
+                  .slice(0, 2)
+              : [];
+            const first = leafNames[0] || "Design Review";
+            const second = leafNames[1] || "Site Survey";
+            const csvCell = (val: string) => (/[",\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val);
+            setRawInput(
+              [
+                "taskName,approvedHours,period,actualCost",
+                `${csvCell(first)},12,2026-W12,960`,
+                `${csvCell(second)},8,2026-W12,640`,
+              ].join("\n"),
+            );
             setStatus(null);
           }}
-          style={{ ...field, fontSize: 10 }}
-        />
-      </label>
+          style={{ fontSize: 10, padding: "4px 7px", whiteSpace: "nowrap" }}
+        >
+          {tr("Load sample")}
+        </button>
+      </div>
 
       <textarea
         aria-label="Approved hours input"

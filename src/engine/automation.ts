@@ -14,7 +14,8 @@
  */
 
 import type { CellValue, Column, Row, Sheet } from "../model";
-import { filterMatches, type ValueReader } from "../model/formatting";
+import { activeBaseline } from "../model/baseline";
+import { filterMatches, makeValueReader, type ValueReader } from "../model/formatting";
 import {
   ROW_ACTIONS,
   SHEET_TRIGGERS,
@@ -570,5 +571,72 @@ export function placeholderValue(
     if (typeof v === "boolean") return v ? "yes" : "no";
     if (isDerivedColumn(col)) return String(v);
     return formatCell(v as CellValue, col);
+  };
+}
+
+export interface AutomationDryRunResult {
+  ruleName: string;
+  triggerKind: AutomationTrigger["kind"];
+  matchedRowIds: string[];
+  matchedRows: { rowId: string; label: string }[];
+  actionKinds: string[];
+  wouldPause: boolean;
+  pauseThreshold: number;
+  note: string;
+}
+
+/**
+ * Preview which rows on `sheet` currently match a rule's conditions and whether
+ * applying row actions would trip the batch pause threshold — without mutating anything.
+ */
+export function dryRunAutomationRule(
+  rule: AutomationRule,
+  sheet: Sheet,
+  derived: ScheduleResult | null,
+  opts: { pauseThreshold?: number; todayIso?: string } = {},
+): AutomationDryRunResult {
+  const baseline = activeBaseline(sheet);
+  const read = makeValueReader(
+    sheet.columns as Column[],
+    sheet.rows as Row[],
+    derived,
+    baseline,
+    opts.todayIso,
+  );
+  const matchedRows: { rowId: string; label: string }[] = [];
+  for (const row of sheet.rows) {
+    const id = String(row.id);
+    if (conditionsMatch(rule.conditions, id, read)) {
+      matchedRows.push({
+        rowId: id,
+        label: rowLabel(sheet.rows as Row[], sheet.columns as Column[], id),
+      });
+    }
+  }
+  const matchedRowIds = matchedRows.map((r) => r.rowId);
+  const actionKinds = rule.actions.map((a) => a.kind);
+  const pauseThreshold = opts.pauseThreshold ?? 25;
+  const hasRowAction = rule.actions.some((a) => ROW_ACTIONS.has(a.kind));
+  const wouldPause = hasRowAction && matchedRowIds.length > pauseThreshold;
+  const isSheetTrigger = SHEET_TRIGGERS.has(rule.trigger.kind);
+
+  const note =
+    matchedRowIds.length === 0
+      ? "No rows currently match this rule's conditions."
+      : wouldPause
+        ? `${matchedRowIds.length} rows match (above pause threshold ${pauseThreshold}) — running will ask for confirmation.`
+        : isSheetTrigger
+          ? `Sheet-level trigger (${rule.trigger.kind}); ${matchedRowIds.length} row(s) currently satisfy conditions.`
+          : `${matchedRowIds.length} row(s) currently satisfy this rule's conditions.`;
+
+  return {
+    ruleName: rule.name || "Untitled rule",
+    triggerKind: rule.trigger.kind,
+    matchedRowIds,
+    matchedRows,
+    actionKinds,
+    wouldPause,
+    pauseThreshold,
+    note,
   };
 }

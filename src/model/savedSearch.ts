@@ -17,13 +17,14 @@ import { z } from "zod";
 import { idSchema } from "./ids";
 
 /** What a search result can be — the facets, in the order the facet strip shows them. */
-export const SEARCH_KINDS = ["row", "comment", "report", "dashboard", "pack", "snapshot", "view", "rule", "map", "document", "room", "setting"] as const;
+export const SEARCH_KINDS = ["row", "comment", "history", "report", "dashboard", "pack", "snapshot", "view", "rule", "map", "document", "room", "setting"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
 /** What a person calls each facet. */
 export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
   row: "Rows",
   comment: "Comments",
+  history: "Activity history",
   report: "Reports",
   dashboard: "Dashboards",
   pack: "Report packs",

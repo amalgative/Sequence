@@ -432,7 +432,8 @@ function textBox(
   // `room = box - padding` is the same number in algebra and not in floating
   // point: the round trip lost a fraction of a pixel, `fitText` decided the text
   // did not fit its own box, and "ON TOP" plotted as "ON T…".
-  const measured = measure(ann.text, size);
+  const isBold = Boolean(ann.bold);
+  const measured = measure(ann.text, size, isBold);
   const room = w > 0 ? w - pad * 2 : measured;
   const boxW = w > 0 ? w : Math.max(size, measured + pad * 2);
   const boxH = h > 0 ? h : size * 1.8;
@@ -452,7 +453,7 @@ function textBox(
   }
   if (!ann.text) return ops;
 
-  const text = fitText(ann.text, size, room, measure);
+  const text = fitText(ann.text, size, room, measure, isBold);
   if (!text) return ops;
   ops.push({
     op: "text",
@@ -462,6 +463,7 @@ function textBox(
     size,
     family,
     fill: ann.color,
+    ...(isBold ? { weight: 700 } : {}),
     baseline: "middle",
     opacity: ann.opacity,
     maxWidth: room,

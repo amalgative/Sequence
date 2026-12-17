@@ -3,6 +3,7 @@ import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { conductor } from "../../conductor/actions";
 import { sentenceNames } from "../../conductor/automation";
+import type { AutomationDryRunResult } from "../../engine/automation";
 import { Select } from "../../common/Select";
 import { useT } from "../../i18n";
 import {
@@ -112,6 +113,7 @@ export function AutomationPanel() {
   const pool = useResourcePoolStore((s) => s.pool);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [dryRunResult, setDryRunResult] = useState<AutomationDryRunResult | null>(null);
   const [historyOf, setHistoryOf] = useState<string | "all" | null>(null);
   const [showRequests, setShowRequests] = useState(false);
   const rules = sheet.automations ?? [];
@@ -177,6 +179,46 @@ export function AutomationPanel() {
           {message.text}
         </div>
       )}
+      {dryRunResult && (
+        <div
+          data-automation-dry-run-result
+          className="rail-card"
+          style={{ gap: 5, borderColor: dryRunResult.wouldPause ? "var(--warning, #d08b00)" : "var(--accent)", fontSize: 11 }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <strong style={{ color: "var(--text)" }}>
+              {tr("Dry-run")}: {dryRunResult.ruleName}
+            </strong>
+            <button type="button" className="tool" onClick={() => setDryRunResult(null)}>
+              ×
+            </button>
+          </div>
+          <div style={{ color: dryRunResult.wouldPause ? "var(--warning, var(--text))" : "var(--text-dim)" }}>
+            {dryRunResult.note}
+          </div>
+          {dryRunResult.matchedRows.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {dryRunResult.matchedRows.slice(0, 8).map((row) => (
+                <button
+                  key={row.rowId}
+                  type="button"
+                  className="tool"
+                  onClick={() => useSheetStore.getState().select(row.rowId as never, null)}
+                  style={{ fontSize: 10, padding: "1px 6px" }}
+                  title={tr("Select this row in the schedule")}
+                >
+                  {row.label}
+                </button>
+              ))}
+              {dryRunResult.matchedRows.length > 8 && (
+                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                  +{dryRunResult.matchedRows.length - 8} {tr("more")}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {!draft && historyOf === null && !showRequests &&
         rules.map((rule, i) => (
@@ -202,6 +244,22 @@ export function AutomationPanel() {
                 }}
               >
                 Run now
+              </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-automation-dry-run={rule.id}
+                onClick={async () => {
+                  const res = await conductor.dispatch("automation.dryRun", { ruleId: rule.id });
+                  if (!res.ok) setMessage({ text: res.error, error: true });
+                  else {
+                    const out = res.result as AutomationDryRunResult & { error?: string };
+                    if (out.error) setMessage({ text: out.error, error: true });
+                    else setDryRunResult(out);
+                  }
+                }}
+              >
+                {tr("Test")}
               </button>
               <button className="rail-btn" onClick={() => (setDraft({ ...(rule as unknown as Draft), id: rule.id }), setMessage(null))}>
                 Edit
@@ -373,6 +431,23 @@ export function AutomationPanel() {
           <div style={{ display: "flex", gap: 6 }}>
             <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>
               Save
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-automation-draft-dry-run
+              onClick={async () => {
+                const candidate = { ...draft, id: draft.id ?? "aut_preview", name: draft.name.trim() || "Draft rule" };
+                const res = await conductor.dispatch("automation.dryRun", { rule: candidate });
+                if (!res.ok) setMessage({ text: res.error, error: true });
+                else {
+                  const out = res.result as AutomationDryRunResult & { error?: string };
+                  if (out.error) setMessage({ text: out.error, error: true });
+                  else setDryRunResult(out);
+                }
+              }}
+            >
+              {tr("Test rule")}
             </button>
             <button className="tool" onClick={() => setDraft(null)}>
               Cancel
@@ -892,7 +967,14 @@ function WorkflowRequestsView({
 }
 
 function RunHistory({ runs, title, onBack }: { runs: AutomationRun[]; title: string; onBack: () => void }) {
+  const { tr } = useT();
+  const [filter, setFilter] = useState<"all" | "ran" | "paused" | "failed">("all");
   const newest = [...runs].reverse();
+  const filtered = newest.filter((r) => {
+    if (filter === "all") return true;
+    if (filter === "failed") return r.outcome === "failed" || r.outcome === "stopped";
+    return r.outcome === filter;
+  });
   return (
     <div style={{ padding: "4px 12px", display: "grid", gap: 6 }}>
       <div style={check}>
@@ -901,8 +983,38 @@ function RunHistory({ runs, title, onBack }: { runs: AutomationRun[]; title: str
         </button>
         <strong>History — {title}</strong>
       </div>
-      {newest.length === 0 && <p style={{ ...note, padding: 0 }}>Nothing has run yet.</p>}
-      {newest.map((r) => (
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+        {(
+          [
+            ["all", tr("All")],
+            ["ran", tr("Ran")],
+            ["paused", tr("Paused")],
+            ["failed", tr("Failed")],
+          ] as const
+        ).map(([val, label]) => (
+          <button
+            key={val}
+            type="button"
+            className="tool"
+            data-automation-history-filter={val}
+            aria-pressed={filter === val}
+            onClick={() => setFilter(val)}
+            style={{
+              fontSize: 10,
+              padding: "1px 6px",
+              borderColor: filter === val ? "var(--accent)" : undefined,
+              color: filter === val ? "var(--accent)" : undefined,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+          {filtered.length}/{newest.length}
+        </span>
+      </div>
+      {filtered.length === 0 && <p style={{ ...note, padding: 0 }}>{newest.length === 0 ? "Nothing has run yet." : tr("No matching runs.")}</p>}
+      {filtered.map((r) => (
         <div key={r.id} data-automation-run={r.outcome} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 4 }}>
           <div>
             <strong>{OUTCOME[r.outcome] ?? r.outcome}</strong> · {r.ruleName} · <span style={{ color: "var(--text-dim)" }}>{new Date(r.at).toLocaleString()}</span>

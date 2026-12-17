@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKanbanSheet } from "../model/factory";
 import { MediaSchema } from "../model/milestoneMap";
-import { MoodboardConnectorSchema, MoodboardStrokeSchema } from "../model/moodboard";
+import { MoodboardConnectorSchema, MoodboardShapeSchema, MoodboardStrokeSchema } from "../model/moodboard";
 import { PROJECT_PRESETS } from "../model/projectPresets";
 import { bytesToImageSrc, encodePng } from "./image";
 import { moodboardPage } from "./moodboard";
@@ -80,6 +80,10 @@ test("moodboardPage plots frames, swatches, embedded PNGs, and file badges deter
       MoodboardStrokeSchema.parse({ id: "mbk_test01", mode: "pen", color: "#1f2937", width: 3, points: [[50, 50], [180, 95], [260, 120]] }),
       MoodboardStrokeSchema.parse({ id: "mbk_test02", mode: "highlighter", color: "#facc15", width: 16, points: [[40, 220], [320, 220]] }),
     ],
+    shapes: [
+      MoodboardShapeSchema.parse({ id: "mbp_test01", kind: "circle", x: 100, y: 260, w: 96, h: 96, text: "Node", color: "#2e7d32" }),
+      MoodboardShapeSchema.parse({ id: "mbp_test02", kind: "text", x: 240, y: 280, w: 180, h: 40, text: "Studio note" }),
+    ],
   };
   const v3Page = moodboardPage({ sheet, style: { size: "A3 landscape", family: "sans-serif" }, embedSvg: false });
   assert.ok(v3Page.ops.some((op) => op.op === "image"), "expected PNG image op even when embedSvg=false");
@@ -98,6 +102,8 @@ test("moodboardPage plots frames, swatches, embedded PNGs, and file badges deter
   assert.equal(penOps[0]!.layer, "annotations");
   assert.equal(hiOps.length, 1);
   assert.ok((hiOps[0]!.opacity ?? 1) < 0.5);
+  assert.ok(v3Page.ops.some((op) => op.op === "circle" && op.from === "shape:mbp_test01"));
+  assert.ok(v3Page.ops.some((op) => op.op === "text" && op.from === "shape:mbp_test02" && op.text === "Studio note"));
   assert.ok(v3Page.ops.some((op) => op.op === "text" && op.text === "Sequence"));
   const stickyCardRect = v3Page.ops.find((op) => op.op === "rect" && op.from === `card:${r1}`);
   assert.ok(stickyCardRect && stickyCardRect.op === "rect" && stickyCardRect.fill === "#fef08a", "sticky frame fill on r1 only");

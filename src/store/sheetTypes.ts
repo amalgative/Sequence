@@ -115,6 +115,10 @@ export interface ViewState {
    * back rather than blanking every variance column.
    */
   compareBaselineId?: string | null;
+  /** Optional second baseline overlaid alongside the primary/compared baseline in Gantt. */
+  secondaryBaselineId?: string | null;
+  /** Toggle compact inline float & variance badges next to Gantt bars. */
+  showGanttBadges?: boolean;
   /**
    * Compare scenarios — which scenario the Gantt draws as ghost bars under the current schedule's,
    * in the baseline bars' place. View state like `compareBaselineId`: looking at a what-if changes
@@ -466,6 +470,10 @@ export interface SheetState {
    * the undo stack beside a data edit — the rule `applyView` states.
    */
   setCompareBaseline: (baselineId: string | null) => void;
+  /** Toggle an optional second baseline overlay bar in Gantt. View state, never a commit. */
+  setSecondaryBaseline: (baselineId: string | null) => void;
+  /** Show or hide compact inline float & variance badges beside Gantt bars. */
+  setShowGanttBadges: (show: boolean) => void;
   /** The scenario the Gantt overlays as ghost bars, or null. View state, not a commit. */
   setCompareScenario: (scenarioId: string | null) => void;
   /**

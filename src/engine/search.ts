@@ -29,6 +29,7 @@
 
 import type { Sheet, Row, Column } from "../model";
 import type { Comment } from "../model/comment";
+import type { HistoryEntry } from "../model/history";
 import type { Baseline } from "../model/baseline";
 import type { DisplayFormat } from "../model/displayFormat";
 import type { SheetBackedReader } from "../model/sheetBacked";
@@ -82,6 +83,7 @@ export interface SearchSources {
   derived?: { tasks: Map<string, TaskResult> } | null;
   formulas?: EvaluationResult | null;
   comments?: readonly Comment[];
+  history?: readonly HistoryEntry[];
   displayFormat?: DisplayFormat;
   baseline?: Baseline;
   /** §8.2's cost per row. ⚠ Pass it or the Cost column is searched blank. */
@@ -216,6 +218,50 @@ function commentDoc(c: Comment, sheet: Sheet, rowsById: Map<string, Row>): Searc
 }
 
 const f = (label: string, text: string | undefined | null): SearchField[] => (text && text.trim() ? [{ label, text }] : []);
+
+function historyValueText(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (Array.isArray(v)) return v.join(", ");
+  return String(v);
+}
+
+function historyDoc(entry: HistoryEntry, sheet: Sheet, byId: Map<string, Row>): SearchDoc | null {
+  const row = entry.rowId ? byId.get(entry.rowId) : undefined;
+  const rLabel = entry.rowId ? (row ? rowLabel([row], sheet.columns, entry.rowId) : entry.rowId) : null;
+  const col = entry.columnId ? sheet.columns.find((c) => String(c.id) === entry.columnId) : undefined;
+  const before = historyValueText(entry.before);
+  const after = historyValueText(entry.after);
+  const author = entry.author ?? "on this machine";
+  let title = entry.summary?.trim() || "";
+  if (!title) {
+    if (entry.kind === "cell") {
+      const colLabel = col?.name ?? "Cell";
+      title = `${colLabel}: ${before || "—"} → ${after || "—"}`;
+    } else if (entry.kind === "row") {
+      title = rLabel ? `Added row ${rLabel}` : "Added row";
+    } else if (entry.kind === "rowDelete") {
+      title = rLabel ? `Deleted row ${rLabel}` : "Deleted row";
+    } else {
+      title = "Schedule edit";
+    }
+  }
+  const fields: SearchField[] = [
+    ...f("Change", title),
+    ...f("Author", author),
+    ...f("Column", col?.name),
+    ...f("Before", before),
+    ...f("After", after),
+    ...f("Row", rLabel),
+  ];
+  return {
+    kind: "history",
+    id: entry.id,
+    title: title.length > 80 ? `${title.slice(0, 79)}…` : title,
+    where: rLabel ? `History · ${rLabel}` : "History · Sheet",
+    fields,
+    rowId: entry.rowId ?? null,
+  };
+}
 
 /** The sheet's named objects — everything that is not a row, a comment or a setting. */
 export function objectDocs(sheet: Sheet): SearchDoc[] {
@@ -408,6 +454,7 @@ const atWordStart = (s: string, t: string): boolean => {
 export class SearchIndex {
   private rows: { key: unknown[] | null; entries: WeakMap<Row, RowEntry>; list: Omit<Prepared, "seq">[] } = { key: null, entries: new WeakMap(), list: [] };
   private comments: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
+  private history: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private objects: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private siblings: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
   private rooms: { key: unknown[] | null; list: Omit<Prepared, "seq">[] } = { key: null, list: [] };
@@ -453,10 +500,19 @@ export class SearchIndex {
     this.rows.list = list;
 
     const comments = src.comments ?? [];
+    const byId = new Map(rows.map((r) => [String(r.id), r]));
     const commentKey = [comments, rows, sheet.columns];
     if (!same(this.comments.key, commentKey)) {
-      const byId = new Map(rows.map((r) => [String(r.id), r]));
       this.comments = { key: commentKey, list: comments.map((c) => commentDoc(c, sheet, byId)).filter((d): d is SearchDoc => d !== null).map(prepare) };
+    }
+
+    const history = src.history ?? [];
+    const historyKey = [history, rows, sheet.columns];
+    if (!same(this.history.key, historyKey)) {
+      this.history = {
+        key: historyKey,
+        list: history.map((h) => historyDoc(h, sheet, byId)).filter((d): d is SearchDoc => d !== null).map(prepare),
+      };
     }
 
     const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.milestoneMaps, sheet.documentLinks, sheet.media, sheet.columns];
@@ -529,7 +585,7 @@ export class SearchIndex {
     if (src.settings === false) this.settings = [];
     else if (!this.settings || this.settings.length === 0) this.settings = settingDocs().map(prepare);
 
-    this.all = [...this.rows.list, ...this.comments.list, ...this.objects.list, ...this.siblings.list, ...this.rooms.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
+    this.all = [...this.rows.list, ...this.comments.list, ...this.history.list, ...this.objects.list, ...this.siblings.list, ...this.rooms.list, ...this.settings].map((p, seq) => ({ ...p, seq }));
     return this;
   }
 
@@ -596,7 +652,7 @@ export class SearchIndex {
       const { snippet, marks } = snippetOf(field.text, folded, terms);
       const hit: SearchHit = { kind: p.doc.kind, id: p.doc.id, title: p.doc.title, where: p.doc.where, field: field.label, snippet, marks, score };
       if (p.doc.kind === "row") hit.columnId = "columnId" in field ? field.columnId : undefined;
-      if (p.doc.kind === "comment" || p.doc.kind === "document") hit.rowId = p.doc.rowId ?? null;
+      if (p.doc.kind === "comment" || p.doc.kind === "document" || p.doc.kind === "history") hit.rowId = p.doc.rowId ?? null;
       if (p.doc.sheetId) hit.sheetId = p.doc.sheetId;
       if (p.doc.sheetName) hit.sheetName = p.doc.sheetName;
       return hit;

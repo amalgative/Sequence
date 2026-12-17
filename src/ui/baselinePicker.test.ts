@@ -124,6 +124,14 @@ test("…and through the real conductor, the pick lands: compare leaves the prim
     kind: "message",
     text: "Comparing against the primary baseline again.",
   });
+
+  // Dual-baseline overlay & inline Gantt badges view toggles remain independent of primary baseline.
+  s().setSecondaryBaseline(second.id);
+  assert.equal(s().view.secondaryBaselineId, second.id);
+  s().setShowGanttBadges(true);
+  assert.equal(s().view.showGanttBadges, true);
+  s().setCompareBaseline(second.id);
+  assert.equal(s().view.secondaryBaselineId, null, "comparing same baseline clears redundant 2nd overlay");
 });
 
 const leaves = (items: Item[]): Item[] => items.flatMap((i) => (i.items?.length ? leaves(i.items) : i.action ? [i] : []));

@@ -30,6 +30,27 @@ export type MoodboardConnectorArrow = (typeof MOODBOARD_CONNECTOR_ARROWS)[number
 export const MOODBOARD_STROKE_MODES = ["pen", "highlighter"] as const;
 export type MoodboardStrokeMode = (typeof MOODBOARD_STROKE_MODES)[number];
 
+export const MOODBOARD_SHAPE_KINDS = ["rect", "circle", "callout", "text"] as const;
+export type MoodboardShapeKind = (typeof MOODBOARD_SHAPE_KINDS)[number];
+
+export const MoodboardShapeSchema = z
+  .object({
+    id: idSchema("mbShape"),
+    kind: z.enum(MOODBOARD_SHAPE_KINDS).default("rect"),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    w: z.number().min(40).max(1600).default(180),
+    h: z.number().min(28).max(1600).default(96),
+    text: z.string().default(""),
+    color: z.string().min(1).default("#1f2937"),
+    fill: z.string().nullable().default(null),
+    fontSize: z.number().min(9).max(48).default(13),
+    locked: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+  })
+  .strict();
+export type MoodboardShape = z.infer<typeof MoodboardShapeSchema>;
+
 export const MoodboardStrokeSchema = z
   .object({
     id: idSchema("mbStroke"),
@@ -64,6 +85,7 @@ export const MoodboardCardLayoutSchema = z
     frame: z.enum(MOODBOARD_FRAMES).default("card"),
     bgColor: z.string().optional(),
     pinned: z.boolean().optional(),
+    hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
   })
   .strict();
@@ -102,6 +124,7 @@ export const MoodboardLayoutSchema = z
     swatches: z.array(MoodboardSwatchSchema).default([]),
     connectors: z.array(MoodboardConnectorSchema).default([]),
     strokes: z.array(MoodboardStrokeSchema).default([]),
+    shapes: z.array(MoodboardShapeSchema).default([]),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;
@@ -115,6 +138,7 @@ export function defaultMoodboardLayout(): MoodboardLayout {
     swatches: [],
     connectors: [],
     strokes: [],
+    shapes: [],
   };
 }
 
@@ -438,4 +462,74 @@ export function matchMoodboardCardSizes(
     };
   }
   return next;
+}
+
+export const AMMB_FORMAT = "amalgative-moodboard-template" as const;
+
+export const MoodboardTemplateSchema = z
+  .object({
+    format: z.literal(AMMB_FORMAT),
+    version: z.literal(1),
+    name: z.string().min(1).default("Mood Board Template"),
+    layout: MoodboardLayoutSchema,
+  })
+  .strict();
+
+export function serializeMoodboardTemplate(input: { name?: string; layout: MoodboardLayout }): string {
+  const cleanLayout: MoodboardLayout = {
+    background: input.layout.background,
+    snapToGrid: input.layout.snapToGrid,
+    cards: {},
+    frames: input.layout.frames,
+    swatches: input.layout.swatches,
+    connectors: [],
+    strokes: input.layout.strokes ?? [],
+    shapes: input.layout.shapes ?? [],
+  };
+  return JSON.stringify(
+    MoodboardTemplateSchema.parse({
+      format: AMMB_FORMAT,
+      version: 1,
+      name: input.name?.trim() || "Mood Board Template",
+      layout: cleanLayout,
+    }),
+    null,
+    2,
+  );
+}
+
+export function parseMoodboardTemplate(
+  jsonText: string,
+): { ok: true; name: string; layout: MoodboardLayout } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: "Could not parse Mood Board template JSON." };
+  }
+  const parsed = MoodboardTemplateSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `Invalid Mood Board template: ${parsed.error.issues[0]?.message ?? "schema mismatch"}.`,
+    };
+  }
+  return { ok: true, name: parsed.data.name, layout: parsed.data.layout };
+}
+
+/**
+ * Nudge an unlocked Mood Board shape cleanly by `(dx, dy)` while clamping to `x >= 0, y >= 0`.
+ */
+export function nudgeMoodboardShape(
+  shape: MoodboardShape,
+  dx: number,
+  dy: number,
+  snapToGrid: boolean,
+): MoodboardShape {
+  if (shape.locked) return shape;
+  return {
+    ...shape,
+    x: snapMoodboardCoord(Math.max(0, shape.x + dx), snapToGrid),
+    y: snapMoodboardCoord(Math.max(0, shape.y + dy), snapToGrid),
+  };
 }

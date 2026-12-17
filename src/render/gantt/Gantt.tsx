@@ -430,6 +430,8 @@ export function Gantt({
   // §5.1's on-demand comparison. ⚠ The ID only, not the whole view: subscribing
   // to `view` would re-render the Gantt on every keystroke in the filter box.
   const compareBaselineId = useSheetStore((s) => s.view.compareBaselineId);
+  const secondaryBaselineId = useSheetStore((s) => s.view.secondaryBaselineId ?? null);
+  const showGanttBadges = useSheetStore((s) => Boolean(s.view.showGanttBadges));
   const compareScenarioId = useSheetStore((s) => s.view.compareScenarioId);
   const collapsedList = useSheetStore((s) => s.view.collapsed);
   const select = useSheetStore((s) => s.select);
@@ -594,6 +596,13 @@ export function Gantt({
   const primaryBaseline = comparison.baseline;
   /** Drawing a levelling proposal rather than a baseline or a scenario — drawn in the accent, stronger. */
   const ghostIsProposal = comparison.proposal === true;
+  const secondaryBaseline = useMemo(
+    () =>
+      !ghostIsProposal && secondaryBaselineId && secondaryBaselineId !== primaryBaseline?.id
+        ? sheet.baselines.find((b) => b.id === secondaryBaselineId) ?? null
+        : null,
+    [ghostIsProposal, secondaryBaselineId, primaryBaseline?.id, sheet.baselines],
+  );
 
   /**
    * The window: the programme's own span, padded so bars are not flush to the edge.
@@ -1277,6 +1286,21 @@ export function Gantt({
         c.globalAlpha = rowAlpha;
       }
 
+      const bl2 = secondaryBaseline?.rows[a.row.id];
+      if (bl2 && r.role !== "summary") {
+        const b2 = barRect(ts, toDayIndex(bl2.start), toDayIndex(bl2.finish));
+        c.save();
+        c.strokeStyle = p.accent;
+        c.globalAlpha = rowAlpha * 0.7;
+        c.lineWidth = 2;
+        c.setLineDash([4, 2]);
+        c.beginPath();
+        c.moveTo(b2.x, y + hOf(i) - 2);
+        c.lineTo(b2.x + Math.max(4, b2.width), y + hOf(i) - 2);
+        c.stroke();
+        c.restore();
+      }
+
       /**
        * §6.2's `inside` label sits ON the bar, so it cannot use `--text-dim`
        * like the other three slots — they sit on the programme background.
@@ -1701,6 +1725,33 @@ export function Gantt({
         c.textAlign = "left";
       }
 
+      if (showGanttBadges && r.role !== "summary" && typeof r.totalFloat === "number") {
+        const parts: string[] = [r.critical ? "0d TF" : `+${Math.round(r.totalFloat)}d TF`];
+        if (bl && !ghostIsProposal) {
+          const v = varianceFor(primaryBaseline, a.row.id, { start: r.start, finish: r.finish, durationDays: 0 });
+          if (v.finishDays !== null && v.finishDays !== 0) {
+            parts.push(`${v.finishDays > 0 ? `+${v.finishDays}` : v.finishDays}d var`);
+          }
+        }
+        const badgeText = parts.join(" · ");
+        c.save();
+        c.font = "10px system-ui, -apple-system, sans-serif";
+        const tw = c.measureText(badgeText).width + 8;
+        const bx = Math.max(4, x - tw - 6);
+        const by = geom.top + Math.max(0, (geom.height - 14) / 2);
+        c.fillStyle = p.panel;
+        c.strokeStyle = r.critical ? p.danger : p.border;
+        c.lineWidth = 1;
+        roundedRectPath(c, bx, by, tw, 14, 3);
+        c.fill();
+        c.stroke();
+        c.fillStyle = r.critical ? p.danger : p.dim;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(badgeText, bx + tw / 2, by + 7);
+        c.restore();
+      }
+
       // The move limit, said beside the bar while the drag is held — the notice says it again on
       // release. Left of the bar, where a stopped drag leaves the row empty; right of it (over its
       // own label, for the length of the drag) when the left would run off the visible timeline —
@@ -1960,7 +2011,7 @@ export function Gantt({
     // SUBSET of the rows and their positions cannot be assumed contiguous.
     const today = todayLocal();
     const progressPoints: [number, number][] = [];
-    if (sheet.schedule.dataDate && progress) {
+    if (ganttLook.showProgressLine && sheet.schedule.dataDate && progress) {
       for (const pt of progress.points) {
         const ri = progress.rowIndexOf.get(pt.rowId);
         if (ri === undefined) continue;
@@ -1972,12 +2023,12 @@ export function Gantt({
       todayX: ganttLook.showTodayLine && isInWindow(ts, today) ? xOfDate(ts, today) : null,
       dataX: sheet.schedule.dataDate ? xOfDate(ts, sheet.schedule.dataDate) : null,
       progress: progressPoints,
-      colors: { accent: p.accent, danger: p.danger },
+      colors: { accent: p.accent, danger: p.danger, progress: ganttLook.progressLineColor.trim() || p.accent },
     });
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, showMedia, mediaScale, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, secondaryBaseline, showGanttBadges, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, showMedia, mediaScale, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
 
   useEffect(() => {
     draw();

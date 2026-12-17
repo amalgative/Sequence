@@ -154,3 +154,33 @@ test("Remote Mood Board op applies to store under echo guard and rejects malform
   assert.equal(useSheetStore.getState().sheet.moodboard?.background, "cork");
   detach();
 });
+
+test("Mood Board sync carries V5 strokes and V6 shapes over resourceCalendar ops", () => {
+  const { socket, bridge, detach } = wireWithDefer((fn) => fn());
+  const remoteLayout = {
+    background: "grid",
+    snapToGrid: true,
+    cards: {},
+    frames: [],
+    swatches: [],
+    connectors: [],
+    strokes: [{ id: "mbk_sync1", mode: "pen", color: "#1f2937", width: 3, points: [[10, 20], [80, 90]] }],
+    shapes: [{ id: "mbp_sync1", kind: "text", x: 100, y: 100, w: 160, h: 40, text: "Remote label" }],
+  };
+
+  bridge.apply({
+    kind: "resourceCalendar",
+    sheetId: SHEET,
+    resourceId: MOODBOARD_SYNC_RESOURCE_ID,
+    value: remoteLayout,
+    author: "peer#2",
+    ts: 99,
+  });
+
+  const stored = useSheetStore.getState().sheet.moodboard;
+  assert.equal(stored?.strokes?.length, 1);
+  assert.equal(stored?.shapes?.length, 1);
+  assert.equal(stored?.shapes?.[0]?.text, "Remote label");
+  assert.equal(socket.ops().length, 0);
+  detach();
+});

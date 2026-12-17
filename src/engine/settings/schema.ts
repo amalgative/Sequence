@@ -725,6 +725,8 @@ export const GanttSchema = z
     barFontSize: z.number().int().min(9).max(15).catch(11),
     showProgressOverlay: z.boolean().catch(true),
     showTodayLine: z.boolean().catch(true),
+    showProgressLine: z.boolean().catch(true),
+    progressLineColor: z.string().catch(""),
     criticalHighlight: z.boolean().catch(true),
     neckCollapsedSummaries: z.boolean().catch(true),
   })

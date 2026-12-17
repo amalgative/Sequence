@@ -22,6 +22,12 @@ import {
   toggleReaction,
   type Comment,
 } from "./comment";
+import {
+  activeMentionQuery,
+  applyMentionSuggestion,
+  collectSheetContactTokens,
+  filterMentionCandidates,
+} from "./mentionAutocomplete";
 
 const AT = 1_800_000_000_000;
 
@@ -257,4 +263,40 @@ test("⚠⚠ nothing hand-rolls §13.1's resolved rule — the helper carries th
     [],
     "§13.1's resolved rule is hand-written again — call `isResolved` from model/comment.ts",
   );
+});
+
+test("mention autocomplete detects active @query, filters prefix-first, applies replacement, and collects sheet contacts", () => {
+  assert.deepEqual(activeMentionQuery("@al", 3), { start: 0, end: 3, query: "al" });
+  assert.deepEqual(activeMentionQuery("Ping @bob@ex about framing", 12), { start: 5, end: 12, query: "bob@ex" });
+  assert.equal(activeMentionQuery("email@example.com", 10), null);
+  assert.equal(activeMentionQuery("Hi @ann later", 12), null);
+
+  assert.deepEqual(
+    filterMentionCandidates(["@carol", "bob@x", "@alice", "ALICE", "malik"], "al"),
+    ["@alice", "@malik"],
+  );
+
+  const applied = applyMentionSuggestion("Check @al for roof", { start: 6, end: 9 }, "@alice");
+  assert.equal(applied.text, "Check @alice for roof");
+  assert.equal(applied.caret, 12);
+
+  const atEnd = applyMentionSuggestion("Ping @al", { start: 5, end: 8 }, "alice@x");
+  assert.equal(atEnd.text, "Ping @alice@x ");
+  assert.equal(atEnd.caret, 14);
+
+  const collected = collectSheetContactTokens(
+    {
+      columns: [
+        { id: "c1", type: "text", name: "Task Name" },
+        { id: "c2", type: "contact", name: "Lead" },
+        { id: "c3", type: "text", name: "Owner" },
+      ],
+      rows: [
+        { cells: { c1: "Excavation", c2: "alice@example.com, @bob", c3: "me@x" } },
+        { cells: { c1: "Footing", c2: "Bob", c3: "carol" } },
+      ],
+    },
+    "me@x",
+  );
+  assert.deepEqual(collected, ["@alice@example.com", "@bob", "@carol"]);
 });

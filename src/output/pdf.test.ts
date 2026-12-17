@@ -5,6 +5,7 @@ import { scheduleSheet } from "../engine/bridge";
 import { createTemplate, shippedTemplates } from "./template";
 import { plot } from "./plot";
 import { pagesToPdf, pdfString, rgb, textRuns } from "./pdf";
+import { pageToSvg } from "./svg";
 import { circleFillOps, fillOps, polygonFillOps, type DrawOp, type PlottedPage, type TextOp } from "./draw";
 import { deflateSync, crc32 } from "node:zlib";
 import { bytesToImageSrc, encodePng } from "./image";
@@ -1368,4 +1369,66 @@ test("⚠⚠ a fully opaque op adds NO ExtGState — 1.0 is not an alpha", () =>
     "an opaque op was given an ExtGState of its own",
   );
   assert.doesNotMatch(pdf, /\/ca 1[^0-9.]/, "opacity 1 reached the file as an alpha");
+});
+
+test("page logo image annotation and CJK/Hebrew/Arabic Unicode text with FontLibrary emit valid PDF XObjects & CIDFontType2", () => {
+  const pngSrc = bytesToImageSrc(encodePng(new Uint8Array([46, 125, 50, 46, 125, 50, 46, 125, 50, 46, 125, 50]), 2, 2));
+  const pages = samplePages((t) => {
+    t.annotations.push({
+      id: "ann_logo_1",
+      kind: "image",
+      anchor: { kind: "page", x: 0.1, y: 0.05, onPage: null },
+      to: null,
+      text: "",
+      width: 24,
+      height: 16,
+      fontSize: 9,
+      color: "#1a1c20",
+      fill: null,
+      stroke: null,
+      strokeWidth: 1,
+      opacity: 1,
+      bearingDeg: 0,
+      src: pngSrc,
+    });
+  });
+  const pdfStr = text(pagesToPdf(pages));
+  assert.match(pdfStr, /\/Subtype \/Image/, "image logo XObject emitted");
+  assert.match(pdfStr, /\/Im0 Do/, "image logo drawn on page stream");
+
+  const uniPdf = text(
+    pagesToPdf(
+      [page([{ op: "text", x: 10, y: 20, text: "A — 工程表 · جدول · שלב", size: 11, fill: "#111111", family: "Alpha, sans-serif" }])],
+      { faces: { regular: FACE_ALPHA } },
+    ),
+  );
+  assert.match(uniPdf, /\/Subtype \/CIDFontType2/);
+  assert.match(uniPdf, /\/ToUnicode/);
+  assert.match(uniPdf, /begincodespacerange/);
+
+  // Bold callout / text annotation emits weight 700 op cleanly.
+  const boldPages = samplePages((t) => {
+    t.annotations.push({
+      id: "ann_bold",
+      kind: "callout",
+      anchor: { kind: "page", x: 0.2, y: 0.2, onPage: null },
+      to: { kind: "page", x: 0.4, y: 0.4, onPage: null },
+      text: "Hold point",
+      width: 0,
+      height: 0,
+      fontSize: 10,
+      bold: true,
+      color: "#1a1c20",
+      fill: "#fef9c3",
+      stroke: "#ca8a04",
+      strokeWidth: 2,
+      opacity: 1,
+      bearingDeg: 0,
+      src: "",
+    });
+  });
+  const boldTextOp = boldPages[0]!.ops.find((o): o is TextOp => o.op === "text" && o.text === "Hold point");
+  assert.equal(boldTextOp?.weight, 700);
+  const boldSvg = pageToSvg(boldPages[0]!);
+  assert.match(boldSvg, /font-weight="700"/);
 });

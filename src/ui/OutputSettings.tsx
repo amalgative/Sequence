@@ -44,9 +44,9 @@ import { MAX_IMAGE_EDGE, ROW_OPTION_LIMIT, TIER_UNITS, groupTitle, numberInput, 
 import { BandFields, PageScopeRow } from "./output/OutputSettingsFields";
 import { useT } from "../i18n";
 
-async function normaliseImage(
+export async function normaliseImage(
   file: File,
-  background: string,
+  background = "#ffffff",
 ): Promise<{ src: string; width: number; height: number; scaled: boolean }> {
   const bitmap = await createImageBitmap(file);
   const long = Math.max(bitmap.width, bitmap.height);

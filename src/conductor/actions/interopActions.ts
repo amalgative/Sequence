@@ -629,8 +629,12 @@ register({
       .default("active")
       .describe("Import into a new sheet, the active sheet, or pin onto the active Mood Board"),
     sheetName: z.string().optional().describe("Optional sheet name when target is newSheet"),
+    refreshExisting: z
+      .boolean()
+      .default(true)
+      .describe("When target is active, update matching rows in place by Sheet Number or Drawing File instead of adding duplicates"),
   }),
-  handler: ({ payload, target, sheetName }) => {
+  handler: ({ payload, target, sheetName, refreshExisting }) => {
     const parsed = parseDraftPublishList(payload);
     if (!parsed.ok) return { error: parsed.error };
     const enabled = parsed.data.entries.filter((e) => e.enabled !== false);
@@ -646,6 +650,8 @@ register({
     }
 
     let imported = 0;
+    let updated = 0;
+    let created = 0;
     const pinnedSheetIds: string[] = [];
     store().runAsOneStep(() => {
       const st = store();
@@ -655,24 +661,48 @@ register({
       let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
 
       for (const entry of enabled) {
-        const rowId = store().addRow(lastRowId, "below");
-        lastRowId = rowId;
+        const sheetNumVal = (entry.sheetId || entry.sheet || "").trim();
+        const drawingVal = entry.drawing.trim();
+        const existingRow =
+          target === "active" && refreshExisting
+            ? store().sheet.rows.find((r) => {
+                const curNum = numCol ? String(r.cells[numCol] ?? "").trim().toLowerCase() : "";
+                const curFile = fileCol ? String(r.cells[fileCol] ?? "").trim().toLowerCase() : "";
+                return (
+                  (sheetNumVal && curNum === sheetNumVal.toLowerCase()) ||
+                  (drawingVal && curFile === drawingVal.toLowerCase())
+                );
+              })
+            : undefined;
+
+        const rowId: RowId = existingRow ? existingRow.id : store().addRow(lastRowId, "below");
+        if (!existingRow) {
+          lastRowId = rowId;
+          created++;
+        } else {
+          updated++;
+        }
+
         const writes: { rowId: RowId; columnId: ColumnId; value: string }[] = [];
         if (titleCol) writes.push({ rowId, columnId: titleCol, value: entry.sheet });
-        if (numCol && (entry.sheetId || entry.sheet)) {
-          writes.push({ rowId, columnId: numCol, value: entry.sheetId || entry.sheet });
+        if (numCol && sheetNumVal) {
+          writes.push({ rowId, columnId: numCol, value: sheetNumVal });
         }
         if (fileCol) writes.push({ rowId, columnId: fileCol, value: entry.drawing });
         if (writes.length > 0) store().setCells(writes);
 
-        const link = DocumentLinkSchema.parse({
-          id: `doc_${newId("media")}`,
-          title: entry.sheet,
-          url: entry.drawing,
-          revision: entry.sheetId || "",
-          issuedDate: null,
-        });
-        store().addDocumentLink(rowId, link);
+        const existingLinks = store().sheet.documentLinks?.[rowId] ?? [];
+        const hasSameLink = existingLinks.some((d) => d.url.trim() === entry.drawing.trim());
+        if (!hasSameLink) {
+          const link = DocumentLinkSchema.parse({
+            id: `doc_${newId("media")}`,
+            title: entry.sheet,
+            url: entry.drawing,
+            revision: entry.sheetId || "",
+            issuedDate: null,
+          });
+          store().addDocumentLink(rowId, link);
+        }
         pinnedSheetIds.push(String(rowId));
         imported++;
       }
@@ -724,6 +754,8 @@ register({
     const finalSheet = store().sheet;
     return {
       imported,
+      updated,
+      created,
       listName: parsed.data.name,
       sheetId: finalSheet.id,
       target,

@@ -244,3 +244,42 @@ test("moodboard.matchCardSize, moodboard.addStroke, moodboard.removeStroke, and 
   assert.equal(cleared.cleared, 1);
   assert.equal(store().sheet.moodboard?.strokes?.length, 0);
 });
+
+test("moodboard shapes, labels, and .ammb template export/import round-trip cleanly", async () => {
+  await call("project.newFromPreset", { preset: "preset-mood-board-blank", replaceUnsaved: true });
+  const rect = await call<{ shapeId: string; kind: string }>("moodboard.addShape", {
+    kind: "rect",
+    x: 64,
+    y: 64,
+    text: "Zone A",
+  });
+  const label = await call<{ shapeId: string; kind: string }>("moodboard.addShape", {
+    kind: "text",
+    x: 80,
+    y: 200,
+    text: "Heading",
+  });
+  assert.equal(rect.kind, "rect");
+  assert.equal(label.kind, "text");
+  assert.equal(store().sheet.moodboard?.shapes?.length, 2);
+
+  await call("moodboard.updateShape", { shapeId: rect.shapeId, kind: "callout", text: "Zone A1" });
+  assert.equal(store().sheet.moodboard?.shapes?.find((s) => s.id === rect.shapeId)?.text, "Zone A1");
+
+  const exported = await call<{ filename: string; json: string }>("moodboard.exportTemplate", { name: "Concept Layout" });
+  assert.equal(exported.filename, "concept-layout.ammb");
+
+  await call("moodboard.removeShape", { shapeId: label.shapeId });
+  assert.equal(store().sheet.moodboard?.shapes?.length, 1);
+
+  const imported = await call<{ name: string; shapes: number }>("moodboard.importTemplate", { json: exported.json });
+  assert.equal(imported.name, "Concept Layout");
+  assert.equal(imported.shapes, 2);
+  assert.equal(store().sheet.moodboard?.shapes?.length, 2);
+
+  // V7 lock / hide shapes & cards
+  const shapeId = store().sheet.moodboard!.shapes![0]!.id;
+  await call("moodboard.updateShape", { shapeId, locked: true, hidden: true });
+  assert.equal(store().sheet.moodboard?.shapes?.[0]?.locked, true);
+  assert.equal(store().sheet.moodboard?.shapes?.[0]?.hidden, true);
+});

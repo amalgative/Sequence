@@ -359,16 +359,50 @@ export function buildDraftPublishList(input: {
   return JSON.stringify(payload, null, 2);
 }
 
+function appendRedlineParams(
+  baseUrl: string,
+  page?: number | null,
+  anchor?: string | null,
+): string {
+  const hashIdx = baseUrl.indexOf("#");
+  const rawBase = hashIdx >= 0 ? baseUrl.slice(0, hashIdx) : baseUrl;
+  const fragment = hashIdx >= 0 ? baseUrl.slice(hashIdx) : "";
+  const cleanPage =
+    typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.trunc(page) : null;
+  const cleanAnchor = typeof anchor === "string" && anchor.trim() ? anchor.trim() : null;
+
+  const extra: string[] = [];
+  if (cleanPage !== null && !/[?&]page=/i.test(rawBase)) {
+    extra.push(`page=${cleanPage}`);
+  }
+  if (cleanAnchor !== null && !/[?&]anchor=/i.test(rawBase)) {
+    extra.push(`anchor=${encodeURIComponent(cleanAnchor)}`);
+  }
+  if (extra.length === 0) return baseUrl;
+  const sep = rawBase.includes("?") ? "&" : "?";
+  return `${rawBase}${sep}${extra.join("&")}${fragment}`;
+}
+
 export function companionAppFor(ref: {
   name?: string | null;
   url?: string | null;
   mime?: string | null;
+  page?: number | null;
+  anchor?: string | null;
 }): CompanionAppLink | null {
   const name = (ref.name ?? "").trim();
   const url = (ref.url ?? "").trim();
   const mime = (ref.mime ?? "").trim().toLowerCase();
   const lowerUrl = url.toLowerCase();
   const lowerName = name.toLowerCase();
+  const hashPageMatch = url.match(/#page=(\d+)/i);
+  const effectivePage =
+    typeof ref.page === "number" && Number.isFinite(ref.page) && ref.page >= 1
+      ? Math.trunc(ref.page)
+      : hashPageMatch
+        ? Math.max(1, Number.parseInt(hashPageMatch[1]!, 10))
+        : null;
+  const effectiveAnchor = ref.anchor?.trim() || null;
 
   if (lowerUrl.startsWith("amalgative-draft://")) {
     return { app: "draft", label: "Open in Draft", url, desktopUrl: url };
@@ -382,14 +416,21 @@ export function companionAppFor(ref: {
     };
   }
   if (lowerUrl.startsWith("amalgative-redline://")) {
-    return { app: "redline", label: "Open in Redline", url, desktopUrl: url };
+    const deep = appendRedlineParams(url, effectivePage, effectiveAnchor);
+    return { app: "redline", label: "Open in Redline", url: deep, desktopUrl: deep };
   }
   if (lowerUrl.includes("redline.amalgative.com")) {
+    const web = appendRedlineParams(url, effectivePage, effectiveAnchor);
+    const desktop = appendRedlineParams(
+      `amalgative-redline://open?doc=${encodeURIComponent(url)}`,
+      effectivePage,
+      effectiveAnchor,
+    );
     return {
       app: "redline",
       label: "Open in Redline",
-      url,
-      desktopUrl: `amalgative-redline://open?doc=${encodeURIComponent(url)}`,
+      url: web,
+      desktopUrl: desktop,
     };
   }
 
@@ -404,14 +445,16 @@ export function companionAppFor(ref: {
     };
   }
 
-  const isPdf = mime === "application/pdf" || /\.pdf(?:$|\?)/i.test(lowerName) || /\.pdf(?:$|\?)/i.test(lowerUrl);
+  const isPdf = mime === "application/pdf" || /\.pdf(?:$|\?|#)/i.test(lowerName) || /\.pdf(?:$|\?|#)/i.test(lowerUrl);
   if (isPdf) {
     const safeDoc = url && !lowerUrl.startsWith("data:") && !lowerUrl.startsWith("blob:") ? url : name;
+    const baseWeb = safeDoc ? `https://redline.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://redline.amalgative.com";
+    const baseDesktop = safeDoc ? `amalgative-redline://open?doc=${encodeURIComponent(safeDoc)}` : "amalgative-redline://open";
     return {
       app: "redline",
       label: "Open in Redline",
-      url: safeDoc ? `https://redline.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://redline.amalgative.com",
-      desktopUrl: safeDoc ? `amalgative-redline://open?doc=${encodeURIComponent(safeDoc)}` : "amalgative-redline://open",
+      url: appendRedlineParams(baseWeb, effectivePage, effectiveAnchor),
+      desktopUrl: appendRedlineParams(baseDesktop, effectivePage, effectiveAnchor),
     };
   }
 

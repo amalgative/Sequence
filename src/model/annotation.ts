@@ -133,6 +133,7 @@ export const AnnotationSchema = z
     height: z.number().default(0),
     /** Points, like the rest of §12's type. */
     fontSize: z.number().default(9),
+    bold: z.boolean().optional(),
     color: z.string().default("#1a1c20"),
     fill: z.string().nullable().default(null),
     stroke: z.string().nullable().default(null),
@@ -169,10 +170,11 @@ export const AnnotationSchema = z
 export type Annotation = z.infer<typeof AnnotationSchema>;
 
 export function createAnnotation(patch: Partial<Annotation> = {}): Annotation {
+  const { id, ...rest } = patch;
   return AnnotationSchema.parse({
-    id: `ann_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
     anchor: { kind: "page", x: 0.5, y: 0.5 },
-    ...patch,
+    ...rest,
+    id: id ?? `ann_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
   });
 }
 

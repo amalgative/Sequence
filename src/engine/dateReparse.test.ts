@@ -123,6 +123,9 @@ const STORED_OR_INPUT: readonly string[] = [
    */
   "render/gantt/Gantt.tsx: bl.finish",
   "render/gantt/Gantt.tsx: bl.start",
+  /** Secondary baseline snapshot overlay (Item 5 dual-baseline comparison), stored dates like `bl`. */
+  "render/gantt/Gantt.tsx: bl2.finish",
+  "render/gantt/Gantt.tsx: bl2.start",
   /**
    * A BASELINE row — §8.7's baseline curve spreads it over its own stored
    * dates, which are strings on disk and never a `TaskResult`. The current

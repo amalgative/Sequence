@@ -19,6 +19,7 @@ import { commandFor } from "../keys";
 import { conductor } from "../conductor/actions";
 import { runSearch } from "../conductor/search";
 import { useSearchStore } from "../state/searchStore";
+import { useHistoryStore } from "../state/historyStore";
 import { useSheetStore } from "../store/sheetStore";
 import { SEARCH_KINDS, SEARCH_KIND_LABELS, SEARCH_NOT_YET, type SearchKind } from "../model/savedSearch";
 import type { SearchHit } from "../engine/search";
@@ -31,6 +32,7 @@ type Suggestion = { kind: "saved"; id: string; name: string; query: string; kind
 const BADGE: Record<SearchKind, string> = {
   row: "Row",
   comment: "Comment",
+  history: "History",
   report: "Report",
   dashboard: "Dashboard",
   pack: "Pack",
@@ -70,6 +72,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
   // ⚠ Subscribed so an edit made while the box is open re-runs the query against the new text.
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
+  const historyEntries = useHistoryStore((s) => s.entries);
 
   const [query, setQuery] = useState("");
   /** One facet at a time on screen — `null` is every kind. `search.run` takes several. */
@@ -123,7 +126,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
   const result = useMemo(
     () => (open && query.trim() ? runSearch(query, facet ? [facet] : [], 200) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, query, facet, sheet, derived],
+    [open, query, facet, sheet, derived, historyEntries],
   );
   const suggestions: Suggestion[] = useMemo(
     () => [
@@ -148,7 +151,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
       //   keys move from it, Ctrl+S saves. Anything else gets focus back where it was.
       if (h.kind === "row") returnFocus.current = document.querySelector<HTMLElement>(".grid-root") ?? returnFocus.current;
       close();
-      const r = await conductor.dispatch("search.jump", { kind: h.kind, id: h.id, ...(h.columnId ? { columnId: h.columnId } : {}), ...(h.kind === "comment" || h.kind === "document" ? { rowId: h.rowId ?? null } : {}), ...(h.sheetId ? { sheetId: h.sheetId } : {}) });
+      const r = await conductor.dispatch("search.jump", { kind: h.kind, id: h.id, ...(h.columnId ? { columnId: h.columnId } : {}), ...(h.kind === "comment" || h.kind === "document" || h.kind === "history" ? { rowId: h.rowId ?? null } : {}), ...(h.sheetId ? { sheetId: h.sheetId } : {}) });
       onResult?.("Go to a search result", r.ok ? r.result : { error: r.error }, "search.jump");
     },
     [query, facet, close, onResult],

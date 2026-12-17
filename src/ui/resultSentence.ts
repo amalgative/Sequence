@@ -81,6 +81,13 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     return { kind: "message", text: `“${str(r.name)}” ${said}. Undo takes the whole run back.`, lines: [...effects, ...problems.map((p) => `⚠ ${p}`)] };
   },
   "automation.answer": (r) => (typeof r.ran === "boolean" ? { kind: "message", text: r.ran ? "The paused run went ahead." : "The paused run was declined; its history says so." } : null),
+  "automation.dryRun": (r) =>
+    str(r.note)
+      ? {
+          kind: "message",
+          text: `${str(r.ruleName) ?? "Rule"} dry-run: ${str(r.note)}`,
+        }
+      : null,
   "automation.catchUp": (r) => {
     const ran = Array.isArray(r.ran) ? (r.ran as string[]) : [];
     const skipped = Array.isArray(r.skipped) ? (r.skipped as string[]) : [];

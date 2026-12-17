@@ -12,6 +12,7 @@ import {
   DATE_MOVING_SYSTEM_COLUMNS,
   conditionsMatch,
   dateReachedRows,
+  dryRunAutomationRule,
   editEvent,
   findLoop,
   hasConditions,
@@ -549,4 +550,25 @@ test("⚠ trimming keeps a rule's LATEST clocked run — the later of two equal 
   assert.ok(byHand.some((r) => r.id === "arn_0"), "the clocked run survives the unclocked ones after it");
   // A rule that has never been clocked has no clock to keep: its old runs trim like any other.
   assert.deepEqual(trimRuns([run(0, "aut_edit", null), ...busy(1)], 5).map((r) => r.id), ["arn_1", "arn_2", "arn_3", "arn_4", "arn_5"]);
+});
+
+test("dryRunAutomationRule matches conditions without mutating and reports pause threshold", () => {
+  const sheet = demoSheet();
+  const derived = scheduleSheet(sheet);
+  const nameCol = sheet.columns[0]!;
+  const rule = AutomationRuleSchema.parse({
+    id: "aut_dry",
+    name: "Excavation alert",
+    trigger: { kind: "rowChanged", columnIds: [] },
+    conditions: {
+      combinator: "and",
+      groups: [{ combinator: "and", conditions: [{ columnId: String(nameCol.id), op: "contains", value: "Excavate" }] }],
+    },
+    actions: [{ kind: "lockRow", locked: true }],
+  });
+  const res = dryRunAutomationRule(rule, sheet, derived, { pauseThreshold: 0 });
+  assert.equal(res.matchedRows.length, 1);
+  assert.equal(res.matchedRows[0]!.label, "Excavate");
+  assert.equal(res.wouldPause, true);
+  assert.equal((sheet.lockedRows ?? []).length, 0, "dry-run must never lock or edit rows");
 });

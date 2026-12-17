@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { COMMENT_INPUT_LABEL } from "../composerFocus";
 import { liveSheet, roomScenarioOf, sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
@@ -8,6 +8,12 @@ import { useHistoryStore } from "../../state/historyStore";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { appendMention, canDelete, canEdit, repliesTo, threadRoots, type Comment } from "../../model/comment";
+import {
+  activeMentionQuery,
+  applyMentionSuggestion,
+  collectSheetContactTokens,
+  filterMentionCandidates,
+} from "../../model/mentionAutocomplete";
 import { roomMentionTokens } from "../../state/knownIdentities";
 import { useCollabStore } from "../../state/collabStore";
 import { authorIsProven, entriesForRow, newestFirst } from "../../model/history";
@@ -261,10 +267,14 @@ export function RowComments() {
   const store = useCommentsStore();
   const identity = useSettingsStore((s) => s.settings.collab.identity);
   const [draft, setDraft] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissedAt, setMentionDismissedAt] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
   const [quickName, setQuickName] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const { bcp47 } = useT();
   /**
    * A SHARED scenario on screen (0.6.6) — one of this person's they shared, or a colleague's open to
@@ -288,7 +298,31 @@ export function RowComments() {
   // "(unidentified, on this machine)" the history uses. Acting as an empty string
   // would make every anonymous person the same author and able to edit each other.
   const actor = identity || null;
-  const mentionSuggestions = roomMentionTokens(comments, actor);
+  const roomTokens = roomMentionTokens(comments, actor, 20);
+  const contactTokens = collectSheetContactTokens(useSheetStore.getState().sheet, actor, 20);
+  const mentionSuggestions = filterMentionCandidates([...roomTokens, ...contactTokens], "", 12);
+  const activeMention = actor ? activeMentionQuery(draft, caret) : null;
+  const filteredMentions =
+    activeMention && mentionDismissedAt !== activeMention.start
+      ? filterMentionCandidates([...roomTokens, ...contactTokens], activeMention.query, 8)
+      : [];
+  const activeMentionIdx = filteredMentions.length > 0 ? Math.min(mentionIndex, filteredMentions.length - 1) : 0;
+
+  const selectMention = (token: string) => {
+    if (!activeMention) return;
+    const applied = applyMentionSuggestion(draft, activeMention, token);
+    setDraft(applied.text);
+    setCaret(applied.caret);
+    setMentionIndex(0);
+    setMentionDismissedAt(null);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(applied.caret, applied.caret);
+      }
+    });
+  };
   const roots = threadRoots(comments, rowId);
   const workflowRequests = useSheetStore((s) => s.sheet.workflowRequests);
   const pendingReqs = useMemo(
@@ -486,11 +520,46 @@ export function RowComments() {
         <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 10px" }}>
           <div style={{ display: "flex", gap: 6 }}>
             <input
+              ref={inputRef}
               aria-label={COMMENT_INPUT_LABEL}
               value={draft}
               placeholder={replyTo ? "Reply…" : "Comment, @mention somebody…"}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && post()}
+              onChange={(e) => {
+                const next = e.target.value;
+                const pos = e.currentTarget.selectionStart ?? next.length;
+                setDraft(next);
+                setCaret(pos);
+                setMentionIndex(0);
+                setMentionDismissedAt(null);
+              }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? draft.length)}
+              onKeyDown={(e) => {
+                if (activeMention && filteredMentions.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setMentionIndex((activeMentionIdx + 1) % filteredMentions.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setMentionIndex((activeMentionIdx - 1 + filteredMentions.length) % filteredMentions.length);
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    selectMention(filteredMentions[activeMentionIdx]!);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMentionDismissedAt(activeMention.start);
+                    return;
+                  }
+                }
+                if (e.key === "Enter") post();
+              }}
               // ⚠ No inline theming needed: `tokens.css`'s base rule for native
               // controls covers a bare input, which is exactly why that rule was
               // added as a class fix rather than a per-panel constant.
@@ -508,7 +577,46 @@ export function RowComments() {
             </button>
             {replyTo && <button type="button" onClick={() => setReplyTo(null)}>Cancel</button>}
           </div>
-          {mentionSuggestions.length > 0 && (
+          {activeMention && filteredMentions.length > 0 && (
+            <div
+              data-mention-popover
+              role="listbox"
+              aria-label="Row mention autocomplete"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 4,
+                padding: 4,
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                background: "var(--bg-elev)",
+              }}
+            >
+              {filteredMentions.map((token, idx) => (
+                <button
+                  key={token}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === activeMentionIdx}
+                  style={{
+                    fontSize: 10,
+                    padding: "1px 6px",
+                    background: idx === activeMentionIdx ? "var(--bg-panel)" : undefined,
+                    color: idx === activeMentionIdx ? "var(--accent)" : undefined,
+                    border: idx === activeMentionIdx ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    borderRadius: 3,
+                  }}
+                  onMouseDown={(ev) => {
+                    ev.preventDefault();
+                    selectMention(token);
+                  }}
+                >
+                  {token}
+                </button>
+              ))}
+            </div>
+          )}
+          {mentionSuggestions.length > 0 && !activeMention && (
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }} aria-label="Row mention suggestions">
               {mentionSuggestions.map((token) => (
                 <button

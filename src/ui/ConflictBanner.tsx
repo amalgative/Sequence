@@ -145,6 +145,7 @@ function RefusedChanges() {
 
 export function ConflictBanner() {
   const { tr } = useT();
+  const [filterQuery, setFilterQuery] = useState("");
   const conflicts = useCollabStore((s) => s.conflicts);
   const refusals = useCollabStore((s) => s.refusals);
   const commentRefusals = useCollabStore((s) => s.commentRefusals);
@@ -177,6 +178,16 @@ export function ConflictBanner() {
     return `${where} · ${column?.name ?? "a hidden column"}`;
   };
 
+  const q = filterQuery.trim().toLowerCase();
+  const matchesFilter = (item: Conflict | OfflineOverwrite): boolean => {
+    if (!q) return true;
+    const haystack = `${whoWrote(item.by)} ${label(item)} ${show(item.mine)} ${show(item.theirs)}`.toLowerCase();
+    return haystack.includes(q);
+  };
+  const filteredOverwrites = overwrites.filter(matchesFilter);
+  const filteredConflicts = conflicts.filter(matchesFilter);
+  const totalConflictCount = overwrites.length + conflicts.length;
+
   return (
     <div
       aria-live="polite"
@@ -201,13 +212,59 @@ export function ConflictBanner() {
         not — the most confusing possible half-failure.
       */}
       {refusals.length + commentRefusals.length > 0 && <RefusedChanges />}
+      {totalConflictCount > 1 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 10px",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          <input
+            type="search"
+            data-conflict-filter
+            aria-label={tr("Filter conflicts")}
+            placeholder={tr("Filter conflicts…")}
+            value={filterQuery}
+            onChange={(e) => setFilterQuery(e.target.value)}
+            style={{ minWidth: 160, fontSize: 11, padding: "2px 6px" }}
+          />
+          <span style={{ flex: "1 1 auto" }} />
+          <button
+            type="button"
+            data-conflict-keep-all-mine
+            disabled={filteredOverwrites.length + filteredConflicts.length === 0}
+            onClick={() => {
+              filteredOverwrites.forEach(keepMine);
+              filteredConflicts.forEach(restore);
+              handOnFocus();
+            }}
+          >
+            {tr("Keep all mine")}
+          </button>
+          <button
+            type="button"
+            data-conflict-keep-all-theirs
+            disabled={filteredOverwrites.length + filteredConflicts.length === 0}
+            onClick={() => {
+              filteredOverwrites.forEach(keepTheirs);
+              filteredConflicts.forEach(dismiss);
+              handOnFocus();
+            }}
+          >
+            {tr("Keep all theirs")}
+          </button>
+        </div>
+      )}
       {/*
         §15.4 — an offline change of this person's replaced a value a colleague wrote meanwhile. LWW
         decided it and the room holds theirs-replaced-by-mine; the notice is so the person KNOWS, with
         the one-click answer that undoes it ("Keep theirs" — a fresh edit, as Restore is) and the one
         that accepts it.
       */}
-      {overwrites.map((o) => (
+      {filteredOverwrites.map((o) => (
         <div
           key={`ow:${o.rowId}:${o.columnId}`}
           data-offline-overwrite
@@ -246,7 +303,7 @@ export function ConflictBanner() {
           </button>
         </div>
       ))}
-      {conflicts.map((c) => (
+      {filteredConflicts.map((c) => (
         <div
           key={`${c.rowId}:${c.columnId}`}
           style={{

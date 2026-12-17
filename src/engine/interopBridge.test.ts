@@ -247,3 +247,51 @@ test("auditInteropLinks flags out-of-date Build quantity bindings without changi
   assert.equal(viaConductor.buildBindingsTotal, 1);
   void newId;
 });
+
+test("interop.importDraftPublishList refreshes existing matching rows in place and optionally creates duplicates when disabled", async () => {
+  const initialCount = store().sheet.rows.length;
+  const payloadV1 = JSON.stringify({
+    format: "amalgative-draft-publish-list",
+    version: 1,
+    name: "Permit Set R1",
+    entries: [
+      { drawing: "plans/A-101.amdr", sheetId: "A-101", sheet: "Level 1 Plan", enabled: true },
+    ],
+  });
+  const first = await call("interop.importDraftPublishList", {
+    payload: payloadV1,
+    target: "active",
+  });
+  assert.equal(first.created, 1);
+  assert.equal(first.updated, 0);
+  assert.equal(store().sheet.rows.length, initialCount + 1);
+
+  const payloadV2 = JSON.stringify({
+    format: "amalgative-draft-publish-list",
+    version: 1,
+    name: "Permit Set R2",
+    entries: [
+      { drawing: "plans/A-101.amdr", sheetId: "A-101", sheet: "Level 1 Plan — Issued", enabled: true },
+    ],
+  });
+  const refreshed = await call("interop.importDraftPublishList", {
+    payload: payloadV2,
+    target: "active",
+  });
+  assert.equal(refreshed.updated, 1);
+  assert.equal(refreshed.created, 0);
+  assert.equal(store().sheet.rows.length, initialCount + 1, "refreshExisting must not append a duplicate row");
+
+  const titleCol = store().sheet.columns[0]!;
+  const matched = store().sheet.rows[store().sheet.rows.length - 1]!;
+  assert.equal(matched.cells[titleCol.id], "Level 1 Plan — Issued");
+  assert.equal(store().sheet.documentLinks?.[matched.id]?.length, 1, "refreshExisting must not duplicate document link with same url");
+
+  const appended = await call("interop.importDraftPublishList", {
+    payload: payloadV2,
+    target: "active",
+    refreshExisting: false,
+  });
+  assert.equal(appended.created, 1);
+  assert.equal(store().sheet.rows.length, initialCount + 2);
+});

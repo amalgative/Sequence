@@ -7,7 +7,10 @@
  */
 
 import { useSheetStore } from "../store/sheetStore";
+import { useSettingsStore } from "../state/settingsStore";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
+import type { RowId } from "../model";
+import { useT } from "../i18n";
 import { zoomIn, zoomOut } from "./gantt/hitTest";
 import { LINK_MODE_LABELS } from "./gantt/linkVisibility";
 import { LINK_MODES, TIMESCALE_PAIRS, isFiltering, type LinkMode, type TimescalePair } from "../model/view";
@@ -50,6 +53,8 @@ export function Toolbar({
   onToggleQuickFilter?: () => void;
 }) {
   const view = useSheetStore((s) => s.view);
+  const ganttLook = useSettingsStore((s) => s.settings.gantt);
+  const { tr } = useT();
   const setSearch = useSheetStore((s) => s.setSearch);
   const setTimescale = useSheetStore((s) => s.setTimescale);
   const setFlatten = useSheetStore((s) => s.setFlatten);
@@ -374,6 +379,81 @@ export function Toolbar({
       {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
       <UnderlayControl />
       <GanttMediaControl />
+      <Tooltip content="Highlight driving predecessors for the selected row (or click again to clear)">
+        <button
+          type="button"
+          data-gantt-trace-toggle
+          aria-pressed={Boolean(view.trace)}
+          disabled={!view.trace && !primaryId}
+          onClick={() => {
+            if (view.trace) setTrace(null);
+            else if (primaryId) setTrace({ rowId: primaryId as RowId, direction: "drivers" });
+          }}
+          style={{
+            ...btn,
+            borderColor: view.trace ? "var(--accent)" : "var(--border)",
+            color: view.trace ? "var(--accent)" : "var(--text)",
+            opacity: !view.trace && !primaryId ? 0.45 : 1,
+          }}
+        >
+          {tr("Trace")}
+        </button>
+      </Tooltip>
+      <Tooltip content="Neck collapsed summary bars across inactive gaps">
+        <button
+          type="button"
+          data-gantt-neck-toggle
+          aria-pressed={ganttLook.neckCollapsedSummaries}
+          onClick={() =>
+            useSettingsStore.getState().update((s) => ({
+              ...s,
+              gantt: { ...s.gantt, neckCollapsedSummaries: !ganttLook.neckCollapsedSummaries },
+            }))
+          }
+          style={{
+            ...btn,
+            borderColor: ganttLook.neckCollapsedSummaries ? "var(--accent)" : "var(--border)",
+            color: ganttLook.neckCollapsedSummaries ? "var(--accent)" : "var(--text)",
+          }}
+        >
+          {tr("Necking")}
+        </button>
+      </Tooltip>
+      <Tooltip content="Show or hide the data-date progress line on the Gantt canvas">
+        <button
+          type="button"
+          data-gantt-progress-line-toggle
+          aria-pressed={ganttLook.showProgressLine}
+          onClick={() =>
+            useSettingsStore.getState().update((s) => ({
+              ...s,
+              gantt: { ...s.gantt, showProgressLine: !ganttLook.showProgressLine },
+            }))
+          }
+          style={{
+            ...btn,
+            borderColor: ganttLook.showProgressLine ? "var(--accent)" : "var(--border)",
+            color: ganttLook.showProgressLine ? "var(--accent)" : "var(--text)",
+          }}
+        >
+          {tr("Progress line")}
+        </button>
+      </Tooltip>
+      <Tooltip content="Show inline float and baseline variance badges beside Gantt bars">
+        <button
+          type="button"
+          data-gantt-badges-toggle
+          aria-pressed={Boolean(view.showGanttBadges)}
+          onClick={() => useSheetStore.getState().setShowGanttBadges(!view.showGanttBadges)}
+          style={{
+            ...btn,
+            borderColor: view.showGanttBadges ? "var(--accent)" : "var(--border)",
+            color: view.showGanttBadges ? "var(--accent)" : "var(--text)",
+          }}
+        >
+          {tr("Badges")}
+        </button>
+      </Tooltip>
       {onToggleQuickFilter && (
         <Tooltip content="Show or hide quick filter chips (Critical, Milestones, Incomplete, Overdue)">
           <button

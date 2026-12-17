@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.14 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.15 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,17 +210,17 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">520</span><span class="l">actions</span></div>
+  <div><span class="n">526</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
-  <div><span class="n">65</span><span class="l">settings</span></div>
+  <div><span class="n">67</span><span class="l">settings</span></div>
   <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>187 read</strong> / <strong>333 mutate</strong>. Consent guards: 508 none, 10 proposal,
+<p class="meta">Actions split <strong>189 read</strong> / <strong>337 mutate</strong>. Consent guards: 514 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 520, grouped by namespace, with the chord that reaches each one where there is
+<p>All 526, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-485 are reached by menu, panel or agent only.</strong></p>
+491 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -516,7 +516,7 @@ one. <strong>35 have a chord;
 <td class="desc">Send a row update request. Without parameters (menu/toolbar/palette), opens the interactive Request an Update dialog for the selected row; with `rowId` and `message`, creates the pending update request directly.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-automation"><code>automation</code> <span class="count">16</span></h3>
+<h3 id="ns-automation"><code>automation</code> <span class="count">17</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -561,6 +561,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">The automation vocabulary. Triggers: rowAdded, rowChanged, valueChanged, dateReached, recurring, qualityCheck, datesMoved, requestSubmitted, approvalDecided. Actions: alert, setCell, assignOwner, assignResource, lockRow, comment, baseline, snapshot, producePack, moveRow, copyRow, createLinkedRow, requestUpdate, requestApproval. Conditions are groups of filter conditions ({columnId, op, value}) combined AND/OR, read through the same value reader as conditional formatting, so derived values (Start, Finish, Total float, Critical, variance) are conditions like any column. Messages, comments and baseline names interpolate {Column name}, {row}, {rule} and {today}. Also returns what is not available in local builds (email and external form triggers) with the reason, and the row count above which a run pauses to ask.</td>
+</tr>
+<tr>
+<td><code>automation.dryRun</code></td>
+<td>Preview / test automation rule</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluates a saved rule (`ruleId`) or draft rule (`rule`) against the live sheet without making any edits, returning `matchedRowIds`, `matchedRows`, `wouldPause`, and a summary `note`.</td>
 </tr>
 <tr>
 <td><code>automation.enable</code></td>
@@ -1792,7 +1799,7 @@ one. <strong>35 have a chord;
 <td class="desc">Update a row picture's Gantt offset (ganttOffsetX, ganttOffsetY) or height (ganttHeight), or reset them back to default. One undo step.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">24</span></h3>
+<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">29</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1816,6 +1823,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Add a labeled section frame (backdrop container) onto the Mood Board canvas.</td>
+</tr>
+<tr>
+<td><code>moodboard.addShape</code></td>
+<td>Add mood board canvas shape or label</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Add a vector shape or standalone canvas text label without creating a schedule row.</td>
 </tr>
 <tr>
 <td><code>moodboard.addStroke</code></td>
@@ -1888,6 +1902,20 @@ one. <strong>35 have a chord;
 <td class="desc">Render the active Mood Board canvas (cards, frames, swatches, and images) as a vector SVG document string.</td>
 </tr>
 <tr>
+<td><code>moodboard.exportTemplate</code></td>
+<td>Export mood board template (.ammb)</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Exports the active Mood Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.</td>
+</tr>
+<tr>
+<td><code>moodboard.importTemplate</code></td>
+<td>Import mood board template (.ammb)</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Mood Board.</td>
+</tr>
+<tr>
 <td><code>moodboard.matchCardSize</code></td>
 <td>Match selected card sizes</td>
 <td><span class="tag tag-mutate">mutate</span></td>
@@ -1914,6 +1942,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Remove a section frame without deleting any cards inside it.</td>
+</tr>
+<tr>
+<td><code>moodboard.removeShape</code></td>
+<td>Remove mood board shape</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a Mood Board canvas shape or standalone label by id.</td>
 </tr>
 <tr>
 <td><code>moodboard.removeStroke</code></td>
@@ -1956,6 +1991,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Modify a Mood Board section frame's title, position, size, or accent color.</td>
+</tr>
+<tr>
+<td><code>moodboard.updateShape</code></td>
+<td>Update mood board shape</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Update geometry, text, kind, color, fill, or fontSize for an existing Mood Board shape.</td>
 </tr>
 <tr>
 <td><code>moodboard.updateSwatch</code></td>
@@ -4636,7 +4678,7 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 </tbody></table></div>
 
 <h2>Settings</h2>
-<p>65 settings across 8 groups.
+<p>67 settings across 8 groups.
 <strong>0 are authored and read by nothing</strong>, and
 say so on screen. A further 0 sections are specified and not built.</p>
 <div class="scroll"><table>
@@ -4682,6 +4724,10 @@ say so on screen. A further 0 sections are specified and not built.</p>
 <td>user</td><td class="desc">Colour critical tasks and driving critical links in the warning/danger colour.</td></tr>
 <tr><td><code>gantt.neckCollapsedSummaries</code></td><td>Interface &#9656; Theme</td><td>Neck collapsed summaries</td>
 <td>user</td><td class="desc">Show thinned gaps on collapsed summary bars for periods without child activity.</td></tr>
+<tr><td><code>gantt.showProgressLine</code></td><td>Interface &#9656; Theme</td><td>Show progress line</td>
+<td>user</td><td class="desc">Draw the jagged progress line anchored at the data date across rows.</td></tr>
+<tr><td><code>gantt.progressLineColor</code></td><td>Interface &#9656; Theme</td><td>Progress line colour</td>
+<td>user</td><td class="desc">Custom hex colour for the Gantt progress line (leave blank to use the active theme accent).</td></tr>
 <tr><td><code>layout.detailPane</code></td><td>Interface &#9656; Layout</td><td>Detail pane</td>
 <td>user</td><td class="desc">Where the row detail opens when the app starts, or whether it opens at all. You can still open it from the rail.</td></tr>
 <tr><td><code>statusBar.rowCount</code></td><td>Interface &#9656; Status bar</td><td>Row count</td>

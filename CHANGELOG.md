@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.15 — 2026-12-17
+### Added
+
+- **Output Designer V3 & V4 (`Print / plot…`):** Added page logo / image stamp uploads (`+ Logo` with PNG normalisation, W/H sizing, opacity, image replacement, and PDF Image XObject embedding), quick `Landscape`/`Portrait` orientation toggle, bold text toggle, fill swatches (`None` + presets), stroke width selector, custom hex colour input, one-click `Duplicate` annotation, and automatic editable-copy cloning when modifying locked built-in templates.
+- **Mood Board V6 & V7 (Shapes, Templates, Presentation Mode & Layers):** Added freeform vector shapes (`Rect`, `Circle`, `Callout`), standalone canvas text labels (`+ Label`), `.ammb` template export/import (`moodboard.exportTemplate`, `moodboard.importTemplate`), canvas tool shortcuts (`V`/`P`/`H`/`I`), keyboard arrow nudging and deletion for unlocked shapes, a docked **Layers** drawer (`Show/Hide`, `Lock/Unlock`, focus navigation), and full-screen **Presentation Mode** stepping cleanly across frames and cards.
+- **Global Search across Activity History (`Ctrl`/`Cmd` + `Shift` + `F`):** Indexed cell edits, row additions/deletions, and structural log changes under the `Activity history` (`history`) facet with one-click jump to the target row and History panel.
+- **Gantt Toolbar Polish, Dual-Baseline Overlay, Inline Badges & Resource Overload Navigation:** Added toolbar quick toggles (`Trace`, `Necking`, `Progress line`, `Badges`), Settings/Schedule Look `Progress line` colour and visibility controls, secondary baseline dashed comparison overlays (`2nd overlay` in **Baselines**), inline total-float & variance badges on Gantt bars, and clickable over-capacity period buttons plus `Next overload` navigation in the **Resource Load** pane.
+- **Live `@mention` Autocomplete, Conflict Filtering & Automation Dry-Run Preview:** Added live `@` mention autocomplete popovers (pulling from room members and sheet contacts) across Row Detail comments, Comment dialogs, and Sheet Comments; search filtering plus bulk `Keep all mine` / `Keep all theirs` actions on `ConflictBanner`; and non-mutating rule `Test` / `Test rule` dry-run previews (`automation.dryRun`) with **History** outcome filters (`All`, `Ran`, `Paused`, `Failed`).
+- **Cross-App Suite Workflows & Time Capture Helper:** Extended Redline companion links with deep `page` / `anchor` parameters and `#page=N` extraction, added in-place Draft `.amdpub` live-refresh (`refreshExisting`) without duplicating deliverable rows or document links, and added a `Load sample` CSV helper seeded from schedule rows in **Time capture feed**.
+
+### Changed
+
+- Reconciled [RELEASE.md](RELEASE.md) roster markers with the live registry (`partial` and `not-planned` entries) and expanded all 20 UI locale bundles with full translations for every new control.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.14 — 2026-12-17
 ### Added
 

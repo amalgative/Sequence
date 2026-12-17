@@ -546,6 +546,17 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "moodboard.addStroke": () => ({ kind: "quiet" }),
   "moodboard.removeStroke": () => ({ kind: "quiet" }),
   "moodboard.clearStrokes": (r) => ({ kind: "message", text: `Cleared ${plural(num(r.cleared) ?? 0, "ink stroke")}.` }),
+  "moodboard.addShape": (r) => ({ kind: "message", text: `Added ${str(r.kind) ?? "shape"} to Mood Board.` }),
+  "moodboard.updateShape": () => ({ kind: "quiet" }),
+  "moodboard.removeShape": () => ({ kind: "message", text: "Removed shape from Mood Board." }),
+  "moodboard.exportTemplate": (r) =>
+    str(r.json)
+      ? { kind: "files", files: [{ filename: str(r.filename) ?? "mood-board.ammb", mime: "application/json", artifact: "json", text: str(r.json) }] }
+      : null,
+  "moodboard.importTemplate": (r) => ({
+    kind: "message",
+    text: `Imported Mood Board template "${str(r.name) ?? ""}" (${plural(num(r.frames) ?? 0, "frame")}, ${plural(num(r.shapes) ?? 0, "shape")}).`,
+  }),
   "moodboard.summary": (r) => ({
     kind: "message",
     text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,

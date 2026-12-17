@@ -25,7 +25,14 @@ import { rescueFocusSoon } from "../focusRescue";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { appendMention, isResolved, repliesTo, threadRoots } from "../../model/comment";
+import {
+  activeMentionQuery,
+  applyMentionSuggestion,
+  collectSheetContactTokens,
+  filterMentionCandidates,
+} from "../../model/mentionAutocomplete";
 import { roomMentionTokens } from "../../state/knownIdentities";
+import { useSheetStore } from "../../store/sheetStore";
 import type { Comment } from "../../model/comment";
 import { specRef } from "../../specRef";
 import { useT } from "../../i18n";
@@ -73,8 +80,12 @@ export function Conversation({
 }) {
   const comments = useCommentsStore((s) => s.comments);
   const store = useCommentsStore();
+  const sheet = useSheetStore((s) => s.sheet);
   const identity = useSettingsStore((s) => s.settings.collab.identity);
   const [draft, setDraft] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissedAt, setMentionDismissedAt] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [quickName, setQuickName] = useState("");
@@ -86,7 +97,31 @@ export function Conversation({
    * each other's comments.
    */
   const actor = identity || null;
-  const mentionSuggestions = roomMentionTokens(comments, actor);
+  const roomTokens = roomMentionTokens(comments, actor, 20);
+  const contactTokens = collectSheetContactTokens(sheet, actor, 20);
+  const mentionSuggestions = filterMentionCandidates([...roomTokens, ...contactTokens], "", 12);
+  const activeMention = actor ? activeMentionQuery(draft, caret) : null;
+  const filteredMentions =
+    activeMention && mentionDismissedAt !== activeMention.start
+      ? filterMentionCandidates([...roomTokens, ...contactTokens], activeMention.query, 8)
+      : [];
+  const activeMentionIdx = filteredMentions.length > 0 ? Math.min(mentionIndex, filteredMentions.length - 1) : 0;
+
+  const selectMention = (token: string) => {
+    if (!activeMention) return;
+    const applied = applyMentionSuggestion(draft, activeMention, token);
+    setDraft(applied.text);
+    setCaret(applied.caret);
+    setMentionIndex(0);
+    setMentionDismissedAt(null);
+    requestAnimationFrame(() => {
+      const el = boxRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(applied.caret, applied.caret);
+      }
+    });
+  };
 
   const roots = threadRoots(comments, threadKey);
   const shown = showResolved ? roots : roots.filter((c) => c.resolvedAt === null);
@@ -209,14 +244,88 @@ export function Conversation({
         <textarea
           ref={boxRef}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            const pos = e.currentTarget.selectionStart ?? next.length;
+            setDraft(next);
+            setCaret(pos);
+            setMentionIndex(0);
+            setMentionDismissedAt(null);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? draft.length)}
+          onKeyDown={(e) => {
+            if (activeMention && filteredMentions.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setMentionIndex((activeMentionIdx + 1) % filteredMentions.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setMentionIndex((activeMentionIdx - 1 + filteredMentions.length) % filteredMentions.length);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                e.stopPropagation();
+                selectMention(filteredMentions[activeMentionIdx]!);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setMentionDismissedAt(activeMention.start);
+                return;
+              }
+            }
+          }}
           placeholder={actor ? placeholder : "Set an identity to post"}
           aria-label={label}
           disabled={!actor}
           rows={3}
           style={{ ...field, resize: "vertical" }}
         />
-        {actor && mentionSuggestions.length > 0 && (
+        {actor && activeMention && filteredMentions.length > 0 && (
+          <div
+            data-mention-popover
+            role="listbox"
+            aria-label="Mention autocomplete"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 4,
+              marginTop: 4,
+              padding: 4,
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              background: "var(--bg-elev)",
+            }}
+          >
+            {filteredMentions.map((token, idx) => (
+              <button
+                key={token}
+                type="button"
+                role="option"
+                aria-selected={idx === activeMentionIdx}
+                style={{
+                  ...ghost,
+                  padding: "1px 6px",
+                  background: idx === activeMentionIdx ? "var(--bg-panel)" : undefined,
+                  color: idx === activeMentionIdx ? "var(--accent)" : undefined,
+                  border: idx === activeMentionIdx ? "1px solid var(--accent)" : "1px solid var(--border)",
+                  borderRadius: 3,
+                }}
+                onMouseDown={(ev) => {
+                  ev.preventDefault();
+                  selectMention(token);
+                }}
+              >
+                {token}
+              </button>
+            ))}
+          </div>
+        )}
+        {actor && mentionSuggestions.length > 0 && !activeMention && (
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }} aria-label="Mention suggestions">
             {mentionSuggestions.map((token) => (
               <button

@@ -54,7 +54,7 @@ export interface DateOverlays {
   dataX: number | null;
   /** The progress line's row points (x, y), between its two anchors at the data date. */
   progress: readonly (readonly [number, number])[];
-  colors: { accent: string; danger: string };
+  colors: { accent: string; danger: string; progress?: string };
 }
 
 const px = (x: number) => Math.round(x) + 0.5;
@@ -77,7 +77,7 @@ export function drawDateOverlays(c: OverlayContext, o: DateOverlays): void {
 
   // ---- §4.7's progress line, anchored at the data date top and bottom ----
   if (o.progress.length > 0) {
-    c.strokeStyle = o.colors.accent;
+    c.strokeStyle = o.colors.progress ?? o.colors.accent;
     c.lineWidth = PROGRESS_LINE_WIDTH;
     c.setLineDash([]);
     c.beginPath();

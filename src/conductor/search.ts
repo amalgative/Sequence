@@ -20,6 +20,7 @@ import type { ScheduleResult } from "../engine/schedule/types";
 import { openPanel } from "../model/viewSurfaces";
 import { useSheetStore } from "../store/sheetStore";
 import { useCommentsStore } from "../state/commentsStore";
+import { useHistoryStore } from "../state/historyStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useReportViewStore } from "../state/reportViewStore";
@@ -66,6 +67,7 @@ export function currentIndex(): SearchIndex {
     derived,
     formulas,
     comments: useCommentsStore.getState().comments,
+    history: useHistoryStore.getState().entries,
     // ⚠ The grid's own display settings object, so a date searches as the grid shows it.
     displayFormat: useSettingsStore.getState().settings.grid,
     baseline: activeBaseline(sheet),
@@ -173,6 +175,19 @@ export function jumpTo(t: JumpTarget): Record<string, unknown> {
       }
       openPanel("documents");
       return { opened: "documents", id: t.id, ...(t.rowId ? { selected: t.rowId } : {}) };
+    }
+    case "history": {
+      if (t.rowId && sheet.rows.some((r) => r.id === t.rowId)) {
+        const rowId = t.rowId as RowId;
+        const above = new Set(ancestorsOf(sheet.rows, rowId).map((r) => r.id));
+        if ([...s.view.collapsed].some((id) => above.has(id))) {
+          s.setCollapsed(new Set([...s.view.collapsed].filter((id) => !above.has(id))));
+        }
+        const shown = sheet.columns.filter((c) => !c.hidden);
+        s.select(rowId, shown[0]?.id ?? null);
+      }
+      openPanel("history");
+      return { opened: "history", id: t.id, ...(t.rowId ? { selected: t.rowId } : {}) };
     }
     case "room":
       openPanel("permissions");

@@ -22,7 +22,9 @@ import {
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
   MOODBOARD_FRAMES,
+  MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
+  nudgeMoodboardShape,
   snapMoodboardCoord,
   type MoodboardAlignEdge,
   type MoodboardBackground,
@@ -30,6 +32,7 @@ import {
   type MoodboardConnectorArrow,
   type MoodboardConnectorStyle,
   type MoodboardFrameStyle,
+  type MoodboardShapeKind,
   type MoodboardSnapGuide,
   type MoodboardStrokeMode,
 } from "../../model/moodboard";
@@ -167,6 +170,12 @@ export function MoodboardView({
   const [frameTitleDraft, setFrameTitleDraft] = useState("");
   const [editingSwatchId, setEditingSwatchId] = useState<string | null>(null);
   const [swatchLabelDraft, setSwatchLabelDraft] = useState("");
+  const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
+  const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [shapeTextDraft, setShapeTextDraft] = useState("");
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "svg" | "png" | "pptx" | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState({ scrollLeft: 0, scrollTop: 0, width: 1400, height: 900 });
   const [pdfPicker, setPdfPicker] = useState<{
@@ -192,6 +201,7 @@ export function MoodboardView({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const ammbInputRef = useRef<HTMLInputElement>(null);
   const replaceFileRowRef = useRef<string | null>(null);
   const dragOpRef = useRef<
     | { kind: "pan"; startX: number; startY: number; origPanX: number; origPanY: number }
@@ -209,6 +219,8 @@ export function MoodboardView({
     | { kind: "frameMove"; frameId: string; startX: number; startY: number; origX: number; origY: number }
     | { kind: "frameResize"; frameId: string; startX: number; startY: number; origW: number; origH: number }
     | { kind: "swatchMove"; swatchId: string; startX: number; startY: number; origX: number; origY: number }
+    | { kind: "shapeMove"; shapeId: string; startX: number; startY: number; origX: number; origY: number }
+    | { kind: "shapeResize"; shapeId: string; startX: number; startY: number; origW: number; origH: number }
     | { kind: "drawStroke"; mode: MoodboardStrokeMode; color: string; points: [number, number][] }
     | null
   >(null);
@@ -321,6 +333,7 @@ export function MoodboardView({
   );
 
   const visibleCards = useMemo(() => {
+    const shownCards = cardItemsForCull.filter((c) => !c.box.hidden);
     const left = (viewportMetrics.scrollLeft - pan.x) / zoom;
     const top = (viewportMetrics.scrollTop - pan.y) / zoom;
     const right = left + viewportMetrics.width / zoom;
@@ -329,8 +342,37 @@ export function MoodboardView({
     if (selection.rowId) always.add(String(selection.rowId));
     if (editingTitleRowId) always.add(editingTitleRowId);
     if (dropTargetRowId) always.add(dropTargetRowId);
-    return filterVisibleMoodboardCards(cardItemsForCull, { left, top, right, bottom }, { overscan: 320, alwaysIncludeIds: always });
+    return filterVisibleMoodboardCards(shownCards, { left, top, right, bottom }, { overscan: 320, alwaysIncludeIds: always });
   }, [cardItemsForCull, viewportMetrics, pan.x, pan.y, zoom, selection.rowId, editingTitleRowId, dropTargetRowId]);
+
+  const presentationSlides = useMemo(() => {
+    if (layout.frames.length > 0) {
+      return layout.frames.map((f) => ({ id: f.id, title: f.title, x: f.x, y: f.y }));
+    }
+    return cardPlacements
+      .filter((c) => !c.box.hidden)
+      .map((c) => {
+        const title = (titleCol ? String(c.row.cells[titleCol.id] ?? "").trim() : "") || tr("Untitled Card");
+        return { id: String(c.row.id), title, x: c.box.x, y: c.box.y };
+      });
+  }, [layout.frames, cardPlacements, titleCol, tr]);
+
+  const goSlide = useCallback(
+    (idx: number) => {
+      if (presentationSlides.length === 0) return;
+      const clamped = ((idx % presentationSlides.length) + presentationSlides.length) % presentationSlides.length;
+      setSlideIndex(clamped);
+      const slide = presentationSlides[clamped]!;
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      viewportRef.current?.scrollTo({
+        left: Math.max(0, slide.x - 32),
+        top: Math.max(0, slide.y - 32),
+        behavior: "smooth",
+      });
+    },
+    [presentationSlides],
+  );
 
   const clientToCanvas = useCallback(
     (clientX: number, clientY: number) => {
@@ -499,6 +541,34 @@ export function MoodboardView({
                     y: snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
                   }
                 : sw,
+            ),
+          };
+        }
+        if (op.kind === "shapeMove") {
+          return {
+            ...prev,
+            shapes: (prev.shapes ?? []).map((sh) =>
+              sh.id === op.shapeId && !sh.locked
+                ? {
+                    ...sh,
+                    x: snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
+                    y: snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
+                  }
+                : sh,
+            ),
+          };
+        }
+        if (op.kind === "shapeResize") {
+          return {
+            ...prev,
+            shapes: (prev.shapes ?? []).map((sh) =>
+              sh.id === op.shapeId
+                ? {
+                    ...sh,
+                    w: Math.max(48, Math.min(1600, Math.round(op.origW + dx))),
+                    h: Math.max(32, Math.min(1600, Math.round(op.origH + dy))),
+                  }
+                : sh,
             ),
           };
         }
@@ -800,8 +870,12 @@ export function MoodboardView({
       maxX = Math.max(maxX, sw.x + 220);
       maxY = Math.max(maxY, sw.y + 160);
     }
+    for (const sh of layout.shapes ?? []) {
+      maxX = Math.max(maxX, sh.x + sh.w + 120);
+      maxY = Math.max(maxY, sh.y + sh.h + 120);
+    }
     return { w: maxX, h: maxY };
-  }, [cardPlacements, layout.frames, layout.swatches]);
+  }, [cardPlacements, layout.frames, layout.swatches, layout.shapes]);
 
   const cardBoxById = useMemo(() => {
     const map = new Map<string, MoodboardCardLayout>();
@@ -944,9 +1018,38 @@ export function MoodboardView({
   return (
     <div
       data-surface="moodboard"
+      data-moodboard-presenting={presenting ? "true" : undefined}
       tabIndex={0}
       onKeyDown={(e) => {
-        if (isDeleteItemKey(e) && !isEditableKeyTarget(e.target)) {
+        if (isEditableKeyTarget(e.target)) return;
+        if (presenting) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPresenting(false);
+            return;
+          }
+          if (e.key === "ArrowRight" || e.key === " ") {
+            e.preventDefault();
+            goSlide(slideIndex + 1);
+            return;
+          }
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            goSlide(slideIndex - 1);
+            return;
+          }
+        }
+        if (isDeleteItemKey(e)) {
+          if (selectedShapeId) {
+            const sh = (layout.shapes ?? []).find((s) => s.id === selectedShapeId);
+            if (sh && !sh.locked) {
+              e.preventDefault();
+              void conductor.dispatch("moodboard.removeShape", { shapeId: sh.id });
+              setSelectedShapeId(null);
+            }
+            return;
+          }
           if (selectedIds.length > 0) {
             e.preventDefault();
             useSheetStore.getState().deleteRows(selectedIds as never[]);
@@ -955,6 +1058,50 @@ export function MoodboardView({
             e.preventDefault();
             useSheetStore.getState().deleteRows([selection.rowId]);
           }
+          return;
+        }
+        if (
+          selectedShapeId &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")
+        ) {
+          const sh = (layout.shapes ?? []).find((s) => s.id === selectedShapeId);
+          if (sh && !sh.locked) {
+            e.preventDefault();
+            const step = e.shiftKey ? 32 : 8;
+            const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+            const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+            const nudged = nudgeMoodboardShape(sh, dx, dy, layout.snapToGrid);
+            void conductor.dispatch("moodboard.updateShape", {
+              shapeId: sh.id,
+              x: nudged.x,
+              y: nudged.y,
+            });
+          }
+          return;
+        }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const k = e.key.toLowerCase();
+        if (k === "v") {
+          setDrawMode("off");
+          setEyedropperActive(false);
+          setConnectMode(false);
+        } else if (k === "p") {
+          setDrawMode((c) => (c === "pen" ? "off" : "pen"));
+          if (drawColor === "#facc15") setDrawColor("#1f2937");
+          setEyedropperActive(false);
+          setConnectMode(false);
+        } else if (k === "h") {
+          setDrawMode((c) => (c === "highlighter" ? "off" : "highlighter"));
+          if (drawColor === "#1f2937") setDrawColor("#facc15");
+          setEyedropperActive(false);
+          setConnectMode(false);
+        } else if (k === "i") {
+          setEyedropperActive((c) => !c);
+          setDrawMode("off");
+          setConnectMode(false);
         }
       }}
       style={{
@@ -965,7 +1112,8 @@ export function MoodboardView({
         outline: "none",
       }}
     >
-      {/* Top toolbar with Kanban / Mood Board switcher + design tools */}
+      {/* Top toolbar with Kanban / Mood Board switcher + design tools (hidden in Presentation Mode) */}
+      {!presenting && (
       <div
         style={{
           display: "flex",
@@ -1068,6 +1216,41 @@ export function MoodboardView({
         </button>
         <button type="button" className="tool" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
           {tr("+ Frame")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-add-shape
+          onClick={() =>
+            void conductor.dispatch("moodboard.addShape", {
+              kind: "rect",
+              x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
+              y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
+              w: 180,
+              h: 96,
+            })
+          }
+          title={tr("Add freeform vector shape (rect / circle / callout)")}
+        >
+          {tr("+ Shape")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-add-label
+          onClick={() =>
+            void conductor.dispatch("moodboard.addShape", {
+              kind: "text",
+              x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
+              y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
+              w: 200,
+              h: 44,
+              text: tr("Canvas note"),
+            })
+          }
+          title={tr("Add standalone canvas text label without creating a row")}
+        >
+          {tr("+ Label")}
         </button>
         <button
           type="button"
@@ -1281,6 +1464,57 @@ export function MoodboardView({
         >
           PPTX
         </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-export-ammb
+          onClick={() => {
+            void (async () => {
+              const res = await conductor.dispatch("moodboard.exportTemplate", {});
+              if (!res.ok) return;
+              const payload = res.result as { filename: string; json: string };
+              const bytes = new TextEncoder().encode(payload.json);
+              let bin = "";
+              bytes.forEach((b) => {
+                bin += String.fromCharCode(b);
+              });
+              await saveAttachedFile(
+                payload.filename,
+                `data:application/json;base64,${btoa(bin)}`,
+                "application/json",
+              );
+              useNoticeStore.getState().show(`Exported Mood Board template (${payload.filename}).`);
+            })();
+          }}
+          title={tr("Export frames, swatches, and shapes as .ammb template")}
+        >
+          .ammb ↗
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-import-ammb
+          onClick={() => ammbInputRef.current?.click()}
+          title={tr("Import a .ammb Mood Board template")}
+        >
+          .ammb ↙
+        </button>
+        <input
+          ref={ammbInputRef}
+          type="file"
+          accept=".ammb,.json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            void f.text().then(async (txt) => {
+              const r = await conductor.dispatch("moodboard.importTemplate", { json: txt });
+              const err = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
+              if (err) useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
+            });
+          }}
+        />
 
         {selectedIds.length >= 2 && (
           <>
@@ -1367,7 +1601,95 @@ export function MoodboardView({
         <button type="button" className="tool" onClick={() => setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100))}>
           +
         </button>
+
+        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
+
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-layers-toggle
+          aria-pressed={layersOpen}
+          onClick={() => setLayersOpen((o) => !o)}
+          style={
+            layersOpen
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Show or hide Mood Board layers drawer")}
+        >
+          {tr("Layers")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-present-toggle
+          onClick={() => {
+            setLayersOpen(false);
+            setPresenting(true);
+            goSlide(0);
+          }}
+          title={tr("Full-screen presentation mode through frames and cards")}
+        >
+          {tr("Present")}
+        </button>
       </div>
+      )}
+
+      {presenting && (
+        <div
+          data-moodboard-present-bar
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "8px 14px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            color: "var(--text)",
+            fontSize: 12,
+            flex: "0 0 auto",
+          }}
+        >
+          <strong>{sheet.name} — {tr("Presentation")}</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-present-prev
+              disabled={presentationSlides.length <= 1}
+              onClick={() => goSlide(slideIndex - 1)}
+            >
+              ‹ {tr("Previous")}
+            </button>
+            <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+              {presentationSlides.length > 0
+                ? `${Math.min(slideIndex, presentationSlides.length - 1) + 1} / ${presentationSlides.length} · ${presentationSlides[Math.min(slideIndex, presentationSlides.length - 1)]?.title ?? ""}`
+                : tr("Overview")}
+            </span>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-present-next
+              disabled={presentationSlides.length <= 1}
+              onClick={() => goSlide(slideIndex + 1)}
+            >
+              {tr("Next")} ›
+            </button>
+            <button type="button" className="tool" onClick={fitAll}>
+              {tr("Fit")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-present-exit
+              onClick={() => setPresenting(false)}
+            >
+              {tr("Exit presentation")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline connector property editor bar (opens on connector click; no portal stacking needed) */}
       {(() => {
@@ -1479,7 +1801,8 @@ export function MoodboardView({
         );
       })()}
 
-      {/* Freeform drop-capable canvas */}
+      {/* Freeform drop-capable canvas (+ optional Layers drawer) */}
+      <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
       <div
         ref={viewportRef}
         data-moodboard-canvas
@@ -1517,6 +1840,7 @@ export function MoodboardView({
           } else if (e.button === 0) {
             const pt = clientToCanvas(e.clientX, e.clientY);
             if (!e.shiftKey) setSelectedIds([]);
+            setSelectedShapeId(null);
             setConnectFromRowId(null);
             dragOpRef.current = {
               kind: "marquee",
@@ -1908,6 +2232,144 @@ export function MoodboardView({
               )}
             </svg>
           )}
+
+          {/* Freeform Canvas Shapes & Standalone Text Labels */}
+          {(layout.shapes ?? []).filter((sh) => !sh.hidden).map((sh) => {
+            const nextKind = (): MoodboardShapeKind => {
+              const idx = MOODBOARD_SHAPE_KINDS.indexOf(sh.kind);
+              return MOODBOARD_SHAPE_KINDS[(idx + 1) % MOODBOARD_SHAPE_KINDS.length]!;
+            };
+            const isCircle = sh.kind === "circle";
+            const isTextOnly = sh.kind === "text";
+            const isCallout = sh.kind === "callout";
+            const isShapeSelected = selectedShapeId === sh.id;
+            return (
+              <div
+                key={sh.id}
+                data-moodboard-shape={sh.id}
+                data-moodboard-shape-kind={sh.kind}
+                data-moodboard-shape-selected={isShapeSelected ? "true" : undefined}
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return;
+                  if ((e.target as HTMLElement).closest("button, input")) return;
+                  e.stopPropagation();
+                  setSelectedShapeId(sh.id);
+                  if (sh.locked) return;
+                  dragOpRef.current = {
+                    kind: "shapeMove",
+                    shapeId: sh.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: sh.x,
+                    origY: sh.y,
+                  };
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setEditingShapeId(sh.id);
+                  setShapeTextDraft(sh.text);
+                }}
+                style={{
+                  position: "absolute",
+                  left: sh.x,
+                  top: sh.y,
+                  width: sh.w,
+                  height: sh.h,
+                  borderRadius: isCircle ? "50%" : isCallout ? 10 : 4,
+                  border: isTextOnly ? "1px dashed transparent" : `1.5px solid ${sh.color}`,
+                  background: isTextOnly ? "transparent" : (sh.fill ?? (isCallout ? "#fef9c3" : "color-mix(in srgb, var(--bg-panel) 78%, transparent)")),
+                  color: sh.color || "var(--text)",
+                  padding: "6px 8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: isTextOnly ? "flex-start" : "center",
+                  textAlign: isTextOnly ? "left" : "center",
+                  fontSize: sh.fontSize,
+                  fontWeight: 500,
+                  cursor: sh.locked ? "default" : "grab",
+                  outline: isShapeSelected ? "2px solid var(--accent)" : undefined,
+                  boxSizing: "border-box",
+                  userSelect: "none",
+                }}
+              >
+                {editingShapeId === sh.id ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label={tr("Shape text")}
+                    value={shapeTextDraft}
+                    onChange={(e) => setShapeTextDraft(e.target.value)}
+                    onBlur={() => {
+                      void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, text: shapeTextDraft });
+                      setEditingShapeId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, text: shapeTextDraft });
+                        setEditingShapeId(null);
+                      } else if (e.key === "Escape") {
+                        setEditingShapeId(null);
+                      }
+                    }}
+                    style={{ width: "100%", fontSize: sh.fontSize, border: "1px solid var(--accent)", borderRadius: 3, padding: "2px 4px", background: "var(--bg-app)", color: "var(--text)" }}
+                  />
+                ) : (
+                  <span style={{ pointerEvents: "none", wordBreak: "break-word" }}>
+                    {sh.text || (isTextOnly ? tr("Canvas note") : "")}
+                  </span>
+                )}
+                <div style={{ position: "absolute", top: 2, right: 2, display: "flex", gap: 2 }}>
+                  <button
+                    type="button"
+                    aria-label={tr("Cycle shape kind")}
+                    title={tr("Switch shape kind")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, kind: nextKind() });
+                    }}
+                    style={{ fontSize: 9, border: "none", background: "transparent", color: "var(--text-dim)", cursor: "pointer", padding: "0 3px" }}
+                  >
+                    ◇
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={tr("Remove shape")}
+                    title={tr("Remove shape")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void conductor.dispatch("moodboard.removeShape", { shapeId: sh.id });
+                    }}
+                    style={{ fontSize: 9, border: "none", background: "transparent", color: "var(--text-dim)", cursor: "pointer", padding: "0 3px" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div
+                  title={tr("Resize shape")}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    dragOpRef.current = {
+                      kind: "shapeResize",
+                      shapeId: sh.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origW: sh.w,
+                      origH: sh.h,
+                    };
+                  }}
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    width: 10,
+                    height: 10,
+                    cursor: "nwse-resize",
+                  }}
+                />
+              </div>
+            );
+          })}
 
           {/* Magnetic Snap Alignment Guides */}
           {snapGuides.map((g, idx) => (
@@ -2540,6 +3002,127 @@ export function MoodboardView({
             </div>
           ))}
         </div>
+      </div>
+      {layersOpen && !presenting && (
+        <aside
+          data-moodboard-layers-drawer
+          aria-label={tr("Layers")}
+          style={{
+            width: 240,
+            flex: "0 0 auto",
+            borderLeft: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            overflowY: "auto",
+            padding: 8,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 600, color: "var(--text)" }}>
+            <span>{tr("Layers")}</span>
+            <button type="button" className="tool" onClick={() => setLayersOpen(false)}>
+              ×
+            </button>
+          </div>
+          {layout.frames.length > 0 && (
+            <div style={{ display: "grid", gap: 3 }}>
+              <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Sections")}</div>
+              {layout.frames.map((fr) => (
+                <div key={fr.id} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    onClick={() => viewportRef.current?.scrollTo({ left: Math.max(0, fr.x - 24), top: Math.max(0, fr.y - 24), behavior: "smooth" })}
+                  >
+                    {fr.title}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "grid", gap: 3 }}>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Shapes & Labels")}</div>
+            {(layout.shapes ?? []).length === 0 ? (
+              <div style={{ color: "var(--text-dim)", fontSize: 10 }}>{tr("None")}</div>
+            ) : (
+              (layout.shapes ?? []).map((sh) => (
+                <div
+                  key={sh.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 4px",
+                    border: selectedShapeId === sh.id ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      setSelectedShapeId(sh.id);
+                      viewportRef.current?.scrollTo({ left: Math.max(0, sh.x - 24), top: Math.max(0, sh.y - 24), behavior: "smooth" });
+                    }}
+                  >
+                    {sh.text || sh.kind}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    title={sh.locked ? tr("Unlock") : tr("Lock")}
+                    onClick={() => void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, locked: !sh.locked })}
+                  >
+                    {sh.locked ? "🔒" : "🔓"}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    title={sh.hidden ? tr("Show") : tr("Hide")}
+                    onClick={() => void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, hidden: !sh.hidden })}
+                  >
+                    {sh.hidden ? "🚫" : "👁"}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          <div style={{ display: "grid", gap: 3 }}>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Cards")}</div>
+            {cardPlacements.map(({ row, box }) => {
+              const id = String(row.id);
+              const title = (titleCol ? String(row.cells[titleCol.id] ?? "").trim() : "") || tr("Untitled Card");
+              return (
+                <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      select(row.id, titleCol?.id ?? null);
+                      viewportRef.current?.scrollTo({ left: Math.max(0, box.x - 24), top: Math.max(0, box.y - 24), behavior: "smooth" });
+                    }}
+                  >
+                    {title}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    title={box.hidden ? tr("Show") : tr("Hide")}
+                    onClick={() => void conductor.dispatch("moodboard.placeCard", { rowId: id, hidden: !box.hidden })}
+                  >
+                    {box.hidden ? "🚫" : "👁"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      )}
       </div>
 
       {ctxMenu && <ContextMenu x={ctxMenu.x} y={ctxMenu.y} items={menuItems} onClose={() => setCtxMenu(null)} />}
