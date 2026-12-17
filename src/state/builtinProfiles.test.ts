@@ -17,10 +17,13 @@ import { resolveVisible } from "../model/workspace";
 const scheduling = builtinProfileById("builtin:scheduling")!;
 const pm = builtinProfileById("builtin:pm")!;
 
-test("both shipped profiles exist and are found by id", () => {
-  assert.equal(BUILTIN_PROFILES.length, 2, "§18.3 ships exactly two");
+test("all seven shipped profiles exist and are found by id", () => {
+  assert.equal(BUILTIN_PROFILES.length, 7, "§18.3 ships the asymmetric pair plus 5 additional studio profiles");
   assert.ok(scheduling, "builtin:scheduling");
   assert.ok(pm, "builtin:pm");
+  for (const id of ["builtin:design", "builtin:executive", "builtin:field", "builtin:flow", "builtin:full"]) {
+    assert.ok(builtinProfileById(id), id);
+  }
   assert.equal(builtinProfileById("builtin:nope"), undefined);
 });
 
@@ -106,7 +109,7 @@ test("Scheduling keeps the CPM machinery; PM keeps the records", () => {
   }
   // ⚠ `notifications` is in this group, not the CPM one: §13.5's centre reports
   // comments and @mentions, so it belongs wherever the conversation does.
-  for (const id of ["documents", "comments", "notifications", "history"] as PanelId[]) {
+  for (const id of ["documents", "files", "comments", "notifications", "history"] as PanelId[]) {
     assert.ok(p.has(id), `PM lost ${id}`);
     assert.ok(!s.has(id), `Scheduling should not carry ${id}`);
   }
@@ -154,11 +157,11 @@ test("neither profile opens a rail drawer or re-orders the shipped lists", () =>
  * §18.3 is renumbered or removed, instead of the code drifting away from a
  * clause nobody can find.
  */
-test("⚠ §18.3 exists and still specifies two shipped profiles", () => {
+test("⚠ §18.3 exists and documents every shipped profile", () => {
   const spec = readFileSync(new URL("../../spec.md", import.meta.url), "utf8");
   assert.ok(spec.includes("## 18.3 Profiles"), "§18.3 is gone — the profile clause moved");
   const section = spec.slice(spec.indexOf("## 18.3 Profiles"), spec.indexOf("## 18.4"));
-  assert.ok(section.includes("**Two are shipped**"), "§18.3 no longer ships two profiles");
+  assert.ok(section.includes("**Two are shipped**"), "§18.3 no longer documents the founding asymmetric pair");
   assert.ok(section.includes("asymmetric"), "§18.3 no longer says the two are asymmetric");
   for (const profile of BUILTIN_PROFILES) {
     assert.ok(section.includes(profile.name), `§18.3 does not mention "${profile.name}"`);

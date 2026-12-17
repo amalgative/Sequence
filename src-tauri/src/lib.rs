@@ -41,6 +41,7 @@ pub fn run() {
             commands::read_text_file,
             commands::write_text_file,
             commands::write_file_bytes,
+            commands::read_file_bytes,
             // §12.7 — the installed families, and the bytes of one of them.
             commands::fonts::fonts_list,
             commands::fonts::font_read,

@@ -31,6 +31,7 @@ import { RailIcon } from "../railIcons";
 import { conductor } from "../../conductor/actions";
 import { showSpecRefs } from "../../specRef";
 import { UI_SCALE_CLASS } from "../uiScale";
+import { useT } from "../../i18n";
 
 export function ActivityBar({
   active,
@@ -55,6 +56,7 @@ export function ActivityBar({
    */
   const rail = useWorkspaceStore((s) => s.workspace.rail);
   const detailOpen = useUiDockStore((s) => s.detailOpen);
+  const { tr } = useT();
   const { top, bottom } = railAreas(VISIBLE_PANELS, rail);
   /** Thin lines between neighbouring icons of different groups — over the CURRENT order. */
   const separated = new Set(railSeparators(top));
@@ -149,7 +151,7 @@ export function ActivityBar({
         placement="right"
         content={
           <span>
-            {p.label}
+            {tr(p.label)}
             {showSpecRefs() && <span style={{ opacity: 0.6 }}> · {p.spec}</span>}
             {!isPanelEnabled(p) && <span style={{ opacity: 0.6 }}> · not built yet</span>}
           </span>
@@ -182,7 +184,7 @@ export function ActivityBar({
           }
           if (isPanelEnabled(p)) onSelect(p.id);
         }}
-        aria-label={p.label}
+        aria-label={tr(p.label)}
         aria-pressed={on}
         style={{
           width: 30,
@@ -317,7 +319,7 @@ export function ActivityBar({
               label: (
                 <span data-rail-toggle={p.id} style={{ display: "flex", gap: 8 }}>
                   <span style={{ width: 12, display: "inline-block" }}>{hiddenSet.has(p.id) ? "" : "✓"}</span>
-                  {p.label}
+                  {tr(p.label)}
                 </span>
               ),
               onClick: () => void conductor.dispatch(hiddenSet.has(p.id) ? "rail.show" : "rail.hide", { panel: p.id }),

@@ -6,6 +6,7 @@ import { listProjectPresets, resolveProjectPreset, type PresetInitialView } from
 import { isDateStr, localToday, nextMonday } from "../../model/scheduleTemplate";
 import { setPendingInitialView, showBoard, showCalendar, showGrid, showNetwork } from "../../model/viewSurfaces";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
+import { useBoardViewStore } from "../../state/boardViewStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useWorkspaceSettingsStore } from "../../state/workspaceSettingsStore";
 import { hasUnsavedWork } from "../../store/sheetStore";
@@ -427,6 +428,9 @@ register({
     store().newFromTemplate(active, built.sheets);
 
     const targetView: PresetInitialView = initialView === "auto" ? found.defaultView : initialView;
+    if (targetView === "board") {
+      useBoardViewStore.getState().setMode(found.defaultBoardMode ?? "kanban");
+    }
     activateInitialView(targetView);
 
     const after = store();

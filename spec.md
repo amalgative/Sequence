@@ -3383,6 +3383,14 @@ and §5.5's constraint join — an activity starting in nine days whose drawing 
 not issued for construction — which is the reason §0 treats these as one product
 and not two.
 
+Beyond those founding two asymmetric profiles, five additional role-tuned
+profiles are shipped: **Design Studio** (Board / Mood Board and Network leading
+with File Explorer, Comments, and Resources visible), **Executive & Reporting**
+(Milestone Map leading alongside Dashboards, Reports, Baselines, Cost, and
+Scenarios), **Field & Look-ahead** (Calendar and Board leading with Look-ahead
+and File Explorer), **Network & Systems** (Network leading beside Board and
+Automation), and **Full Studio** (all workspace views and rail panels visible).
+
 ⚠ **Hiding is not restricting, and a profile is not a permission.** Everything a
 profile hides remains reachable by name from the command palette and by keyboard
 (`keymap.md`), and switching profile is one click. A project manager who needs a

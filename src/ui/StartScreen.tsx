@@ -7,6 +7,7 @@ import { usePwaInstallStore } from "../platform/pwaInstall";
 import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
 import { showUpdatePanel } from "./updatePanelSurface";
 import { VERSION } from "../version";
+import { LANGUAGE_OPTIONS, useT } from "../i18n";
 
 /**
  * What the window shows with NO DOCUMENT OPEN.
@@ -39,6 +40,7 @@ export function StartScreen() {
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
   const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
   const installingPwa = usePwaInstallStore((s) => s.installing);
+  const { setting: languageSetting, t, tr } = useT();
 
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -79,15 +81,16 @@ export function StartScreen() {
    */
   const dateLine =
     VERSION.builtOn === undefined
-      ? `Released ${VERSION.releasedOn}`
+      ? t("start.released", { date: VERSION.releasedOn })
       : VERSION.isReleased === false
-        ? `Built ${VERSION.builtOn}`
-        : `Released ${VERSION.releasedOn} · built ${VERSION.builtOn}`;
+        ? t("start.built", { date: VERSION.builtOn })
+        : t("start.releasedAndBuilt", { released: VERSION.releasedOn, built: VERSION.builtOn });
 
   return (
     <div
       data-surface="start-screen"
       style={{
+        position: "relative",
         height: "100%",
         display: "flex",
         flexDirection: "column",
@@ -98,6 +101,43 @@ export function StartScreen() {
         color: "var(--text)",
       }}
     >
+      <div
+        style={{
+          position: "absolute",
+          top: 14,
+          insetInlineEnd: 18,
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          fontSize: 12,
+        }}
+      >
+        <label htmlFor="start-language-select" style={{ color: "var(--text-dim)" }}>
+          {t("start.language")}
+        </label>
+        <select
+          id="start-language-select"
+          data-start-language-select
+          aria-label={t("start.language")}
+          value={languageSetting}
+          onChange={(e) => run("settings.set", { path: "general.language", value: e.target.value })}
+          style={{
+            height: 26,
+            padding: "0 8px",
+            fontSize: 12,
+            background: "var(--bg-elev)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+          }}
+        >
+          {LANGUAGE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.value === "auto" ? t("common.default") : opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
       <div style={{ textAlign: "center" }}>
         <div style={{ fontSize: 22, fontWeight: 600 }}>{VERSION.product}</div>
         <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>
@@ -120,13 +160,13 @@ export function StartScreen() {
           Still a door onto a registered action, one step later; a second chooser here would drift.
         */}
         <button type="button" data-start-new onClick={() => (setFailure(null), useTemplateDialogStore.getState().show("new"))}>
-          New project / schedule…
+          {t("start.newProject")}
         </button>
         <button type="button" onClick={() => run("file.open")}>
-          Open…
+          {t("start.openFile")}
         </button>
         <button type="button" onClick={() => run("file.openDemo")}>
-          Worked example
+          {t("start.openDemo")}
         </button>
         {canInstallPwa && (
           <button
@@ -135,7 +175,7 @@ export function StartScreen() {
             disabled={installingPwa}
             onClick={() => void usePwaInstallStore.getState().promptInstall()}
           >
-            Install app
+            {installingPwa ? t("start.installing") : t("start.installApp")}
           </button>
         )}
         {updateLabel !== null && (
@@ -153,7 +193,7 @@ export function StartScreen() {
 
       <div data-start-quickstart style={{ width: "min(620px, 90vw)" }}>
         <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6, fontWeight: 600 }}>
-          Quick start presets
+          {t("start.quickStart")}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
           <button
@@ -170,7 +210,7 @@ export function StartScreen() {
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Design-to-Construction System</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Design-to-Construction System (SD · DD · CD · CA)")}</div>
             <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
               4 sheets · SD 30% · DD 60% · CD 90% · IFC · CA
             </div>
@@ -189,9 +229,9 @@ export function StartScreen() {
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Design Phase Board</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Design Phase Board (SD · DD · CD · IFC · CA)")}</div>
             <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-              Kanban · No dates · Phase lanes &amp; checklists
+              Kanban · {t("board.noDatesBanner")}
             </div>
           </button>
           <button
@@ -208,9 +248,9 @@ export function StartScreen() {
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Phase-Gate Network</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Phase-Gate Flow Network (Architect → DD → CD → CA)")}</div>
             <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-              Flowchart · Architect → DD → CD → CA
+              {t("network.mode.flow")} · Architect → DD → CD → CA
             </div>
           </button>
           <button
@@ -227,9 +267,28 @@ export function StartScreen() {
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Blank Kanban Board</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Blank Kanban Board (No Dates)")}</div>
             <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-              Simple unscheduled lanes &amp; tags
+              {t("board.noDatesBanner")}
+            </div>
+          </button>
+          <button
+            type="button"
+            data-quickstart-preset="preset-mood-board-design"
+            onClick={() => run("project.newFromPreset", { preset: "preset-mood-board-design" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Mood Board & Design Studio")}</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              {tr("Mood Board")} · Images · PDFs · {t("board.noDatesBanner")}
             </div>
           </button>
         </div>
@@ -237,14 +296,14 @@ export function StartScreen() {
 
       <div style={{ minWidth: 380, maxWidth: 560 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
-          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Recent</span>
+          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{t("start.recent")}</span>
           {/*
             ⚠ Offered only when there is something to clear. A Clear that is always there, greyed,
             is one more control to read in the emptiest state the app has. (Redline's note.)
           */}
           {recent.length > 0 && (
             <button type="button" style={{ fontSize: 11 }} onClick={() => clear()}>
-              Clear
+              {t("start.clearRecent")}
             </button>
           )}
         </div>
@@ -254,7 +313,7 @@ export function StartScreen() {
            * is not a fault; leaving the area blank reads as something that failed to load.
            */
           <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-            Nothing opened yet — the schedules you open will be listed here.
+            {t("start.noRecent")}
           </div>
         ) : (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 }}>

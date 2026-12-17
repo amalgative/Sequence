@@ -12,6 +12,8 @@ import { appendRow, createColumn, createKanbanSheet, createScheduleSheet } from 
 import { newId } from "./ids";
 import { DocumentLinkSchema } from "./interop";
 import { NetworkCanvasSchema, createFlowEdge, type FlowEdgeStyle, type NodeShape } from "./networkCanvas";
+import { MoodboardLayoutSchema } from "./moodboard";
+import { MediaSchema } from "./milestoneMap";
 import type { Row } from "./row";
 import { instantiateTemplate } from "./scheduleTemplate";
 import type { ProjectCalendar } from "./scheduleSettings";
@@ -28,6 +30,7 @@ export interface ProjectPresetMeta {
   tagline: string;
   description: string;
   defaultView: PresetInitialView;
+  defaultBoardMode?: "kanban" | "moodboard";
   scheduleEnabled: boolean;
   sheetCount: number;
   badges: readonly string[];
@@ -661,6 +664,179 @@ function buildPlainScheduleSheet(start: string, customName: string, lines: Sched
   return instantiateTemplate({ sheet: withDash, anchor: STARTER_ANCHOR }, { start, name: customName });
 }
 
+function makeSvgDataUrl(svgBody: string): string {
+  const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" width="360" height="220">${svgBody}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(full)}`;
+}
+
+function buildMoodboardColumns() {
+  return [
+    createColumn("Title", "text", { width: 220 }),
+    createColumn("Category", "dropdown", {
+      width: 130,
+      options: {
+        values: ["Concept", "Materials", "Drawings", "Specs & Review"],
+        colors: {
+          Concept: "#0ea5e9",
+          Materials: "#2e7d32",
+          Drawings: "#6366f1",
+          "Specs & Review": "#d97706",
+        },
+      },
+    }),
+    createColumn("Owner", "contact", { width: 120 }),
+    createColumn("Notes", "text", { width: 260 }),
+  ];
+}
+
+function buildDesignMoodboardSheet(customName?: string): Sheet {
+  const columns = buildMoodboardColumns();
+  const [titleCol, stageCol, , notesCol] = columns as [ReturnType<typeof createColumn>, ReturnType<typeof createColumn>, ReturnType<typeof createColumn>, ReturnType<typeof createColumn>];
+
+  const cardsSpec: {
+    title: string;
+    stage: string;
+    notes: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    frame: "card" | "polaroid" | "blueprint" | "frameless";
+    svg: string;
+    caption: string;
+  }[] = [
+    {
+      title: "Daylight Atrium Precedent",
+      stage: "Concept",
+      notes: "Sawtooth skylight rhythm + acoustic timber soffit reference.",
+      x: 56,
+      y: 92,
+      w: 250,
+      h: 236,
+      frame: "polaroid",
+      caption: "Precedent massing & natural clerestory section study",
+      svg: `<rect width="360" height="220" fill="#1e293b"/><polygon points="20,165 95,70 155,70 215,165" fill="#38bdf8" fill-opacity="0.22" stroke="#7dd3fc" stroke-width="2.5"/><polygon points="155,165 215,85 275,85 335,165" fill="#fbbf24" fill-opacity="0.22" stroke="#fcd34d" stroke-width="2.5"/><line x1="20" y1="165" x2="340" y2="165" stroke="#94a3b8" stroke-width="2"/><text x="24" y="34" fill="#e2e8f0" font-family="sans-serif" font-size="14" font-weight="bold">ATRIUM DAYLIGHT STUDY</text>`,
+    },
+    {
+      title: "Exterior Cladding & Timber",
+      stage: "Materials",
+      notes: "Brushed anodized aluminum mullion paired with clear-sealed white oak.",
+      x: 344,
+      y: 92,
+      w: 250,
+      h: 236,
+      frame: "card",
+      caption: "Interior/exterior warm-cool material pairing board",
+      svg: `<rect width="360" height="220" fill="#f5efe6"/><rect x="24" y="28" width="96" height="156" rx="8" fill="#c79b6b"/><rect x="132" y="28" width="96" height="156" rx="8" fill="#64748b"/><rect x="240" y="28" width="96" height="156" rx="8" fill="#2e7d32"/><text x="32" y="202" fill="#334155" font-family="sans-serif" font-size="12" font-weight="bold">OAK · SLATE · SEQUENCE MOSS</text>`,
+    },
+    {
+      title: "Level 01 Core Plan (A-101)",
+      stage: "Drawings",
+      notes: "Preliminary circulation spine & glazing grid alignment check.",
+      x: 56,
+      y: 404,
+      w: 266,
+      h: 244,
+      frame: "blueprint",
+      caption: "CAD plan vignette ready for PDF/DWG underlay drop",
+      svg: `<rect width="360" height="220" fill="#0f2942"/><g stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1"><line x1="0" y1="55" x2="360" y2="55"/><line x1="0" y1="110" x2="360" y2="110"/><line x1="0" y1="165" x2="360" y2="165"/><line x1="90" y1="0" x2="90" y2="220"/><line x1="180" y1="0" x2="180" y2="220"/><line x1="270" y1="0" x2="270" y2="220"/></g><rect x="44" y="42" width="272" height="136" fill="none" stroke="#e0f2fe" stroke-width="2.5"/><line x1="160" y1="42" x2="160" y2="178" stroke="#e0f2fe" stroke-width="2"/><line x1="44" y1="112" x2="316" y2="112" stroke="#7dd3fc" stroke-width="1.5" stroke-dasharray="6 4"/><text x="52" y="30" fill="#bae6fd" font-family="monospace" font-size="12">SHEET A-101 · CORE &amp; ATRIUM</text>`,
+    },
+    {
+      title: "Acoustic Baffle Cut Sheet",
+      stage: "Specs & Review",
+      notes: "NRC 0.85 suspended felt baffle spec — confirm sprinkler clearance.",
+      x: 356,
+      y: 404,
+      w: 250,
+      h: 236,
+      frame: "card",
+      caption: "Spec PDF / vendor cut sheet pin",
+      svg: `<rect width="360" height="220" fill="#fafaf9"/><rect x="28" y="24" width="304" height="172" rx="6" fill="#ffffff" stroke="#d6d3d1" stroke-width="2"/><rect x="48" y="46" width="120" height="16" rx="3" fill="#0f766e"/><rect x="48" y="76" width="240" height="10" rx="2" fill="#cbd5e1"/><rect x="48" y="96" width="210" height="10" rx="2" fill="#e2e8f0"/><rect x="48" y="128" width="60" height="44" rx="4" fill="#99f6e4"/><rect x="120" y="128" width="60" height="44" rx="4" fill="#5eead4"/><rect x="192" y="128" width="60" height="44" rx="4" fill="#2dd4bf"/><text x="48" y="188" fill="#475569" font-family="sans-serif" font-size="11">SPEC 09 84 00 · ACOUSTIC PANELS</text>`,
+    },
+  ];
+
+  const rows: Row[] = [];
+  const mediaList = [] as ReturnType<typeof MediaSchema.parse>[];
+  const cardLayouts: Record<string, { x: number; y: number; w: number; h: number; z: number; frame: "card" | "polaroid" | "blueprint" | "frameless" }> = {};
+
+  cardsSpec.forEach((c, idx) => {
+    const r = appendRow(rows, {
+      [titleCol.id]: c.title,
+      [stageCol.id]: c.stage,
+      [notesCol.id]: c.notes,
+    });
+    rows.push(r);
+    const dataUrl = makeSvgDataUrl(c.svg);
+    mediaList.push(
+      MediaSchema.parse({
+        id: newId("media"),
+        rowId: r.id,
+        name: `${c.title}.svg`,
+        caption: c.caption,
+        src: dataUrl,
+        width: 360,
+        height: 220,
+        bytes: dataUrl.length,
+        thumb: dataUrl,
+        original: null,
+        addedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    cardLayouts[r.id] = {
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: c.h,
+      z: idx + 1,
+      frame: c.frame,
+    };
+  });
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: customName?.trim() || "Design Mood Board",
+    scheduleEnabled: false,
+    columns,
+    rows,
+    media: mediaList,
+    moodboard: MoodboardLayoutSchema.parse({
+      background: "dots",
+      snapToGrid: true,
+      cards: cardLayouts,
+      frames: [
+        { id: newId("mbFrame"), title: "Concept & Precedents", x: 32, y: 40, w: 300, h: 312, color: "#0ea5e9" },
+        { id: newId("mbFrame"), title: "Materials & Palette", x: 328, y: 40, w: 300, h: 312, color: "#2e7d32" },
+        { id: newId("mbFrame"), title: "Drawings & Details", x: 32, y: 364, w: 304, h: 308, color: "#6366f1" },
+        { id: newId("mbFrame"), title: "Specs & Cut Sheets", x: 342, y: 364, w: 288, h: 308, color: "#d97706" },
+      ],
+      swatches: [
+        { id: newId("mbSwatch"), label: "White Oak", hex: "#C79B6B", x: 660, y: 92 },
+        { id: newId("mbSwatch"), label: "Arch Slate", hex: "#64748B", x: 660, y: 176 },
+        { id: newId("mbSwatch"), label: "Sequence Green", hex: "#2E7D32", x: 660, y: 260 },
+        { id: newId("mbSwatch"), label: "Warm Limestone", hex: "#EDE6DC", x: 660, y: 344 },
+        { id: newId("mbSwatch"), label: "Anodized Bronze", hex: "#4A3F35", x: 660, y: 428 },
+      ],
+    }),
+  });
+}
+
+function buildBlankMoodboardSheet(customName?: string): Sheet {
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: customName?.trim() || "Mood Board",
+    scheduleEnabled: false,
+    columns: buildMoodboardColumns(),
+    rows: [],
+    moodboard: MoodboardLayoutSchema.parse({
+      background: "dots",
+      snapToGrid: true,
+      cards: {},
+      frames: [],
+      swatches: [],
+    }),
+  });
+}
+
 function buildPlainCpmNetworkSheet(start: string, name?: string): Sheet {
   return buildPlainScheduleSheet(
     start,
@@ -777,11 +953,46 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
     description:
       "Starts immediately in Board view without schedule dates or durations—To Do, In Progress, Review, and Done lanes with Owner, Priority, and Tags.",
     defaultView: "board",
+    defaultBoardMode: "kanban",
     scheduleEnabled: false,
     sheetCount: 1,
     badges: ["Board", "No dates"],
     build: ({ name }) => ({
       sheets: [createKanbanSheet(name?.trim() || "Kanban Board")],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-mood-board-design",
+    name: "Mood Board & Design Studio",
+    category: "board",
+    tagline: "Visual pinboard for precedents, drawings, PDFs, swatches & material notes",
+    description:
+      "Opens directly in Mood Board view with Concept, Materials, Drawings, and Specs frames, color swatches, and drag-and-drop support for images, drawings, and PDFs.",
+    defaultView: "board",
+    defaultBoardMode: "moodboard",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Mood Board", "Images · PDFs", "No dates"],
+    build: ({ name }) => ({
+      sheets: [buildDesignMoodboardSheet(name)],
+      activeIndex: 0,
+    }),
+  },
+  {
+    id: "preset-mood-board-blank",
+    name: "Blank Mood Board / Pinboard",
+    category: "board",
+    tagline: "Clean freeform canvas to drag images, PDFs, drawings & swatches onto",
+    description:
+      "Starts with an empty Mood Board canvas ready for drag-and-drop images, PDFs, CAD drawings, color swatches, and section frames without schedule dates.",
+    defaultView: "board",
+    defaultBoardMode: "moodboard",
+    scheduleEnabled: false,
+    sheetCount: 1,
+    badges: ["Mood Board", "Blank", "No dates"],
+    build: ({ name }) => ({
+      sheets: [buildBlankMoodboardSheet(name)],
       activeIndex: 0,
     }),
   },

@@ -4,6 +4,7 @@ import { settingsLoad, settingsSave } from "../ipc/commands";
 import { SETTINGS_TREE, provenanceOf, readSetting, writeSetting } from "../model/settingsTree";
 import { effectiveValue } from "../model/settingScope";
 import type { ScopedValue } from "../model/settingScope";
+import { applyDocumentLocale } from "../i18n";
 
 /**
  * Holds the portable user settings template, hydrated from the OS config dir on
@@ -201,3 +202,13 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set((s) => ({ user, settings: resolveSettings(user, s.workspace, s.project), hydrated: true }));
   },
 }));
+
+let syncedLanguage = useSettingsStore.getState().settings.general.language;
+applyDocumentLocale(syncedLanguage);
+useSettingsStore.subscribe((s) => {
+  const next = s.settings.general.language;
+  if (next !== syncedLanguage) {
+    syncedLanguage = next;
+    applyDocumentLocale(next);
+  }
+});

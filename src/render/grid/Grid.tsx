@@ -42,6 +42,7 @@ import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/lin
 import { descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId } from "../../model";
 import { ContextMenu } from "../../common/ContextMenu";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
+import { useT } from "../../i18n";
 import { useColumnDialogStore } from "../../state/columnDialogStore";
 import { useTemplateDialogStore } from "../../state/templateDialogStore";
 import { columnStructureItems, type ColumnMenuKey } from "./columnMenu";
@@ -468,6 +469,7 @@ export function Grid({
    * render and re-run every memo below it.
    */
   const displayFormat = useSettingsStore((s) => s.settings.grid);
+  const { bcp47, t, tr } = useT();
 
   const cellText = useCallback(
     (row: Row, col: Column): string => {
@@ -487,24 +489,15 @@ export function Grid({
         return formatHammockRaw(row.cells[col.id], rowIds);
       }
       const raw = row.cells[col.id];
-      /*
-       * A formula cell shows its RESULT; the source is what you get on edit.
-       *
-       * ⚠⚠ `formulaSource`, not `isFormula(raw)` — §3.6's COLUMN formula lives on the column and
-       * the cell is EMPTY. Asking only whether the cell holds a formula made a column formula
-       * compute correctly and render blank: the engine had the number and the grid drew nothing.
-       * The same function decides precedence in the evaluator, so the two cannot disagree about
-       * which cells have a value to show.
-       */
       const source = formulaSource(col.formula, raw);
       if ((source === "cell" || source === "column") && formulas) {
         const err = formulaError(formulas, row.id, col.id);
         if (err) return "⚠";
-        return formatCell(formulaValue(formulas, row.id, col.id), col, displayFormat);
+        return formatCell(formulaValue(formulas, row.id, col.id), col, displayFormat, bcp47);
       }
-      return formatCell(raw ?? null, col, displayFormat);
+      return formatCell(raw ?? null, col, displayFormat, bcp47);
     },
-    [rowIds, otherSheets, formulas, backedText, displayFormat],
+    [rowIds, otherSheets, formulas, backedText, displayFormat, bcp47],
   );
 
   /** What the editor opens with — the raw value, never the formatted one. */
@@ -2650,8 +2643,8 @@ export function Grid({
               type="button"
               aria-hidden="true"
               tabIndex={-1}
-              aria-label="Add a row at the bottom"
-              title="Add a row at the bottom"
+              aria-label={t("grid.addRow")}
+              title={t("grid.addRow")}
               data-add-row-end
               onClick={addRowAtEnd}
               style={{
@@ -2724,22 +2717,22 @@ export function Grid({
                 void conductor.dispatch("row.insert", { afterRowId: rowMenu.rowId, position: "below" }),
             },
             {
-              label: "Indent",
+              label: tr("Indent"),
               separatorBefore: true,
               onClick: () => void conductor.dispatch("row.indent", { rowId: rowMenu.rowId }),
             },
-            { label: "Outdent", onClick: () => void conductor.dispatch("row.outdent", { rowId: rowMenu.rowId }) },
+            { label: tr("Outdent"), onClick: () => void conductor.dispatch("row.outdent", { rowId: rowMenu.rowId }) },
             // §4.7 — the visible way to finish a task (see `row.markComplete`). Only on a
             // scheduled sheet: elsewhere there are no actuals and the item would always refuse.
             ...(sheet.scheduleEnabled
               ? [
                   {
-                    label: "Mark complete",
+                    label: tr("Mark complete"),
                     separatorBefore: true,
                     onClick: () => markProgress("row.markComplete", rowMenu.rowId, "That row is already finished."),
                   },
                   {
-                    label: "Mark not started",
+                    label: tr("Mark not started"),
                     onClick: () => markProgress("row.markNotStarted", rowMenu.rowId, "That row has not been started."),
                   },
                 ]
@@ -2751,12 +2744,12 @@ export function Grid({
              * take it from here too.
              */
             {
-              label: "Style this row…",
+              label: tr("Edit selected bar / row style…"),
               separatorBefore: true,
               onClick: () => void conductor.dispatch("panel.rules", {}),
             },
             {
-              label: "Copy formatting",
+              label: tr("Copy formatting"),
               onClick: () =>
                 void conductor.dispatch("format.copy", {
                   row: rowMenu.rowId,
@@ -2764,11 +2757,11 @@ export function Grid({
                 }),
             },
             {
-              label: "Copy row formatting",
+              label: tr("Copy row formatting"),
               onClick: () => void conductor.dispatch("format.copy", { row: rowMenu.rowId }),
             },
             {
-              label: "Comments / Add comment…",
+              label: t("grid.addComment"),
               separatorBefore: true,
               onClick: () => {
                 store.select(rowMenu.rowId as never, selection.columnId);

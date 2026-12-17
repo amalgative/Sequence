@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.11 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.12 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,17 +210,17 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">487</span><span class="l">actions</span></div>
+  <div><span class="n">500</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
-  <div><span class="n">23</span><span class="l">panels shipped</span></div>
-  <div><span class="n">64</span><span class="l">settings</span></div>
+  <div><span class="n">24</span><span class="l">panels shipped</span></div>
+  <div><span class="n">65</span><span class="l">settings</span></div>
   <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>178 read</strong> / <strong>309 mutate</strong>. Consent guards: 475 none, 10 proposal,
+<p class="meta">Actions split <strong>180 read</strong> / <strong>320 mutate</strong>. Consent guards: 488 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -273,16 +273,16 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <span class="none">+19 more</span></td></tr>
 <tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+20 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
-<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">43</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.setHideDates</code> <code>calendar.showPerson</code> <code>column.choices</code> <span class="none">+37 more</span></td></tr>
-<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">79</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <code>notifications.follow</code> <span class="none">+73 more</span></td></tr>
+<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">44</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.setHideDates</code> <code>board.setMode</code> <code>calendar.showPerson</code> <span class="none">+38 more</span></td></tr>
+<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">80</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+74 more</span></td></tr>
 <tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">42</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+36 more</span></td></tr>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">16</span></td><td class="desc"><code>cost.exportChangeSummaryCsv</code> <code>file.exportCsv</code> <code>file.exportIcs</code> <code>file.exportXlsx</code> <code>file.importDelimited</code> <code>file.importProjectXlsx</code> <span class="none">+10 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">28</span></td><td class="desc"><code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <code>map.hideMarker</code> <span class="none">+22 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">88</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+82 more</span></td></tr>
-<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">76</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+70 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>board.setMode</code> <code>dashboard.data</code> <code>dashboard.exportPdf</code> <code>keys.bind</code> <code>map.exportPdf</code> <code>map.exportSvg</code> <span class="none">+24 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">89</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+83 more</span></td></tr>
+<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">77</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+71 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>format.applyStyle</code> <code>format.copy</code> <code>format.deleteStyle</code> <code>format.listStyles</code> <code>format.openStudio</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.list</code> <code>comment.resolve</code> <span class="none">+15 more</span></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 487, grouped by namespace, with the chord that reaches each one where there is
+<p>All 500, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-452 are reached by menu, panel or agent only.</strong></p>
+465 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -640,7 +640,7 @@ one. <strong>35 have a chord;
 <td class="desc">Open one of backup.list's backups as a NEW, UNSAVED document named &quot;&lt;name&gt; (restored &lt;when&gt;)&quot;: it has no file, so Save asks where and autosave leaves it alone, and the schedule's own file is never overwritten. &#9888; It REPLACES what is on screen, so a schedule with unsaved changes is refused unless `replaceUnsaved: true` &#8212; save first, or say so. Pass `key` for another schedule's backup (from backup.list all: true); it defaults to the open schedule.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-board"><code>board</code> <span class="count">4</span></h3>
+<h3 id="ns-board"><code>board</code> <span class="count">5</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -664,6 +664,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Make the board's lanes the values of `column` (its id or its name) &#8212; a dropdown, contact, symbol or checkbox column of your own. Columns the schedule owns (Constraint, Critical and the like) cannot be lanes: a drag between lanes writes the lane column, and a board drag must never change a date. Changes how the board looks, not the sheet, so it is not an undo step; a view saved from View &#9656; Saved views&#8230; remembers it.</td>
+</tr>
+<tr>
+<td><code>board.setMode</code></td>
+<td>Switch board mode</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Set the active Board view mode to `kanban` (grouped lane columns) or `moodboard` (freeform spatial design pinboard with images, PDFs, drawings, section frames, and color swatches).</td>
 </tr>
 <tr>
 <td><code>board.setSwimlanes</code></td>
@@ -1759,6 +1766,88 @@ one. <strong>35 have a chord;
 <td class="desc">Update a row picture's Gantt offset (ganttOffsetX, ganttOffsetY) or height (ganttHeight), or reset them back to default. One undo step.</td>
 </tr>
 </tbody></table></div>
+<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">11</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>moodboard.addFileCard</code></td>
+<td>Pin file as mood board card</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Attach a dropped or picked file (image, PDF, CAD drawing, spec) to a new or existing row, generate a visual thumbnail when supported, and place the card on the Mood Board canvas.</td>
+</tr>
+<tr>
+<td><code>moodboard.addFrame</code></td>
+<td>Add mood board section frame</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Add a labeled section frame (backdrop container) onto the Mood Board canvas.</td>
+</tr>
+<tr>
+<td><code>moodboard.addSwatch</code></td>
+<td>Add color swatch</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Place a named hex color swatch chip onto the Mood Board canvas.</td>
+</tr>
+<tr>
+<td><code>moodboard.autoArrange</code></td>
+<td>Auto-arrange mood board cards</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Recompute non-overlapping positions for all visible Mood Board cards in a single undo step.</td>
+</tr>
+<tr>
+<td><code>moodboard.placeCard</code></td>
+<td>Place or style mood board card</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Update coordinates `(x, y)`, size `(w, h)`, frame style (`card`, `frameless`, `polaroid`, `blueprint`), background tint, or z-index for a card on the Mood Board.</td>
+</tr>
+<tr>
+<td><code>moodboard.removeFrame</code></td>
+<td>Remove mood board section frame</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a section frame without deleting any cards inside it.</td>
+</tr>
+<tr>
+<td><code>moodboard.removeSwatch</code></td>
+<td>Remove color swatch</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Remove a color palette swatch from the active sheet's Mood Board.</td>
+</tr>
+<tr>
+<td><code>moodboard.setBackground</code></td>
+<td>Set mood board canvas background</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Configure Mood Board backdrop style and grid snapping.</td>
+</tr>
+<tr>
+<td><code>moodboard.summary</code></td>
+<td>Read mood board summary</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Inspect placed cards, frames, swatches, and background configuration on the active sheet.</td>
+</tr>
+<tr>
+<td><code>moodboard.updateFrame</code></td>
+<td>Update mood board section frame</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Modify a Mood Board section frame's title, position, size, or accent color.</td>
+</tr>
+<tr>
+<td><code>moodboard.updateSwatch</code></td>
+<td>Update color swatch</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Modify an existing Mood Board swatch position, label, or hex color.</td>
+</tr>
+</tbody></table></div>
 <h3 id="ns-network"><code>network</code> <span class="count">11</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -2045,7 +2134,7 @@ one. <strong>35 have a chord;
 <td class="desc">Configures recurring delivery cadence (daily, weekly, fortnightly, monthly), weekday/monthday, UTC time, and recipient list on a saved report pack, computing the next due timestamp.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-panel"><code>panel</code> <span class="count">23</span></h3>
+<h3 id="ns-panel"><code>panel</code> <span class="count">24</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2111,6 +2200,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Open the Linked documents panel &#8212; the same as clicking its icon on the activity rail.</td>
+</tr>
+<tr>
+<td><code>panel.files</code></td>
+<td>File Explorer</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Open the File Explorer panel &#8212; the same as clicking its icon on the activity rail.</td>
 </tr>
 <tr>
 <td><code>panel.history</code></td>
@@ -4345,6 +4441,8 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 <td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="views"><path d="M3 4.5h18l-7 8.5v6l-4 2v-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>views</code></td><td>Views and filters</td><td>plan</td>
 <td><span class="tag tag-shipped">shipped</span></td></tr>
+<tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="files"><path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>files</code></td><td>File Explorer</td><td>plan</td>
+<td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="rules"><rect x="3" y="3" width="15" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></rect><path d="M18 6h2a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-8V14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><rect x="10" y="14" width="4" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></rect></svg></td><td><code>rules</code></td><td>Conditional formatting</td><td>plan</td>
 <td><span class="tag tag-shipped">shipped</span></td></tr>
 <tr><td><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-rail-icon="automation"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></td><td><code>automation</code></td><td>Automation</td><td>plan</td>
@@ -4388,12 +4486,14 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 </tbody></table></div>
 
 <h2>Settings</h2>
-<p>64 settings across 8 groups.
+<p>65 settings across 8 groups.
 <strong>0 are authored and read by nothing</strong>, and
 say so on screen. A further 1 sections are specified and not built.</p>
 <div class="scroll"><table>
 <thead><tr><th>Path</th><th>Where</th><th>Label</th><th>Scope</th><th>What it does</th></tr></thead>
 <tbody>
+<tr><td><code>general.language</code></td><td>General &#9656; General</td><td>Language</td>
+<td>user</td><td class="desc">Display language for menus, toolbars, settings, and localized dates. System default follows your OS or browser language.</td></tr>
 <tr><td><code>files.onLaunch</code></td><td>General &#9656; General</td><td>What opens on launch</td>
 <td>user</td><td class="desc">The demo programme, an empty sheet, or the file you had open last. In a browser, reopening works in Chrome and Edge for a file you opened or saved there, and the browser may ask you to allow it first.</td></tr>
 <tr><td><code>files.autosaveMinutes</code></td><td>General &#9656; General</td><td>Autosave every</td>

@@ -57,6 +57,7 @@ import {
 import { contrastColor } from "../../theme/themes";
 import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import { conductor } from "../../conductor/actions";
+import { useT } from "../../i18n";
 import { barMenuEntries, barStyleRows, constraintChoices, onEmptySpace, TIMELINE_MENU, unlinkChoices, type BarMenuChoice, type BarMenuEntry, type BarStyleId } from "./barMenu";
 import { runInShell } from "../../state/shellActions";
 import { linkRefusal } from "../../model/linkEdit";
@@ -574,6 +575,7 @@ export function Gantt({
    * `settingsReaders.test.ts` now fails the gate on a setting nothing reads.
    */
   const weekStart = useSettingsStore((s) => s.settings.grid.firstDayOfWeek);
+  const { bcp47 } = useT();
   // ⚠ The LIVE row height, the same field the grid reads. See ViewState.rowHeight.
   const rowHeight = useSheetStore((s) => s.view.rowHeight);
   // ⚠ `comparisonBars` — the same choice the timeline's sentence reads (`ScheduleView`), so it
@@ -666,9 +668,9 @@ export function Gantt({
     if (!programmeWindow || !derived || !readValue) return [];
     const measure = labelMeasure();
     if (!measure) return [];
-    const base = buildTimescale(programmeWindow.from, programmeWindow.to, pxPerDay, chosenTiers, weekStart);
+    const base = buildTimescale(programmeWindow.from, programmeWindow.to, pxPerDay, chosenTiers, weekStart, bcp47);
     return labelRightEdgesAt(bars, base, measure);
-  }, [programmeWindow, derived, readValue, bars, pxPerDay, chosenTiers, weekStart]);
+  }, [programmeWindow, derived, readValue, bars, pxPerDay, chosenTiers, weekStart, bcp47]);
 
   const window_ = useMemo(
     () => (programmeWindow ? drawnWindow(programmeWindow, labelRightEdges, pxPerDay) : null),
@@ -676,13 +678,8 @@ export function Gantt({
   );
 
   const ts = useMemo(
-    () => (window_ ? buildTimescale(window_.from, window_.to, pxPerDay, chosenTiers, weekStart) : null),
-    // ⚠ `chosenTiers` BELONGS in here. Without it the memo kept the pair the
-    // zoom had picked, so the toolbar said "Year / quarter" while the header
-    // still drew months and weeks — the store read, the view unchanged. This
-    // product's most-repeated failure, and a dependency array is one of the
-    // easiest places to reproduce it.
-    [window_, pxPerDay, chosenTiers, weekStart],
+    () => (window_ ? buildTimescale(window_.from, window_.to, pxPerDay, chosenTiers, weekStart, bcp47) : null),
+    [window_, pxPerDay, chosenTiers, weekStart, bcp47],
   );
 
   /**
@@ -2195,7 +2192,7 @@ export function Gantt({
         // ⚠ `schedule.constraint` acts on the SELECTION, so the row is selected again first — a
         // prompt is long enough for focus, and with it the selection, to have moved.
         select(rowId as never, useSheetStore.getState().selection.columnId ?? useSheetStore.getState().sheet.columns[0]?.id);
-        const date = typeof params.date === "string" && params.date ? ` ${formatDate(params.date, useSettingsStore.getState().settings.grid.dateFormat)}` : "";
+        const date = typeof params.date === "string" && params.date ? ` ${formatDate(params.date, useSettingsStore.getState().settings.grid.dateFormat, bcp47)}` : "";
         void announce(c.action, params, () => `${name}: ${what}${date}.`);
         return;
       }
@@ -2831,7 +2828,7 @@ export function Gantt({
         if (!st.derived || !t) return;
         const dxDays = live.dx / t.pxPerDay;
         const dateFormat = useSettingsStore.getState().settings.grid.dateFormat;
-        const fmt = (d: string) => formatDate(d, dateFormat);
+        const fmt = (d: string) => formatDate(d, dateFormat, bcp47);
         let plan: DragPreview["plan"] | null;
         if (pauseIndex !== undefined) {
           plan = planSplitDrag({ sheet: st.sheet, result: st.derived, rowId: base.rowId, splitIndex: pauseIndex, dxDays, nameOf: rowNameOf(st.sheet) });
@@ -3054,7 +3051,7 @@ export function Gantt({
             void announce("view.zoomToSelection", { rows: [rowId] }, (res) => {
               const span = res?.zoomedTo as { start?: string; finish?: string } | undefined;
               if (!span?.start || !span.finish) return null;
-              const fmt = (d: string) => formatDate(d, useSettingsStore.getState().settings.grid.dateFormat);
+              const fmt = (d: string) => formatDate(d, useSettingsStore.getState().settings.grid.dateFormat, bcp47);
               return `Zoomed to ${name}: ${fmt(span.start)} to ${fmt(span.finish)}.`;
             });
           }}

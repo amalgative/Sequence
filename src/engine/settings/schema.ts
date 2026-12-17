@@ -12,6 +12,7 @@ import { LAUNCH_CHOICES } from "../../model/launch";
 // restated here could offer a mode `sheet.schedule` cannot store.
 import { SchedulingModeSchema } from "../../model/scheduleSettings";
 import { PAGE_SIZE_IDS } from "../../model/pageSize";
+import { LANGUAGE_CODES } from "../../model/locales";
 import { DEFAULT_RETENTION } from "../backupRetention";
 
 /**
@@ -730,6 +731,14 @@ export const GanttSchema = z
   .default({});
 export type GanttConfig = z.infer<typeof GanttSchema>;
 
+/** General application preferences (`user` scope). */
+export const GeneralSchema = z
+  .object({
+    language: z.enum(LANGUAGE_CODES).catch("auto"),
+  })
+  .default({});
+export type GeneralSettings = z.infer<typeof GeneralSchema>;
+
 const UserSettingsObject = z.object({
   /**
    * ⚠ Kept through the prune. It is the marker that says which shape a stored
@@ -737,6 +746,7 @@ const UserSettingsObject = z.object({
    * migration has to read.
    */
   version: z.number().int().catch(1),
+  general: GeneralSchema,
   theme: ThemeSchema,
   ai: AiSchema,
   collab: CollabSchema,

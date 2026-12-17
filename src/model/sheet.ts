@@ -35,6 +35,7 @@ import { MediaSchema, MilestoneMapSchema } from "./milestoneMap";
 import { RowAttachmentSchema } from "./attachment";
 import { ChecklistItemSchema } from "./checklist";
 import { NetworkCanvasSchema } from "./networkCanvas";
+import { MoodboardLayoutSchema } from "./moodboard";
 import { idSchema } from "./ids";
 import { LookaheadSettingsSchema } from "./lookAheadSettings";
 
@@ -344,6 +345,8 @@ export const SheetSchema = z
     checklists: z.record(z.array(ChecklistItemSchema)).optional(),
     /** Interactive Network Diagram positions, connection mode, routing, and custom flow edges. */
     networkLayout: NetworkCanvasSchema.optional(),
+    /** Freeform Mood Board / Design Board cards, section frames, and color swatches. */
+    moodboard: MoodboardLayoutSchema.optional(),
   })
   .strict();
 

@@ -20,6 +20,7 @@ import { askConsent } from "./consent";
 import type { ActionTool } from "../conductor/conductor";
 import { coerceParam, isGatherable, typesOf, type SchemaShape } from "../common/promptParam";
 import { filterAndRankCommands } from "./commandRank";
+import { useT } from "../i18n";
 
 /**
  * ⚠ `SchemaShape` and the coercion moved to `./common/promptParam` when the
@@ -79,8 +80,18 @@ export function CommandPalette({
   const dialogRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   useModalFocus(dialogRef, { open });
+  const { t, tr } = useT();
 
-  const tools = useMemo(() => (open ? conductor.manifest() : []), [open]);
+  const tools = useMemo(
+    () =>
+      open
+        ? conductor.manifest().map((tool) => ({
+            ...tool,
+            localizedTitle: tr(tool.title),
+          }))
+        : [],
+    [open, tr],
+  );
   const matches = useMemo(() => filterAndRankCommands(tools, query), [tools, query]);
 
   useEffect(() => {
@@ -146,7 +157,7 @@ export function CommandPalette({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t("palette.label")}
         data-command-palette
         onMouseDown={(e) => e.stopPropagation()}
         style={{
@@ -164,7 +175,7 @@ export function CommandPalette({
         <input
           ref={inputRef}
           value={query}
-          placeholder="Run a command…"
+          placeholder={t("palette.placeholder")}
           role="combobox"
           aria-label="Command"
           aria-expanded="true"
@@ -198,7 +209,7 @@ export function CommandPalette({
         />
         {matches.length === 0 && (
           <div role="status" style={{ padding: 14, fontSize: 12, color: "var(--text-dim)" }}>
-            Nothing matches. Only capabilities that actually work are registered.
+            {t("palette.empty")}
           </div>
         )}
         <div id={listId} role="listbox" aria-label="Commands" style={{ overflow: "auto" }}>
@@ -218,7 +229,7 @@ export function CommandPalette({
               }}
             >
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span style={{ fontSize: 13, color: "var(--text)" }}>{tool.title}</span>
+                <span style={{ fontSize: 13, color: "var(--text)" }}>{tool.localizedTitle ?? tool.title}</span>
                 <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{tool.name}</span>
                 <span style={{ flex: 1 }} />
                 {/* Say which actions change something, and which need consent. */}

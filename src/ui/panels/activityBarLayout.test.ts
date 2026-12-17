@@ -48,7 +48,7 @@ const panels = (ids: string[]) => ids.filter((id) => visible.has(id)).map((id) =
 test("⚠⚠ the shipped rail: grouped, a line between each group, Backups and Settings in the bottom area", () => {
   const { top, bottom } = areas(render());
   assert.deepEqual(top, [
-    ...panels(["schedule", "detail", "views", "rules", "automation"]),
+    ...panels(["schedule", "detail", "views", "files", "rules", "automation"]),
     "sep:track",
     ...panels(["baselines", "lookahead", "quality", "recovery", "scenarios"]),
     "sep:resources",

@@ -276,6 +276,9 @@ const SwimlanesSchema = z.discriminatedUnion("by", [
   z.object({ by: z.literal("column"), columnId: idSchema("column") }).strict(),
 ]);
 
+export const BOARD_MODES = ["kanban", "moodboard"] as const;
+export type BoardMode = (typeof BOARD_MODES)[number];
+
 export const BoardViewSettingsSchema = z.object({
   /** §6.3's lane column. `null` (or absent) means the first column that can be lanes. */
   lanes: idSchema("column").nullable().optional().catch(undefined),
@@ -283,6 +286,8 @@ export const BoardViewSettingsSchema = z.object({
   swimlanes: SwimlanesSchema.optional().catch(undefined),
   /** Simple Kanban mode: hide due dates, overdue/critical badges, and date sorts on this board view. */
   hideDates: z.boolean().optional().catch(undefined),
+  /** Board mode: structured Kanban lanes or freeform visual Mood Board / Design Board. */
+  mode: z.enum(BOARD_MODES).optional().catch(undefined),
 });
 export type BoardViewSettings = z.infer<typeof BoardViewSettingsSchema>;
 

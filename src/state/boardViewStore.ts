@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { BoardDensity, BoardSortBy } from "../render/board/layout";
+import type { BoardMode } from "../model/view";
 
 /**
  * The board's two axes (§6.3) — which column makes the lanes, and what makes the swimlanes: nothing,
@@ -21,6 +22,8 @@ import type { BoardDensity, BoardSortBy } from "../render/board/layout";
 export const PEOPLE_SWIMLANES = "@people";
 
 interface BoardViewState {
+  /** Simple Kanban vs freeform visual Mood Board / Design Board. */
+  mode: BoardMode;
   /** The lane column's id, or null for the first column that can be lanes. */
   lanesBy: string | null;
   /** "" for none, a column id, or `PEOPLE_SWIMLANES`. */
@@ -33,6 +36,7 @@ interface BoardViewState {
   showCovers: boolean;
   collapsedLanes: Record<string, boolean>;
   collapsedSwimlanes: Record<string, boolean>;
+  setMode: (mode: BoardMode) => void;
   setLanesBy: (columnId: string | null) => void;
   setSwimlanesBy: (by: string) => void;
   setHideDates: (hide: boolean) => void;
@@ -45,6 +49,7 @@ interface BoardViewState {
 }
 
 export const useBoardViewStore = create<BoardViewState>((set) => ({
+  mode: "kanban",
   lanesBy: null,
   swimlanesBy: "",
   hideDates: false,
@@ -54,6 +59,7 @@ export const useBoardViewStore = create<BoardViewState>((set) => ({
   showCovers: true,
   collapsedLanes: {},
   collapsedSwimlanes: {},
+  setMode: (mode) => set({ mode }),
   setLanesBy: (lanesBy) => set((s) => ({ lanesBy, swimlanesBy: s.swimlanesBy === lanesBy ? "" : s.swimlanesBy })),
   setSwimlanesBy: (swimlanesBy) => set({ swimlanesBy }),
   setHideDates: (hideDates) =>

@@ -22,6 +22,7 @@ import type { UserSettings } from "../engine/settings/schema";
 import { LAUNCH_CHOICES, LAUNCH_LABELS } from "./launch";
 import { QUALITY_CHECKS } from "./qualityChecks";
 import { PAGE_SIZE_IDS, PAGE_SIZE_LABELS } from "./pageSize";
+import { LANGUAGE_OPTIONS } from "./locales";
 
 export const SETTING_SCOPES = ["user", "workspace", "project", "sheet", "view"] as const;
 export type SettingScope = (typeof SETTING_SCOPES)[number];
@@ -192,6 +193,16 @@ export const SETTINGS_TREE: SettingGroup[] = [
         id: "general",
         label: "General",
         settings: [
+          {
+            path: "general.language",
+            label: "Language",
+            hint: "Display language for menus, toolbars, settings, and localized dates. System default follows your OS or browser language.",
+            scope: "user",
+            type: {
+              kind: "enum",
+              options: LANGUAGE_OPTIONS,
+            },
+          },
           {
             path: "files.onLaunch",
             label: "What opens on launch",

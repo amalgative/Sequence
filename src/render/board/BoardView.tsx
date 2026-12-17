@@ -75,6 +75,9 @@ import { contrastColor } from "../../theme/themes";
 import { openPanel } from "../../model/viewSurfaces";
 import { useTodayIso } from "../../state/useTodayIso";
 import { contactBadgeColor, contactInitials } from "../grid/contactBadge";
+import { useT } from "../../i18n";
+import { MoodboardView } from "./MoodboardView";
+import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME } from "../../state/fileExplorerStore";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -95,6 +98,7 @@ export function BoardView() {
   const setLanesBy = useBoardViewStore((s) => s.setLanesBy);
   const setSwimlanesBy = useBoardViewStore((s) => s.setSwimlanesBy);
   const search = useBoardViewStore((s) => s.search);
+  const { t, tr } = useT();
   const setSearch = useBoardViewStore((s) => s.setSearch);
   const sortBy = useBoardViewStore((s) => s.sortBy);
   const setSortBy = useBoardViewStore((s) => s.setSortBy);
@@ -104,6 +108,8 @@ export function BoardView() {
   const setShowCovers = useBoardViewStore((s) => s.setShowCovers);
   const hideDates = useBoardViewStore((s) => s.hideDates);
   const setHideDates = useBoardViewStore((s) => s.setHideDates);
+  const mode = useBoardViewStore((s) => s.mode);
+  const setMode = useBoardViewStore((s) => s.setMode);
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; card: BoardCard } | null>(null);
   const collapsedLanes = useBoardViewStore((s) => s.collapsedLanes);
   const toggleCollapsedLane = useBoardViewStore((s) => s.toggleCollapsedLane);
@@ -315,6 +321,10 @@ export function BoardView() {
     }
   };
 
+  if (mode === "moodboard") {
+    return <MoodboardView mode={mode} onChangeMode={setMode} />;
+  }
+
   if (groupable.length === 0) {
     return (
       <div
@@ -387,6 +397,23 @@ export function BoardView() {
             }}
           >
             New Kanban Sheet (no dates)
+          </button>
+          <button
+            type="button"
+            data-board-mode="moodboard"
+            onClick={() => setMode("moodboard")}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 5,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            Open as Mood Board / Design Board
           </button>
         </div>
       </div>
@@ -464,12 +491,38 @@ export function BoardView() {
     }
   };
 
-  const dropFilesOnCard = (e: React.DragEvent, rowId: string) => {
+  const dropFilesOnCard = async (e: React.DragEvent, rowId: string) => {
     const files = e.dataTransfer?.files;
-    if (!files || files.length === 0) return;
+    const hasExplorer = Array.from(e.dataTransfer?.types ?? []).includes(EXPLORER_DRAG_MIME);
+    if ((!files || files.length === 0) && !hasExplorer) return;
     e.preventDefault();
     e.stopPropagation();
     setFileDropCardId(null);
+    if (hasExplorer) {
+      const explorerItem = consumeDraggedExplorerFile();
+      if (explorerItem) {
+        const check = validateAttachmentSize(explorerItem.size);
+        if ("error" in check) {
+          useNoticeStore.getState().show(check.error, { tone: "refusal", undoAfter: null });
+          return;
+        }
+        try {
+          const dataUrl = await explorerItem.readDataUrl();
+          await conductor.dispatch("row.attachFile", {
+            rowId,
+            name: explorerItem.name,
+            mime: explorerItem.mime,
+            bytes: explorerItem.size,
+            dataUrl,
+          });
+          useNoticeStore.getState().show(`Attached ${explorerItem.name} to card.`);
+        } catch (err) {
+          useNoticeStore.getState().show(String(err), { tone: "refusal", undoAfter: null });
+        }
+        return;
+      }
+    }
+    if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const check = validateAttachmentSize(file.size);
       if ("error" in check) {
@@ -571,6 +624,53 @@ export function BoardView() {
           flexWrap: "wrap",
         }}
       >
+        <div
+          role="group"
+          aria-label={tr("Board mode")}
+          data-board-mode-toggle
+          style={{
+            display: "inline-flex",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            overflow: "hidden",
+          }}
+        >
+          <button
+            type="button"
+            data-board-mode="kanban"
+            aria-pressed={true}
+            onClick={() => setMode("kanban")}
+            style={{
+              border: "none",
+              background: "var(--accent)",
+              color: "var(--accent-fg)",
+              padding: "2px 8px",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {tr("Kanban")}
+          </button>
+          <button
+            type="button"
+            data-board-mode="moodboard"
+            aria-pressed={false}
+            onClick={() => setMode("moodboard")}
+            style={{
+              border: "none",
+              borderLeft: "1px solid var(--border)",
+              background: "var(--bg-app)",
+              color: "var(--text)",
+              padding: "2px 8px",
+              fontSize: 11,
+              fontWeight: 400,
+              cursor: "pointer",
+            }}
+          >
+            {tr("Mood Board")}
+          </button>
+        </div>
         <span>Lanes</span>
         <Select
           ariaLabel="Group by"
@@ -754,7 +854,7 @@ export function BoardView() {
             cursor: "pointer",
           }}
         >
-          + New card
+          {t("board.addCard")}
         </button>
         <Select
           ariaLabel="Card density"
@@ -840,9 +940,9 @@ export function BoardView() {
             fontSize: 11,
           }}
         >
-          <span style={{ fontWeight: 600 }}>{validSelectedIds.length} cards selected</span>
+          <span style={{ fontWeight: 600 }}>{t("board.selectedCount", { count: validSelectedIds.length })}</span>
           <Select
-            ariaLabel="Bulk move to lane"
+            ariaLabel={t("board.moveToLane")}
             value=""
             onChange={(laneKey) => {
               if (!laneKey) return;
@@ -855,7 +955,7 @@ export function BoardView() {
               });
             }}
             options={[
-              { value: "", label: "Move to lane…" },
+              { value: "", label: `${t("board.moveToLane")}…` },
               ...board.laneKeys.map((k) => ({ value: k, label: k === UNCATEGORIZED ? "Uncategorized" : k })),
             ]}
           />
@@ -1332,7 +1432,8 @@ export function BoardView() {
                           setDragOverTarget(null);
                         }}
                         onDragOver={(e) => {
-                          if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+                          const types = Array.from(e.dataTransfer?.types ?? []);
+                          if (types.includes("Files") || types.includes(EXPLORER_DRAG_MIME)) {
                             e.preventDefault();
                             e.stopPropagation();
                             setFileDropCardId(card.rowId);
@@ -2024,15 +2125,15 @@ export function BoardView() {
             {
               label:
                 (cardMenu.card.commentCount ?? 0) > 0
-                  ? `Comments (${cardMenu.card.commentCount}) / Add comment…`
-                  : "Comments / Add comment…",
+                  ? `${t("board.comments")} (${cardMenu.card.commentCount})…`
+                  : `${t("board.comments")}…`,
               onClick: () => {
                 select(cardMenu.card.rowId as never, selection.columnId);
                 useRowCommentsDialogStore.getState().openForRow(cardMenu.card.rowId);
               },
             },
             {
-              label: "Open Row Detail",
+              label: t("detail.title"),
               onClick: () => {
                 select(cardMenu.card.rowId as never, selection.columnId);
                 openPanel("detail");

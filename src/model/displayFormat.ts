@@ -30,6 +30,7 @@
 
 import { dayOfWeek, type DayIndex } from "./dates";
 import type { Duration } from "./duration";
+import { isEnglishTag, shortMonths } from "./locales";
 
 /** ⚠ The value is what is STORED; the label is what a person picks. */
 export const DATE_FORMATS = ["iso", "dmy", "mdy", "medium"] as const;
@@ -73,6 +74,8 @@ export interface DisplayFormat {
   firstDayOfWeek: WeekStart;
   durationDisplay: DurationDisplay;
   numberGrouping: boolean;
+  /** Optional BCP-47 locale tag for rendering localized months and numbers. */
+  locale?: string;
 }
 
 export const DEFAULT_DISPLAY_FORMAT: DisplayFormat = {
@@ -96,7 +99,7 @@ const MONTHS_SHORT = [
  * wrote. Returning it verbatim is what `formatCell`'s `default` branch did
  * before this existed, so the fallback is not new behaviour.
  */
-export function formatDate(iso: string, format: DateFormat = "iso"): string {
+export function formatDate(iso: string, format: DateFormat = "iso", bcp47 = "en-US"): string {
   const m = /^(-?\d{4,})-(\d{2})-(\d{2})$/.exec(iso);
   if (!m) return iso;
   const [, y, mo, d] = m;
@@ -108,7 +111,8 @@ export function formatDate(iso: string, format: DateFormat = "iso"): string {
     case "mdy":
       return `${mo}/${d}/${y}`;
     case "medium": {
-      const name = MONTHS_SHORT[Number(mo) - 1];
+      const months = isEnglishTag(bcp47) ? MONTHS_SHORT : shortMonths(bcp47);
+      const name = months[Number(mo) - 1];
       // ⚠ A month outside 1–12 cannot be named, so the ISO form stands rather
       // than printing `undefined` beside a real day and year.
       if (!name) return iso;
@@ -140,9 +144,10 @@ export function formatNumber(
   value: number,
   grouping: boolean,
   minimumFractionDigits = 0,
+  bcp47?: string,
 ): string {
   if (!Number.isFinite(value)) return String(value);
-  return numberFormat(grouping, minimumFractionDigits).format(value);
+  return numberFormat(grouping, minimumFractionDigits, bcp47).format(value);
 }
 
 /**
@@ -153,11 +158,11 @@ export function formatNumber(
  * fraction counts: the map stays tiny.
  */
 const NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
-function numberFormat(grouping: boolean, minimumFractionDigits: number): Intl.NumberFormat {
-  const key = `${grouping}|${minimumFractionDigits}`;
+function numberFormat(grouping: boolean, minimumFractionDigits: number, bcp47?: string): Intl.NumberFormat {
+  const key = `${bcp47 ?? ""}|${grouping}|${minimumFractionDigits}`;
   let f = NUMBER_FORMATS.get(key);
   if (!f) {
-    f = new Intl.NumberFormat(undefined, {
+    f = new Intl.NumberFormat(bcp47 || undefined, {
       useGrouping: grouping,
       minimumFractionDigits,
       // ⚠ Without this, `toLocaleString` caps at three decimals and silently

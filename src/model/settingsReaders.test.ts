@@ -46,6 +46,10 @@ type Link = readonly [file: string, read: RegExp];
  * `rowCount`, so the GATE on the element is what is pinned, not the word.
  */
 const READERS: Record<string, readonly Link[]> = {
+  "general.language": [
+    ["state/settingsStore.ts", /syncedLanguage = useSettingsStore\.getState\(\)\.settings\.general\.language;/],
+    ["ui/App.tsx", /applyDocumentLocale\(language\);/],
+  ],
   "files.onLaunch": [["ui/App.tsx", /choice: useSettingsStore\.getState\(\)\.settings\.files\.onLaunch/]],
   "files.autosaveMinutes": [["ui/App.tsx", /everyMinutes: useSettingsStore\.getState\(\)\.settings\.files\.autosaveMinutes/]],
   "files.recentLimit": [["state/recentFilesStore.ts", /settings\.files\.recentLimit/]],
@@ -123,18 +127,18 @@ const READERS: Record<string, readonly Link[]> = {
   ],
   "grid.dateFormat": [
     ["render/grid/Grid.tsx", /const displayFormat = useSettingsStore\(\(s\) => s\.settings\.grid\)/],
-    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat\)/],
-    ["model/coerce.ts", /formatDate\(String\(value\), fmt\.dateFormat\)/],
+    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat/],
+    ["model/coerce.ts", /formatDate\(String\(value\), fmt\.dateFormat/],
   ],
   "grid.durationDisplay": [
     ["render/grid/Grid.tsx", /const displayFormat = useSettingsStore\(\(s\) => s\.settings\.grid\)/],
-    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat\)/],
+    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat/],
     ["model/coerce.ts", /formatStoredDuration\(String\(value\), fmt\.durationDisplay\)/],
   ],
   "grid.numberGrouping": [
     ["render/grid/Grid.tsx", /const displayFormat = useSettingsStore\(\(s\) => s\.settings\.grid\)/],
-    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat\)/],
-    ["model/coerce.ts", /formatNumber\(Number\(value\), fmt\.numberGrouping\)/],
+    ["render/grid/Grid.tsx", /formatCell\(raw \?\? null, col, displayFormat/],
+    ["model/coerce.ts", /formatNumber\(Number\(value\), fmt\.numberGrouping/],
   ],
   "gantt.weekendShading": [
     ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
@@ -176,9 +180,9 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/gantt/Gantt.tsx", /const weekStart = useSettingsStore\(\(s\) => s\.settings\.grid\.firstDayOfWeek\)/],
     // ⚠ BOTH calls: the header's and the one that sizes the label room. One
     // without the other draws the bars against a timeline measured differently.
-    ["render/gantt/Gantt.tsx", /buildTimescale\(window_\.from, window_\.to, pxPerDay, chosenTiers, weekStart\)/],
-    ["render/gantt/Gantt.tsx", /buildTimescale\(programmeWindow\.from, programmeWindow\.to, pxPerDay, chosenTiers, weekStart\)/],
-    ["render/gantt/timescale.ts", /ticksFor\(pair\.lower, from, to, pxPerDay, weekStart\)/],
+    ["render/gantt/Gantt.tsx", /buildTimescale\(window_\.from, window_\.to, pxPerDay, chosenTiers, weekStart(?:, bcp47)?\)/],
+    ["render/gantt/Gantt.tsx", /buildTimescale\(programmeWindow\.from, programmeWindow\.to, pxPerDay, chosenTiers, weekStart(?:, bcp47)?\)/],
+    ["render/gantt/timescale.ts", /ticksFor\(pair\.lower, from, to, pxPerDay, weekStart(?:, bcp47)?\)/],
     ["render/gantt/timescale.ts", /return startOfWeek\(day, weekStart\)/],
     // The Calendar view (owner's ruling, 2026-10-02): the SAME helper, re-exported
     // by `calendar/layout.ts` rather than restated, and the headings derived from it.
@@ -186,7 +190,7 @@ const READERS: Record<string, readonly Link[]> = {
     // ⚠ The look-ahead's span passes through the same call (2026-10-03), so the week rows of a
     // look-ahead window start on the person's first day of the week too.
     ["render/calendar/CalendarView.tsx", /calendarGrid\(\{ anchor, mode: lens \? "week" : mode, result: derived, rowIds: shownRowIds, weekStart, range: lensRange \}\)/],
-    ["render/calendar/CalendarView.tsx", /weekdayHeadings\(weekStart\)\.map/],
+    ["render/calendar/CalendarView.tsx", /weekdayHeadings\(weekStart(?:, bcp47)?\)\.map/],
     ["render/calendar/layout.ts", /gridRange\(input\.anchor, input\.mode, input\.weekStart, input\.range\)/],
     ["render/calendar/layout.ts", /if \(range\) return \{ from: startOfWeek\(range\.from, weekStart\), to: startOfWeek\(range\.to, weekStart\) \+ 6 \}/],
     ["render/calendar/layout.ts", /from: startOfWeek\(first, weekStart\), to: startOfWeek\(last, weekStart\) \+ 6/],

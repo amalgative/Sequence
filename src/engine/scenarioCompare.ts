@@ -243,7 +243,7 @@ export function diffTask(ref: TaskState | null, side: TaskState | null): TaskDif
 
 const moved = (n: number) => `${Math.abs(n)} day${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "later" : "earlier"}`;
 const signed = (n: number, unit = "") => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}${unit}`;
-const money = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const money = (n: number, bcp47 = "en-US") => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString(bcp47, { maximumFractionDigits: 0 })}`;
 
 /** One task difference in plain words — the view, the action and both exports say it the same way. */
 export function describeTaskDiff(d: TaskDiff): string {

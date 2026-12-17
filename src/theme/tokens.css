@@ -1219,3 +1219,37 @@ html[data-format-painter] [data-surface="timeline"] * {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── RTL support (Arabic, etc.) ────────────────────────────────────────── */
+[dir="rtl"] .tabbar-v {
+  border-right: 0;
+  border-left: 1px solid var(--border);
+}
+
+[dir="rtl"] .tab {
+  border-left: 0;
+  border-right: 2px solid transparent;
+  text-align: right;
+}
+
+[dir="rtl"] .tab.active {
+  border-right-color: var(--accent);
+}
+
+[dir="rtl"] .modal-body input[type="checkbox"]::before {
+  left: auto;
+  right: 2px;
+  transition: right 0.12s ease, background 0.12s ease;
+}
+
+[dir="rtl"] .modal-body input[type="checkbox"]:checked::before {
+  left: auto;
+  right: 18px;
+}
+
+/* Keep spatial timeline hit-testing and formulas LTR in RTL sessions. */
+[dir="rtl"] [data-surface="timeline"],
+[dir="rtl"] [data-surface="network-canvas"] svg,
+[dir="rtl"] input[data-formula-input] {
+  direction: ltr;
+}

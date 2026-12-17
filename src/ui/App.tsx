@@ -27,6 +27,7 @@ import { DuePackBanner } from "./DuePackBanner";
 import { useFormatPainterStore } from "../state/formatPainterStore";
 import { useNoticeStore } from "../state/noticeStore";
 import { applyTheme, resolveTheme } from "../theme/themes";
+import { applyDocumentLocale, t, useT } from "../i18n";
 import { useSettingsStore } from "../state/settingsStore";
 import { useSecretsStore } from "../state/secretsStore";
 import { extractAuthTokenFromHash } from "../state/authCallback";
@@ -213,6 +214,8 @@ import { canSaveInPlace } from "../platform/file";
 import { isWebFileKey } from "../platform/webHandles";
 import { isDesktopSurface } from "../state/surface";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
+import { decodeDataUrlBytes } from "../model/attachment";
+import { registerAttachmentSaver } from "../state/fileExplorerStore";
 
 const MAP_EDGE = "below" as const;
 
@@ -253,8 +256,41 @@ const components = {
   ),
 };
 
+registerAttachmentSaver(async (defaultName, dataUrl, mime) => {
+  const bytes = decodeDataUrlBytes(dataUrl);
+  if (!bytes) return false;
+  const ext = defaultName.includes(".") ? defaultName.split(".").pop()!.toLowerCase() : "bin";
+  await saveArtifact({
+    defaultName,
+    data: bytes,
+    mime: mime || "application/octet-stream",
+    format: { label: "Attached file", extensions: [ext] },
+    title: `Save ${defaultName}`,
+  });
+  return true;
+});
+
+function dockPanelTitle(id: DockPanelId): string {
+  switch (id) {
+    case "schedule":
+      return t("app.tab.schedule");
+    case "detail":
+      return t("app.tab.detail");
+    case "calendar":
+      return t("app.tab.calendar");
+    case "board":
+      return t("app.tab.board");
+    case "network":
+      return t("app.tab.network");
+    case "map":
+      return t("app.tab.milestoneMap");
+  }
+}
+
 export default function App() {
   const theme = useSettingsStore((s) => s.settings.theme);
+  const language = useSettingsStore((s) => s.settings.general.language);
+  const { version: i18nVersion } = useT();
   const ganttImageOpen = useGanttImageDialogStore((s) => s.open);
   const outputPreviewOpen = useOutputStore((s) => s.previewOpen);
   const reportViewOpen = useReportViewStore((s) => s.openId !== null);
@@ -930,7 +966,7 @@ export default function App() {
       existing.api.setActive();
       return;
     }
-    const title = { schedule: "Schedule", detail: "Detail", calendar: "Calendar", board: "Board", network: "Network diagram", map: "Milestone map" }[id];
+    const title = dockPanelTitle(id);
     if (id === "schedule") {
       api.addPanel({ id, component: id, title });
     } else if (id === "detail") {
@@ -1256,6 +1292,18 @@ export default function App() {
     applyUiScale(document.documentElement, theme.scale);
   }, [theme]);
 
+  useEffect(() => {
+    applyDocumentLocale(language);
+  }, [language]);
+
+  useEffect(() => {
+    const api = dockApi.current;
+    if (!api) return;
+    for (const id of ["schedule", "detail", "calendar", "board", "network", "map"] as const) {
+      api.getPanel(id)?.api.setTitle(dockPanelTitle(id));
+    }
+  }, [dockReady, language, i18nVersion]);
+
   // ROADMAP 2.10 — read the Open Recent list back at boot. Fire-and-forget: a
   // missing or corrupt list is one short menu, not a broken launch.
   useEffect(() => {
@@ -1493,7 +1541,7 @@ export default function App() {
     api.addPanel({
       id: "detail",
       component: "detail",
-      title: "Detail",
+      title: dockPanelTitle("detail"),
       position: { direction: detail.direction },
     });
     if (detail.sizeToHeight) {
@@ -1532,7 +1580,7 @@ export default function App() {
     // user can take to either extreme. Detail spans the bottom.
     // Grid and Gantt are ONE panel now (§6.2) — the divider inside it does the
     // splitting, and can be taken to either extreme for a single-pane view.
-    event.api.addPanel({ id: "schedule", component: "schedule", title: "Schedule" });
+    event.api.addPanel({ id: "schedule", component: "schedule", title: dockPanelTitle("schedule") });
     /**
      * ⚠⚠ **THE DETAIL PANE IS NOT PLACED HERE ANY MORE, AND THAT IS A FIX RATHER
      * THAN A REORGANISATION.** §18.2.1's Interface ▸ Layout decides where it

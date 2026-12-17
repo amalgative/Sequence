@@ -253,21 +253,21 @@ export function exportChangeControlCsv(summary: ChangeControlSummary, originalBa
   return `${lines.join("\n")}\n`;
 }
 
-function formatBudgetMoney(amount: number, currency: string): string {
+function formatBudgetMoney(amount: number, currency: string, bcp47 = "en-US"): string {
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(bcp47, {
       style: "currency",
       currency,
       maximumFractionDigits: 0,
     }).format(amount);
   } catch {
-    return `${currency} ${Math.round(amount).toLocaleString("en-US")}`;
+    return `${currency} ${Math.round(amount).toLocaleString(bcp47)}`;
   }
 }
 
-function formatSignedBudgetDelta(amount: number, currency: string): string {
+function formatSignedBudgetDelta(amount: number, currency: string, bcp47 = "en-US"): string {
   const prefix = amount > 0 ? "+" : amount < 0 ? "-" : "";
-  return `${prefix}${formatBudgetMoney(Math.abs(amount), currency)}`;
+  return `${prefix}${formatBudgetMoney(Math.abs(amount), currency, bcp47)}`;
 }
 
 /** Format a concise Revised BAC title-block provenance note when costing and Change Control rows exist. */

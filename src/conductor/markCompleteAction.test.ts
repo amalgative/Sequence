@@ -157,7 +157,7 @@ test("⛔ the surfaces: Schedule menu, the grid's row menu, the command palette"
   // The row menu (a component, so pinned on its source): each item dispatches for THE ROW
   // the menu was opened on.
   const grid = readFileSync(fileURLToPath(new URL("../render/grid/Grid.tsx", import.meta.url)), "utf8");
-  assert.match(grid, /label: "Mark complete",[\s\S]{0,120}markProgress\("row\.markComplete", rowMenu\.rowId/);
-  assert.match(grid, /label: "Mark not started",[\s\S]{0,120}markProgress\("row\.markNotStarted", rowMenu\.rowId/);
+  assert.match(grid, /label: (?:tr\()?"Mark complete"\)?,[\s\S]{0,120}markProgress\("row\.markComplete", rowMenu\.rowId/);
+  assert.match(grid, /label: (?:tr\()?"Mark not started"\)?,[\s\S]{0,120}markProgress\("row\.markNotStarted", rowMenu\.rowId/);
   assert.match(grid, /conductor\.dispatch\(action, \{ rowIds: \[rowId\] \}\)/);
 });

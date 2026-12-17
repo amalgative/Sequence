@@ -10,6 +10,7 @@ import { computeNextPackDue, dueScheduledPacks, validateWebhookUrl } from "../..
 import { PACK_PRESETS } from "../../model/packPresets";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
+import { useT } from "../../i18n";
 
 /**
  * §12.10 — report packs: write one, produce it, reprint what was produced.
@@ -84,6 +85,7 @@ export function PacksPanel() {
   const sheet = useSheetStore((s) => s.sheet);
   const templates = useOutputStore((s) => s.templates);
   const openSnapshot = useSnapshotViewStore((s) => s.open);
+  const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean; open?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -190,7 +192,7 @@ export function PacksPanel() {
           </div>
           <div style={{ display: "grid", gap: 4 }}>
             <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
-              Premade report packs
+              {t("packs.premade")}
             </span>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
               {PACK_PRESETS.map((preset) => (
@@ -216,7 +218,7 @@ export function PacksPanel() {
                     setMessage({ text: `Saved “${spec.name}”. Click Produce to generate the document.` });
                   }}
                 >
-                  {preset.title}
+                  {tr(preset.title)}
                 </button>
               ))}
             </div>

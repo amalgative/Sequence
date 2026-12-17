@@ -40,6 +40,7 @@ import { MENU_SURFACE } from "./MenuBar";
 import { useColumnDialogStore } from "../state/columnDialogStore";
 import { useFormatPainterStore } from "../state/formatPainterStore";
 import { useUiDockStore } from "../state/uiDockStore";
+import { useT } from "../i18n";
 
 /**
  * The chord a tooltip names for an item, or null.
@@ -72,6 +73,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
   // ⚠ Subscribed for the RE-RENDER only: a rebind replaces the registry's user layer
   // and this is what makes the tooltips read it again.
   useKeybindingsStore((s) => s.bindings);
+  const { tr } = useT();
 
   const outer = useRef<HTMLDivElement>(null);
   /**
@@ -159,6 +161,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
   const { visible, overflow } = fitToolbar(TOOLBAR_GROUPS, width);
 
   const button = (item: ToolbarItem, key: string) => {
+    const label = tr(item.label);
     const live = available(item);
     const reason = live ? null : why(item);
     const chord = toolbarChord(item, desktop);
@@ -170,7 +173,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
         placement="bottom"
         content={
           <span>
-            {item.label}
+            {label}
             {chord && <span style={{ opacity: 0.65 }}> · {chord}</span>}
             {!conductor.has(item.action) && <span style={{ opacity: 0.65 }}> · not built yet</span>}
             {/* ⚠ The REASON a greyed button gives — the same sentence the menu row hovers. */}
@@ -182,7 +185,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
           // ⚠ `aria-disabled`, not `disabled` — a disabled button fires no mouse
           // events, so the tooltip explaining it would never open (ActivityBar's note).
           aria-disabled={!live}
-          aria-label={item.label}
+          aria-label={label}
           aria-pressed={pressed}
           data-action={item.action}
           // `detail` is 0 for a click made with Enter or Space — see `returnTo`.
@@ -213,7 +216,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
     >
       <div
         role="toolbar"
-        aria-label="Toolbar"
+        aria-label={tr("Toolbar")}
         ref={bar}
         onKeyDown={onBarKey}
         onPointerDownCapture={() => (returnTo.current = focusWorthRemembering(chrome))}
@@ -274,7 +277,7 @@ export function AppToolbar({ onResult }: { onResult?: (title: string, result: un
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <ActionIcon id={item.icon} />
                   <span style={{ flex: 1 }}>
-                    {item.label}
+                    {tr(item.label)}
                     {/* A switch in the overflow says it is on — there is no pressed button to see. */}
                     {item.pressed?.({ highlightCritical, criticalOnly, trace, copyingFormat, detailOpen }) && <span style={{ color: "var(--text-dim)" }}> · on</span>}
                   </span>

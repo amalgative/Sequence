@@ -97,6 +97,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   keys: [],
   theme: [],
   model: [],                                   // ⚠⚠ and NOTHING is exempt — see below
+  i18n: ["model"],                             // ⚠ locale runtime store & lazy message bundles
   engine: ["model"],
   sync: ["model"],
   licensing: ["ipc", "version"],
@@ -120,14 +121,14 @@ const ALLOWED: Record<string, readonly string[]> = {
   // ⚠ `updater` ADDED 2026-09-14 — `state/updaterStore.ts` holds the VENDORED module's
   // `UpdateState` and calls its pure `shouldCheck`. ⚠ It does NOT import the host: that lives
   // in `ui/`, and `state → ui` would be a cycle. The host is injected at startup instead.
-  state: ["engine", "ipc", "keys", "model", "output", "sync", "updater"],   // ⚠ `store` REMOVED 2026-08-24 — the last cycle
+  state: ["engine", "i18n", "ipc", "keys", "model", "output", "sync", "updater"],   // ⚠ `store` REMOVED 2026-08-24 — the last cycle
   // ⚠ `ui` REMOVED 2026-08-24. ⚠ `specRef` ADDED 2026-08-30 — see below.
-  render: ["common", "conductor", "engine", "keys", "model", "output", "specRef", "state", "store", "sync", "theme"],
+  render: ["common", "conductor", "engine", "i18n", "keys", "model", "output", "specRef", "state", "store", "sync", "theme"],
   conductor: ["engine", "io", "ipc", "keys", "licensing", "model", "output", "panels", "state", "store", "sync"],  // ⚠ `render` REMOVED 2026-08-23, `ui` 2026-08-24
   // ⚠ `updater` ADDED 2026-08-30 — `ui/UpdatesSettings.tsx` is the seam that
   // renders §18.2.1's Updates section, exactly as `ui` already reaches
   // `licensing` for the Licence one.
-  ui: ["common", "conductor", "engine", "ipc", "keys", "licensing", "model", "output", "panels", "platform", "render", "specRef", "state", "store", "theme", "updater", "version"],
+  ui: ["common", "conductor", "engine", "i18n", "ipc", "keys", "licensing", "model", "output", "panels", "platform", "render", "specRef", "state", "store", "theme", "updater", "version"],
 };
 
 /**

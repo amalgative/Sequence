@@ -19,6 +19,7 @@ import { useTemplatesStore } from "../state/templatesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { hasUnsavedWork, useSheetStore } from "../store/sheetStore";
 import { InsertTaskTemplateDialog, SaveTaskTemplateDialog } from "./TaskTemplateDialogs";
+import { useT } from "../i18n";
 
 const dim = { color: "var(--text-dim)", fontSize: 10, lineHeight: 1.4 } as const;
 const heading = {
@@ -139,6 +140,7 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
   const saved = useTemplatesStore((s) => s.templates);
   const templateList = useMemo(() => templateChoices(), [saved]);
   const unsaved = useSheetStore((s) => s.documentOpen && hasUnsavedWork(s));
+  const { t, tr } = useT();
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const [chosen, setChosen] = useState("blank");
   const [start, setStart] = useState(() => nextMonday(localToday()));
@@ -228,7 +230,7 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
     if (filterTab === "all") return allItems;
     if (filterTab === "design") {
       return allItems.filter(
-        (i) => i.group === "design" || i.badges.some((b) => b.includes("30/60/90")),
+        (i) => i.group === "design" || i.badges.some((b) => b.includes("30/60/90") || b === "Mood Board"),
       );
     }
     return allItems.filter((i) => i.group === filterTab);
@@ -293,7 +295,7 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
       />
       <span style={{ flex: "1 1 auto", minWidth: 0 }}>
         <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text)" }}>{c.name}</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text)" }}>{tr(c.name)}</span>
           {c.badges.map((badge) => (
             <span
               key={badge}
@@ -321,11 +323,11 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog
-      title="New project or schedule"
+      title={t("newDialog.title")}
       className="modal-new-project"
       onConfirm={create}
       onCancel={onClose}
-      confirmLabel={unsaved ? "Discard changes and create" : "Create"}
+      confirmLabel={unsaved ? t("newDialog.create") : t("newDialog.create")}
       error={error}
     >
       <div style={{ width: "100%", minWidth: 0, overflowX: "hidden" }}>
@@ -334,15 +336,15 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
           aria-label="Filter template categories"
           style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 8 }}
         >
-          {FILTER_TABS.map((t) => {
-            const active = filterTab === t.id;
+          {FILTER_TABS.map((tab) => {
+            const active = filterTab === tab.id;
             return (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setFilterTab(t.id)}
+                onClick={() => setFilterTab(tab.id)}
                 style={{
                   fontSize: 11,
                   padding: "3px 8px",
@@ -353,7 +355,7 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
                   cursor: "pointer",
                 }}
               >
-                {t.label}
+                {tr(tab.label)}
               </button>
             );
           })}
@@ -390,45 +392,45 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
-          <DialogField label="Name">
+          <DialogField label={t("newDialog.projectName")}>
             <input
               type="text"
-              aria-label="Schedule name"
+              aria-label={t("newDialog.projectName")}
               value={name}
-              placeholder={picked.kind === "blank" ? "Schedule" : picked.name}
+              placeholder={picked.kind === "blank" ? tr("Schedule") : tr(picked.name)}
               onChange={(e) => (setName(e.target.value), setError(null))}
               style={{ flex: "1 1 auto", minWidth: 0 }}
             />
           </DialogField>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
             <DialogField
-              label="Start date"
+              label={t("newDialog.startDate")}
               hint={
                 picked.scheduleEnabled
                   ? "Every date shifts with start"
-                  : "No dates required for this board or flow"
+                  : t("newDialog.noDateHint")
               }
             >
               <input
                 type="date"
-                aria-label="Start date"
+                aria-label={t("newDialog.startDate")}
                 value={start}
                 disabled={!picked.scheduleEnabled}
                 onChange={(e) => (setStart(e.target.value), setError(null))}
               />
             </DialogField>
-            <DialogField label="Open in view">
+            <DialogField label={t("newDialog.openInView")}>
               <Select
-                ariaLabel="Open in view"
+                ariaLabel={t("newDialog.openInView")}
                 value={initialView}
                 onChange={(v) => setInitialView(v as "auto" | PresetInitialView)}
                 options={[
-                  { value: "auto", label: `Auto (${picked.defaultView})` },
-                  { value: "grid", label: "Grid + Gantt" },
-                  { value: "board", label: "Board" },
-                  { value: "network", label: "Network diagram" },
-                  { value: "calendar", label: "Calendar" },
-                  { value: "dashboard", label: "Dashboard" },
+                  { value: "auto", label: `${t("common.default")} (${picked.defaultView})` },
+                  { value: "grid", label: `${tr("Grid")} + ${tr("Gantt")}` },
+                  { value: "board", label: tr("Board") },
+                  { value: "network", label: tr("Network diagram") },
+                  { value: "calendar", label: tr("Calendar") },
+                  { value: "dashboard", label: tr("Dashboard") },
                 ]}
               />
             </DialogField>

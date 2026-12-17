@@ -88,6 +88,7 @@ import { specRef } from "./specRef";
 import { nativeEcho, setNativeMenu, toNative, useNativeMenuBar, wantsNativeMenu } from "./nativeMenu";
 import { hasTauri } from "../ipc/commands";
 import { focusWorthRemembering, giveFocusBack } from "./focusReturn";
+import { useT } from "../i18n";
 
 /**
  * Menu items that open a SURFACE instead of dispatching — because what the action needs cannot be
@@ -1269,6 +1270,11 @@ export const MENUS: Menu[] = [
         items: [
           { action: "workspace.profile", label: "Scheduling", params: { profile: "builtin:scheduling" } },
           { action: "workspace.profile", label: "Project management", params: { profile: "builtin:pm" } },
+          { action: "workspace.profile", label: "Design Studio", params: { profile: "builtin:design" } },
+          { action: "workspace.profile", label: "Executive & Reporting", params: { profile: "builtin:executive" } },
+          { action: "workspace.profile", label: "Field & Look-ahead", params: { profile: "builtin:field" } },
+          { action: "workspace.profile", label: "Network & Systems", params: { profile: "builtin:flow" } },
+          { action: "workspace.profile", label: "Full Studio", params: { profile: "builtin:full" } },
           { action: null },
           { action: "workspace.reset", label: "Reset to the shipped layout" },
         ],
@@ -1346,6 +1352,23 @@ const MNEMONIC_AT: ReadonlyMap<string, number> = (() => {
 })();
 
 /** A label with its mnemonic underlined — drawn only while the bar is in keyboard use or `Alt` is held. */
+function localizeItem(item: Item, translate: (s: string) => string): Item {
+  // Never translate recent file names or empty labels.
+  const rawLabel = item.label;
+  const keepRaw = item.action === "file.openRecent" || !rawLabel;
+  const label = keepRaw ? rawLabel : translate(rawLabel);
+  const items = item.items ? item.items.map((child) => localizeItem(child, translate)) : undefined;
+  return { ...item, ...(label !== undefined ? { label } : {}), ...(items ? { items } : {}) };
+}
+
+function localizeMenuTree(tree: Menu[], translate: (s: string) => string): Menu[] {
+  return tree.map((m) => ({
+    ...m,
+    label: translate(m.label),
+    items: m.items.map((it) => localizeItem(it, translate)),
+  }));
+}
+
 function titleText(label: string, show: boolean) {
   const at = MNEMONIC_AT.get(label) ?? -1;
   if (!show || at < 0) return label;
@@ -1439,7 +1462,9 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
    * gives: a menu with no id in `MENU_IDS` is a list that has drifted, and
    * hiding it would make the drift invisible.
    */
-  const menus = visibleMenuTree(recent, rail, menuVis, dateFormat, selectedColDateFormat);
+  const { locale, tr } = useT();
+  const rawMenus = visibleMenuTree(recent, rail, menuVis, dateFormat, selectedColDateFormat);
+  const menus = locale === "en" ? rawMenus : localizeMenuTree(rawMenus, tr);
 
   /*
    * ## ⚠ THE macOS SYSTEM BAR GETS THE SAME TREE, EVERY TIME IT CHANGES
@@ -1863,7 +1888,7 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
                 tabIndex={ti === tabStop ? 0 : -1}
                 aria-haspopup="menu"
                 aria-expanded={openTitle === ti}
-                aria-keyshortcuts={!mac && (MNEMONIC_AT.get(menu.label) ?? -1) >= 0 ? `Alt+${menu.label[MNEMONIC_AT.get(menu.label)!].toUpperCase()}` : undefined}
+                aria-keyshortcuts={!mac && (MNEMONIC_AT.get(rawMenus[ti]?.label ?? menu.label) ?? -1) >= 0 ? `Alt+${(rawMenus[ti]?.label ?? menu.label)[MNEMONIC_AT.get(rawMenus[ti]?.label ?? menu.label)!].toUpperCase()}` : undefined}
                 onMouseDown={(e) => {
                   e.stopPropagation();
                   if (nav.title < 0) returnTo.current = focusWorthRemembering(inBar);
@@ -1881,7 +1906,7 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
                   borderRadius: 3,
                 }}
               >
-                {titleText(menu.label, showMnemonics)}
+                {titleText(menu.label, showMnemonics && locale === "en")}
               </button>
               {openTitle === ti && (
                 <div

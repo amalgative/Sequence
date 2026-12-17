@@ -15,6 +15,7 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { SpecRef } from "../specRef";
 import { affirming } from "../buttonWeight";
 import { openPanel } from "../../model/viewSurfaces";
+import { useT } from "../../i18n";
 
 import { sectionTitle } from "./rowDetailStyles";
 
@@ -43,6 +44,7 @@ export function RowActivity() {
   const entries = useHistoryStore((s) => s.entries);
   const dropped = useHistoryStore((s) => s.dropped);
   const startedAt = useHistoryStore((s) => s.startedAt);
+  const { bcp47 } = useT();
   const fileTotal = useHistoryStore((s) => s.fileTotal);
   const remote = useHistoryStore((s) => s.remote);
   const connected = useCollabStore((s) => s.status === "live");
@@ -135,7 +137,7 @@ export function RowActivity() {
         ) : (
           <>
             Changes made <strong>on this machine</strong>
-            {startedAt ? `, from ${new Date(startedAt).toLocaleString()}` : ""}. A
+            {startedAt ? `, from ${new Date(startedAt).toLocaleString(bcp47)}` : ""}. A
             colleague&rsquo;s edits are not here. Saved with the schedule.
             {fileTotal > entries.length
               ? ` ⚠ Showing the newest ${entries.length} of ${fileTotal} in the file.`
@@ -151,7 +153,7 @@ export function RowActivity() {
       )}
       {mine.map((e) => (
         <div key={e.id} style={{ padding: "3px 10px", fontSize: 12, lineHeight: 1.5 }}>
-          <span style={{ color: "var(--text-dim)" }}>{new Date(e.at).toLocaleTimeString()} · </span>
+          <span style={{ color: "var(--text-dim)" }}>{new Date(e.at).toLocaleTimeString(bcp47)} · </span>
           {e.kind === "row" && <span>Row created</span>}
           {e.kind === "rowDelete" && <span>Row deleted</span>}
           {e.kind === "cell" && (
@@ -263,6 +265,7 @@ export function RowComments() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
   const [quickName, setQuickName] = useState("");
+  const { bcp47 } = useT();
   /**
    * A SHARED scenario on screen (0.6.6) — one of this person's they shared, or a colleague's open to
    * look at: the selected task's comments are that scenario's task's, on its own thread
@@ -324,7 +327,7 @@ export function RowComments() {
         {/* ⚠ WHOLE, as the Comments panel shows it: a comment's author is an identity, never an
             `identity#session` author, so there is no session to drop — and the room author's cut
             would shorten an identity that holds a `#` ("ann#site2") to somebody else's ("ann"). */}
-        {c.author} · {new Date(c.at).toLocaleTimeString()}
+        {c.author} · {new Date(c.at).toLocaleTimeString(bcp47)}
         {c.editedAt ? " · edited" : ""}
         {c.resolvedAt ? ` · resolved by ${c.resolvedBy ?? "someone"}` : ""}
       </span>

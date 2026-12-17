@@ -19,6 +19,7 @@ import {
 import { REPORT_PRESETS } from "../../model/reportPresets";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
+import { useT } from "../../i18n";
 
 /**
  * §12.1 — reports: list, write, open.
@@ -114,6 +115,7 @@ export function ReportsPanel() {
     [sheets, sheet.id, derived, todayIso],
   );
   const openReport = useReportViewStore((s) => s.open);
+  const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const reports = sheet.reports ?? [];
@@ -246,7 +248,7 @@ export function ReportsPanel() {
         )}
       </div>
       <div className="rail-card" style={{ gap: 6 }}>
-        <div className="rail-card-head">This project&rsquo;s reports{specRef("§12.1")}</div>
+        <div className="rail-card-head">{t("reports.title")}{specRef("§12.1")}</div>
         <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
           Query this schedule or across project sheets, as rows or one summary row per sheet.
         </div>
@@ -254,12 +256,12 @@ export function ReportsPanel() {
           <div style={{ display: "grid", gap: 6 }}>
             <div className="rail-row">
               <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
-                New report
+                + {t("reports.title")}
               </button>
             </div>
             <div style={{ display: "grid", gap: 4 }}>
               <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
-                Premade reports (1-click)
+                {t("reports.premade")}
               </span>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                 {REPORT_PRESETS.map((preset) => (
@@ -280,7 +282,7 @@ export function ReportsPanel() {
                       if (res.saved) openReport(res.saved);
                     }}
                   >
-                    {preset.title}
+                    {tr(preset.title)}
                   </button>
                 ))}
               </div>

@@ -36,7 +36,9 @@ function hasWordBoundaryMatch(text: string, queryLower: string): boolean {
 export interface CommandLike {
   name: string;
   title: string;
+  localizedTitle?: string;
   summary: string;
+  localizedSummary?: string;
   description: string;
 }
 
@@ -44,13 +46,26 @@ export function scoreCommandMatch(tool: CommandLike, query: string): number | nu
   const q = query.trim().toLowerCase();
   if (!q) return 0;
   const title = tool.title.toLowerCase();
+  const locTitle = (tool.localizedTitle ?? "").toLowerCase();
   const name = tool.name.toLowerCase();
-  if (title === q || name === q) return 0;
-  if (title.startsWith(q) || name.startsWith(q)) return 1;
-  if (hasWordBoundaryMatch(tool.title, q) || hasWordBoundaryMatch(tool.name, q)) return 2;
-  if (title.includes(q) || name.includes(q)) return 3;
-  if (tool.summary.toLowerCase().includes(q)) return 4;
-  if (fuzzySubsequence(q, tool.title) || fuzzySubsequence(q, tool.name)) return 5;
+  if (title === q || locTitle === q || name === q) return 0;
+  if (title.startsWith(q) || locTitle.startsWith(q) || name.startsWith(q)) return 1;
+  if (
+    hasWordBoundaryMatch(tool.title, q) ||
+    (tool.localizedTitle && hasWordBoundaryMatch(tool.localizedTitle, q)) ||
+    hasWordBoundaryMatch(tool.name, q)
+  ) {
+    return 2;
+  }
+  if (title.includes(q) || locTitle.includes(q) || name.includes(q)) return 3;
+  if (tool.summary.toLowerCase().includes(q) || (tool.localizedSummary ?? "").toLowerCase().includes(q)) return 4;
+  if (
+    fuzzySubsequence(q, tool.title) ||
+    (tool.localizedTitle && fuzzySubsequence(q, tool.localizedTitle)) ||
+    fuzzySubsequence(q, tool.name)
+  ) {
+    return 5;
+  }
   if (tool.description.toLowerCase().includes(q)) return 6;
   return null;
 }

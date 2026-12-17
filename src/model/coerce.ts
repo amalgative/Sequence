@@ -241,6 +241,7 @@ export function formatCell(
   value: CellValue,
   col: Column,
   fmt: DisplayFormat = DEFAULT_DISPLAY_FORMAT,
+  bcp47: string | undefined = fmt.locale,
 ): string {
   if (value === null || value === undefined || value === "") return "";
   switch (col.type) {
@@ -251,15 +252,17 @@ export function formatCell(
       // ⚠ Two decimals stay the currency minimum whatever the grouping says —
       // money that renders as "1,200" when the cell holds 1200.5 is wrong in a
       // way a separator preference has no business causing.
-      return `${symbol}${formatNumber(Number(value), fmt.numberGrouping, 2)}`;
+      return `${symbol}${formatNumber(Number(value), fmt.numberGrouping, 2, bcp47)}`;
     }
     case "checkbox":
       return value === true ? "✓" : "";
     case "number":
-      return formatNumber(Number(value), fmt.numberGrouping);
+      return formatNumber(Number(value), fmt.numberGrouping, 0, bcp47);
     case "date": {
       const override = columnDateFormat(col);
-      return override ? formatDate(String(value), override) : formatDate(String(value), fmt.dateFormat);
+      return override
+        ? formatDate(String(value), override, bcp47)
+        : formatDate(String(value), fmt.dateFormat, bcp47);
     }
     case "duration":
       return formatStoredDuration(String(value), fmt.durationDisplay);

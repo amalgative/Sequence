@@ -11,6 +11,7 @@ import type { DocumentLink, RecordTimeFeedMode } from "../model/interop";
 import type { RowAttachment } from "../model/attachment";
 import type { ChecklistItem } from "../model/checklist";
 import type { NetworkCanvas } from "../model/networkCanvas";
+import type { MoodboardLayout } from "../model/moodboard";
 import type { Media, MilestoneMap } from "../model/milestoneMap";
 import type { Underlay } from "../model/underlay";
 import type { DockLayout } from "../model/workspace";
@@ -999,6 +1000,8 @@ export interface SheetState {
   setRowChecklist: (rowId: RowId, items: ChecklistItem[]) => void;
   /** Interactive Network Diagram layout, mode, routing, and custom flow edges (one undo step). */
   setNetworkLayout: (updater: (prev: NetworkCanvas) => NetworkCanvas) => void;
+  /** Freeform Mood Board / Design Board cards, frames, and swatches (one undo step). */
+  setMoodboardLayout: (updater: (prev: MoodboardLayout) => MoodboardLayout) => void;
   /** §12.10 — create or replace a pack. One undo step. */
   savePack: (pack: Pack) => void;
   deletePack: (packId: string) => void;

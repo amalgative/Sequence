@@ -10,6 +10,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { REPORT_SUMMARY_FNS } from "../../model/report";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
+import { useT } from "../../i18n";
 
 /**
  * §12.2 — dashboards: list, write, open.
@@ -28,6 +29,7 @@ export function DashboardsPanel() {
   const templates = useOutputStore((s) => s.templates);
   const pool = useResourcePoolStore((s) => s.pool);
   const open = useDashboardViewStore((s) => s.open);
+  const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const dashboards = sheet.dashboards ?? [];
@@ -64,7 +66,7 @@ export function DashboardsPanel() {
     // ⚠ Scrolls itself, like every rail panel — see the same note in `ReportsPanel`.
     <div className="rail-panel-body">
       <div className="rail-card" style={{ gap: 6 }}>
-        <div className="rail-card-head">This schedule&rsquo;s dashboards{specRef("§12.2")}</div>
+        <div className="rail-card-head">{t("dashboards.title")}{specRef("§12.2")}</div>
         <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
           A dashboard covers this schedule only. Dashboards across schedules come with projects.
         </div>
@@ -72,15 +74,15 @@ export function DashboardsPanel() {
           <div style={{ display: "grid", gap: 6 }}>
             <div className="rail-row">
               <button className="rail-btn rail-btn-primary" onClick={() => open("__starter__")}>
-                Create dashboard…
+                + {t("dashboards.title")}
               </button>
               <button className="rail-btn" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
-                Blank draft
+                {t("common.create")}
               </button>
             </div>
             <div style={{ display: "grid", gap: 4 }}>
               <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
-                1-click smart starters
+                {t("dashboards.starters")}
               </span>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                 {DASHBOARD_STARTERS.map((s) => (
@@ -97,7 +99,7 @@ export function DashboardsPanel() {
                       if (res.saved) open(res.saved);
                     }}
                   >
-                    {s.title}
+                    {tr(s.title)}
                   </button>
                 ))}
               </div>
@@ -116,7 +118,7 @@ export function DashboardsPanel() {
           <div data-dashboard-item className="rail-row">
             <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</strong>
             <button className="rail-btn" onClick={() => open(d.id)}>
-              Open
+              {t("dashboards.open")}
             </button>
             <button className="rail-btn" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
               Edit

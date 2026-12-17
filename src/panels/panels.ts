@@ -50,6 +50,7 @@ export type PanelId =
   | "lookahead"
   | "recovery"
   | "documents"
+  | "files"
   | "comments"
   | "notifications"
   | "history"
@@ -99,6 +100,7 @@ export const PANELS: PanelDef[] = [
   // and `Ctrl+Shift+Y` all still point at it.
   { id: "detail", label: "Row detail", group: "plan", stage: "shipped", spec: "§3.7, §4.9" },
   { id: "views", label: "Views and filters", group: "plan", stage: "shipped", spec: "§6.8" },
+  { id: "files", label: "File Explorer", group: "plan", stage: "shipped", spec: "§13.2" },
   { id: "rules", label: "Conditional formatting", group: "plan", stage: "shipped", spec: "§3.5" },
   // §11 — rules, their sentences, order, on/off, run history, the N-row pause and the catch-up
   // question (owner's rulings, 2026-09-24). ⚠ `stage: "shipped"` covers every LOCAL action and every

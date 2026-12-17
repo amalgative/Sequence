@@ -2,6 +2,7 @@ import { useProfilesStore } from "../state/profilesStore";
 import { BUILTIN_PROFILES, builtinProfileById } from "../state/builtinProfiles";
 import { Select } from "../common/Select";
 import { ViewIcon } from "./icons";
+import { useT } from "../i18n";
 
 const SAVE_PROFILE = "__save_profile__";
 
@@ -25,6 +26,7 @@ const SAVE_PROFILE = "__save_profile__";
  * (see `builtinProfiles.ts` for why settings are left alone).
  */
 export function ProfileSelect() {
+  const { tr } = useT();
   const profiles = useProfilesStore((s) => s.profiles);
   const activeProfileId = useProfilesStore((s) => s.activeProfileId);
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
@@ -46,16 +48,16 @@ export function ProfileSelect() {
       buttonLabel={
         <span className="sb-profile-label">
           <ViewIcon id="profiles" />
-          {activeProfile?.name ?? activeBuiltin?.name ?? "Profile"}
+          {tr(activeProfile?.name ?? activeBuiltin?.name ?? "Profile")}
         </span>
       }
-      tooltip="Workspace profiles"
+      tooltip={tr("Workspace profiles")}
       tooltipPlacement="bottom"
-      ariaLabel="Workspace profiles"
+      ariaLabel={tr("Workspace profiles")}
       options={[
-        ...BUILTIN_PROFILES.map((p) => ({ value: p.id, label: p.name })),
+        ...BUILTIN_PROFILES.map((p) => ({ value: p.id, label: tr(p.name) })),
         ...profiles.map((p) => ({ value: p.id, label: p.name })),
-        { value: SAVE_PROFILE, label: "＋ Save current settings…" },
+        { value: SAVE_PROFILE, label: tr("＋ Save current settings…") },
       ]}
       onChange={onPick}
     />

@@ -1,0 +1,67 @@
+/**
+ * Reactive state and drag-and-drop transfer channel for the File Explorer rail panel.
+ *
+ * Keeps `state/` free of `platform/` imports (`plan.md` §5): panel UI (`ui/`) loads
+ * directory sessions through `platform/fileExplorer.ts` and stores them here, while
+ * `BoardView` / `MoodboardView` (`render/`) consume dropped explorer files through
+ * the registered loader callback.
+ */
+
+import { create } from "zustand";
+
+export interface DraggedExplorerFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  readDataUrl: () => Promise<string>;
+}
+
+let activeDraggedFile: DraggedExplorerFile | null = null;
+
+export const EXPLORER_DRAG_MIME = "application/x-amalgative-explorer-file";
+
+export function setDraggedExplorerFile(payload: DraggedExplorerFile | null): void {
+  activeDraggedFile = payload;
+}
+
+export function getDraggedExplorerFile(): DraggedExplorerFile | null {
+  return activeDraggedFile;
+}
+
+export function consumeDraggedExplorerFile(): DraggedExplorerFile | null {
+  const cur = activeDraggedFile;
+  activeDraggedFile = null;
+  return cur;
+}
+
+export type AttachmentSaver = (name: string, dataUrl: string, mime: string) => Promise<boolean>;
+
+let registeredAttachmentSaver: AttachmentSaver | null = null;
+
+export function registerAttachmentSaver(saver: AttachmentSaver | null): void {
+  registeredAttachmentSaver = saver;
+}
+
+export async function saveAttachedFile(name: string, dataUrl: string, mime: string): Promise<boolean> {
+  if (!registeredAttachmentSaver) return false;
+  return registeredAttachmentSaver(name, dataUrl, mime);
+}
+
+interface FileExplorerUiState {
+  search: string;
+  category: "all" | "image" | "pdf" | "drawing" | "schedule" | "document" | "other";
+  showHidden: boolean;
+  setSearch: (search: string) => void;
+  setCategory: (category: FileExplorerUiState["category"]) => void;
+  setShowHidden: (show: boolean) => void;
+}
+
+export const useFileExplorerStore = create<FileExplorerUiState>((set) => ({
+  search: "",
+  category: "all",
+  showHidden: false,
+  setSearch: (search) => set({ search }),
+  setCategory: (category) => set({ category }),
+  setShowHidden: (showHidden) => set({ showHidden }),
+}));

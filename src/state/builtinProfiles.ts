@@ -74,11 +74,8 @@ export const BUILTIN_PROFILES: BuiltinProfile[] = [
       "For the person who owns the logic — the DCMA check, baselines and variance, and the formatting that makes a critical path readable.",
     workspace: workspace({
       // §18.3. Resources is NOT hidden: §7.6's levelling is a scheduling act.
-      // ⚠ `notifications` joins the collaboration cluster this profile already
-      // hides. §13.5's centre reports comments and @mentions — the very panels
-      // hidden on the line above — so showing it here would leave a feed of
-      // events about a conversation this profile has decided not to carry.
-      hiddenPanels: ["documents", "comments", "notifications", "history", "automation", "permissions"],
+      // `files` joins `documents` / collaboration panels hidden in pure CPM focus.
+      hiddenPanels: ["documents", "files", "comments", "notifications", "history", "automation", "permissions"],
       hiddenMenus: [],
       panels: ["schedule", "detail"],
       active: "schedule",
@@ -91,27 +88,70 @@ export const BUILTIN_PROFILES: BuiltinProfile[] = [
       "For the person who owns the job — what is issued, what is asked, who answered, and the constraint join: an activity starting in nine days whose drawing is not issued for construction.",
     workspace: workspace({
       hiddenPanels: ["quality", "baselines", "rules", "automation"],
-      // ⚠ `rules` appears in BOTH lists, and that is the point: §18.3 requires a
-      // hidden panel to hide its menu too. A Rules menu authoring an object whose
-      // panel is absent is §18.2's wired-to-nothing switch, reached from the
-      // other end. `schedule` goes with it — the CPM menu is the scheduler's.
+      // `rules` appears in BOTH lists: §18.3 requires a hidden panel to hide its menu too.
       hiddenMenus: ["schedule", "rules"],
-      /**
-       * ⚠ **`schedule` is docked even though `board` is in front**, and leaving it
-       * out was a real bug caught by opening the app rather than by any test.
-       *
-       * The first version docked `["board", "detail"]`, which contradicted this
-       * profile's own visible-panel list — §18.3 names Schedule among what a PM
-       * sees — and meant a project manager launched into a board with the
-       * programme *nowhere on screen*. On a sheet with no groupable column (§6.3)
-       * that is an empty panel and an explanation, which is an honest empty state
-       * and a terrible first impression of the product.
-       *
-       * Board still leads, per §18.3: a PM works the job through statuses. The
-       * schedule is one tab away rather than absent.
-       */
       panels: ["schedule", "board", "detail"],
       active: "board",
+    }),
+  },
+  {
+    id: "builtin:design",
+    name: "Design Studio",
+    description:
+      "For architects and designers — Board/Mood Board and Network up front with File Explorer, Comments, and Resources visible while hiding heavy CPM controls.",
+    workspace: workspace({
+      hiddenPanels: ["quality", "baselines", "recovery", "scenarios", "rules", "automation"],
+      hiddenMenus: ["schedule", "rules"],
+      panels: ["schedule", "board", "network", "detail"],
+      active: "board",
+    }),
+  },
+  {
+    id: "builtin:executive",
+    name: "Executive & Reporting",
+    description:
+      "For principals, sponsors, and owners — Milestone Map front and center alongside Reports, Dashboards, Report Packs, Baselines, Cost, and Scenarios.",
+    workspace: workspace({
+      hiddenPanels: ["rules", "automation", "permissions", "files", "lookahead"],
+      hiddenMenus: ["rules"],
+      panels: ["schedule", "map", "detail"],
+      active: "map",
+    }),
+  },
+  {
+    id: "builtin:field",
+    name: "Field & Look-ahead",
+    description:
+      "For superintendents and field coordinators — Calendar and Board in front with Look-ahead, Documents, File Explorer, Comments, and Resources.",
+    workspace: workspace({
+      hiddenPanels: ["quality", "baselines", "scenarios", "cost", "rules", "automation", "permissions"],
+      hiddenMenus: ["rules"],
+      panels: ["schedule", "calendar", "board", "detail"],
+      active: "calendar",
+    }),
+  },
+  {
+    id: "builtin:flow",
+    name: "Network & Systems",
+    description:
+      "For systems engineers and workflow planners — Network canvas leading beside Board, Schedule, Rules, Automation, and Resources.",
+    workspace: workspace({
+      hiddenPanels: ["quality", "baselines", "recovery", "lookahead", "permissions"],
+      hiddenMenus: [],
+      panels: ["schedule", "network", "board", "detail"],
+      active: "network",
+    }),
+  },
+  {
+    id: "builtin:full",
+    name: "Full Studio",
+    description:
+      "Everything unlocked across all workspace views (Schedule, Board, Calendar, Network) and every rail panel and menu.",
+    workspace: workspace({
+      hiddenPanels: [],
+      hiddenMenus: [],
+      panels: ["schedule", "board", "calendar", "network", "detail"],
+      active: "schedule",
     }),
   },
 ];

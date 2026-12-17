@@ -68,6 +68,7 @@ export interface CalendarGrid {
  * reached only one of them. Re-exported rather than restated, so the Gantt
  * header and the calendar's week rows cannot disagree about where a week begins.
  */
+import { shortWeekdays } from "../../i18n/format";
 export { startOfWeek };
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -79,9 +80,10 @@ const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
  * (this view had a fixed `Mon…Sun` array) would label Sunday's column "Mon" the
  * day the rows moved and the headings did not.
  */
-export function weekdayHeadings(weekStart: WeekStart = "monday"): string[] {
+export function weekdayHeadings(weekStart: WeekStart = "monday", bcp47 = "en-US"): string[] {
   const first = dayOfWeek(startOfWeek(toDayIndex("2026-01-07"), weekStart));
-  return Array.from({ length: 7 }, (_, i) => WEEKDAY_NAMES[(first + i) % 7]);
+  const names = bcp47.startsWith("en") ? WEEKDAY_NAMES : shortWeekdays(bcp47);
+  return Array.from({ length: 7 }, (_, i) => names[(first + i) % 7]!);
 }
 
 /**

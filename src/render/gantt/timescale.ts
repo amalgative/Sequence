@@ -11,6 +11,7 @@
  * user hits it at the worst moment — while showing the programme to a client.
  */
 
+import { narrowWeekdays, shortMonths } from "../../i18n/format";
 import {
   dayOfWeek,
   fromDayIndex,
@@ -159,8 +160,10 @@ export function tickLabelPlace(tick: Tick, viewLeft: number, labelWidth = 0): { 
   return { x: left + 4, clipLeft: left + 3, clipWidth: visible - 6 };
 }
 
-function label(unit: TierUnit, day: DayIndex, pxPerDay: number): string {
+function label(unit: TierUnit, day: DayIndex, pxPerDay: number, bcp47 = "en-US"): string {
   const d = new Date(fromDayIndex(day) + "T00:00:00Z");
+  const months = bcp47.startsWith("en") ? MONTHS : shortMonths(bcp47);
+  const wdays = narrowWeekdays(bcp47);
   switch (unit) {
     // ⚠ `hourTicks` labels its own, because the hour is not in this signature.
     case "hour":
@@ -168,13 +171,13 @@ function label(unit: TierUnit, day: DayIndex, pxPerDay: number): string {
     case "day":
       // Narrower than `WEEKDAY_MIN_PX` there is only room for the number, so drop the weekday
       // rather than letting "M 12" clip to "M 1".
-      return pxPerDay >= WEEKDAY_MIN_PX ? `${"SMTWTFS"[dayOfWeek(day)]} ${d.getUTCDate()}` : String(d.getUTCDate());
+      return pxPerDay >= WEEKDAY_MIN_PX ? `${wdays[dayOfWeek(day)]} ${d.getUTCDate()}` : String(d.getUTCDate());
     case "week":
-      return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+      return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`;
     case "month":
       return pxPerDay * 28 >= 70
-        ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-        : MONTHS[d.getUTCMonth()];
+        ? `${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+        : months[d.getUTCMonth()];
     case "quarter":
       return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`;
     case "year":
@@ -223,6 +226,7 @@ function ticksFor(
   to: DayIndex,
   pxPerDay: number,
   weekStart: WeekStart = "monday",
+  bcp47 = "en-US",
 ): Tick[] {
   if (unit === "hour") return hourTicks(from, to, pxPerDay);
   const out: Tick[] = [];
@@ -232,7 +236,7 @@ function ticksFor(
     out.push({
       x: (day - from) * pxPerDay,
       width: len * pxPerDay,
-      label: label(unit, day, pxPerDay),
+      label: label(unit, day, pxPerDay, bcp47),
       day,
     });
     day += len;
@@ -258,6 +262,7 @@ export function buildTimescale(
    * module did before the option existed, so no caller changed by gaining it.
    */
   weekStart: WeekStart = "monday",
+  bcp47 = "en-US",
 ): Timescale {
   const from = toDayIndex(fromDate);
   const to = toDayIndex(toDate);
@@ -283,8 +288,8 @@ export function buildTimescale(
     from,
     to,
     pxPerDay,
-    upper: { unit: pair.upper, ticks: ticksFor(pair.upper, from, to, pxPerDay, weekStart) },
-    lower: { unit: pair.lower, ticks: ticksFor(pair.lower, from, to, pxPerDay, weekStart) },
+    upper: { unit: pair.upper, ticks: ticksFor(pair.upper, from, to, pxPerDay, weekStart, bcp47) },
+    lower: { unit: pair.lower, ticks: ticksFor(pair.lower, from, to, pxPerDay, weekStart, bcp47) },
     width: (to - from + 1) * pxPerDay,
   };
 }

@@ -1,5 +1,6 @@
 import { ancestorsOf, childrenOf, descendantsOf, newId, orderAfter, orderAtEnd, orderBefore, type Row, type RowId } from "../../model";
 import { defaultNetworkCanvas } from "../../model/networkCanvas";
+import { defaultMoodboardLayout } from "../../model/moodboard";
 import { applyDuplicate, planDuplicate } from "../../model/duplicateRows";
 import { snapshotBrokenHammocks } from "../../model/hammockCell";
 import { foldNewRecurring, isDescendant } from "../sheetHelpers";
@@ -17,6 +18,7 @@ type RowOpsSlice = Pick<
   | "moveRowTo"
   | "setRowChecklist"
   | "setNetworkLayout"
+  | "setMoodboardLayout"
 >;
 
 /** Structural row operations (delete, duplicate, indent, outdent, up/down nudge, drag-to-reorder). */
@@ -64,9 +66,21 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
             nextNetwork = { ...sheet.networkLayout, positions, flowEdges };
           }
         }
+        let nextMoodboard = sheet.moodboard;
+        if (sheet.moodboard) {
+          const hasCard = Object.keys(sheet.moodboard.cards).some((rid) => doomed.has(rid as RowId));
+          if (hasCard) {
+            const cards = { ...sheet.moodboard.cards };
+            for (const rid of Object.keys(cards)) {
+              if (doomed.has(rid as RowId)) delete cards[rid];
+            }
+            nextMoodboard = { ...sheet.moodboard, cards };
+          }
+        }
         const extras = {
           ...(nextChecklists !== sheet.checklists ? { checklists: nextChecklists } : {}),
           ...(nextNetwork !== sheet.networkLayout ? { networkLayout: nextNetwork } : {}),
+          ...(nextMoodboard !== sheet.moodboard ? { moodboard: nextMoodboard } : {}),
         };
         if (gone.length === 0) return { ...sheet, rows, ...extras };
         const recurrences = { ...sheet.recurrences };
@@ -317,6 +331,14 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
         const next = updater(cur);
         if (next === cur) return sheet;
         return { ...sheet, networkLayout: next };
+      }),
+
+    setMoodboardLayout: (updater) =>
+      commit((sheet) => {
+        const cur = sheet.moodboard ?? defaultMoodboardLayout();
+        const next = updater(cur);
+        if (next === cur) return sheet;
+        return { ...sheet, moodboard: next };
       }),
   };
 }

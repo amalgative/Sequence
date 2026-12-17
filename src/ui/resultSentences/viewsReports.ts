@@ -437,4 +437,21 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       : null,
   "taskTemplate.rename": (r) => (str(r.renamed) ? { kind: "message", text: `Renamed the task template "${str(r.renamed)}" to "${str(r.to)}".` } : null),
   "taskTemplate.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the task template "${str(r.deleted)}".` } : null),
+
+  /* ---- Board / Mood Board ------------------------------------------------ */
+  "board.setMode": (r) => ({ kind: "message", text: `Board switched to ${str(r.mode) === "moodboard" ? "Mood Board" : "Kanban"} mode.` }),
+  "moodboard.placeCard": () => ({ kind: "quiet" }),
+  "moodboard.addFrame": (r) => ({ kind: "message", text: `Added section frame "${str(r.title) ?? "Section"}".` }),
+  "moodboard.updateFrame": () => ({ kind: "quiet" }),
+  "moodboard.removeFrame": () => ({ kind: "message", text: "Removed section frame from Mood Board." }),
+  "moodboard.addSwatch": (r) => ({ kind: "message", text: `Added swatch "${str(r.label) ?? ""}" (${str(r.hex) ?? ""}).` }),
+  "moodboard.updateSwatch": () => ({ kind: "quiet" }),
+  "moodboard.removeSwatch": () => ({ kind: "message", text: "Removed swatch from Mood Board." }),
+  "moodboard.setBackground": (r) => ({ kind: "message", text: `Mood Board backdrop set to ${str(r.background) ?? "dots"}.` }),
+  "moodboard.autoArrange": (r) => ({ kind: "message", text: `Arranged ${plural(num(r.count) ?? 0, "card")} in ${str(r.style) ?? "masonry"} layout.` }),
+  "moodboard.addFileCard": (r) => ({ kind: "message", text: `Pinned "${str(r.name) ?? "file"}" to the Mood Board.` }),
+  "moodboard.summary": (r) => ({
+    kind: "message",
+    text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,
+  }),
 };

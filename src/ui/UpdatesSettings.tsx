@@ -42,6 +42,7 @@ import { DEFAULT_UPDATER_TEXT, DEFAULT_UPDATES_SETTINGS_TEXT } from "../updater/
 import { IDLE } from "../updater/core/policy";
 import type { InstallSource } from "../updater/core/host";
 import { asSource } from "./installSource";
+import { useT } from "../i18n";
 
 /**
  * ⚠⚠ **VALIDATED, not cast.** `install_source` is a Rust command returning a
@@ -59,10 +60,8 @@ import { asSource } from "./installSource";
  * prop comment says so. `undefined` locale means the user's, not the
  * developer's.
  */
-const formatDateTime = (ms: number) =>
-  new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 export function UpdatesSettings() {
+  const { bcp47 } = useT();
   /**
    * ⚠⚠ Resolved ASYNCHRONOUSLY and started at `unknown`, because
    * `UpdaterHost.installSource()` is SYNCHRONOUS and `invoke` is not. A host
@@ -141,7 +140,9 @@ export function UpdatesSettings() {
        * this surface is now the second place that lands on it.
        */
       downloadUrl={sequenceHost.downloadUrl}
-      formatDateTime={formatDateTime}
+      formatDateTime={(ms) =>
+        new Date(ms).toLocaleString(bcp47, { dateStyle: "medium", timeStyle: "short" })
+      }
     />
   );
 }

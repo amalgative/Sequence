@@ -261,6 +261,10 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [20, 20],
     why: "card-fields and lane-options popovers anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context",
   },
+  "render/board/MoodboardView.tsx": {
+    values: [20, 0, 5],
+    why: "sticky file-drop banner above cards (20), section frames behind cards (0), and color palette swatches above cards (5) inside the Mood Board canvas",
+  },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.
     values: [3, 4],

@@ -297,6 +297,7 @@ else does:
 ```
 src/
   model/        sheet, row, column, cell, view — types + zod schemas. The vocabulary.
+  i18n/         locale bundles, intl formatters, and translation store (depends only on model)
   engine/
     schedule/   CPM. Pure. §4
     calendar/   working-time index, exceptions, elapsed durations

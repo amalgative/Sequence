@@ -21,6 +21,22 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.12 — 2026-12-16
+### Added
+
+- **Mood Board / Design Board Mode & Starter Presets:** Added a visual **Mood Board** mode toggle alongside **Kanban** in Board view (`board.setMode`, `moodboard.*`), supporting freeform drag-and-resize cards, frame styles (`Card`, `Frameless`, `Polaroid`, `Blueprint`), card tints, section frames, draggable color palette swatches (`+ Swatch`), canvas textures (`Dots`, `Grid`, `Plain`, `Cork`), masonry/grid/compact auto-arrange, zoom/pan, and drag-and-drop pinning of images, CAD/BIM drawings (`DWG`/`DXF`/`RVT`/`SKP`/`3DM`), PDFs (rendered to cover previews while keeping the full PDF attached), and documents. Added two new presets in **New project or schedule…** and the Start Screen: **Mood Board & Design Studio** and **Blank Mood Board / Pinboard**.
+- **File Explorer Rail Panel (`File Explorer`):** Added a local directory browser panel on the Activity Bar (`panel.files`) with folder picker & quick places on Desktop Tauri (`read_file_bytes` / `list_dir`) plus File System Access / folder-tree selection in the browser, breadcrumb navigation, search and type filters (`All`, `Images`, `PDFs`, `Drawings`, `Schedules`), and direct drag-and-drop or one-click **Pin** to Mood Board / **Attach** to the selected row.
+- **Additional Built-In Workspace Profiles (7 Total):** Added 5 role-tuned workspace profiles alongside **Scheduling** and **Project management** — **Design Studio**, **Executive & Reporting**, **Field & Look-ahead**, **Network & Systems**, and **Full Studio** — selectable from the top-right **Profile** switcher, **Tools ▸ Profiles**, and **Settings ▸ General ▸ Profiles**.
+- **Full Multi-Language Support & Live Language Switcher (`Settings ▸ General ▸ Language` & Start Screen):** Added instant live switching across `System default` (`auto`) plus 9 full display languages — **English** (`en`), **Español** (`es`), **Français** (`fr`), **Deutsch** (`de`), **Português (Brasil)** (`pt-BR`), **日本語** (`ja`), **简体中文** (`zh-CN`), **한국어** (`ko`), and **العربية** (`ar`, with full RTL document layout while keeping Gantt timelines and formula editors LTR). Non-English translations load lazily as code-split chunks, localize chrome, menus, toolbar/rail controls, views (Grid, Gantt, Calendar, Board, Network), dialogs, and panels, adapt date/number/currency/timescale/calendar formatting via `Intl`, and support bilingual search across Settings and Command Palette while keeping `.ammg` schedule data and conductor action IDs canonical on disk.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.11 — 2026-12-16
 ### Added
 

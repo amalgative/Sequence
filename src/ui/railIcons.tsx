@@ -55,6 +55,13 @@ export const RAIL_ICON_PATHS: Record<PanelId, ReactNode> = {
   ),
   /** A funnel — what a filter does to rows. */
   views: <path d="M3 4.5h18l-7 8.5v6l-4 2v-8z" {...STROKE} />,
+  /** A folder with a tab — a pinned project directory of drawings, PDFs, and photos. */
+  files: (
+    <path
+      d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"
+      {...STROKE}
+    />
+  ),
   /** A paint roller — formatting applied, here by a rule rather than by hand. */
   rules: (
     <>

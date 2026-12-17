@@ -239,7 +239,7 @@ test("⛔⛔ THE START SCREEN'S UPDATE BUTTON — decided 2026-10-01: a BLUE but
   assert.match(start, /<button type="button" className="btn" data-update-offer onClick=\{\(\) => showUpdatePanel\(\)\}>/);
   assert.ok(
     start.indexOf("data-update-offer") > start.indexOf('run("file.openDemo")') &&
-      start.indexOf("data-update-offer") < start.indexOf("Recent</span>"),
+      start.indexOf("data-update-offer") < start.indexOf('{t("start.recent")}</span>'),
     "in the row of primary buttons, not somewhere below the recent list",
   );
   assert.doesNotMatch(start, /startDownload|installAndRestart/, "the start screen never downloads or installs by itself — the panel asks");

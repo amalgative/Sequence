@@ -395,6 +395,14 @@ export async function writeFileBytes(path: string, bytes: Uint8Array): Promise<v
   await invoke("write_file_bytes", { path, base64Data: arrayBufferToBase64(buf as ArrayBuffer) });
 }
 
+/** Read a file's raw bytes (up to 10 MiB) as base64 on desktop Tauri. */
+export async function readFileBytesBase64(path: string): Promise<string> {
+  if (!hasTauri()) {
+    throw new Error("Filesystem path reading is only available in the desktop app.");
+  }
+  return invoke<string>("read_file_bytes", { path });
+}
+
 /** File picker for saving a PDF; browser returns just a filename for download. */
 export async function pickSavePdf(defaultName: string): Promise<string | null> {
   if (!hasTauri()) return defaultName;

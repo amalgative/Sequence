@@ -129,7 +129,7 @@ test("⚠ a pointer exactly ON an icon's middle drops ABOVE that icon — only m
 
 /** The 2026-10-03 ruling, spelled out by hand — so a reshuffle of `PANELS` cannot quietly redefine it. */
 const GROUPED = [
-  "schedule", "detail", "views", "rules", "automation",
+  "schedule", "detail", "views", "files", "rules", "automation",
   "baselines", "lookahead", "quality", "recovery", "scenarios",
   "resources", "cost",
   "reports", "dashboards", "packs",

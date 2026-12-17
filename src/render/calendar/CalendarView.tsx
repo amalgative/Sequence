@@ -58,6 +58,7 @@ import type { MilestoneShape } from "../../model/barShape";
 import { isImageAttachment } from "../../model/attachment";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { PICTURE_ACCEPT, usePictureChooser } from "../milestoneMap/usePictureChooser";
+import { longMonths, useT } from "../../i18n";
 
 const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
   diamond: "◆",
@@ -72,11 +73,6 @@ function calendarFillCss(fill: BarFill): string {
   if (fill.kind === "gradient") return `linear-gradient(${fill.angleDeg + 90}deg, ${fill.from}, ${fill.to})`;
   return flattenFill(fill);
 }
-
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
 
 const btn: React.CSSProperties = {
   background: "var(--bg-input, transparent)",
@@ -118,6 +114,8 @@ export function CalendarView() {
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
   const showImages = useCalendarViewStore((s) => s.showImages);
+  const { bcp47, t } = useT();
+  const months = longMonths(bcp47);
   const setShowImages = useCalendarViewStore((s) => s.setShowImages);
   const [previewImg, setPreviewImg] = useState<{ title: string; src: string } | null>(null);
   const [taskMenu, setTaskMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
@@ -414,12 +412,12 @@ export function CalendarView() {
   const title = lens
     ? `${lens.window.from} → ${lens.window.to}`
     : mode === "month"
-      ? `${MONTHS[anchorMonth]} ${new Date(fromDayIndex(anchorDay) + "T00:00:00Z").getUTCFullYear()}`
+      ? `${months[anchorMonth]} ${new Date(fromDayIndex(anchorDay) + "T00:00:00Z").getUTCFullYear()}`
       : mode === "agenda"
         // Agenda is a rolling window, not a calendar unit, so it names its own
         // span rather than borrowing a week's label.
         ? `${fromDayIndex(grid.from)} → ${fromDayIndex(grid.to)}`
-        : `Week of ${fromDayIndex(grid.from)}`;
+        : `${t("calendar.week")} · ${fromDayIndex(grid.from)}`;
 
   const laneH = 17;
   const showing =
@@ -469,7 +467,7 @@ export function CalendarView() {
             onClick={() => setAnchor(todayLocal())}
             style={btn}
           >
-            Today
+            {t("calendar.today")}
           </button>
         )}
         {sheet.schedule.projectCalendar && (
@@ -494,7 +492,7 @@ export function CalendarView() {
             value={person ?? ""}
             onChange={(v) => setPerson(v === "" ? null : v)}
             options={[
-              { value: "", label: "Everyone" },
+              { value: "", label: t("calendar.allPeople") },
               ...people.map((p) => ({ value: p.id, label: p.name })),
               { value: NOBODY_ASSIGNED, label: "Nobody assigned" },
             ]}
@@ -523,21 +521,21 @@ export function CalendarView() {
           onClick={() => setMode("month")}
           style={{ ...btn, opacity: mode === "month" ? 1 : 0.6 }}
         >
-          Month
+          {t("calendar.month")}
         </button>
         <button
           aria-pressed={mode === "week"}
           onClick={() => setMode("week")}
           style={{ ...btn, opacity: mode === "week" ? 1 : 0.6 }}
         >
-          Week
+          {t("calendar.week")}
         </button>
         <button
           aria-pressed={mode === "agenda"}
           onClick={() => setMode("agenda")}
           style={{ ...btn, opacity: mode === "agenda" ? 1 : 0.6 }}
         >
-          Agenda
+          {t("calendar.agenda")}
         </button>
         </>)}
         <button type="button" onClick={() => openPanel("rules")} style={btn}>
@@ -583,7 +581,7 @@ export function CalendarView() {
       ) : (
         <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", flex: "0 0 auto" }}>
-        {weekdayHeadings(weekStart).map((d) => (
+        {weekdayHeadings(weekStart, bcp47).map((d) => (
           <div
             key={d}
             style={{

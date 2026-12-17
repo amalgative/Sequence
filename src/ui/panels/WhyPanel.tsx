@@ -9,6 +9,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { toggleDetail } from "../../model/viewSurfaces";
 import { SpecRef } from "../specRef";
+import { useT } from "../../i18n";
 import {
   DetailSectionTitle,
   RowActivity,
@@ -78,6 +79,7 @@ export function WhyPanel() {
       : undefined;
   const subDayDuration = hasSubDayDuration(sheet.schedule, durationCell);
   const pauseLines = selection.rowId && r ? explainPausesFor(sheet, selection.rowId, r) : [];
+  const { t } = useT();
 
   const DetailHeader = () => (
     <div
@@ -91,19 +93,19 @@ export function WhyPanel() {
         borderBottom: "1px solid var(--border)",
       }}
     >
-      <strong style={{ fontSize: 12, letterSpacing: 0.2 }}>Row Detail</strong>
+      <strong style={{ fontSize: 12, letterSpacing: 0.2 }}>{t("detail.title")}</strong>
       <button
         type="button"
         className="tool"
-        aria-label="Hide Row Detail panel"
+        aria-label={t("detail.hide")}
         data-hide-row-detail=""
         onClick={() => {
           toggleDetail();
         }}
-        title="Hide Row Detail panel (toggle back from Toolbar or left rail)"
+        title={t("detail.hide")}
         style={{ fontSize: 11, padding: "2px 8px" }}
       >
-        Hide ✕
+        {t("detail.hide")} ✕
       </button>
     </div>
   );

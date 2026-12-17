@@ -9,6 +9,7 @@ import { useSettingsStore } from "../state/settingsStore";
 import { liveSheet, roomScenarioOf, sharedScenarioOnScreen, useSheetStore } from "../store/sheetStore";
 import { COMMENT_INPUT_LABEL } from "./composerFocus";
 import { openPanel } from "../model/viewSurfaces";
+import { useT } from "../i18n";
 
 /**
  * Dedicated modal dialog to read, post, reply, react, and resolve comments on any
@@ -34,6 +35,7 @@ export function RowCommentsDialog() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const { bcp47, t } = useT();
 
   useEffect(() => {
     setDraft("");
@@ -102,9 +104,9 @@ export function RowCommentsDialog() {
       }}
     >
       <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-        <strong>{c.author}</strong> · {new Date(c.at).toLocaleTimeString()}
+        <strong>{c.author}</strong> · {new Date(c.at).toLocaleTimeString(bcp47)}
         {c.editedAt ? " · edited" : ""}
-        {c.resolvedAt ? ` · resolved by ${c.resolvedBy ?? "someone"}` : ""}
+        {c.resolvedAt ? ` · ${t("comments.resolved")} (${c.resolvedBy ?? "—"})` : ""}
       </div>
       {editingId === c.id && !c.deletedAt ? (
         <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
@@ -126,10 +128,10 @@ export function RowCommentsDialog() {
             autoFocus
           />
           <button type="button" className="btn" onClick={() => saveEdit(c.id)}>
-            Save
+            {t("common.save")}
           </button>
           <button type="button" className="tool" onClick={() => setEditingId(null)}>
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       ) : (
@@ -164,7 +166,7 @@ export function RowCommentsDialog() {
                 inputRef.current?.focus();
               }}
             >
-              Reply
+              {t("comments.reply")}
             </button>
             {actor && canEdit(c, actor) && editingId !== c.id && (
               <button
@@ -176,7 +178,7 @@ export function RowCommentsDialog() {
                   setEditBody(c.body);
                 }}
               >
-                Edit
+                {t("common.edit")}
               </button>
             )}
             {depth === 0 && (
@@ -186,7 +188,7 @@ export function RowCommentsDialog() {
                 style={{ fontSize: 10, padding: "1px 6px" }}
                 onClick={() => store.resolve(c.id, effectiveActor, !c.resolvedAt, Date.now())}
               >
-                {c.resolvedAt ? "Unresolve" : "Resolve"}
+                {c.resolvedAt ? t("comments.reopen") : t("comments.resolve")}
               </button>
             )}
             {actor && canDelete(c, actor) && (
@@ -196,7 +198,7 @@ export function RowCommentsDialog() {
                 style={{ fontSize: 10, padding: "1px 6px" }}
                 onClick={() => store.remove(c.id, actor, Date.now())}
               >
-                Delete
+                {t("common.delete")}
               </button>
             )}
           </>
@@ -208,8 +210,8 @@ export function RowCommentsDialog() {
 
   return (
     <Dialog
-      title={`Comments — ${rowTitle}`}
-      confirmLabel="Close"
+      title={`${t("comments.title")} — ${rowTitle}`}
+      confirmLabel={t("common.close")}
       onConfirm={close}
       onCancel={close}
     >
@@ -228,7 +230,7 @@ export function RowCommentsDialog() {
               openPanel("detail");
             }}
           >
-            Row Detail
+            {t("detail.title")}
           </button>
         </div>
 
@@ -246,7 +248,7 @@ export function RowCommentsDialog() {
         >
           {roots.length === 0 ? (
             <div style={{ padding: 8, fontSize: 12, color: "var(--text-dim)" }}>
-              No comments on this item yet. Post the first note below.
+              {t("comments.empty")}
             </div>
           ) : (
             roots.map((c) => renderComment(c, 0))
@@ -255,11 +257,11 @@ export function RowCommentsDialog() {
 
         {!actor && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
-            <span style={{ color: "var(--text-dim)", flex: "0 0 auto" }}>Your name:</span>
+            <span style={{ color: "var(--text-dim)", flex: "0 0 auto" }}>{t("comments.authorLabel")}:</span>
             <input
               type="text"
-              aria-label="Your author name"
-              placeholder="Enter your name to post comments…"
+              aria-label={t("comments.authorLabel")}
+              placeholder={t("comments.authorPlaceholder")}
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               style={{ flex: 1, minWidth: 0 }}
@@ -280,7 +282,7 @@ export function RowCommentsDialog() {
             <input
               ref={inputRef}
               aria-label={COMMENT_INPUT_LABEL}
-              placeholder={replyTo ? "Write a reply…" : "Write a comment or @mention someone…"}
+              placeholder={replyTo ? t("comments.replyPlaceholder") : t("comments.placeholder")}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -299,7 +301,7 @@ export function RowCommentsDialog() {
               disabled={!draft.trim() || (!actor && !nameInput.trim())}
               onClick={post}
             >
-              {replyTo ? "Reply" : "Post"}
+              {replyTo ? t("comments.reply") : t("comments.post")}
             </button>
           </div>
           {mentionSuggestions.length > 0 && (

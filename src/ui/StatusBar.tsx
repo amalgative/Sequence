@@ -18,6 +18,8 @@ import { useScenarioCompareStore } from "../state/scenarioCompareStore";
 import { returnToLive } from "./ScenarioEditBanner";
 import { rescueFocusSoon } from "./focusRescue";
 import { openPanel } from "../model/viewSurfaces";
+import { formatDate } from "../model/displayFormat";
+import { useT } from "../i18n";
 
 /**
  * Phase 2 status bar. Shows what document is open and whether it is saved —
@@ -44,6 +46,7 @@ import { openPanel } from "../model/viewSurfaces";
 function PresenceStrip() {
   const status = useCollabStore((s) => s.status);
   const peers = useCollabStore((s) => s.peers);
+  const { t } = useT();
   if (status === "idle") return null;
 
   const live = status === "live";
@@ -86,7 +89,7 @@ function PresenceStrip() {
             background: live ? "var(--ok, #3aa76d)" : "var(--text-dim)",
           }}
         />
-        <span>{live ? (peers.length > 0 ? `Live · ${peers.length}` : "Live") : status}</span>
+        <span>{live ? (peers.length > 0 ? t("status.livePeers", { count: peers.length }) : t("status.live")) : status}</span>
         {peers.slice(0, 4).map((p) => (
           <span
             key={p.clientId}
@@ -288,7 +291,9 @@ export function StatusBar() {
   );
   const readOnlyScenario = useSheetStore((s) => s.scenarioEdit?.readOnly === true);
   const caps = fileCapabilities();
-  const name = path ? path.split(/[/\\]/).pop() : "Unsaved schedule";
+  const { bcp47, t } = useT();
+  const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
+  const name = path ? path.split(/[/\\]/).pop() : t("status.noFile");
 
   return (
     /*
@@ -325,8 +330,10 @@ export function StatusBar() {
           {dirty ? " •" : ""}
         </span>
       </Tooltip>
-      {show.rowCount && <span>{sheet.rows.length} rows</span>}
-      {show.projectFinish && derived?.projectFinish && <span>finish {derived.projectFinish}</span>}
+      {show.rowCount && <span>{sheet.rows.length === 1 ? t("status.rowSingle") : t("status.rows", { count: sheet.rows.length })}</span>}
+      {show.projectFinish && derived?.projectFinish && (
+        <span>{t("status.finish", { date: formatDate(derived.projectFinish, dateFormat, bcp47) })}</span>
+      )}
       {cadenceStatus && (cadenceStatus.status === "overdue" || cadenceStatus.status === "dueToday") && (
         <Tooltip
           placement="top"
@@ -493,7 +500,7 @@ export function StatusBar() {
           content={caps.note ?? "Saving writes a real sqlite .amsq on this surface"}
         >
           <span style={{ cursor: "help" }}>
-            {hasTauri() ? "Desktop" : "Web"} · {caps.extension}
+            {hasTauri() ? t("status.surfaceDesktop") : t("status.surfaceWeb")} · {caps.extension}
           </span>
         </Tooltip>
       )}

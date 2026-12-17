@@ -134,6 +134,9 @@ const PREFIX = {
   columnSet: "cst",
   /** §13.2 general row file attachments. */
   attachment: "att",
+  /** Freeform Mood Board section frames and palette swatches. */
+  mbFrame: "mbf",
+  mbSwatch: "mbs",
 } as const;
 
 export type IdKind = keyof typeof PREFIX;

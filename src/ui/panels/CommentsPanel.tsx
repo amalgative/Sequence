@@ -28,17 +28,17 @@ import { appendMention, isResolved, repliesTo, threadRoots } from "../../model/c
 import { roomMentionTokens } from "../../state/knownIdentities";
 import type { Comment } from "../../model/comment";
 import { specRef } from "../../specRef";
+import { useT } from "../../i18n";
 
 export function CommentsPanel() {
+  const { t } = useT();
   return (
     <div className="rail-panel-body">
       <div className="rail-card" style={{ gap: 4 }}>
         <div className="rail-card-head">
-          Schedule thread{specRef("§13.1", "dot")}
+          {t("comments.title")}{specRef("§13.1", "dot")}
         </div>
         <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
-          {/* ⚠ Says what this thread is NOT, because "comments" beside a grid
-              reads as "the selected row's". */}
           The conversation about the schedule as a whole. A row&rsquo;s own comments are
           in its Detail panel.
         </div>
@@ -311,6 +311,7 @@ function Thread({
 }
 
 function Body({ comment }: { comment: Comment }) {
+  const { bcp47 } = useT();
   // ⚠ A deleted comment is a TOMBSTONE, not a gap — the thread keeps its shape
   // and a reply does not become an answer to nothing.
   if (comment.deletedAt !== null) {
@@ -322,7 +323,7 @@ function Body({ comment }: { comment: Comment }) {
         {comment.body}
       </div>
       <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
-        {comment.author} · {new Date(comment.at).toLocaleString()}
+        {comment.author} · {new Date(comment.at).toLocaleString(bcp47)}
         {comment.editedAt !== null && " · edited"}
       </div>
     </div>

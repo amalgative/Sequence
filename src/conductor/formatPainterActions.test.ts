@@ -245,7 +245,7 @@ test("the doors: Edit menu, toolbar brush (double-click is sticky), the grid's r
   const bar = src("../ui/AppToolbar.tsx");
   assert.match(bar, /clicks === 2 && item\.doubleClickParams \? item\.doubleClickParams/);
   const grid = src("../render/grid/Grid.tsx");
-  assert.match(grid, /label: "Copy formatting"[\s\S]{0,200}"format\.copy"/);
+  assert.match(grid, /label: (?:tr\()?"Copy formatting"\)?[\s\S]{0,200}"format\.copy"/);
   assert.match(grid, /if \(e\.button === 0 && painterArmed\(\)\)/, "a grid click no longer applies the armed painter");
   const gantt = src("../render/gantt/Gantt.tsx");
   assert.match(gantt, /if \(e\.button === 0 && hit && painterArmed\(\)\)/, "a bar click no longer applies the armed painter");

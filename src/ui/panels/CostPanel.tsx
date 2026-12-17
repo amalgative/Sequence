@@ -27,6 +27,7 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import type { RowId } from "../../model/ids";
 import { specRef } from "../../specRef";
+import { useT } from "../../i18n";
 
 export function CostPanel() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -35,6 +36,7 @@ export function CostPanel() {
   const selection = useSheetStore((s) => s.selection);
   const pool = useResourcePoolStore((s) => s.pool);
   const codes = useCostCodeStore((s) => s.codes);
+  const { bcp47 } = useT();
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -102,7 +104,7 @@ export function CostPanel() {
   const split = selectedRowId ? (sheet.costAllocations[selectedRowId] ?? []) : [];
   const problem = allocationProblem(split);
 
-  const money = (v: number) => `${currencySymbol(baseCurrency)}${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  const money = (v: number) => `${currencySymbol(baseCurrency)}${v.toLocaleString(bcp47, { maximumFractionDigits: 0 })}`;
   /** Indent by depth, so a chart of accounts reads as a tree in a narrow rail. */
   const depthOf = (id: string): number => {
     let d = 0;
@@ -297,14 +299,14 @@ export function CostPanel() {
             >
               <span style={{ color: "var(--text)", fontWeight: 500 }}>
                 {e.currency} · {currencySymbol(e.currency)}
-                {Math.round(e.totalNative).toLocaleString()}
+                {Math.round(e.totalNative).toLocaleString(bcp47)}
               </span>
               <span style={{ color: e.missingRateCount > 0 ? "var(--warn, #d97706)" : "var(--text-dim)", fontSize: 10 }}>
                 {e.missingRateCount > 0
                   ? `${e.missingRateCount} missing FX`
                   : e.currency === baseCurrency
                     ? `${e.rowCount} row${e.rowCount === 1 ? "" : "s"}`
-                    : `${currencySymbol(baseCurrency)}${Math.round(e.convertedToBase ?? 0).toLocaleString()}`}
+                    : `${currencySymbol(baseCurrency)}${Math.round(e.convertedToBase ?? 0).toLocaleString(bcp47)}`}
               </span>
             </div>
           ))}

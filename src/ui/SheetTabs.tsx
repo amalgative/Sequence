@@ -10,11 +10,13 @@ import { useState } from "react";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
 import { ContextMenu, type ContextMenuItem } from "../common/ContextMenu";
+import { useT } from "../i18n";
 
 export function SheetTabs() {
   const sheets = useSheetStore((s) => s.sheets);
   const activeId = useSheetStore((s) => s.sheet.id);
   const documentOpen = useSheetStore((s) => s.documentOpen);
+  const { t } = useT();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; sheetId: string } | null>(null);
@@ -113,7 +115,7 @@ export function SheetTabs() {
               <span>{s.name}</span>
               {!s.scheduleEnabled && (
                 <span style={{ marginLeft: 4, fontSize: 9, color: "var(--text-dim)" }}>
-                  {s.sov ? (s.sov.direction === "incoming" ? "(SOV · in)" : "(SOV · out)") : "(unscheduled)"}
+                  {s.sov ? (s.sov.direction === "incoming" ? "(SOV · in)" : "(SOV · out)") : `(${t("network.unscheduled").toLowerCase()})`}
                 </span>
               )}
             </button>

@@ -74,6 +74,7 @@ import { deriveRemoteMcpUrl, probeRemoteMcp } from "../engine/remoteMcpClient";
 import { heading, hint, label, meta } from "./settingsType";
 import { specRef } from "./specRef";
 import { takeSettingsSection } from "../state/settingsTarget";
+import { useT } from "../i18n";
 
 /**
  * The bespoke sections — §18.2.1's rows that are not lists of settings.
@@ -429,21 +430,50 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
    */
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(dialogRef);
+  const { nativeName, t, tr } = useT();
 
   const group = SETTINGS_TREE.find((g) => g.id === groupId) ?? SETTINGS_TREE[0];
   const section = group?.sections.find((s) => s.id === sectionId) ?? group?.sections[0];
 
-  /** §18.2 — searching replaces the tree with the hits, across every group. */
-  const hits = useMemo(() => (query.trim() ? searchSettings(query) : null), [query]);
-  /**
-   * The bespoke sections matching the same query.
-   *
-   * ⚠ Separate because they are not settings and have no row to render — a hit
-   * here is a LINK to the section. Without it, searching "profiles" would report
-   * "0 settings matching" while the Profiles section sat one click away, which
-   * is a search actively denying that something exists.
-   */
-  const surfaceHits = useMemo(() => (query.trim() ? searchSurfaces(query) : []), [query]);
+  /** §18.2 — searching replaces the tree with the hits, across every group, matching both English and localized labels. */
+  const hits = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null;
+    const baseHits = searchSettings(query);
+    const seen = new Set(baseHits.map((h) => h.setting.path));
+    const extra: typeof baseHits = [];
+    for (const g of SETTINGS_TREE) {
+      for (const sec of g.sections) {
+        for (const st of sec.settings) {
+          if (seen.has(st.path)) continue;
+          if (
+            tr(st.label).toLowerCase().includes(q) ||
+            tr(g.label).toLowerCase().includes(q) ||
+            tr(sec.label).toLowerCase().includes(q)
+          ) {
+            extra.push({ group: g, section: sec, setting: st });
+          }
+        }
+      }
+    }
+    return [...baseHits, ...extra];
+  }, [query, tr]);
+  const surfaceHits = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const baseHits = searchSurfaces(query);
+    const seen = new Set(baseHits.map((h) => `${h.group.id}:${h.section.id}`));
+    const extra: typeof baseHits = [];
+    for (const g of SETTINGS_TREE) {
+      for (const sec of g.sections) {
+        if (!sec.surface || seen.has(`${g.id}:${sec.id}`)) continue;
+        if (tr(sec.label).toLowerCase().includes(q) || tr(g.label).toLowerCase().includes(q)) {
+          extra.push({ group: g, section: sec });
+        }
+      }
+    }
+    return [...baseHits, ...extra];
+  }, [query, tr]);
 
   /**
    * A search that matched nothing at all.
@@ -530,10 +560,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       case "enum":
         return (
           <Select
-            ariaLabel={s.label}
+            ariaLabel={tr(s.label)}
             value={String(value ?? "")}
             onChange={(v) => set(s.path, v)}
-            options={s.type.options}
+            options={s.type.options.map((o) => ({
+              value: o.value,
+              label:
+                s.path === "general.language"
+                  ? o.value === "auto"
+                    ? t("common.default")
+                    : o.label
+                  : tr(o.label),
+            }))}
           />
         );
       case "number":
@@ -652,10 +690,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={label}>
-              {s.label}
+              {tr(s.label)}
               {where && <span style={{ ...hint, marginLeft: 6 }}>{where}</span>}
             </div>
             <div style={hint}>{s.hint}</div>
+            {s.path === "general.language" && String(readSetting(settings, s.path)) === "auto" && (
+              <div style={{ ...meta, marginTop: 2 }}>{t("settings.languageActive", { name: nativeName })}</div>
+            )}
           </div>
           {control(s)}
         </div>
@@ -728,7 +769,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               onClick={() => set(s.path, readSetting(DEFAULT_SETTINGS, s.path))}
               style={{ font: "inherit", fontSize: 11, cursor: "pointer" }}
             >
-              Reset
+              {t("settings.reset")}
             </button>
           )}
 
@@ -755,7 +796,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               style={{ font: "inherit", fontSize: 11, cursor: "pointer" }}
               title={`Make the current value this workspace's standard${specRef("§18.1")}`}
             >
-              Set as standard
+              {t("settings.setAsStandard")}
             </button>
           ) : (
             <>
@@ -815,7 +856,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       >
         <div className="modal-head">
           <strong id="settings-title" style={{ fontSize: 15 }}>
-            Settings
+            {t("settings.title")}
           </strong>
           {/*
             §18.2 — "searchable by name", and it belongs in the head rather than
@@ -824,13 +865,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           */}
           <input
             type="search"
-            aria-label="Search settings"
-            placeholder="Search settings…"
+            aria-label={t("settings.searchPlaceholder")}
+            placeholder={t("settings.searchPlaceholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             style={{ flex: "0 1 260px", font: "inherit", fontSize: 13, padding: "4px 9px" }}
           />
-          <button onClick={onClose} aria-label="Close settings" style={{ font: "inherit" }}>
+          <button onClick={onClose} aria-label={t("common.close")} style={{ font: "inherit" }}>
             ✕
           </button>
         </div>
@@ -849,7 +890,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                 }}
                 aria-pressed={g.id === groupId && !hits}
               >
-                {g.label}
+                {tr(g.label)}
               </button>
             ))}
           </div>
@@ -888,25 +929,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                   cursor: "pointer",
                 }}
               >
-                {sec.label}
-                <span style={{ ...hint, marginLeft: 6 }}>{`· ${g.label} ▸ ${sec.label}`}</span>
+                {tr(sec.label)}
+                <span style={{ ...hint, marginLeft: 6 }}>{`· ${tr(g.label)} ▸ ${tr(sec.label)}`}</span>
               </button>
             ))}
             {hits.map(({ group: g, section: sec, setting }) =>
-              settingRow(setting, `· ${g.label} ▸ ${sec.label}`),
+              settingRow(setting, `· ${tr(g.label)} ▸ ${tr(sec.label)}`),
             )}
           </>
         ) : (
           <>
-            {/*
-              ⚠ A group with ONE section renders no strip, so nothing on screen
-              ever said "Profiles" — the rail said General, the content showed
-              Shipped and Saved, and the section's own name appeared nowhere.
-              Found by driving; every test passed because they all assert against
-              the tree, not against what the panel puts on screen.
-            */}
             {(group?.sections.length ?? 0) === 1 && section && (
-              <div style={{ ...heading, padding: "10px 0 8px" }}>{section.label}</div>
+              <div style={{ ...heading, padding: "10px 0 8px" }}>{tr(section.label)}</div>
             )}
             {(group?.sections.length ?? 0) > 1 && (
               <div className="subtabbar">
@@ -918,7 +952,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
                     onClick={() => setSectionId(sec.id)}
                     aria-pressed={sec.id === section?.id}
                   >
-                    {sec.label}
+                    {tr(sec.label)}
                   </button>
                 ))}
               </div>
@@ -1117,7 +1151,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             measuring a real footer rather than an injected one.
           */}
           <button type="button" className="tool" onClick={onClose}>
-            Close
+            {t("common.close")}
           </button>
         </div>
       </div>

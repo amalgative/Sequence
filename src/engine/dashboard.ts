@@ -775,11 +775,11 @@ function withTrend(d: WidgetData, previous: WidgetData | undefined, since: strin
  * ⚠ Found by the docs capture: "26,900.00" over "▲ +14300" reads as two different numbers.
  * Taken FROM the formatted value rather than re-derived from the column, so the two cannot disagree.
  */
-export function deltaText(delta: number, value: string): string {
+export function deltaText(delta: number, value: string, bcp47 = "en-US"): string {
   const decimals = value.match(/\.(\d+)\D*$/)?.[1].length ?? 0;
   const symbol = value.match(/^[^\d-]*/)?.[0] ?? "";
   // ⚠ A percent is stored 0–1 and SHOWN ×100 (`model/coerce.ts` formatCell) — the change must be too.
   const percent = value.endsWith("%");
-  const body = Math.abs(percent ? delta * 100 : delta).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: value.includes(",") });
+  const body = Math.abs(percent ? delta * 100 : delta).toLocaleString(bcp47, { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: value.includes(",") });
   return `${delta > 0 ? "+" : delta < 0 ? "−" : "±"}${symbol}${body}${percent ? "%" : ""}`;
 }

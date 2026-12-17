@@ -31,6 +31,7 @@ import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { deleteSelectedRowsWithNotice } from "../deleteSelectedItem";
+import { useT } from "../../i18n";
 import {
   buildNetworkLayout,
   buildNetworkSvg,
@@ -51,27 +52,10 @@ export type NetworkSaveFn = (
   mime: string,
 ) => Promise<unknown> | void;
 
-const MODE_LABELS: Record<NetworkMode, string> = {
-  schedule: "Schedule (CPM)",
-  flow: "Flowchart",
-  hierarchy: "Hierarchy (WBS)",
-  hybrid: "Hybrid (CPM + Flow)",
-};
-
 const ROUTING_LABELS: Record<NetworkRouting, string> = {
   curved: "Curved",
   orthogonal: "Elbow (90°)",
   straight: "Straight",
-};
-
-const SHAPE_LABELS: Record<NodeShape, string> = {
-  rect: "Rectangle",
-  rounded: "Rounded",
-  pill: "Pill / Terminal",
-  diamond: "Diamond / Decision",
-  hexagon: "Hexagon / Prep",
-  parallelogram: "Data / Input",
-  document: "Document",
 };
 
 const ARROW_HEAD_LABELS: Record<ArrowHead, string> = {
@@ -193,6 +177,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const defaultStrokeWidth = canvasCfg.defaultStrokeWidth ?? 2;
 
   const [zoom, setZoom] = useState(1);
+  const { t } = useT();
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
   const [allSheets, setAllSheets] = useState(false);
@@ -773,33 +758,33 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           fontSize: 12,
         }}
       >
-        <strong style={{ marginRight: 2 }}>Network</strong>
+        <strong style={{ marginRight: 2 }}>{t("app.tab.network")}</strong>
         <Select
-          ariaLabel="Network connection mode"
+          ariaLabel={t("network.mode")}
           value={mode}
-          options={NETWORK_MODES.map((m) => ({ value: m, label: MODE_LABELS[m] }))}
+          options={NETWORK_MODES.map((m) => ({ value: m, label: t(`network.mode.${m}` as const) }))}
           onChange={(nextMode: NetworkMode) => void conductor.dispatch("network.setMode", { mode: nextMode })}
         />
         <Select
-          ariaLabel="Edge routing style"
+          ariaLabel={t("network.routing")}
           value={routing}
-          options={NETWORK_ROUTINGS.map((r) => ({ value: r, label: `Route: ${ROUTING_LABELS[r]}` }))}
+          options={NETWORK_ROUTINGS.map((r) => ({ value: r, label: `${t("network.routing")}: ${t(`network.routing.${r}` as const)}` }))}
           onChange={(nextRouting: NetworkRouting) =>
             void conductor.dispatch("network.setEdgeDefaults", { routing: nextRouting })
           }
         />
         <Select
-          ariaLabel="Default arrowhead style"
+          ariaLabel={t("network.arrow")}
           value={defaultArrowHead}
-          options={ARROW_HEADS.map((h) => ({ value: h, label: `Arrow: ${ARROW_HEAD_LABELS[h]}` }))}
+          options={ARROW_HEADS.map((h) => ({ value: h, label: `${t("network.arrow")}: ${t(`arrow.${h}` as const)}` }))}
           onChange={(nextHead: ArrowHead) =>
             void conductor.dispatch("network.setEdgeDefaults", { arrowHead: nextHead })
           }
         />
         <Select
-          ariaLabel="Default connector line style"
+          ariaLabel={t("network.line")}
           value={defaultLineStyle}
-          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: `Line: ${LINE_STYLE_LABELS[l]}` }))}
+          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: `${t("network.line")}: ${t(`line.${l}` as const)}` }))}
           onChange={(nextLine: EdgeLineStyle) =>
             void conductor.dispatch("network.setEdgeDefaults", { lineStyle: nextLine })
           }
@@ -883,8 +868,8 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
               color: allSheets ? "var(--accent)" : undefined,
             }}
           >
-            All sheets
-          </button>
+          {t("network.allSheets")}
+        </button>
         )}
         <button
           type="button"
@@ -896,15 +881,15 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
             color: showStatusLanes ? "var(--accent)" : undefined,
           }}
         >
-          Status lanes
+          {t("network.statusLanes")}
         </button>
 
         {!allSheets && activeSelection.size >= 1 && (
           <>
             <Select
-              ariaLabel="Selected card shape"
+              ariaLabel={t("network.shape")}
               value={selectedShapeValue}
-              options={NODE_SHAPES.map((s) => ({ value: s, label: `Shape: ${SHAPE_LABELS[s]}` }))}
+              options={NODE_SHAPES.map((s) => ({ value: s, label: `${t("network.shape")}: ${t(`shape.${s}` as const)}` }))}
               onChange={(shape: NodeShape) =>
                 void conductor.dispatch("network.setNodeShape", {
                   rowIds: [...activeSelection],
@@ -1809,31 +1794,31 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           items={
             contextMenu.kind === "node"
               ? ([
-                  { label: "Edit card…", onClick: () => openEditCardModal(contextMenu.node.rowId) },
+                  { label: t("network.editCardMenu"), onClick: () => openEditCardModal(contextMenu.node.rowId) },
                   {
                     label:
                       (contextMenu.node.commentCount ?? 0) > 0
-                        ? `Comments (${contextMenu.node.commentCount}) / Add comment…`
-                        : "Add comment…",
+                        ? `${t("comments.title")} (${contextMenu.node.commentCount})`
+                        : t("network.cardComments"),
                     onClick: () => {
                       select(contextMenu.node.rowId as never, null);
                       useRowCommentsDialogStore.getState().openForRow(contextMenu.node.rowId);
                     },
                   },
                   {
-                    label: "Open Row Detail",
+                    label: t("detail.title"),
                     onClick: () => {
                       select(contextMenu.node.rowId as never, null);
                       openPanel("detail");
                     },
                   },
                   {
-                    label: "Connect to another card…",
+                    label: t("network.connectFromHere"),
                     onClick: () => setPendingConnectFrom(contextMenu.node.rowId),
                   },
-                  { label: "Shape", caption: true, separatorBefore: true, onClick: () => {} },
+                  { label: t("common.shape"), caption: true, separatorBefore: true, onClick: () => {} },
                   ...NODE_SHAPES.map((s) => ({
-                    label: `Shape: ${SHAPE_LABELS[s]}${contextMenu.node.shape === s ? " ✓" : ""}`,
+                    label: `${t("common.shape")}: ${t(`shape.${s}` as const)}${contextMenu.node.shape === s ? " ✓" : ""}`,
                     onClick: () =>
                       void conductor.dispatch("network.setNodeShape", {
                         rowIds: activeSelection.has(contextMenu.node.rowId)
@@ -1842,9 +1827,9 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         shape: s,
                       }),
                   })),
-                  { label: "Accent Color", caption: true, separatorBefore: true, onClick: () => {} },
+                  { label: t("common.color"), caption: true, separatorBefore: true, onClick: () => {} },
                   ...FLOW_COLOR_SWATCHES.map((sw) => ({
-                    label: `Color: ${sw.label}`,
+                    label: `${t("common.color")}: ${sw.label}`,
                     onClick: () =>
                       void conductor.dispatch("network.setNodeColor", {
                         rowIds: activeSelection.has(contextMenu.node.rowId)
@@ -1854,12 +1839,12 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                       }),
                   })),
                   {
-                    label: "Duplicate card",
+                    label: t("network.duplicateCard"),
                     separatorBefore: true,
                     onClick: () => void duplicateCard(contextMenu.node),
                   },
                   {
-                    label: "Delete card",
+                    label: t("network.deleteCard"),
                     onClick: () =>
                       void deleteSelectedRowsWithNotice(
                         activeSelection.has(contextMenu.node.rowId)
@@ -1870,15 +1855,15 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                 ] satisfies ContextMenuItem[])
               : ([
                   {
-                    label: "+ New card here",
+                    label: t("network.newCardHere"),
                     onClick: () => void createCardAt(contextMenu.canvasPt, "card"),
                   },
                   {
-                    label: "+ New decision (diamond) here",
+                    label: `+ ${t("shape.diamond")}`,
                     onClick: () => void createCardAt(contextMenu.canvasPt, "decision"),
                   },
                   {
-                    label: "+ New milestone / gate here",
+                    label: `+ ${t("shape.pill")}`,
                     onClick: () => void createCardAt(contextMenu.canvasPt, "milestone"),
                   },
                   {
@@ -1914,8 +1899,8 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
 
       {editModal && (
         <Dialog
-          title="Edit network card"
-          confirmLabel="Save"
+          title={t("network.editCardTitle")}
+          confirmLabel={t("common.save")}
           onCancel={() => setEditModal(null)}
           onConfirm={() => {
             const writes: { rowId: string; columnId: string; value: unknown }[] = [];
@@ -1943,10 +1928,10 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           }}
         >
           <div style={{ display: "grid", gap: 8 }}>
-            <DialogField label="Card title">
+            <DialogField label={t("common.title")}>
               <input
                 type="text"
-                aria-label="Card title"
+                aria-label={t("common.title")}
                 value={editModal.name}
                 onChange={(e) => setEditModal((m) => (m ? { ...m, name: e.target.value } : null))}
                 style={{ width: "100%" }}
@@ -1984,15 +1969,15 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                 />
               </DialogField>
             )}
-            <DialogField label="Card shape">
+            <DialogField label={t("common.shape")}>
               <Select
-                ariaLabel="Card shape"
+                ariaLabel={t("common.shape")}
                 value={editModal.shape}
-                options={NODE_SHAPES.map((s) => ({ value: s, label: SHAPE_LABELS[s] }))}
+                options={NODE_SHAPES.map((s) => ({ value: s, label: t(`shape.${s}` as const) }))}
                 onChange={(s) => setEditModal((m) => (m ? { ...m, shape: s } : null))}
               />
             </DialogField>
-            <DialogField label="Accent color">
+            <DialogField label={t("common.color")}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 {FLOW_COLOR_SWATCHES.map((sw) => (
                   <button
@@ -2023,7 +2008,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                   useRowCommentsDialogStore.getState().openForRow(id);
                 }}
               >
-                Comments ({commentCounts.get(editModal.rowId) ?? 0})…
+                {t("comments.title")} ({commentCounts.get(editModal.rowId) ?? 0})…
               </button>
               <button
                 type="button"
@@ -2034,7 +2019,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                   openPanel("detail");
                 }}
               >
-                Open Row Detail
+                {t("detail.title")}
               </button>
             </div>
           </div>

@@ -22,6 +22,22 @@ pub fn write_file_bytes(path: String, base64_data: String) -> Result<(), String>
     std::fs::write(&path, bytes).map_err(|e| e.to_string())
 }
 
+/// Read a local file up to 10 MiB as base64 (used by File Explorer panel drag/attach).
+#[tauri::command]
+pub fn read_file_bytes(path: String) -> Result<String, String> {
+    use base64::Engine;
+    const MAX_READ_BYTES: u64 = 10 * 1024 * 1024;
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{path}: not a file"));
+    }
+    if meta.len() > MAX_READ_BYTES {
+        return Err(format!("{path}: file exceeds 10 MB attachment limit"));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 // ── the in-app file chooser ──────────────────────────────────────────────────
 //
 // ⚠⚠ LIFTED WHOLE from Draft's `src-tauri/src/commands/mod.rs` on
