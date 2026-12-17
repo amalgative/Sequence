@@ -9,6 +9,9 @@ import type { CostCode } from "../model/costCode";
 import type { ReportSummaryFn } from "../model/report";
 import { activeBaseline } from "../model/baseline";
 import { projectEarnedValue } from "./earnedValue";
+import { scheduleSheet } from "./bridge";
+import { qualityScore } from "./schedule/quality";
+import { qualityChecksFor } from "./schedule/qualityFor";
 import { evaluateBudgetRevision, type ChangeControlSummary } from "./changeControl";
 import { runProjectReport } from "./projectReport";
 import { bucketLabel, type LoadUnit, type ResourceLoadResult } from "./resourceLoad";
@@ -76,11 +79,19 @@ export interface DashboardInputs {
    * of which this pure layer holds, so it comes in. ⚠ Absent reads as "cannot be shown", never as
    * an idle programme.
    */
-  resourceLoad?: (unit: LoadUnit, resourceId: string | null) => { blocked: string } | { result: ResourceLoadResult };
+  resourceLoad?: (
+    unit: LoadUnit,
+    resourceId: string | null,
+    scope?: "activeSheet" | "allProjectSheets",
+  ) => { blocked: string } | { result: ResourceLoadResult };
   /** Rolled-up Change Control ledger summary across sibling project sheets, when present. */
   changeControl?: ChangeControlSummary | null;
   /** Sibling project sheets for multi-sheet & sheet-summary report widgets (§12.1). */
   sheets?: readonly Sheet[];
+  /** Per-sheet scheduled cost reader for cross-sheet costSummary rollups. */
+  scheduledCostOfSheet?: (sh: Sheet) => { total: number | null; indeterminate: number };
+  /** Per-sheet quality reader for cross-sheet quality rollups. */
+  qualityOfSheet?: (sh: Sheet) => QualitySummary | null;
   /** Workspace cost codes for sheet-summary SOV evaluations. */
   costCodes?: readonly CostCode[];
   /** Optional interactive cross-filter triggered by clicking a chart bar or slice. */
@@ -187,7 +198,10 @@ export interface DashboardData {
 export function dashboardData(dashboard: Dashboard, inputs: DashboardInputs): DashboardData {
   const previousById = new Map((inputs.previous?.data.widgets ?? []).map((w) => [w.id, w.data]));
   const usesAllSheets = dashboard.widgets.some(
-    (w) => (w.kind === "metric" || w.kind === "chart") && w.source.allProjectSheets === true,
+    (w) =>
+      ((w.kind === "metric" || w.kind === "chart") && w.source.allProjectSheets === true) ||
+      ((w.kind === "resourceLoad" || w.kind === "costSummary" || w.kind === "earnedValue" || w.kind === "quality") &&
+        w.scope === "allProjectSheets"),
   );
   const sheetCount = inputs.sheets?.length ?? 1;
   return {
@@ -264,9 +278,19 @@ function sourceRows(
   if (!source.reportId && source.allProjectSheets) {
     const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [sheet];
     const entries: SourceEntry[] = [];
+    const readerCache = new Map<string, ValueReader>();
     for (const sh of projectSheets) {
       const shParents = new Set(sh.rows.map((r) => r.parentId).filter((p) => p != null).map(String));
-      const shRead = sh.id === sheet.id ? read : makeValueReader(sh.columns, sh.rows, null);
+      let shRead = readerCache.get(String(sh.id));
+      if (!shRead) {
+        if (sh.id === sheet.id) {
+          shRead = read;
+        } else {
+          const derived = sh.scheduleEnabled ? scheduleSheet(sh) : null;
+          shRead = makeValueReader(sh.columns, sh.rows, derived, activeBaseline(sh));
+        }
+        readerCache.set(String(sh.id), shRead);
+      }
       for (const row of sh.rows) {
         if (shParents.has(String(row.id))) continue;
         entries.push({
@@ -385,11 +409,11 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
       return { kind: "sCurve", data, notes: [...notes, ...(data?.notes ?? [])] };
     }
     case "costSummary":
-      return costSummaryData(inputs);
+      return costSummaryData(inputs, w.scope);
     case "earnedValue":
-      return earnedValueData(inputs);
+      return earnedValueData(inputs, w.scope);
     case "resourceLoad":
-      return resourceLoadData(w.unit, w.resourceId, inputs);
+      return resourceLoadData(w.unit, w.resourceId, inputs, w.scope);
     case "report": {
       const report = (sheet.reports ?? []).find((r) => r.id === w.reportId);
       if (!report) notes.push("The report this widget shows is no longer on this schedule.");
@@ -406,8 +430,7 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
     case "gantt":
       return { kind: "gantt", templateId: w.templateId, notes };
     case "quality":
-      if (!inputs.quality) notes.push("This sheet has no schedule, so there is nothing to check.");
-      return { kind: "quality", summary: inputs.quality, notes };
+      return qualityWidgetData(inputs, w.scope);
     case "shortcuts":
       return {
         kind: "shortcuts",
@@ -428,6 +451,58 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
   }
 }
 
+function qualityWidgetData(
+  inputs: DashboardInputs,
+  scope: "activeSheet" | "allProjectSheets" = "activeSheet",
+): WidgetData {
+  const { sheet } = inputs;
+  if (scope !== "allProjectSheets" || !inputs.sheets || inputs.sheets.length <= 1) {
+    const notes: string[] = [];
+    if (!inputs.quality) notes.push("This sheet has no schedule, so there is nothing to check.");
+    return { kind: "quality", summary: inputs.quality, notes };
+  }
+  const perSheet: { sheet: Sheet; summary: QualitySummary }[] = [];
+  for (const sh of inputs.sheets) {
+    if (!sh.scheduleEnabled) continue;
+    let summary: QualitySummary | null = null;
+    if (sh.id === sheet.id && inputs.quality) {
+      summary = inputs.quality;
+    } else if (inputs.qualityOfSheet) {
+      summary = inputs.qualityOfSheet(sh);
+    } else {
+      const derived = scheduleSheet(sh);
+      const checks = qualityChecksFor(sh, derived, { highDays: 20, tolerancePercent: 5, checksSkipped: [] });
+      const score = checks ? qualityScore(checks) : null;
+      if (checks && score) {
+        summary = {
+          passed: score.passed,
+          failed: score.failed,
+          notApplicable: score.notApplicable,
+          checks: checks.map((c) => ({ name: `${c.ref} ${c.name}`, status: c.status, ...(c.note ? { detail: c.note } : {}) })),
+        };
+      }
+    }
+    if (summary) perSheet.push({ sheet: sh, summary });
+  }
+  if (perSheet.length === 0) {
+    return { kind: "quality", summary: null, notes: ["No scheduled sheets in this project."] };
+  }
+  const passed = perSheet.reduce((s, x) => s + x.summary.passed, 0);
+  const failed = perSheet.reduce((s, x) => s + x.summary.failed, 0);
+  const notApplicable = perSheet.reduce((s, x) => s + x.summary.notApplicable, 0);
+  const mergedChecks = perSheet.flatMap((x) =>
+    x.summary.checks.slice(0, 6).map((c) => ({
+      ...c,
+      name: `${x.sheet.name}: ${c.name}`,
+    })),
+  );
+  return {
+    kind: "quality",
+    summary: { passed, failed, notApplicable, checks: mergedChecks },
+    notes: [`Portfolio rollup across ${perSheet.length} scheduled sheet${perSheet.length === 1 ? "" : "s"}.`],
+  };
+}
+
 /** Said on every resource-load widget: §7.5 is cross-project by default, and this is not. */
 export const LOAD_SCOPE_NOTE = "This schedule only — load from other projects sharing these people is not included.";
 
@@ -435,12 +510,21 @@ export const LOAD_SCOPE_NOTE = "This schedule only — load from other projects 
  * §7.5's heatmap for this schedule. ⛔ Every cell is READ from the resource-load reading the chart
  * under the Gantt and levelling use; nothing is summed here.
  */
-function resourceLoadData(unit: LoadUnit, resourceId: string | null, inputs: DashboardInputs): WidgetData {
+function resourceLoadData(
+  unit: LoadUnit,
+  resourceId: string | null,
+  inputs: DashboardInputs,
+  scope: "activeSheet" | "allProjectSheets" = "activeSheet",
+): WidgetData {
   const empty = { kind: "resourceLoad" as const, unit, periods: [], resources: [] };
-  const got = inputs.resourceLoad?.(unit, resourceId) ?? { blocked: "Resource load cannot be shown here." };
+  const got = inputs.resourceLoad?.(unit, resourceId, scope) ?? { blocked: "Resource load cannot be shown here." };
   if ("blocked" in got) return { ...empty, off: got.blocked, notes: [] };
   const { result } = got;
-  const notes: string[] = [LOAD_SCOPE_NOTE];
+  const notes: string[] = [
+    scope === "allProjectSheets"
+      ? "All project sheets — combined load across every resourced schedule sharing this pool."
+      : LOAD_SCOPE_NOTE,
+  ];
   if (resourceId && !result.series.length) notes.push("The resource this widget shows has no load on this schedule — it is assigned to no work still to do, or is no longer in the pool. Edit the widget to choose another.");
   const all = result.series[0]?.buckets ?? [];
   const shown = all.slice(0, RESOURCE_LOAD_MAX_PERIODS);
@@ -525,9 +609,55 @@ function earnedValueBlockers(sheet: DashboardInputs["sheet"]): string[] {
  * §8.1's cost summary. ⛔ Every figure is READ: earned value from `projectEarnedValue` (the reader
  * `cost.earnedValue` and the S-curve share) and the plan's total from the grid's own cost map.
  */
-function costSummaryData(inputs: DashboardInputs): WidgetData {
+function sumNullable(vals: (number | null)[]): number | null {
+  const nums = vals.filter((v): v is number => v !== null && Number.isFinite(v));
+  return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) : null;
+}
+
+function costSummaryData(
+  inputs: DashboardInputs,
+  scope: "activeSheet" | "allProjectSheets" = "activeSheet",
+): WidgetData {
   const { sheet } = inputs;
   const dataDate = sheet.schedule?.dataDate ?? null;
+  if (scope === "allProjectSheets" && inputs.sheets && inputs.sheets.length > 1) {
+    const costSheets = inputs.sheets.filter((sh) => sh.costingEnabled);
+    if (costSheets.length === 0) {
+      return { kind: "costSummary", off: COSTING_OFF_NOTE, dataDate, figures: null, notes: [] };
+    }
+    const money = moneyOf(sheet);
+    const evList = costSheets.map((sh) => projectEarnedValue(sh, sh.cost?.eacFormula ?? "cpi").project);
+    const schedList = costSheets.map((sh) =>
+      sh.id === sheet.id
+        ? inputs.scheduledCost ?? { total: null, indeterminate: 0 }
+        : inputs.scheduledCostOfSheet?.(sh) ?? { total: null, indeterminate: 0 },
+    );
+    const bac = sumNullable(evList.map((e) => e.bac));
+    const pv = sumNullable(evList.map((e) => e.pv));
+    const ev = sumNullable(evList.map((e) => e.ev));
+    const ac = sumNullable(evList.map((e) => e.ac));
+    const scheduledTotal = sumNullable(schedList.map((s) => s.total));
+    const fig = (key: CostFigure["key"], label: string, raw: number | null): CostFigure => ({
+      key,
+      label,
+      value: money(raw),
+      raw,
+    });
+    const notes = [`Portfolio rollup across ${costSheets.length} costing-enabled sheet${costSheets.length === 1 ? "" : "s"}.`];
+    return {
+      kind: "costSummary",
+      off: null,
+      dataDate,
+      figures: [
+        fig("bac", "Budget at completion (baseline cost)", bac),
+        fig("scheduled", "Total cost (current plan)", scheduledTotal),
+        fig("pv", "Planned value to the data date", pv),
+        fig("ev", "Earned value", ev),
+        fig("ac", "Actual cost", ac),
+      ],
+      notes,
+    };
+  }
   if (!sheet.costingEnabled) return { kind: "costSummary", off: COSTING_OFF_NOTE, dataDate, figures: null, notes: [] };
   const money = moneyOf(sheet);
   const p = projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project;
@@ -600,11 +730,42 @@ function indexOf(raw: number | null): PerformanceIndex {
  * every result including a blank one ("an unlabelled EAC is a number three people will compute
  * three ways").
  */
-function earnedValueData(inputs: DashboardInputs): WidgetData {
+function earnedValueData(
+  inputs: DashboardInputs,
+  scope: "activeSheet" | "allProjectSheets" = "activeSheet",
+): WidgetData {
   const { sheet } = inputs;
   const dataDate = sheet.schedule?.dataDate ?? null;
-  const pev = projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi");
+  const activeFormula = sheet.cost?.eacFormula ?? "cpi";
+  const pev = projectEarnedValue(sheet, activeFormula);
   const named = { formula: pev.formula, formulaLabel: pev.formulaLabel };
+  if (scope === "allProjectSheets" && inputs.sheets && inputs.sheets.length > 1) {
+    const costSheets = inputs.sheets.filter((sh) => sh.costingEnabled);
+    if (costSheets.length === 0) {
+      return { kind: "earnedValue", off: COSTING_OFF_NOTE, dataDate, cpi: null, spi: null, eac: null, vac: null, ...named, notes: [] };
+    }
+    const money = moneyOf(sheet);
+    const evList = costSheets.map((sh) => projectEarnedValue(sh, activeFormula).project);
+    const bac = sumNullable(evList.map((e) => e.bac));
+    const pv = sumNullable(evList.map((e) => e.pv));
+    const ev = sumNullable(evList.map((e) => e.ev));
+    const ac = sumNullable(evList.map((e) => e.ac));
+    const cpiRaw = ev !== null && ac !== null && ac > 0 ? ev / ac : null;
+    const spiRaw = ev !== null && pv !== null && pv > 0 ? ev / pv : null;
+    const eacRaw = bac !== null && cpiRaw !== null && cpiRaw > 0 ? bac / cpiRaw : null;
+    const vacRaw = bac !== null && eacRaw !== null ? bac - eacRaw : null;
+    return {
+      kind: "earnedValue",
+      off: null,
+      dataDate,
+      cpi: indexOf(cpiRaw),
+      spi: indexOf(spiRaw),
+      eac: { value: money(eacRaw), raw: eacRaw },
+      vac: { value: money(vacRaw), raw: vacRaw },
+      ...named,
+      notes: [`Portfolio rollup across ${costSheets.length} costing-enabled sheet${costSheets.length === 1 ? "" : "s"}.`],
+    };
+  }
   if (!sheet.costingEnabled) return { kind: "earnedValue", off: COSTING_OFF_NOTE, dataDate, cpi: null, spi: null, eac: null, vac: null, ...named, notes: [] };
   const p = pev.project;
   const money = moneyOf(sheet);

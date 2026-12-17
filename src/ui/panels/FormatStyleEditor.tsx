@@ -10,6 +10,7 @@ import { flattenFill, isSolidFill, type BarFill, type GradientFill, type HatchFi
 import { BAR_SHAPES, MILESTONE_SHAPES, type BarShape, type MilestoneShape } from "../../model/barShape";
 import type { RowFormat } from "../../model/formatting";
 import { contrastColor } from "../../theme/themes";
+import { useT } from "../../i18n";
 
 export type FillKind = "default" | "solid" | "gradient" | "hatch" | "crosshatch" | "dots";
 
@@ -336,6 +337,7 @@ function ColorWell({
 }
 
 export function StylePreviewStrip({ value, isMilestone }: { value: RowFormat; isMilestone?: boolean }) {
+  const { tr } = useT();
   const flat = value.barFill ? flattenFill(value.barFill) : "#22c55e";
   const barBorder = value.barStrokeWidth === 0
     ? "none"
@@ -443,7 +445,7 @@ export function StylePreviewStrip({ value, isMilestone }: { value: RowFormat; is
           whiteSpace: "nowrap",
         }}
       >
-        Row sample
+        {tr("Row sample")}
       </div>
     </div>
   );
@@ -466,6 +468,7 @@ export function FormatStyleEditor({
   isMilestone?: boolean;
   previewFallback?: RowFormat;
 }) {
+  const { tr } = useT();
   const patch = (updates: Partial<RowFormat>) => onChange(cleanFormat({ ...value, ...updates }));
   const effective = previewFallback ? { ...previewFallback, ...value } : value;
   const fKind = fillKindOf(value.barFill);
@@ -480,7 +483,7 @@ export function FormatStyleEditor({
 
       {showPresets && (
         <div style={{ marginBottom: 8 }}>
-          <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>Presets</div>
+          <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 4 }}>{tr("Presets")}</div>
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
             {STYLE_PRESETS.map((p) => (
               <button
@@ -508,7 +511,7 @@ export function FormatStyleEditor({
       {/* Bar Fill */}
       <div style={rowStyle}>
         <label style={labelDim}>
-          Fill
+          {tr("Fill")}
           <Select
             ariaLabel={`${idPrefix} fill style`}
             value={fKind}
@@ -815,7 +818,7 @@ export function FormatStyleEditor({
 
       <div style={rowStyle}>
         <label style={labelDim}>
-          Row / card
+          {tr("Row / card")}
           <ColorWell
             ariaLabel={`${idPrefix} background`}
             value={value.background}
@@ -825,7 +828,7 @@ export function FormatStyleEditor({
           />
         </label>
         <label style={labelDim}>
-          Text
+          {tr("Text")}
           <ColorWell
             ariaLabel={`${idPrefix} text colour`}
             value={value.textColor}

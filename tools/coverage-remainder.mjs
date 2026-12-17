@@ -50,7 +50,7 @@ function siteCount(rel) {
  * fail and the tool refuses to print a number nobody should trust.
  */
 const CONTROLS = [
-  ["src/sync/diff.ts", 33], // re-measured against generateMutants 2026-12-16 (grew from 12 after cell/comment ops additions)
+  ["src/sync/diff.ts", 36], // re-measured against generateMutants after diffMoodboard addition (33 -> 36)
   ["src/io/export/zip.ts", 4],
   ["src/io/import/zipRead.ts", 14],
   // ⚠⚠ The three `.mjs` controls are measured 2026-09-10, and they are not decoration: this file

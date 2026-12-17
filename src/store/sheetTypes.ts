@@ -882,6 +882,8 @@ export interface SheetState {
   applyRemoteRowDelete: (rowId: RowId) => void;
   /** Apply a person's resource calendar that arrived from the room. */
   applyRemoteResourceCalendar: (resourceId: string, value: unknown) => boolean;
+  /** Apply the room's Mood Board layout carried via `resourceId: "__moodboard__"`. */
+  applyRemoteMoodboard: (value: unknown) => boolean;
   /** Apply a recurring task pattern that arrived from the room. */
   applyRemoteRecurrence: (summaryId: string, value: unknown) => boolean;
   /** Apply a column schema change or deletion that arrived from the room (wire 1.3.0). */

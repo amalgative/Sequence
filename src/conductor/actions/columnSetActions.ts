@@ -2,7 +2,14 @@ import { z } from "zod";
 import { NO_ARGS, register, store } from "./context";
 import { COLUMN_TYPES, type SheetId } from "../../model";
 import { ColumnValidationSchema } from "../../model/column";
+import { parseWorkspaceStandards, serializeWorkspaceStandards } from "../../model/workspaceStandards";
+import { defaultWorkspace, parseWorkspace } from "../../model/workspace";
+import { parseSettings } from "../../engine/settings/schema";
+import { OutputTemplateSchema, migrateTemplate, shippedTemplates } from "../../output/template";
 import { useColumnSetsStore } from "../../state/columnSetsStore";
+import { useNamedStylesStore } from "../../state/namedStylesStore";
+import { useProfilesStore, type Profile } from "../../state/profilesStore";
+import { useOutputStore } from "../../state/outputStore";
 
 const ColumnInputSchema = z.object({
   name: z.string().min(1),
@@ -117,5 +124,147 @@ register({
     }
     cs.remove(found.id);
     return { deleted: found.id, name: found.name };
+  },
+});
+
+register({
+  name: "standards.export",
+  title: "Export workspace standards",
+  summary: "Package Column Sets, custom Named Styles, Workspace Profiles, and Output Templates into a .amstd bundle",
+  description:
+    "Exports workspace-level standards (saved column sets, custom named styles, workspace profiles, and custom output templates) as a portable .amstd JSON bundle.",
+  kind: "read",
+  params: z.object({
+    name: z.string().optional().describe("Optional bundle label"),
+  }),
+  handler: ({ name }) => {
+    const columnSets = useColumnSetsStore.getState().sets;
+    const namedStyles = useNamedStylesStore.getState().custom;
+    const profiles = useProfilesStore.getState().profiles as unknown as Record<string, unknown>[];
+    const shippedIds = new Set(shippedTemplates().map((t) => t.id));
+    const outputTemplates = useOutputStore
+      .getState()
+      .templates.filter((t) => !shippedIds.has(t.id)) as unknown as Record<string, unknown>[];
+    const bundleName = name?.trim() || "Workspace Standards";
+    const json = serializeWorkspaceStandards({
+      name: bundleName,
+      columnSets,
+      namedStyles,
+      profiles,
+      outputTemplates,
+    });
+    const slug = bundleName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace-standards";
+    return {
+      filename: `${slug}.amstd`,
+      json,
+      counts: {
+        columnSets: columnSets.length,
+        namedStyles: namedStyles.length,
+        profiles: profiles.length,
+        outputTemplates: outputTemplates.length,
+      },
+    };
+  },
+});
+
+register({
+  name: "standards.import",
+  title: "Import workspace standards",
+  summary: "Load a .amstd workspace standards bundle into Column Sets, Named Styles, Profiles, and Output Templates",
+  description:
+    "Parses a .amstd bundle and imports Column Sets, custom Named Styles, Workspace Profiles, and Output Templates cleanly without duplicate bloat.",
+  kind: "mutate",
+  params: z.object({
+    json: z.string().min(1).describe("Raw .amstd JSON bundle text"),
+    replace: z.boolean().optional().describe("Overwrite matching items with the same name/id"),
+  }),
+  handler: async ({ json, replace }) => {
+    const parsed = parseWorkspaceStandards(json);
+    if (!parsed.ok) return { error: parsed.error };
+    const { bundle } = parsed;
+    const imported = { columnSets: 0, namedStyles: 0, profiles: 0, outputTemplates: 0 };
+    let skipped = 0;
+
+    const csStore = useColumnSetsStore.getState();
+    for (const cs of bundle.columnSets) {
+      const clash = csStore.sets.some((x) => x.name.toLowerCase() === cs.name.toLowerCase());
+      if (clash && !replace) {
+        skipped++;
+        continue;
+      }
+      const res = await csStore.saveEntries(cs.name, cs.columns, {
+        description: cs.description,
+        replace: true,
+      });
+      if (!("error" in res)) imported.columnSets++;
+      else skipped++;
+    }
+
+    const nsStore = useNamedStylesStore.getState();
+    for (const st of bundle.namedStyles) {
+      const clash = useNamedStylesStore
+        .getState()
+        .custom.some((x) => x.id === st.id || x.name.toLowerCase() === st.name.toLowerCase());
+      if (clash && !replace) {
+        skipped++;
+        continue;
+      }
+      nsStore.saveStyle({
+        id: replace ? st.id : undefined,
+        name: st.name,
+        description: st.description,
+        category: st.category,
+        format: st.format,
+      });
+      imported.namedStyles++;
+    }
+
+    const profStore = useProfilesStore.getState();
+    const existingProfiles = [...profStore.profiles];
+    for (const raw of bundle.profiles) {
+      const nameVal = typeof raw.name === "string" ? raw.name.trim() : "";
+      if (!nameVal) {
+        skipped++;
+        continue;
+      }
+      const idx = existingProfiles.findIndex((p) => p.name.toLowerCase() === nameVal.toLowerCase());
+      if (idx >= 0 && !replace) {
+        skipped++;
+        continue;
+      }
+      const nextProf: Profile = {
+        id: typeof raw.id === "string" && raw.id.trim() ? raw.id : crypto.randomUUID(),
+        name: nameVal,
+        settings: parseSettings(raw.settings),
+        workspace: raw.workspace ? parseWorkspace(raw.workspace) : defaultWorkspace(),
+      };
+      if (idx >= 0) existingProfiles[idx] = nextProf;
+      else existingProfiles.push(nextProf);
+      imported.profiles++;
+    }
+    if (imported.profiles > 0) {
+      profStore.hydrate({ profiles: existingProfiles, activeProfileId: profStore.activeProfileId });
+    }
+
+    const outStore = useOutputStore.getState();
+    for (const rawTpl of bundle.outputTemplates) {
+      const check = OutputTemplateSchema.safeParse(migrateTemplate(rawTpl));
+      if (!check.success) {
+        skipped++;
+        continue;
+      }
+      const clash = useOutputStore
+        .getState()
+        .templates.some((t) => t.name.toLowerCase() === check.data.name.toLowerCase());
+      if (clash && !replace) {
+        skipped++;
+        continue;
+      }
+      const r = outStore.importTemplateJson(JSON.stringify(check.data));
+      if (r.ok) imported.outputTemplates++;
+      else skipped++;
+    }
+
+    return { imported, skipped };
   },
 });

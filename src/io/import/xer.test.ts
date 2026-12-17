@@ -265,3 +265,34 @@ test("⚠ a lag converts on the SUCCESSOR's calendar, not the first other task's
   const predId = sheet.columns.find((c) => c.system === "predecessors")!.id;
   assert.equal(readLinks(find(sheet, "B").cells[predId])[0]!.lagDays, 2);
 });
+
+test("non-8h XER calendars (10h/day and 6h/day) convert durations/lags per task and report day_hr_cnt disagreements", () => {
+  const shiftData10 =
+    "(0||CalendarData()((0||DaysOfWeek()((0||2((0||0(s|07:00|f|12:00)())(0||1(s|13:00|f|16:00)()))()))) (0||Exceptions()())))";
+  const { sheet, report } = importXer(
+    file(
+      rec("%T", "CALENDAR"),
+      rec("%F", "clndr_id", "clndr_name", "day_hr_cnt", "clndr_data"),
+      rec("%R", "C10", "Ten Hour Arguing", "10", shiftData10),
+      rec("%R", "C6", "Six Hour Shift", "6", ""),
+      rec("%T", "TASK"),
+      rec("%F", "task_id", "task_name", "clndr_id", "task_type", "target_drtn_hr_cnt"),
+      rec("%R", "T10", "Crew 10h", "C10", "TT_Task", "40"),
+      rec("%R", "T6", "Crew 6h", "C6", "TT_Task", "30"),
+      rec("%T", "TASKPRED"),
+      rec("%F", "task_pred_id", "task_id", "pred_task_id", "pred_type", "lag_hr_cnt"),
+      rec("%R", "1", "T10", "T6", "PR_FF", "20"),
+      rec("%E"),
+    ),
+  );
+  assert.equal(dur(sheet, find(sheet, "Crew 10h")), "4d", "40h / 10h = 4d");
+  assert.equal(dur(sheet, find(sheet, "Crew 6h")), "5d", "30h / 6h = 5d");
+  const predId = sheet.columns.find((c) => c.system === "predecessors")!.id;
+  const link = readLinks(find(sheet, "Crew 10h").cells[predId])[0]!;
+  assert.equal(link.type, "FF");
+  assert.equal(link.lagDays, 2, "20h lag on successor T10 (10h/day) = 2d");
+  assert.ok(
+    report.entries.some((e) => e.detail && /states 10h per day/.test(e.detail) && /shift pattern totals 8h/.test(e.detail)),
+    "disagreement between day_hr_cnt=10 and 8h shift pattern is surfaced in fidelity report",
+  );
+});

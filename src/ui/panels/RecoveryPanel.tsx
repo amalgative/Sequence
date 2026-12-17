@@ -34,8 +34,10 @@ import {
 import { specRef } from "../../specRef";
 import { rowLabel } from "../../model/rowLabel";
 import { activeBaseline } from "../../model/baseline";
+import { useT } from "../../i18n";
 
 export function RecoveryPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
@@ -424,7 +426,7 @@ export function RecoveryPanel() {
 
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }} data-forensic-delay-section>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-          <div style={{ fontWeight: 600 }}>Forensic delay</div>
+          <div style={{ fontWeight: 600 }}>{tr("Forensic delay")}</div>
           <div style={{ display: "flex", gap: 4 }}>
             {(
               [
@@ -500,7 +502,7 @@ export function RecoveryPanel() {
                   }}
                   style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
                 >
-                  Copy Markdown
+                  {tr("Copy Markdown")}
                 </button>
                 <button
                   type="button"
@@ -510,7 +512,7 @@ export function RecoveryPanel() {
                   }}
                   style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
                 >
-                  Copy CSV
+                  {tr("Copy CSV")}
                 </button>
               </div>
               {exportStatus && <div style={{ fontSize: 10, color: "var(--accent)" }}>{exportStatus}</div>}

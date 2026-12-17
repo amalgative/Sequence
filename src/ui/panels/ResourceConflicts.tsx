@@ -26,6 +26,7 @@ import { overAllocations, scheduleLoad } from "../../engine/allocation";
 import { loadBlocker } from "../../engine/resourceLoad";
 import { useResourceLoadStore } from "../../state/resourceLoadStore";
 import { conductor } from "../../conductor/conductor";
+import { useT } from "../../i18n";
 
 import { field } from "./resourcePanelStyles";
 
@@ -38,37 +39,54 @@ import { field } from "./resourcePanelStyles";
  * to get there, in the words the chart itself uses (`loadBlocker`).
  */
 export function LoadChartEntry() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
   const shown = useResourceLoadStore((s) => s.shown);
   const blocker = loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
   return (
     <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
-      <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>LOAD OVER TIME</div>
+      <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>{tr("LOAD OVER TIME")}</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <button
           data-load-toggle
           onClick={() => useResourceLoadStore.getState().setShown(!shown)}
           style={{ ...field, cursor: "pointer" }}
         >
-          {shown ? "Hide the load chart" : "Show the load chart under the Gantt"}
+          {shown ? tr("Hide the load chart") : tr("Show the load chart under the Gantt")}
         </button>
         <button
           type="button"
           data-heatmap-open
           onClick={() => {
+            useResourceLoadStore.getState().setScope("activeSheet");
             useResourceLoadStore.getState().setMode("heatmap");
             useResourceLoadStore.getState().setShown(true);
           }}
           style={{ ...field, cursor: "pointer" }}
         >
-          Open capacity heatmap
+          {tr("Open capacity heatmap")}
         </button>
+        {sheets.length > 1 && (
+          <button
+            type="button"
+            data-heatmap-all-sheets
+            onClick={() => {
+              useResourceLoadStore.getState().setScope("allProjectSheets");
+              useResourceLoadStore.getState().setMode("heatmap");
+              useResourceLoadStore.getState().setShown(true);
+            }}
+            style={{ ...field, cursor: "pointer" }}
+          >
+            {tr("All sheets heatmap")}
+          </button>
+        )}
       </div>
       <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
         {blocker ??
-          "Each resource’s load by day, week or month against its capacity, lined up with the Gantt. Over capacity is red — the same days levelling resolves. This schedule only."}
+          tr("Each resource's load by day, week or month against its capacity, lined up with the Gantt. Over capacity is red — switch between this schedule and all project sheets.")}
       </div>
     </div>
   );

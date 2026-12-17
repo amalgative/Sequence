@@ -3,13 +3,20 @@ import assert from "node:assert/strict";
 import { serialize, deserialize } from "../io/amsq";
 import { createKanbanSheet } from "./factory";
 import {
+  alignMoodboardCards,
   computeMoodboardArrange,
+  computeMoodboardSnapGuides,
   defaultMoodboardLayout,
+  distributeMoodboardCards,
   fileExtensionBadge,
+  filterVisibleMoodboardCards,
+  findCardsInMarquee,
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
+  matchMoodboardCardSizes,
   MoodboardLayoutSchema,
+  MoodboardStrokeSchema,
   snapMoodboardCoord,
 } from "./moodboard";
 import { BoardViewSettingsSchema } from "./view";
@@ -23,13 +30,24 @@ test("MoodboardLayoutSchema defaults, file helpers, snapping, and masonry auto-a
   assert.equal(snapMoodboardCoord(25.4, false), 25);
 
   assert.equal(isPreviewableImageName("Elevation.PNG"), true);
+  assert.equal(isPreviewableImageName("Spec.pdf", "application/pdf"), false);
   assert.equal(isPdfFileName("Spec.pdf"), true);
+  assert.equal(isPdfFileName("upload", "application/pdf"), true);
+  assert.equal(isPdfFileName("photo.png", "image/png"), false);
   assert.equal(isDrawingFileName("Floor_01.DWG"), true);
   assert.equal(fileExtensionBadge("Plan-A101.dwg"), "DWG");
 
   const arranged = computeMoodboardArrange(["r1", "r2", "r3", "r4", "r5"], { style: "masonry", columns: 3 });
   assert.equal(Object.keys(arranged).length, 5);
   assert.ok(arranged.r4!.y > arranged.r1!.y, "second masonry row flows below first");
+  assert.equal(arranged.r1!.h, 270);
+  assert.equal(arranged.r2!.h, 200);
+  assert.equal(arranged.r3!.h, 230);
+
+  const gridArr = computeMoodboardArrange(["g1", "g2", "g3", "g4", "g5"], { style: "grid", columns: 4 });
+  assert.equal(gridArr.g5!.y - gridArr.g1!.y, 274);
+  const compactArr = computeMoodboardArrange(["c1", "c2"], { style: "compact", columns: 4 });
+  assert.equal(compactArr.c2!.x - compactArr.c1!.x, compactArr.c1!.w + 16);
 
   const boardView = BoardViewSettingsSchema.parse({ mode: "moodboard" });
   assert.equal(boardView.mode, "moodboard");
@@ -67,4 +85,152 @@ test("moodboard layout round-trips through .amsq serialization and prunes delete
   const afterDelete = useSheetStore.getState().sheet;
   assert.equal(afterDelete.moodboard?.cards[rowA], undefined, "deleted row card position pruned");
   assert.ok(afterDelete.moodboard?.cards[rowB], "surviving row card remains");
+});
+
+test("filterVisibleMoodboardCards skips culling for small boards and culls off-screen cards on large boards", () => {
+  const items = Array.from({ length: 120 }, (_, i) => ({
+    rowId: `r_${i}`,
+    box: { x: (i % 10) * 300, y: Math.floor(i / 10) * 280, w: 240, h: 220, z: i + 1, frame: "card" as const },
+  }));
+
+  // Small count stays unculled
+  assert.equal(
+    filterVisibleMoodboardCards(items.slice(0, 20), { left: 0, top: 0, right: 400, bottom: 400 }).length,
+    20,
+  );
+
+  // Viewport culling keeps intersection + overscan + pinned/selected ids
+  const visible = filterVisibleMoodboardCards(
+    items,
+    { left: 0, top: 0, right: 500, bottom: 400 },
+    { overscan: 50, alwaysIncludeIds: new Set(["r_119"]) },
+  );
+  assert.ok(visible.length < 20, `expected <20 visible items, got ${visible.length}`);
+  assert.ok(visible.some((x) => x.rowId === "r_0"));
+  assert.ok(visible.some((x) => x.rowId === "r_119"), "alwaysIncludeIds stays mounted off-screen");
+  const edgeItems = Array.from({ length: 80 }, (_, i) => ({
+    rowId: `e_${i}`,
+    box: { x: i === 0 ? 100 : 9000, y: i === 0 ? 200 : 9000, w: 50, h: 40, z: i + 1, frame: "card" as const },
+  }));
+  const touchingLeft = filterVisibleMoodboardCards(edgeItems, { left: 150, top: 240, right: 300, bottom: 300 }, { overscan: 0 });
+  assert.equal(touchingLeft.length, 1, "touching viewport edge must stay included");
+  const touchingRight = filterVisibleMoodboardCards(edgeItems, { left: 0, top: 0, right: 100, bottom: 200 }, { overscan: 0 });
+  assert.equal(touchingRight.length, 1, "touching right/bottom viewport edge must stay included");
+});
+
+test("moodboard align, distribute, marquee selection, sticky frame, and connector pruning", () => {
+  const base = createKanbanSheet("Moodboard V3");
+  const r0 = String(base.rows[0]!.id);
+  const r1 = String(base.rows[1]!.id);
+  const r2 = String(base.rows[2]!.id);
+  const populated = {
+    ...base,
+    moodboard: MoodboardLayoutSchema.parse({
+      cards: {
+        [r0]: { x: 40, y: 80, w: 200, h: 160, z: 1, frame: "sticky", bgColor: "#fef08a" },
+        [r1]: { x: 320, y: 140, w: 220, h: 180, z: 2, frame: "card" },
+        [r2]: { x: 760, y: 200, w: 180, h: 150, z: 3, frame: "blueprint" },
+      },
+      connectors: [
+        { id: "mbc_001", fromRowId: r0, toRowId: r1, label: "Precedent", color: "#2e7d32", style: "dashed", arrow: "end" },
+        { id: "mbc_002", fromRowId: r1, toRowId: r2, label: "", color: "#64748b", style: "solid", arrow: "both" },
+      ],
+    }),
+  };
+
+  const alignedTwo = alignMoodboardCards(populated.moodboard.cards, [r0, r1], "bottom");
+  assert.equal(alignedTwo[r0]!.y + alignedTwo[r0]!.h, 320);
+  assert.equal(alignedTwo[r1]!.y + alignedTwo[r1]!.h, 320);
+
+  const alignedCenter = alignMoodboardCards(populated.moodboard.cards, [r0, r1], "center");
+  assert.equal(alignedCenter[r0]!.x + alignedCenter[r0]!.w / 2, alignedCenter[r1]!.x + alignedCenter[r1]!.w / 2);
+
+  const aligned = alignMoodboardCards(populated.moodboard.cards, [r0, r1, r2], "top");
+  assert.equal(aligned[r0]!.y, 80);
+  assert.equal(aligned[r1]!.y, 80);
+  assert.equal(aligned[r2]!.y, 80);
+
+  // Distributing fewer than 3 cards is a no-op; 3+ preserves endpoints
+  assert.deepEqual(distributeMoodboardCards(populated.moodboard.cards, [r0, r1], "horizontal"), populated.moodboard.cards);
+  const distributed = distributeMoodboardCards(populated.moodboard.cards, [r0, r1, r2], "horizontal");
+  assert.equal(distributed[r0]!.x, 40);
+  assert.equal(distributed[r2]!.x, 760);
+  // Total span: 40..940 (900), occupied: 200+220+180=600, gap=150 -> r1.x = 40 + 200 + 150 = 390
+  assert.equal(distributed[r1]!.x, 390);
+  const distV = distributeMoodboardCards(populated.moodboard.cards, [r0, r1, r2], "vertical");
+  assert.equal(distV[r0]!.y, 80);
+  assert.equal(distV[r2]!.y, 200);
+
+  const picked = findCardsInMarquee(
+    Object.entries(populated.moodboard.cards).map(([rowId, box]) => ({ rowId, box })),
+    { x1: 20, y1: 60, x2: 400, y2: 260 },
+  );
+  assert.deepEqual(picked.sort(), [r0, r1].sort());
+
+  // Touching exact bottom boundary includes r0 (y=80, h=160 -> bottom=240)
+  const touchPick = findCardsInMarquee(
+    Object.entries(populated.moodboard.cards).map(([rowId, box]) => ({ rowId, box })),
+    { x1: 40, y1: 240, x2: 240, y2: 240 },
+  );
+  assert.deepEqual(touchPick, [r0]);
+
+  const round = deserialize(serialize(populated));
+  assert.equal(round.moodboard?.connectors.length, 2);
+
+  // Deleting leaf r2 prunes mbc_002 while preserving mbc_001
+  useSheetStore.getState().setSheet(populated);
+  useSheetStore.getState().deleteRows([base.rows[2]!.id]);
+  const updatedSheet = useSheetStore.getState().sheet;
+  assert.equal(updatedSheet.moodboard?.connectors.length, 1);
+  assert.equal(updatedSheet.moodboard?.connectors[0]?.id, "mbc_001");
+});
+
+test("MoodboardCardLayoutSchema imageFit and computeMoodboardSnapGuides", () => {
+  const layout = MoodboardLayoutSchema.parse({
+    cards: {
+      row_a: { x: 40, y: 80, w: 200, h: 160, z: 1, frame: "card", pinned: true, imageFit: "contain" },
+    },
+  });
+  assert.equal(layout.cards.row_a!.pinned, true);
+  assert.equal(layout.cards.row_a!.imageFit, "contain");
+
+  // Moving box within 8px of peer left edge (x=200) and peer top edge (y=120)
+  const snap = computeMoodboardSnapGuides(
+    { x: 196, y: 124, w: 180, h: 140 },
+    [{ x: 200, y: 120, w: 220, h: 160 }],
+    8,
+  );
+  assert.equal(snap.x, 200);
+  assert.equal(snap.y, 120);
+  assert.equal(snap.guides.length, 2);
+  assert.equal(snap.guides[0]!.axis, "x");
+  assert.equal(snap.guides[1]!.axis, "y");
+});
+
+test("MoodboardStrokeSchema and matchMoodboardCardSizes", () => {
+  const stroke = MoodboardStrokeSchema.parse({
+    id: "mbk_test01",
+    mode: "highlighter",
+    color: "#facc15",
+    width: 16,
+    points: [
+      [10, 20],
+      [120, 45],
+      [200, 60],
+    ],
+  });
+  assert.equal(stroke.mode, "highlighter");
+  assert.equal(stroke.points.length, 3);
+  assert.throws(() => MoodboardStrokeSchema.parse({ id: "mbk_bad", points: [[0, 0]] }), /min|too_small/i);
+
+  const cards = {
+    a: { x: 0, y: 0, w: 320, h: 210, z: 1, frame: "card" as const },
+    b: { x: 400, y: 0, w: 180, h: 300, z: 2, frame: "card" as const },
+  };
+  const matchedW = matchMoodboardCardSizes(cards, ["a", "b"], "width");
+  assert.equal(matchedW.b!.w, 320);
+  assert.equal(matchedW.b!.h, 300);
+  const matchedH = matchMoodboardCardSizes(cards, ["a", "b"], "height");
+  assert.equal(matchedH.b!.w, 180);
+  assert.equal(matchedH.b!.h, 210);
 });

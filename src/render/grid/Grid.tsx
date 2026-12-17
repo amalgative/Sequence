@@ -48,6 +48,7 @@ import { useTemplateDialogStore } from "../../state/templateDialogStore";
 import { columnStructureItems, type ColumnMenuKey } from "./columnMenu";
 import { HiddenColumnsDialog } from "./HiddenColumnsDialog";
 import { conductor } from "../../conductor/actions";
+import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME } from "../../state/fileExplorerStore";
 import { sheetBackedReader } from "../../model/sheetBacked";
 import { edgeIndex, pageRows, tabStep } from "./navigate";
 import { coerce, editText, formatCell, validate } from "../../model/coerce";
@@ -1638,9 +1639,9 @@ export function Grid({
       },
       externalDragOver: (e) => {
         const types = Array.from(e.dataTransfer?.types ?? []);
-        if (!types.includes("Files") && !types.includes("text/uri-list")) return;
+        if (!types.includes("Files") && !types.includes("text/uri-list") && !types.includes(EXPLORER_DRAG_MIME)) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = "link";
+        e.dataTransfer.dropEffect = types.includes(EXPLORER_DRAG_MIME) ? "copy" : "link";
         e.currentTarget.style.outline = "1.5px dashed var(--accent)";
         e.currentTarget.style.outlineOffset = "-2px";
       },
@@ -1650,10 +1651,42 @@ export function Grid({
       },
       externalDrop: (e, rowId) => {
         const types = Array.from(e.dataTransfer?.types ?? []);
-        if (!types.includes("Files") && !types.includes("text/uri-list")) return;
+        const hasExplorer = types.includes(EXPLORER_DRAG_MIME);
+        if (!types.includes("Files") && !types.includes("text/uri-list") && !hasExplorer) return;
         e.preventDefault();
         e.currentTarget.style.outline = "";
         e.currentTarget.style.outlineOffset = "";
+        if (hasExplorer) {
+          const item = consumeDraggedExplorerFile();
+          if (item) {
+            const check = validateAttachmentSize(item.size);
+            if ("error" in check) {
+              useNoticeStore.getState().show(check.error, { tone: "refusal", undoAfter: null });
+              return;
+            }
+            void item
+              .readDataUrl()
+              .then((dataUrl) =>
+                conductor.dispatch("row.attachFile", {
+                  rowId,
+                  name: item.name,
+                  mime: item.mime || "application/octet-stream",
+                  bytes: item.size,
+                  dataUrl,
+                }),
+              )
+              .then((res) => {
+                const err = !res?.ok ? res?.error : (res.result as { error?: string } | null)?.error;
+                if (err) {
+                  useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
+                } else {
+                  useNoticeStore.getState().show(`Attached "${item.name}" to row.`);
+                }
+              })
+              .catch((err) => useNoticeStore.getState().show(String(err), { tone: "refusal", undoAfter: null }));
+          }
+          return;
+        }
         const uriRaw = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
         const url = uriRaw
           .split(/\r?\n/)

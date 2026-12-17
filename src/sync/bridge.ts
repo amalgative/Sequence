@@ -22,10 +22,13 @@
 
 import type { CellValue, ColumnId, RowId, Sheet } from "../model";
 import type { CellOp, RowOp, ScenarioOp, SheetOp, WireValue } from "../model/wire";
-import { diffColumns, diffRecurrences, diffResourceCalendars, diffSheet } from "./diff";
+import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
+import { diffColumns, diffMoodboard, diffRecurrences, diffResourceCalendars, diffSheet } from "./diff";
 import { liveSheetOf, type Scenario, type ScenarioContent } from "../model/scenario";
 import { assembleSharedScenario, encodeSharedScenario, headerRevOf, type SharedScenario } from "../model/scenarioShare";
 import type { SheetTransport } from "./transport";
+
+export { MOODBOARD_SYNC_RESOURCE_ID };
 
 /** The slice of the sheet store this bridge needs. Kept small so a fake is honest. */
 export interface StoreLike {
@@ -44,6 +47,11 @@ export interface StoreLike {
      * ⚠ Returns false when the value does not parse; the bridge reports it rather than storing it.
      */
     applyRemoteResourceCalendar: (resourceId: string, value: unknown) => boolean;
+    /**
+     * Room Mood Board layout carried in `resourceCalendar` with `MOODBOARD_SYNC_RESOURCE_ID`.
+     * ⚠ Returns false when the value does not parse; optional for stores without Mood Board support.
+     */
+    applyRemoteMoodboard?: (value: unknown) => boolean;
     /** A recurring task's pattern from the room, or `null`. ⚠ False when it does not parse. */
     applyRemoteRecurrence: (summaryId: string, value: unknown) => boolean;
     /**
@@ -218,6 +226,29 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
   const lastShares = new Set<string>();
   let target: SheetTransport | null = null;
   let sharePending = false;
+  let moodboardPending = false;
+  let latestMoodboard: MoodboardLayout | null | undefined = undefined;
+  const sendMoodboard = (): void => {
+    moodboardPending = false;
+    const nextVal = latestMoodboard;
+    latestMoodboard = undefined;
+    const t = target;
+    if (!t || !holdsOurSheet() || nextVal === undefined) return;
+    asOne(t, () => {
+      t.client.localResourceCalendar(
+        sheetId,
+        MOODBOARD_SYNC_RESOURCE_ID,
+        nextVal as unknown as Record<string, unknown> | null,
+      );
+    });
+  };
+  const scheduleMoodboard = (): void => {
+    if (moodboardPending) return;
+    moodboardPending = true;
+    defer(() => {
+      if (moodboardPending) sendMoodboard();
+    });
+  };
   /** Remote cell writes waiting to be written together, while inside `batch` — `null` outside one. */
   let held: { rowId: RowId; columnId: ColumnId; value: CellValue }[] | null = null;
   /**
@@ -477,6 +508,12 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
             state.applyRemoteRowDelete(op.rowId as RowId);
             break;
           case "resourceCalendar":
+            if (op.resourceId === MOODBOARD_SYNC_RESOURCE_ID) {
+              if (state.applyRemoteMoodboard && !state.applyRemoteMoodboard(op.value)) {
+                console.warn("A colleague's Mood Board layout update could not be read, so it was not applied.");
+              }
+              break;
+            }
             /**
              * ⚠ A value that does not parse is refused by the store and SAID here (invariant 8) —
              * a peer on a different build sending a shape this one cannot read must not erase the
@@ -632,12 +669,20 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
           for (const r of diffRecurrences(before, after)) {
             transport.client.localRecurrence(sheetId, r.rowId, r.value as Record<string, unknown> | null);
           }
+          // Mood Board canvas layout (debounced so 60fps card drags coalesce onto wire 1.4.0).
+          const mb = diffMoodboard(before, after);
+          if (mb.changed) {
+            latestMoodboard = mb.value;
+            scheduleMoodboard();
+          }
         });
       });
       return () => {
         unsubscribe();
-        // ⚠ A scenario change still waiting for its quarter-second goes NOW, into the outbox, rather
-        // than with the session: the last edit before leaving is the one most likely to matter.
+        // ⚠ A scenario or Mood Board change still waiting for its quarter-second goes NOW, into the
+        // outbox, rather than with the session: the last edit before leaving is the one most likely
+        // to matter.
+        if (moodboardPending) sendMoodboard();
         if (sharePending) sendShares();
         target = null;
       };

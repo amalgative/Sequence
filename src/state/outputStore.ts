@@ -137,8 +137,55 @@ export function mergeShipped(saved: OutputTemplate[]): OutputTemplate[] {
   return [...saved, ...shippedTemplates().filter((t) => !have.has(t.id))];
 }
 
+const OUTPUT_UNDO_LIMIT = 40;
+
+export const AMOUT_FORMAT = "amalgative-sequence-output-template" as const;
+
+export function exportTemplateJson(template: OutputTemplate): string {
+  return JSON.stringify(
+    {
+      format: AMOUT_FORMAT,
+      version: 1,
+      template,
+    },
+    null,
+    2,
+  );
+}
+
+export function parseImportedTemplate(
+  json: string,
+): { ok: true; template: OutputTemplate } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return { ok: false, error: "Could not read template JSON." };
+  }
+  const candidate =
+    typeof raw === "object" &&
+    raw !== null &&
+    !Array.isArray(raw) &&
+    "format" in raw &&
+    "template" in raw
+      ? (raw as { template: unknown }).template
+      : raw;
+  const parsed = OutputTemplateSchema.safeParse(migrateTemplate(candidate));
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `Invalid output template: ${parsed.error.issues[0]?.message ?? "schema mismatch"}.`,
+    };
+  }
+  return { ok: true, template: parsed.data };
+}
+
 interface OutputState {
   templates: OutputTemplate[];
+  past: OutputTemplate[][];
+  future: OutputTemplate[][];
+  canUndo: boolean;
+  canRedo: boolean;
   activeId: string;
   /**
    * §12.5's default template — the one a session opens on. `null` means "the
@@ -161,6 +208,9 @@ interface OutputState {
   create: (name: string, pageSizeId?: PageSizeId) => string;
   duplicate: (id: string, name: string) => string;
   update: (id: string, patch: Partial<OutputTemplate>) => void;
+  undo: () => void;
+  redo: () => void;
+  importTemplateJson: (json: string) => { ok: true; id: string; name: string } | { ok: false; error: string };
   /** Delete a user template. Refuses the last one — a list with nothing in it
    *  leaves the preview with nothing to draw and no way back. */
   remove: (id: string) => void;
@@ -193,8 +243,17 @@ async function persist(templates: OutputTemplate[]): Promise<void> {
   }
 }
 
+function pushPast(past: OutputTemplate[][], snapshot: OutputTemplate[]): OutputTemplate[][] {
+  const next = [...past, snapshot];
+  return next.length > OUTPUT_UNDO_LIMIT ? next.slice(next.length - OUTPUT_UNDO_LIMIT) : next;
+}
+
 export const useOutputStore = create<OutputState>((set, get) => ({
   templates: shippedTemplates(),
+  past: [],
+  future: [],
+  canUndo: false,
+  canRedo: false,
   activeId: shippedTemplates()[0].id,
   defaultId: null,
   previewOpen: false,
@@ -203,7 +262,14 @@ export const useOutputStore = create<OutputState>((set, get) => ({
   hydrate: async () => {
     const templates = mergeShipped(parseTemplates(await configLoad(CONFIG_NAME)));
     const storedDefault = parseDefaultId(await configLoad(CONFIG_DEFAULT));
-    set((s) => ({ templates, ...openingTemplate(templates, storedDefault, s.activeId) }));
+    set((s) => ({
+      templates,
+      past: [],
+      future: [],
+      canUndo: false,
+      canRedo: false,
+      ...openingTemplate(templates, storedDefault, s.activeId),
+    }));
   },
 
   setDefault: (id) => {
@@ -219,7 +285,18 @@ export const useOutputStore = create<OutputState>((set, get) => ({
   create: (name, pageSizeId) => {
     const size = pageSizeId ?? useSettingsStore.getState().settings.output.defaultPageSize;
     const created = createTemplate(name, undefined, size);
-    set((s) => ({ templates: [...s.templates, created], activeId: created.id, page: 0 }));
+    set((s) => {
+      const past = pushPast(s.past, s.templates);
+      return {
+        templates: [...s.templates, created],
+        past,
+        future: [],
+        canUndo: past.length > 0,
+        canRedo: false,
+        activeId: created.id,
+        page: 0,
+      };
+    });
     void persist(get().templates);
     return created.id;
   },
@@ -227,24 +304,103 @@ export const useOutputStore = create<OutputState>((set, get) => ({
   duplicate: (id, name) => {
     const from = get().templates.find((t) => t.id === id);
     const copy = createTemplate(name, from);
-    set((s) => ({ templates: [...s.templates, copy], activeId: copy.id, page: 0 }));
+    set((s) => {
+      const past = pushPast(s.past, s.templates);
+      return {
+        templates: [...s.templates, copy],
+        past,
+        future: [],
+        canUndo: past.length > 0,
+        canRedo: false,
+        activeId: copy.id,
+        page: 0,
+      };
+    });
     void persist(get().templates);
     return copy.id;
   },
 
   update: (id, patch) => {
-    set((s) => ({
-      templates: s.templates.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    }));
+    set((s) => {
+      const past = pushPast(s.past, s.templates);
+      return {
+        templates: s.templates.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        past,
+        future: [],
+        canUndo: past.length > 0,
+        canRedo: false,
+      };
+    });
     void persist(get().templates);
+  },
+
+  undo: () => {
+    const s = get();
+    if (s.past.length === 0) return;
+    const prev = s.past[s.past.length - 1]!;
+    const past = s.past.slice(0, -1);
+    const future = [s.templates, ...s.future].slice(0, OUTPUT_UNDO_LIMIT);
+    const nextActive = prev.some((t) => t.id === s.activeId) ? s.activeId : prev[0]?.id ?? s.activeId;
+    set({
+      templates: prev,
+      past,
+      future,
+      canUndo: past.length > 0,
+      canRedo: future.length > 0,
+      activeId: nextActive,
+    });
+    void persist(prev);
+  },
+
+  redo: () => {
+    const s = get();
+    if (s.future.length === 0) return;
+    const next = s.future[0]!;
+    const future = s.future.slice(1);
+    const past = pushPast(s.past, s.templates);
+    const nextActive = next.some((t) => t.id === s.activeId) ? s.activeId : next[0]?.id ?? s.activeId;
+    set({
+      templates: next,
+      past,
+      future,
+      canUndo: past.length > 0,
+      canRedo: future.length > 0,
+      activeId: nextActive,
+    });
+    void persist(next);
+  },
+
+  importTemplateJson: (json) => {
+    const parsed = parseImportedTemplate(json);
+    if (!parsed.ok) return parsed;
+    const imported = createTemplate(parsed.template.name, parsed.template);
+    set((s) => {
+      const past = pushPast(s.past, s.templates);
+      return {
+        templates: [...s.templates, imported],
+        past,
+        future: [],
+        canUndo: past.length > 0,
+        canRedo: false,
+        activeId: imported.id,
+        page: 0,
+      };
+    });
+    void persist(get().templates);
+    return { ok: true, id: imported.id, name: imported.name };
   },
 
   remove: (id) => {
     if (get().templates.length <= 1) return;
     set((s) => {
+      const past = pushPast(s.past, s.templates);
       const templates = s.templates.filter((t) => t.id !== id);
       return {
         templates,
+        past,
+        future: [],
+        canUndo: past.length > 0,
+        canRedo: false,
         activeId: s.activeId === id ? templates[0].id : s.activeId,
         // ⚠ Deleting the default clears it rather than moving it to a neighbour.
         // Silently promoting whatever happened to be next is a workspace

@@ -13,6 +13,7 @@ import type { ColumnId, RowId, SheetId } from "../model";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useMyWorkViewStore } from "../state/myWorkViewStore";
 import { useSheetStore } from "../store/sheetStore";
+import { useT } from "../i18n";
 
 const BUCKET_LABELS: Record<MyWorkBucket, string> = {
   overdue: "Overdue",
@@ -36,6 +37,7 @@ function localTodayDate(): string {
 }
 
 export function MyWorkView() {
+  const { tr } = useT();
   const open = useMyWorkViewStore((s) => s.open);
   const person = useMyWorkViewStore((s) => s.person);
   const setPerson = useMyWorkViewStore((s) => s.setPerson);
@@ -47,6 +49,7 @@ export function MyWorkView() {
   const pool = useResourcePoolStore((s) => s.pool);
 
   const [role, setRole] = useState<MyWorkRoleFilter>("all");
+  const [sheetFilter, setSheetFilter] = useState<string>("");
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pctDrafts, setPctDrafts] = useState<Record<string, string>>({});
@@ -143,13 +146,23 @@ export function MyWorkView() {
     { value: "", label: "All people" },
     ...data.people.map((p) => ({ value: p, label: p })),
   ];
+  const sheetOptions = [
+    { value: "", label: "All sheets" },
+    ...sheets.map((s) => ({ value: String(s.id), label: s.name })),
+  ];
+  const visibleGroups = sheetFilter
+    ? data.groups
+        .map((g) => ({ ...g, items: g.items.filter((i) => i.sheetId === sheetFilter) }))
+        .filter((g) => g.items.length > 0)
+    : data.groups;
+  const visibleCount = visibleGroups.reduce((n, g) => n + g.items.length, 0);
 
   return (
     <div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label="My Work & Cross-Sheet Workload"
+      aria-label={tr("My Work")}
       data-my-work-view
       style={backdrop}
       onClick={close}
@@ -165,7 +178,7 @@ export function MyWorkView() {
             borderBottom: "1px solid var(--border)",
           }}
         >
-          <strong style={{ fontSize: 14 }}>My Work & Workload</strong>
+          <strong style={{ fontSize: 14 }}>{tr("My Work")}</strong>
           <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
             As of {data.asOf} · {data.sheetCount} project sheet{data.sheetCount === 1 ? "" : "s"}
           </span>
@@ -186,6 +199,16 @@ export function MyWorkView() {
               onChange={(v) => setRole(v as MyWorkRoleFilter)}
             />
           </div>
+          {sheets.length > 1 && (
+            <div style={{ width: 160 }}>
+              <Select
+                ariaLabel="Filter by sheet"
+                value={sheetFilter}
+                options={sheetOptions}
+                onChange={(v) => setSheetFilter(v)}
+              />
+            </div>
+          )}
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
             <input
               type="checkbox"
@@ -210,6 +233,7 @@ export function MyWorkView() {
             fontSize: 11,
           }}
         >
+          <span>Showing: <strong>{visibleCount}</strong></span>
           <span>Open: <strong>{data.summary.total}</strong></span>
           <span style={{ color: data.summary.overdue > 0 ? "var(--danger)" : "var(--text)" }}>
             Overdue: <strong>{data.summary.overdue}</strong>
@@ -270,12 +294,12 @@ export function MyWorkView() {
             </div>
           )}
 
-          {data.groups.length === 0 ? (
+          {visibleGroups.length === 0 ? (
             <p style={{ fontSize: 12, color: "var(--text-dim)" }}>
               No owned or assigned tasks match the current filter across this project. Assign rows or populate the Owner column on schedule rows to track accountability and workload here.
             </p>
           ) : (
-            data.groups.map((grp) => (
+            visibleGroups.map((grp) => (
               <div key={grp.bucket} style={{ marginBottom: 14 }}>
                 <div
                   style={{

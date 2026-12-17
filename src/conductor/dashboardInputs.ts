@@ -11,10 +11,10 @@ import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { CASHFLOW_NOTES, sCurve } from "../engine/cashflow";
 import { scheduledCostTotal } from "../engine/cost";
 import { evaluateChangeControl } from "../engine/changeControl";
-import { loadBlocker, programmeSpan, resourceLoad } from "../engine/resourceLoad";
+import { loadBlocker, programmeSpan, projectResourceLoad, resourceLoad } from "../engine/resourceLoad";
 import { useSheetStore } from "../store/sheetStore";
 import { useCostCodeStore } from "../state/costCodeStore";
-import { peopleCalendarsOf } from "../engine/bridge";
+import { peopleCalendarsOf, scheduleProject } from "../engine/bridge";
 
 /**
  * Everything a §12.2 dashboard reads, assembled ONCE — for the `dashboard.*` actions, the screen
@@ -54,15 +54,44 @@ export function dashboardInputsFor(
     previous: latestSnapshotOf(sheet, dashboardId),
     // §8.2 — the grid's own cost map, summed over the work rows; the cost tiles read it.
     scheduledCost: scheduledCostTotal(sheet, derived, useResourcePoolStore.getState().pool),
+    scheduledCostOfSheet: (sh) => {
+      const shDerived = sh.id === sheet.id ? derived : scheduleProject([sh], sh.id);
+      return scheduledCostTotal(sh, shDerived, useResourcePoolStore.getState().pool);
+    },
+    qualityOfSheet: (sh) => {
+      const shDerived = sh.id === sheet.id ? derived : scheduleProject([sh], sh.id);
+      const shChecks = qualityChecksFor(sh, shDerived, useSettingsStore.getState().settings.quality);
+      const shScore = shChecks ? qualityScore(shChecks) : null;
+      return shChecks && shScore
+        ? {
+            passed: shScore.passed,
+            failed: shScore.failed,
+            notApplicable: shScore.notApplicable,
+            checks: shChecks.map((c) => ({ name: `${c.ref} ${c.name}`, status: c.status, ...(c.note ? { detail: c.note } : {}) })),
+          }
+        : null;
+    },
     changeControl: changeControl.sheetCount > 0 ? changeControl : null,
     sheets: projectSheets,
     costCodes: useCostCodeStore.getState().codes,
     // §7.5 for this schedule — the reading the load chart under the Gantt and levelling share.
-    resourceLoad: (unit, resourceId) => {
+    resourceLoad: (unit, resourceId, scope) => {
       const pool = useResourcePoolStore.getState().pool;
+      const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
+      if (scope === "allProjectSheets" && projectSheets.length > 1) {
+        const resultsBySheet = new Map(
+          projectSheets.map((sh) => [String(sh.id), scheduleProject(projectSheets, sh.id)] as const),
+        );
+        const proj = projectResourceLoad(projectSheets, resultsBySheet, pool, {
+          unit,
+          weekStart,
+          ...(resourceId ? { resourceIds: [resourceId] } : {}),
+        });
+        if (proj.sheetCount === 0) return { blocked: "No resourced sheets in this project." };
+        return { result: proj };
+      }
       const blocked = loadBlocker(sheet, pool, derived, peopleCalendarsOf(sheet));
       if (blocked || !derived) return { blocked: blocked ?? "This sheet does not schedule." };
-      const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
       // ⚠ Across the whole programme, so a quiet month reads as quiet rather than being left out.
       const span = programmeSpan(derived);
       return { result: resourceLoad(derived, sheet.assignments, pool, { unit, weekStart, ...(span ?? {}), ...(resourceId ? { resourceIds: [resourceId] } : {}), people: peopleCalendarsOf(sheet) }) };

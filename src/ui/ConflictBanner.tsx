@@ -30,6 +30,7 @@ import { describe } from "./resultSentence";
 import { rescueFocusSoon } from "./focusRescue";
 import type { Conflict, OfflineOverwrite } from "../sync/client";
 import type { ColumnId } from "../model";
+import { useT } from "../i18n";
 
 /** What to call a value in a sentence. Empty and null are not the same to a reader. */
 const show = showValue;
@@ -143,6 +144,7 @@ function RefusedChanges() {
 }
 
 export function ConflictBanner() {
+  const { tr } = useT();
   const conflicts = useCollabStore((s) => s.conflicts);
   const refusals = useCollabStore((s) => s.refusals);
   const commentRefusals = useCollabStore((s) => s.commentRefusals);
@@ -231,7 +233,7 @@ export function ConflictBanner() {
               handOnFocus();
             }}
           >
-            Keep theirs
+            {tr("Keep theirs")}
           </button>
           <button
             type="button"
@@ -240,7 +242,7 @@ export function ConflictBanner() {
               handOnFocus();
             }}
           >
-            Keep mine
+            {tr("Keep mine")}
           </button>
         </div>
       ))}
@@ -278,7 +280,7 @@ export function ConflictBanner() {
               handOnFocus();
             }}
           >
-            Keep theirs
+            {tr("Keep theirs")}
           </button>
         </div>
       ))}

@@ -36,25 +36,40 @@ test("resolveLocale handles explicit settings, regional prefixes, and fallback",
   assert.equal(resolveLocale("auto", ["es-MX", "en-US"]), "es");
   assert.equal(resolveLocale("auto", ["pt_PT"]), "pt-BR");
   assert.equal(resolveLocale("auto", ["zh-Hans-CN"]), "zh-CN");
+  assert.equal(resolveLocale("auto", ["zh-Hant-TW"]), "zh-TW");
+  assert.equal(resolveLocale("auto", ["zh-HK"]), "zh-TW");
   assert.equal(resolveLocale("auto", ["ja-JP"]), "ja");
   assert.equal(resolveLocale("auto", ["ko-KR"]), "ko");
+  assert.equal(resolveLocale("auto", ["it-IT"]), "it");
+  assert.equal(resolveLocale("auto", ["nl-NL"]), "nl");
+  assert.equal(resolveLocale("auto", ["pl-PL"]), "pl");
   assert.equal(resolveLocale("auto", ["ar-AE"]), "ar");
+  assert.equal(resolveLocale("auto", ["sv-SE"]), "sv");
+  assert.equal(resolveLocale("auto", ["nb-NO"]), "no");
+  assert.equal(resolveLocale("auto", ["nn-NO"]), "no");
+  assert.equal(resolveLocale("auto", ["da-DK"]), "da");
+  assert.equal(resolveLocale("auto", ["tr-TR"]), "tr");
+  assert.equal(resolveLocale("auto", ["vi-VN"]), "vi");
+  assert.equal(resolveLocale("auto", ["hi-IN"]), "hi");
+  assert.equal(resolveLocale("auto", ["he-IL"]), "he");
+  assert.equal(resolveLocale("auto", ["iw"]), "he");
   assert.equal(resolveLocale("auto", ["de-AT"]), "de");
   assert.equal(resolveLocale("auto", ["fr-CA"]), "fr");
-  assert.equal(resolveLocale("auto", ["sv-SE", "nb-NO"]), "en");
+  assert.equal(resolveLocale("auto", ["fi-FI", "is-IS"]), "en");
 });
 
-test("RTL metadata is enabled strictly for Arabic and LTR for all others", () => {
+test("RTL metadata is enabled strictly for Arabic and Hebrew and LTR for all others", () => {
   assert.equal(LOCALE_META.ar.dir, "rtl");
+  assert.equal(LOCALE_META.he.dir, "rtl");
   for (const loc of RESOLVED_LOCALES) {
-    if (loc !== "ar") assert.equal(LOCALE_META[loc].dir, "ltr", `${loc} must be ltr`);
+    if (loc !== "ar" && loc !== "he") assert.equal(LOCALE_META[loc].dir, "ltr", `${loc} must be ltr`);
   }
 });
 
-test("all 8 non-English locale bundles have 100% key, placeholder, and catalog phrase parity", async () => {
+test("all 19 non-English locale bundles have 100% key, placeholder, and catalog phrase parity", async () => {
   const enKeys = Object.keys(MESSAGES_EN).sort();
   const nonEn = RESOLVED_LOCALES.filter((l): l is Exclude<ResolvedLocale, "en"> => l !== "en");
-  assert.equal(nonEn.length, 8);
+  assert.equal(nonEn.length, 19);
 
   for (const loc of nonEn) {
     const bundle: LocaleBundle | undefined = await loadLocaleBundle(loc);
@@ -117,6 +132,10 @@ test("Intl formatters return 12 months, 7 weekdays, and localized numbers", () =
   assert.equal(longMonths("ja-JP").length, 12);
   assert.equal(shortWeekdays("ar-SA").length, 7);
   assert.equal(narrowWeekdays("de-DE").length, 7);
+  assert.equal(shortMonths("he-IL").length, 12);
+  assert.equal(longMonths("hi-IN").length, 12);
+  assert.equal(shortMonths("zh-TW").length, 12);
+  assert.equal(narrowWeekdays("sv-SE").length, 7);
   assert.ok(formatLocaleNumber(12345.67, "en-US").includes("12"));
   assert.ok(formatLocaleCurrency(2500, "EUR", "de-DE").includes("€"));
 });

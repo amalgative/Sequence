@@ -114,7 +114,7 @@ export function CalendarView() {
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
   const showImages = useCalendarViewStore((s) => s.showImages);
-  const { bcp47, t } = useT();
+  const { bcp47, t, tr } = useT();
   const months = longMonths(bcp47);
   const setShowImages = useCalendarViewStore((s) => s.setShowImages);
   const [previewImg, setPreviewImg] = useState<{ title: string; src: string } | null>(null);
@@ -948,6 +948,7 @@ export function CalendarView() {
         <ImageLightbox
           title={previewImg.title}
           src={previewImg.src}
+          labels={{ close: tr("Close"), previous: tr("Previous"), next: tr("Next") }}
           onClose={() => setPreviewImg(null)}
         />
       )}

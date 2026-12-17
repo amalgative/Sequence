@@ -205,11 +205,7 @@ const menuActions = (): [string, string][] =>
  * which is what it is for.
  */
 const GREYED = [
-  // ⚠ Unavailable, not unbuilt-by-accident: §11.4's update and approval requests are Record's forms
-  // (owner's ruling, 2026-09-24), and the Automation panel lists them with that reason.
-  "automate.approval",
-  // ⚠ `automate.rules` was here and is BUILT (§11, 2026-09-24): the row is now `panel.automation`.
-  "automate.updateRequest",
+  // `automate.approval` and `automate.updateRequest` are now wired via WorkflowRequestDialog + direct request creation.
   // ⚠⚠ `column.insert` was here, and the note above it read "greyed because
   // nothing anywhere adds a column — `createColumn`'s only callers are sheet
   // creation and the two importers, so this is a genuine product gap rather

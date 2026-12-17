@@ -7,6 +7,7 @@ import { askConsent } from "../consent";
 import { conductor } from "../../conductor/actions";
 import { SpecRef } from "../specRef";
 import { summarizeCloudCapabilities, type CloudCapabilitiesMap } from "../../model/cloudCapabilities";
+import { useT } from "../../i18n";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
 
@@ -47,6 +48,7 @@ interface DiscoveredRoom {
  * flow with a step nobody can complete over the phone.
  */
 export function RoomSection() {
+  const { tr } = useT();
   const roomId = useSheetStore((s) => s.sheet.roomId);
   const status = useCollabStore((s) => s.status);
   const peers = useCollabStore((s) => s.peers);
@@ -132,11 +134,11 @@ export function RoomSection() {
 
   return (
     <>
-      <div style={groupTitle}>Room<SpecRef style="dot">§13.3</SpecRef></div>
+      <div style={groupTitle}>{tr("Room")}<SpecRef style="dot">§13.3</SpecRef></div>
       <div style={{ ...row, flexDirection: "column", alignItems: "stretch", gap: 6 }}>
         {roomId ? (
           <div style={{ fontSize: 12, color: "var(--text)" }}>
-            <span style={{ color: "var(--text-dim)" }}>Room </span>
+            <span style={{ color: "var(--text-dim)" }}>{tr("Room")} </span>
             <code style={{ userSelect: "all" }}>{roomId}</code>
           </div>
         ) : (
@@ -147,28 +149,28 @@ export function RoomSection() {
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {!roomId && (
             <button type="button" onClick={() => void dispatch("collab.createRoom")}>
-              Start a room
+              {tr("Start a room")}
             </button>
           )}
           {roomId && status === "idle" && (
             <button type="button" onClick={() => void dispatch("collab.connect")}>
-              Connect
+              {tr("Connect")}
             </button>
           )}
           {status !== "idle" && (
             <button type="button" onClick={() => void dispatch("collab.disconnect")}>
-              Leave
+              {tr("Leave")}
             </button>
           )}
           <button type="button" onClick={() => void inspectServer()}>
-            Check server
+            {tr("Check server")}
           </button>
           <button type="button" onClick={() => void discoverRooms()}>
-            Discover rooms
+            {tr("Discover rooms")}
           </button>
           <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
             {status === "idle"
-              ? "Not connected"
+              ? tr("Not connected")
               : status === "live"
                 ? `Connected · ${peers.length} other${peers.length === 1 ? "" : "s"} here`
                 : `Connection: ${status}`}
@@ -206,13 +208,13 @@ export function RoomSection() {
                   </span>
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                     <button type="button" onClick={() => void loadSessions()}>
-                      Sessions
+                      {tr("Sessions")}
                     </button>
                     <button type="button" onClick={() => void signOutOthers()}>
-                      Sign out others
+                      {tr("Sign out others")}
                     </button>
                     <button type="button" onClick={() => { setSessions(null); void dispatch("collab.logout"); }}>
-                      Sign out
+                      {tr("Sign out")}
                     </button>
                   </div>
                 </div>
@@ -346,6 +348,7 @@ export function RoomSection() {
  * the kind of confident wrong answer this panel exists to avoid.
  */
 export function ServerModel() {
+  const { tr } = useT();
   const assignments = usePermissionsStore((s) => s.assignments);
   const dynamicViews = usePermissionsStore((s) => s.dynamicViews);
   const [note, setNote] = useState<string | null>(null);
@@ -397,10 +400,10 @@ export function ServerModel() {
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <button type="button" onClick={() => void push()} disabled={busy}>
-            Send to the server…
+            {tr("Send to the server…")}
           </button>
           <button type="button" onClick={() => void check()} disabled={busy}>
-            What is it enforcing?
+            {tr("What is it enforcing?")}
           </button>
         </div>
         {note && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{note}</div>}

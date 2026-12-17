@@ -18,8 +18,11 @@
 import { useState } from "react";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
+import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { scenariosSheet, useSheetStore } from "../../store/sheetStore";
+import type { RowId } from "../../model";
+import { openPanel } from "../../model/viewSurfaces";
 import { scenarioThreadOf } from "../../model/scenarioShare";
 import { summarizeHeldDigest } from "../../engine/notificationDigest";
 import {
@@ -30,6 +33,7 @@ import {
   type SubscriptionTarget,
 } from "../../model/notification";
 import { specRef } from "../../specRef";
+import { useT } from "../../i18n";
 
 const HELD_WORDING: Record<HeldReason, string> = {
   cap: "held — over your hourly limit, arriving in the digest",
@@ -62,6 +66,7 @@ const btn: React.CSSProperties = {
 };
 
 export function NotificationsPanel() {
+  const { tr } = useT();
   const notifications = useNotificationsStore((s) => s.notifications);
   const subscriptions = useNotificationsStore((s) => s.subscriptions);
   const markRead = useNotificationsStore((s) => s.markRead);
@@ -79,10 +84,13 @@ export function NotificationsPanel() {
   const scenarioNames = new Map(scenariosOf.scenarios.map((x) => [x.id, x.name]));
   const comments = useCommentsStore((s) => s.comments);
   const [copiedDigest, setCopiedDigest] = useState(false);
-  const [kindFilter, setKindFilter] = useState<"all" | "unread" | "mention">("all");
+  const [kindFilter, setKindFilter] = useState<"all" | "unread" | "mention" | "alert" | "workflow">("all");
 
   const unread = unreadCount(notifications, identity || "");
   const mentionCount = notifications.filter((n) => n.kind === "mention").length;
+  const alertCount = notifications.filter((n) => n.kind === "alert").length;
+  const pendingWorkflowRequests = (sheet.workflowRequests ?? []).filter((r) => r.status === "pending");
+  const workflowCount = pendingWorkflowRequests.length;
   const digestSummary = summarizeHeldDigest({
     notifications,
     recipient: identity || "",
@@ -98,6 +106,8 @@ export function NotificationsPanel() {
   const filtered = newestFirst.filter((n) => {
     if (kindFilter === "unread") return !n.read;
     if (kindFilter === "mention") return n.kind === "mention";
+    if (kindFilter === "alert") return n.kind === "alert";
+    if (kindFilter === "workflow") return false;
     return true;
   });
   const followingSheet = subscriptions.some((s) => s.target.kind === "sheet");
@@ -153,15 +163,17 @@ export function NotificationsPanel() {
             {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
           </span>
           <button className="rail-btn" onClick={() => markAllRead()} disabled={unread === 0}>
-            Mark all read
+            {tr("Mark all read")}
           </button>
         </div>
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
           {(
             [
-              ["all", "All"],
-              ["unread", unread > 0 ? `Unread (${unread})` : "Unread"],
-              ["mention", mentionCount > 0 ? `Mentions (${mentionCount})` : "Mentions"],
+              ["all", tr("All")],
+              ["unread", unread > 0 ? `${tr("Unread")} (${unread})` : tr("Unread")],
+              ["mention", mentionCount > 0 ? `${tr("Mentions")} (${mentionCount})` : tr("Mentions")],
+              ["alert", alertCount > 0 ? `${tr("Schedule")} (${alertCount})` : tr("Schedule")],
+              ["workflow", workflowCount > 0 ? `${tr("Workflow")} (${workflowCount})` : tr("Workflow")],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -185,17 +197,37 @@ export function NotificationsPanel() {
       <div className="rail-card" data-digest-preview>
         <div className="rail-card-head">
           <span>Digest &amp; Quiet Hours{specRef("§13.5", "dot")}</span>
-          <button
-            className="rail-btn"
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(digestSummary.plainText).catch(() => {});
-              setCopiedDigest(true);
-              setTimeout(() => setCopiedDigest(false), 1800);
-            }}
-          >
-            {copiedDigest ? "Copied digest" : "Copy digest summary"}
-          </button>
+          <div style={{ display: "flex", gap: 4 }}>
+            <button
+              className="rail-btn"
+              type="button"
+              data-notif-quiet-toggle
+              aria-pressed={notificationsCfg.quietHours}
+              onClick={() =>
+                useSettingsStore.getState().update((s) => ({
+                  ...s,
+                  notifications: { ...s.notifications, quietHours: !notificationsCfg.quietHours },
+                }))
+              }
+              style={{
+                borderColor: notificationsCfg.quietHours ? "var(--accent)" : undefined,
+                color: notificationsCfg.quietHours ? "var(--accent)" : undefined,
+              }}
+            >
+              {notificationsCfg.quietHours ? tr("Quiet hours: On") : tr("Quiet hours")}
+            </button>
+            <button
+              className="rail-btn"
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(digestSummary.plainText).catch(() => {});
+                setCopiedDigest(true);
+                setTimeout(() => setCopiedDigest(false), 1800);
+              }}
+            >
+              {copiedDigest ? tr("Copied digest") : tr("Copy digest summary")}
+            </button>
+          </div>
         </div>
         <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
           <div>
@@ -214,7 +246,23 @@ export function NotificationsPanel() {
         </div>
       </div>
 
-      {notifications.length === 0 && (
+      {(kindFilter === "all" || kindFilter === "workflow") && pendingWorkflowRequests.length > 0 && (
+        <div className="rail-card" data-notif-workflow-list>
+          <div className="rail-card-head">
+            <span>{tr("Pending workflow requests")} ({pendingWorkflowRequests.length})</span>
+            <button className="rail-btn" type="button" onClick={() => openPanel("automation")}>
+              {tr("Open")}
+            </button>
+          </div>
+          {pendingWorkflowRequests.slice(0, 6).map((req) => (
+            <div key={req.id} style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 4, lineHeight: 1.4 }}>
+              <strong style={{ color: "var(--text)" }}>{req.kind}</strong> · {rowName(String(req.rowId))} — {req.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {notifications.length === 0 && kindFilter !== "workflow" && (
         <div style={{ padding: 16, color: "var(--text-dim)", fontSize: 11, lineHeight: 1.6 }}>
           {/*
             ⚠ This said "working alone, it stays empty, and that is correct rather
@@ -232,9 +280,15 @@ export function NotificationsPanel() {
         </div>
       )}
 
-      {notifications.length > 0 && filtered.length === 0 && (
+      {(kindFilter === "workflow" ? pendingWorkflowRequests.length === 0 : notifications.length > 0 && filtered.length === 0) && (
         <div style={{ padding: 14, color: "var(--text-dim)", fontSize: 11 }}>
-          No {kindFilter === "mention" ? "@mention" : "unread"} notifications.
+          {kindFilter === "mention"
+            ? tr("No @mention notifications.")
+            : kindFilter === "alert"
+              ? tr("No schedule alerts.")
+              : kindFilter === "workflow"
+                ? tr("No pending workflow requests.")
+                : tr("No unread notifications.")}
         </div>
       )}
 
@@ -281,6 +335,22 @@ export function NotificationsPanel() {
               </span>
             )}
             <span style={{ flex: 1 }} />
+            {n.rowId && !scenarioThreadOf(n.rowId) && sheet.rows.some((r) => String(r.id) === n.rowId) && (
+              <button
+                type="button"
+                data-notif-jump={n.id}
+                style={{ ...btn, fontSize: 10 }}
+                onClick={() => {
+                  useSheetStore.getState().select(n.rowId as RowId, sheet.columns[0]?.id ?? null);
+                  if (n.kind !== "alert") {
+                    useRowCommentsDialogStore.getState().openForRow(n.rowId!);
+                  }
+                  if (!n.read) markRead(n.id, true);
+                }}
+              >
+                {tr("Jump")}
+              </button>
+            )}
             <button style={{ ...btn, fontSize: 10 }} onClick={() => markRead(n.id, !n.read)}>
               {n.read ? "Unread" : "Read"}
             </button>

@@ -17,6 +17,10 @@ import { conductor } from "./actions";
 import { demoSheet } from "../model/factory";
 import { useSheetStore } from "../store/sheetStore";
 import { useColumnSetsStore } from "../state/columnSetsStore";
+import { useNamedStylesStore } from "../state/namedStylesStore";
+import { useProfilesStore } from "../state/profilesStore";
+import { useOutputStore } from "../state/outputStore";
+import { shippedTemplates } from "../output/template";
 
 const store = () => useSheetStore.getState();
 
@@ -70,4 +74,33 @@ test("columnSet.save, apply, and delete share custom columns across sheets witho
   assert.ok(del.deleted);
   assert.equal((await call("columnSet.list")).sets && ((await call("columnSet.list")).sets as unknown[]).length, 0);
   void sheetAId;
+});
+
+test("standards.export and standards.import round-trip workspace standards cleanly", async () => {
+  useNamedStylesStore.setState({ custom: [] });
+  useProfilesStore.setState({ profiles: [], activeProfileId: null });
+  useOutputStore.setState({ templates: shippedTemplates(), past: [], future: [], canUndo: false, canRedo: false });
+
+  store().addColumn("Cost Code", "text");
+  await call("columnSet.save", { name: "Cost Standard" });
+  useNamedStylesStore.getState().saveStyle({ name: "Critical Red", format: { barFill: "#dc2626" } });
+  useProfilesStore.getState().saveCurrent("Estimator Profile");
+  useOutputStore.getState().create("Custom Executive");
+
+  const exported = await call("standards.export", { name: "Firm Standard" });
+  assert.equal(exported.filename, "firm-standard.amstd");
+  assert.deepEqual(exported.counts, { columnSets: 1, namedStyles: 1, profiles: 1, outputTemplates: 1 });
+
+  // Reset all stores and import bundle
+  useColumnSetsStore.setState({ sets: [] });
+  useNamedStylesStore.setState({ custom: [] });
+  useProfilesStore.setState({ profiles: [], activeProfileId: null });
+  useOutputStore.setState({ templates: shippedTemplates(), past: [], future: [], canUndo: false, canRedo: false });
+
+  const imported = await call("standards.import", { json: String(exported.json) });
+  assert.deepEqual(imported.imported, { columnSets: 1, namedStyles: 1, profiles: 1, outputTemplates: 1 });
+  assert.equal(useColumnSetsStore.getState().sets.length, 1);
+  assert.equal(useNamedStylesStore.getState().custom.length, 1);
+  assert.equal(useProfilesStore.getState().profiles.length, 1);
+  assert.ok(useOutputStore.getState().templates.some((t) => t.name === "Custom Executive"));
 });

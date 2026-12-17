@@ -48,6 +48,23 @@ export async function saveAttachedFile(name: string, dataUrl: string, mime: stri
   return registeredAttachmentSaver(name, dataUrl, mime);
 }
 
+export type ExplorerScheduleTarget =
+  | { kind: "path"; path: string; name: string }
+  | { kind: "bytes"; name: string; readBytes: () => Promise<Uint8Array> };
+
+export type ScheduleOpener = (target: ExplorerScheduleTarget) => Promise<boolean>;
+
+let registeredScheduleOpener: ScheduleOpener | null = null;
+
+export function registerScheduleOpener(opener: ScheduleOpener | null): void {
+  registeredScheduleOpener = opener;
+}
+
+export async function openExplorerSchedule(target: ExplorerScheduleTarget): Promise<boolean> {
+  if (!registeredScheduleOpener) return false;
+  return registeredScheduleOpener(target);
+}
+
 interface FileExplorerUiState {
   search: string;
   category: "all" | "image" | "pdf" | "drawing" | "schedule" | "document" | "other";

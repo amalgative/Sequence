@@ -31,6 +31,8 @@ import { planGroupMove } from "./groupMove";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { AssignmentSchema, RESOURCE_DRAG_TYPE } from "../../model/assignment";
+import { validateAttachmentSize } from "../../model/attachment";
+import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME } from "../../state/fileExplorerStore";
 import { newId } from "../../model/ids";
 import { barRect, buildTimescale, dayAt, isInWindow, tickLabelPlace, xOf, xOfDate } from "./timescale";
 import { commitDragPlan, planBarDrag, previewDrag, writesKey, type BarDragZone, type DragPreview } from "./dragPreview";
@@ -3078,7 +3080,7 @@ export function Gantt({
            * not by a second copy of the line maths free to disagree with it.
            */
           onDragOver={(e) => {
-            if (e.dataTransfer.types.includes("Files") && rowAtDrop(e)) {
+            if ((e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(EXPLORER_DRAG_MIME)) && rowAtDrop(e)) {
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
               return;
@@ -3095,6 +3097,39 @@ export function Gantt({
             e.dataTransfer.dropEffect = "copy";
           }}
           onDrop={(e) => {
+            if (e.dataTransfer.types.includes(EXPLORER_DRAG_MIME)) {
+              const targetRow = rowAtDrop(e);
+              const item = consumeDraggedExplorerFile();
+              if (targetRow && item) {
+                e.preventDefault();
+                const check = validateAttachmentSize(item.size);
+                if ("error" in check) {
+                  useNoticeStore.getState().show(check.error, { tone: "refusal", undoAfter: null });
+                  return;
+                }
+                void item
+                  .readDataUrl()
+                  .then((dataUrl) =>
+                    conductor.dispatch("row.attachFile", {
+                      rowId: String(targetRow),
+                      name: item.name,
+                      mime: item.mime || "application/octet-stream",
+                      bytes: item.size,
+                      dataUrl,
+                    }),
+                  )
+                  .then((res) => {
+                    const err = !res?.ok ? res?.error : (res.result as { error?: string } | null)?.error;
+                    if (err) {
+                      useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
+                    } else {
+                      useNoticeStore.getState().show(`Attached "${item.name}" to row.`);
+                    }
+                  })
+                  .catch((err) => useNoticeStore.getState().show(String(err), { tone: "refusal", undoAfter: null }));
+                return;
+              }
+            }
             const droppedFile = e.dataTransfer.files?.[0];
             if (
               droppedFile &&

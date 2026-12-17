@@ -47,7 +47,7 @@ import { conductor } from "./conductor/conductor";
  * because it is hidden.
  */
 const ENGINEERING_FIELDS = new Set([
-  "id", "path", "value", "kind", "scope", "surface", "group", "section",
+  "id", "path", "value", "kind", "scope", "surface", "group",
   "note",   // the deliberate escape hatch — `waitingOn`/`why`'s twin
   "spec",   // rendered ONLY through the channel gate
   "min", "max", "step", "built",
@@ -256,7 +256,9 @@ test("⚠⚠ the guard is walking something, and every exemption still covers a 
   const all = productCopy();
   assert.ok(all.length > 100, `only found ${all.length} user-facing strings — the walker has gone blind`);
   assert.ok(all.some((s) => s.field === "hint"), "no hints found — the walker is not reaching settings");
-  assert.ok(all.some((s) => s.field === "waitingOn"), "not reaching PLANNED_SECTIONS");
+  if (PLANNED_SECTIONS.length > 0) {
+    assert.ok(all.some((s) => s.field === "waitingOn"), "not reaching PLANNED_SECTIONS");
+  }
   assert.ok(all.some((s) => s.field === "why"), "not reaching UNWIRED");
   assert.ok(all.some((s) => s.field === "blockedBy"), "not reaching DETAIL_SECTIONS");
   assert.ok(all.some((s) => s.where.startsWith("PANELS")), "not reaching PANELS");

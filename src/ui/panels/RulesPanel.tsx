@@ -43,6 +43,7 @@ import { Toggle } from "../../common/Toggle";
 import { conductor } from "../../conductor/actions";
 import { specRef } from "../../specRef";
 import { FormatStyleEditor } from "./FormatStyleEditor";
+import { useT } from "../../i18n";
 
 
 const OPS = [
@@ -129,6 +130,7 @@ const field: React.CSSProperties = {
 };
 
 export function RulesPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
@@ -236,7 +238,7 @@ export function RulesPanel() {
                 fontWeight: active ? 600 : 400,
               }}
             >
-              {t.label}
+              {tr(t.label)}
             </button>
           );
         })}
@@ -277,13 +279,18 @@ export function RulesPanel() {
 
           {sheet.formatRules.length === 0 && (
             <p style={{ color: "var(--text-dim)", lineHeight: 1.45 }}>
-              No rules yet. Click a recipe above or <strong>Add a rule</strong> below. A rule with no conditions matches every row.
+              No rules yet. Click a recipe above or <strong>{tr("Add rule")}</strong> below. A rule with no conditions matches every row.
             </p>
           )}
 
           {sheet.formatRules.map((rule, i) => {
-            const count = counts.get(rule.id) ?? 0;
-            const barFill = rule.format.barFill;
+              const count = counts.get(rule.id) ?? 0;
+              const shadowedEntries = [...(shadow.get(rule.id) ?? [])];
+              const winningIndices = shadowedEntries
+                .map(([, winner]) => (winner !== OVERRIDE && winner !== UNSCOPED ? sheet.formatRules.findIndex((r) => r.id === winner) : -1))
+                .filter((idx) => idx >= 0 && idx < i);
+              const moveAboveTarget = winningIndices.length > 0 ? Math.min(...winningIndices) : null;
+              const barFill = rule.format.barFill;
             const barSwatch =
               typeof barFill === "string"
                 ? barFill
@@ -297,6 +304,7 @@ export function RulesPanel() {
               <div
                 key={rule.id}
                 data-rule-card={rule.id}
+                data-rule-shadowed={shadowedEntries.length > 0 ? "true" : undefined}
                 draggable
                 onDragStart={() => setDragRuleId(rule.id)}
                 onDragOver={(e) => {
@@ -379,6 +387,21 @@ export function RulesPanel() {
                     onChange={(e) => updateRule(rule.id, { name: e.target.value })}
                     style={{ ...field, flex: 1 }}
                   />
+                  {shadowedEntries.length > 0 && (
+                    <span
+                      data-rule-shadow-badge={rule.id}
+                      style={{
+                        fontSize: 9,
+                        padding: "1px 5px",
+                        borderRadius: 4,
+                        border: "1px solid var(--warning, #f5b301)",
+                        color: "var(--warning, #f5b301)",
+                        flex: "0 0 auto",
+                      }}
+                    >
+                      {shadowedEntries.length} shadowed
+                    </span>
+                  )}
                   <button
                     aria-label={`Move rule ${i + 1} up`}
                     disabled={i === 0}
@@ -698,7 +721,7 @@ export function RulesPanel() {
               not a warning, and a rule with nothing shadowed says nothing at all
               rather than printing a reassuring green line nobody needs.
             */}
-            {[...(shadow.get(rule.id) ?? [])].map(([prop, winner]) => (
+            {shadowedEntries.map(([prop, winner]) => (
               <div key={prop} style={{ marginTop: 2, fontSize: 10, color: "var(--text-dim)" }}>
                 <span style={{ textDecoration: "line-through" }}>{PROPERTY_LABELS[prop]}</span>{" "}
                 {winner === OVERRIDE
@@ -711,12 +734,24 @@ export function RulesPanel() {
                   : ""}
               </div>
             ))}
+            {moveAboveTarget !== null && (
+              <div style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  data-rule-move-above={rule.id}
+                  onClick={() => reorderRule(rule.id, moveAboveTarget)}
+                  style={{ ...btn, fontSize: 10 }}
+                >
+                  Move above {ruleName(sheet.formatRules[moveAboveTarget]!.id)}
+                </button>
+              </div>
+            )}
           </div>
         );
       })}
 
       <button onClick={() => addRule()} style={{ ...btn, width: "100%", padding: "3px 8px" }}>
-        Add a rule
+        {tr("Add rule")}
       </button>
           <StandardsSection />
         </>

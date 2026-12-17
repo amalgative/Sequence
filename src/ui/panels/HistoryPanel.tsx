@@ -47,8 +47,10 @@ import {
 } from "./activityLog";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
+import { useT } from "../../i18n";
 
 export function HistoryPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const entries = useHistoryStore((s) => s.entries);
   const droppedByAge = useHistoryStore((s) => s.droppedByAge);
@@ -194,7 +196,7 @@ export function HistoryPanel() {
     <div className="rail-panel-body">
       <div className="rail-card" style={{ gap: 6 }}>
         <div className="rail-card-head">
-          Audit record{specRef("§13.4", "dot")}
+          {tr("Sheet history")}{specRef("§13.4", "dot")}
         </div>
 
         {/* ⚠ Whose record this is, before the list — the caveat has to reach
@@ -290,10 +292,10 @@ export function HistoryPanel() {
 
         <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
           <button onClick={() => void exportLog("csv")} style={{ ...field, flex: 1, cursor: "pointer" }}>
-            Export CSV…
+            {tr("Export CSV…")}
           </button>
           <button onClick={() => void exportLog("json")} style={{ ...field, flex: 1, cursor: "pointer" }}>
-            Export JSON audit…
+            {tr("Export JSON audit…")}
           </button>
         </div>
         {note && (
@@ -366,7 +368,7 @@ export function HistoryPanel() {
             onClick={() => requestHistory({ limit: 200, before: remote.entries[0]!.at })}
             style={{ ...field, cursor: "pointer" }}
           >
-            Load older history ({remote.entries.length} of {remote.total} loaded)
+            {tr("Load older history")} ({remote.entries.length} / {remote.total})
           </button>
         </div>
       )}

@@ -18,6 +18,7 @@ import { useSettingsStore } from "../state/settingsStore";
 import { dashboardInputsFor } from "./dashboardInputs";
 import { IMAGE_NOTE, withPrintableImages, type WidgetImageDeps } from "./widgetImages";
 import { layoutMap, resolveMap } from "./milestoneMap";
+import { moodboardPage } from "../output/moodboard";
 import { lookaheadReaders } from "../model/lookaheadReaders";
 import { LOOKAHEAD_WHY } from "../io/export/lookaheadXlsx";
 import type { Resource } from "../model/resource";
@@ -132,6 +133,9 @@ async function partPages(part: PackPart, title: string, ctx: PartContext): Promi
       }
       return [layoutMap(sheet, derived, map, ctx.family, ctx.measure, ctx.snapshotName).page];
     }
+
+    case "moodboard":
+      return [moodboardPage({ sheet, style, title, snapshotName: ctx.snapshotName })];
 
     case "lookahead": {
       const dataDate = sheet.schedule.dataDate;

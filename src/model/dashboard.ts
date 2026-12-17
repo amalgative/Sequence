@@ -76,19 +76,19 @@ export const WidgetSchema = z.discriminatedUnion("kind", [
    * the plan's total cost, planned, earned and actual. ⚠ No settings: every figure is the one
    * `cost.earnedValue` and the Total cost column already report.
    */
-  z.object({ ...base, kind: z.literal("costSummary") }).strict(),
+  z.object({ ...base, kind: z.literal("costSummary"), scope: z.enum(RESOURCE_LOAD_SCOPES).optional() }).strict(),
   /**
    * §8.5's CPI and SPI, with the EAC and the formula that produced it named. ⚠ The formula is
    * NOT a widget setting: it is the programme's (`sheet.cost.eacFormula`, owner's ruling
    * 2026-08-13), so a dashboard cannot quote a different forecast from the panel beside it.
    */
-  z.object({ ...base, kind: z.literal("earnedValue") }).strict(),
+  z.object({ ...base, kind: z.literal("earnedValue"), scope: z.enum(RESOURCE_LOAD_SCOPES).optional() }).strict(),
   /**
    * §7.5's heatmap for THIS schedule — resources down, periods across, each cell the busiest
    * day's load against capacity, over-allocation coloured by severity with the figure shown.
-   * ⚠ Cross-project load needs the server; the widget says "this schedule only". ⚠ Read from
-   * `engine/resourceLoad.ts`, the reading levelling uses — a red cell is a day levelling would act on.
-   * `resourceId` null = every resource the schedule assigns.
+   * ⚠ `scope: "allProjectSheets"` aggregates shared resources across sibling sheets in the project.
+   * ⚠ Read from `engine/resourceLoad.ts`, the reading levelling uses — a red cell is a day
+   * levelling would act on. `resourceId` null = every resource the schedule assigns.
    */
   z
     .object({
@@ -96,6 +96,7 @@ export const WidgetSchema = z.discriminatedUnion("kind", [
       kind: z.literal("resourceLoad"),
       unit: z.enum(RESOURCE_LOAD_UNITS).default("week"),
       resourceId: z.string().nullable().default(null),
+      scope: z.enum(RESOURCE_LOAD_SCOPES).optional(),
     })
     .strict(),
   z.object({ ...base, kind: z.literal("report"), reportId: z.string() }).strict(),
@@ -107,7 +108,7 @@ export const WidgetSchema = z.discriminatedUnion("kind", [
       templateId: z.string().nullable().default(null),
     })
     .strict(),
-  z.object({ ...base, kind: z.literal("quality") }).strict(),
+  z.object({ ...base, kind: z.literal("quality"), scope: z.enum(RESOURCE_LOAD_SCOPES).optional() }).strict(),
   z
     .object({
       ...base,

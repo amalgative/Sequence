@@ -69,12 +69,18 @@ export function createRowOpsSlice(set: SheetSet, get: SheetGet, commit: SheetCom
         let nextMoodboard = sheet.moodboard;
         if (sheet.moodboard) {
           const hasCard = Object.keys(sheet.moodboard.cards).some((rid) => doomed.has(rid as RowId));
-          if (hasCard) {
+          const hasConn = (sheet.moodboard.connectors ?? []).some(
+            (c) => doomed.has(c.fromRowId as RowId) || doomed.has(c.toRowId as RowId),
+          );
+          if (hasCard || hasConn) {
             const cards = { ...sheet.moodboard.cards };
             for (const rid of Object.keys(cards)) {
               if (doomed.has(rid as RowId)) delete cards[rid];
             }
-            nextMoodboard = { ...sheet.moodboard, cards };
+            const connectors = (sheet.moodboard.connectors ?? []).filter(
+              (c) => !doomed.has(c.fromRowId as RowId) && !doomed.has(c.toRowId as RowId),
+            );
+            nextMoodboard = { ...sheet.moodboard, cards, connectors };
           }
         }
         const extras = {

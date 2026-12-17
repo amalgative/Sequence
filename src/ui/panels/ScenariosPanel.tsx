@@ -20,6 +20,7 @@ import { useCollabStore } from "../../state/collabStore";
 import { shareSaidNow } from "../../state/offlineChanges";
 import { useCommentsStore } from "../../state/commentsStore";
 import { scenarioThreadId } from "../../model/scenarioShare";
+import { useT } from "../../i18n";
 import type { Scenario } from "../../model/scenario";
 import { Conversation } from "./CommentsPanel";
 import { describe } from "../resultSentence";
@@ -43,6 +44,7 @@ export function ScenariosPanel() {
   const sheet = useSheetStore(liveSheet);
   /** This schedule's scenarios AND every one a colleague shared with the room (0.6.6) — read only. */
   const every = useSheetStore(scenariosSheet);
+  const { tr } = useT();
   /** The scenario open for editing, or null — `schedule.scenario.edit`. */
   const editingId = useSheetStore((s) => s.scenarioEdit?.scenarioId ?? null);
   const pool = useResourcePoolStore((s) => s.pool);
@@ -332,7 +334,7 @@ export function ScenariosPanel() {
             title="The current schedule beside up to three scenarios — yours, or ones shared with the room: finish, critical path, cost and every task that differs — and Adopt."
             style={{ ...field, cursor: "pointer" }}
           >
-            Compare scenarios…
+            {tr("Compare scenarios")}…
           </button>
         </div>
       )}

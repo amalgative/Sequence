@@ -64,10 +64,12 @@ import { hasTauri } from "../../ipc/commands";
 import { todayLocal } from "../../render/gantt/viewport";
 import { specRef } from "../../specRef";
 import { noteFor, type DocumentNote } from "./documentNote";
+import { useT } from "../../i18n";
 
 type Exported = { error?: string; filename?: string; mime?: string; base64?: string };
 
 export function LookaheadPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const pool = useResourcePoolStore((s) => s.pool);
@@ -181,7 +183,7 @@ export function LookaheadPanel() {
     <div className="rail-panel-body">
       <div className="rail-card" style={{ gap: 6 }}>
         <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          Look-ahead · what gets built next
+          {tr("Look-ahead")}
         </div>
 
         {!derived ? (

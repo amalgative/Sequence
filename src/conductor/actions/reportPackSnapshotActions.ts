@@ -247,6 +247,37 @@ register({
   },
 });
 
+async function buildDashboardPages(dashboardId: string) {
+  const { sheet, derived, sheets } = store();
+  const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
+  if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` as const };
+  // ⚠ A text widget's web-address picture is FETCHED here and drawn as bytes: the PDF/PPTX writer
+  // embeds only a data URL and silently dropped the address. When it cannot be fetched, the
+  // widget's printed note says why (`widgetImages.ts`). The screen's data is not touched.
+  const [{ withPrintableImages }, { plot }, { dashboardPages }] = await Promise.all([
+    import("../widgetImages"),
+    import("../../output/plot"),
+    import("../../output/dashboardPage"),
+  ]);
+  const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)));
+  const gantt = new Map<string, PlottedPage>();
+  for (const w of dashboard.widgets) {
+    if (w.kind !== "gantt") continue;
+    const ctx = await readyPlotContext(w.templateId ?? undefined);
+    if ("error" in ctx) continue; // the page says "No Gantt could be plotted"
+    const first = plot(ctx.input).pages[0];
+    if (first) gantt.set(w.id, first);
+  }
+  const pages = dashboardPages({ data, family: SHIPPED_FAMILY, gantt, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined });
+  return { dashboard, pages };
+}
+
+function encodeBytesBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
 register({
   name: "dashboard.exportPdf",
   title: "Export dashboard as PDF…",
@@ -256,32 +287,38 @@ register({
   kind: "read",
   params: z.object({ dashboardId: z.string() }),
   handler: async ({ dashboardId }) => {
-    const { sheet, derived, sheets } = store();
-    const dashboard = (sheet.dashboards ?? []).find((d) => d.id === dashboardId);
-    if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
-    // ⚠ A text widget's web-address picture is FETCHED here and drawn as bytes: the PDF writer
-    // embeds only a data URL and silently dropped the address. When it cannot be fetched, the
-    // widget's printed note says why (`widgetImages.ts`). The screen's data is not touched.
-    const [{ withPrintableImages }, { plot }, { dashboardPages }, { pagesToPdf }] = await Promise.all([
-      import("../widgetImages"),
-      import("../../output/plot"),
-      import("../../output/dashboardPage"),
-      import("../../output/pdf"),
-    ]);
-    const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)));
-    const gantt = new Map<string, PlottedPage>();
-    for (const w of dashboard.widgets) {
-      if (w.kind !== "gantt") continue;
-      const ctx = await readyPlotContext(w.templateId ?? undefined);
-      if ("error" in ctx) continue; // the page says "No Gantt could be plotted"
-      const first = plot(ctx.input).pages[0];
-      if (first) gantt.set(w.id, first);
-    }
-    const pages = dashboardPages({ data, family: SHIPPED_FAMILY, gantt, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined });
-    const bytes = pagesToPdf(pages, { library: faceLibrary() });
-    let binary = "";
-    for (const b of bytes) binary += String.fromCharCode(b);
-    return { template: dashboard.name, pages: pages.length, bytes: bytes.length, base64: btoa(binary) };
+    const built = await buildDashboardPages(dashboardId);
+    if ("error" in built) return { error: built.error };
+    const { pagesToPdf } = await import("../../output/pdf");
+    const bytes = pagesToPdf(built.pages, { library: faceLibrary() });
+    return {
+      template: built.dashboard.name,
+      pages: built.pages.length,
+      bytes: bytes.length,
+      base64: encodeBytesBase64(bytes),
+    };
+  },
+});
+
+register({
+  name: "dashboard.exportPptx",
+  title: "Export dashboard as PPTX…",
+  summary: "Export a dashboard to an editable PPTX slide deck, on as many slides as it needs",
+  description:
+    "Export a dashboard to an A3-landscape PPTX slide deck (overflow rows continue onto additional slides), drawn from the SAME widget data the screen shows (dashboard.data). Returns the PPTX base64-encoded.",
+  kind: "read",
+  params: z.object({ dashboardId: z.string() }),
+  handler: async ({ dashboardId }) => {
+    const built = await buildDashboardPages(dashboardId);
+    if ("error" in built) return { error: built.error };
+    const { pagesToPptx } = await import("../../output/pptx");
+    const bytes = pagesToPptx(built.pages, { title: built.dashboard.name });
+    return {
+      template: built.dashboard.name,
+      pages: built.pages.length,
+      bytes: bytes.length,
+      base64: encodeBytesBase64(bytes),
+    };
   },
 });
 
@@ -388,7 +425,7 @@ register({
   description:
     "Create or replace a pack — an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (" +
     PACK_PAGE_SIZES.join(", ") +
-    "); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId — a milestone map printed as it looks; omit for the first}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register — what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.",
+    "); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId — a milestone map printed as it looks; omit for the first}, moodboard {}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register — what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.",
   kind: "mutate",
   params: z.object({
     id: z.string().optional().describe("Omit to create. Pass an existing pack's id to replace it whole."),

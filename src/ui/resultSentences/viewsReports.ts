@@ -72,6 +72,24 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
           ...noteOf(r),
         }
       : null,
+  "output.exportTemplate": (r) =>
+    str(r.json)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.name) ?? "output-template")}.amout`,
+              mime: "application/json",
+              artifact: "json" as const,
+              text: str(r.json)!,
+            },
+          ],
+        }
+      : null,
+  "output.importTemplate": (r) =>
+    str(r.name)
+      ? { kind: "message", text: `Imported output template "${str(r.name)}".` }
+      : null,
   /*
    * The Gantt as a picture. Copied: a notice says what went onto the clipboard — there is nothing to
    * show in a panel. NOT copied: the clipboard's refusal, said, with the picture to save instead —
@@ -113,6 +131,20 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "dashboard.exportPdf": (r) =>
     str(r.base64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.template) ?? "dashboard")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
+      : null,
+  "dashboard.exportPptx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.template) ?? "dashboard")}.pptx`,
+              mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              artifact: "pptx",
+              base64: str(r.base64),
+            },
+          ],
+        }
       : null,
 
   /* ---- §6.5 milestone maps and §6.6 media ---------------------------------- */
@@ -438,6 +470,35 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "taskTemplate.rename": (r) => (str(r.renamed) ? { kind: "message", text: `Renamed the task template "${str(r.renamed)}" to "${str(r.to)}".` } : null),
   "taskTemplate.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the task template "${str(r.deleted)}".` } : null),
 
+  "columnSet.list": (r) => {
+    const sets = Array.isArray(r.sets) ? r.sets : [];
+    return { kind: "message", text: `${plural(sets.length, "saved column set")}.` };
+  },
+  "columnSet.save": (r) => ({ kind: "message", text: `Saved column set "${str(r.name) ?? ""}" (${plural(num(r.columns) ?? 0, "column")}).` }),
+  "columnSet.apply": (r) => {
+    const added = Array.isArray(r.added) ? r.added.length : 0;
+    const conflicts = Array.isArray(r.conflicts) ? r.conflicts.length : 0;
+    return {
+      kind: "message",
+      text: `Applied column set "${str(r.name) ?? ""}": ${plural(added, "column")} added${conflicts > 0 ? `, ${plural(conflicts, "conflict")}` : ""}.`,
+    };
+  },
+  "columnSet.delete": (r) => ({ kind: "message", text: `Deleted column set "${str(r.name) ?? ""}".` }),
+  "standards.export": (r) =>
+    str(r.json)
+      ? {
+          kind: "files",
+          files: [{ filename: str(r.filename) ?? "workspace-standards.amstd", mime: "application/json", artifact: "json", text: str(r.json) }],
+        }
+      : null,
+  "standards.import": (r) => {
+    const imp = (r.imported as Record<string, number> | undefined) ?? {};
+    return {
+      kind: "message",
+      text: `Imported workspace standards: ${plural(imp.columnSets ?? 0, "column set")}, ${plural(imp.namedStyles ?? 0, "style")}, ${plural(imp.profiles ?? 0, "profile")}, ${plural(imp.outputTemplates ?? 0, "template")}.`,
+    };
+  },
+
   /* ---- Board / Mood Board ------------------------------------------------ */
   "board.setMode": (r) => ({ kind: "message", text: `Board switched to ${str(r.mode) === "moodboard" ? "Mood Board" : "Kanban"} mode.` }),
   "moodboard.placeCard": () => ({ kind: "quiet" }),
@@ -450,6 +511,41 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "moodboard.setBackground": (r) => ({ kind: "message", text: `Mood Board backdrop set to ${str(r.background) ?? "dots"}.` }),
   "moodboard.autoArrange": (r) => ({ kind: "message", text: `Arranged ${plural(num(r.count) ?? 0, "card")} in ${str(r.style) ?? "masonry"} layout.` }),
   "moodboard.addFileCard": (r) => ({ kind: "message", text: `Pinned "${str(r.name) ?? "file"}" to the Mood Board.` }),
+  "moodboard.exportPdf": (r) =>
+    str(r.base64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.board) ?? "mood-board")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
+      : null,
+  "moodboard.exportSvg": (r) =>
+    str(r.document)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.board) ?? "mood-board")}.svg`, mime: "image/svg+xml", artifact: "svg", text: str(r.document) }] }
+      : null,
+  "moodboard.exportPng": (r) =>
+    str(r.dataUrl)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.board) ?? "mood-board")}.png`, mime: "image/png", artifact: "png", base64: str(r.dataUrl)!.split(",")[1] }] }
+      : null,
+  "moodboard.exportPptx": (r) =>
+    str(r.base64)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: `${fileStem(str(r.board) ?? "mood-board")}.pptx`,
+              mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              artifact: "pptx",
+              base64: str(r.base64),
+            },
+          ],
+        }
+      : null,
+  "moodboard.addConnector": () => ({ kind: "quiet" }),
+  "moodboard.updateConnector": () => ({ kind: "quiet" }),
+  "moodboard.removeConnector": () => ({ kind: "message", text: "Removed connector from Mood Board." }),
+  "moodboard.alignCards": (r) => ({ kind: "message", text: `Aligned ${plural(num(r.count) ?? 0, "card")} (${str(r.edge) ?? "left"}).` }),
+  "moodboard.distributeCards": (r) => ({ kind: "message", text: `Distributed ${plural(num(r.count) ?? 0, "card")} (${str(r.axis) ?? "horizontal"}).` }),
+  "moodboard.matchCardSize": (r) => ({ kind: "message", text: `Matched ${str(r.axis) ?? "size"} across ${plural(num(r.count) ?? 0, "card")}.` }),
+  "moodboard.addStroke": () => ({ kind: "quiet" }),
+  "moodboard.removeStroke": () => ({ kind: "quiet" }),
+  "moodboard.clearStrokes": (r) => ({ kind: "message", text: `Cleared ${plural(num(r.cleared) ?? 0, "ink stroke")}.` }),
   "moodboard.summary": (r) => ({
     kind: "message",
     text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,

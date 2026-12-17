@@ -29,6 +29,7 @@ import { specRef } from "../../specRef";
 import { affirming } from "../buttonWeight";
 import { conductor } from "../../conductor/actions";
 import { useColumnSetsStore } from "../../state/columnSetsStore";
+import { useT } from "../../i18n";
 
 const field: React.CSSProperties = {
   background: "var(--bg-input, transparent)",
@@ -53,6 +54,7 @@ const btn: React.CSSProperties = {
 };
 
 export function ViewsPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const view = useSheetStore((s) => s.view);
   const saveView = useSheetStore((s) => s.saveView);
@@ -79,7 +81,7 @@ export function ViewsPanel() {
   return (
     <div className="rail-panel-body">
       <div className="rail-card">
-        <div className="rail-card-head">Save current view</div>
+        <div className="rail-card-head">{tr("Save current view")}</div>
         <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
           {describeCurrent()}
         </div>

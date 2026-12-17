@@ -113,6 +113,7 @@ export type SettingSurface =
   | "license"
   | "updates"
   | "calendarLibrary"
+  | "columnSets"
   | "aiSecrets"
   /**
    * §18.2.1's Output ▸ Templates. ⚠ The FIFTH, and the first added since the
@@ -680,6 +681,12 @@ export const SETTINGS_TREE: SettingGroup[] = [
             type: { kind: "boolean" },
           },
         ],
+      },
+      {
+        id: "new-sheets",
+        label: "New sheets",
+        surface: "columnSets",
+        settings: [],
       },
     ],
   },
@@ -1491,12 +1498,7 @@ export const PLANNED_SECTIONS: PlannedSection[] = [
   // planned row that outlives its blocker is a promise the product keeps making
   // after it has kept it — the same rule that struck General ▸ Profiles.
 
-  {
-    group: "Grid",
-    section: "New sheets",
-    waitingOn: "Waiting on column sets, which decide what columns a new sheet starts with.",
-    note: "§2.4 column sets",
-  },
+  // ⚠ "Grid ▸ New sheets" was here; shipped as workspace Column Sets & Standards (`columnSets`).
   // ⚠ "Scheduling ▸ Calendars" was here; shipped as the shared workspace calendar library (`calendarLibrary`).
   /**
    * ⚠⚠ **BOTH FIELDS ON THIS ROW AND THE NEXT WERE FALSE, AND THE REFUTATION WAS

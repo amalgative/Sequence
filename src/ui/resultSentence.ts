@@ -98,7 +98,23 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     const req = rec(r.request);
     return {
       kind: "message",
-      text: `Created ${str(req?.kind) === "approval" ? "approval" : "update"} request “${str(req?.title) ?? "Request"}”.`,
+      text: `Created ${str(req?.kind) === "approval" ? "approval" : "update"} request “${str(req?.title) ?? str(req?.rowLabel) ?? "Request"}”.`,
+    };
+  },
+  "automate.updateRequest": (r) => {
+    if (str(r.opened)) return { kind: "quiet" };
+    const req = rec(r.request);
+    return {
+      kind: "message",
+      text: `Sent update request for “${str(req?.rowLabel) ?? "row"}”.`,
+    };
+  },
+  "automate.approval": (r) => {
+    if (str(r.opened)) return { kind: "quiet" };
+    const req = rec(r.request);
+    return {
+      kind: "message",
+      text: `Sent approval request for “${str(req?.rowLabel) ?? "row"}”.`,
     };
   },
   "automation.respondUpdate": (r) => {

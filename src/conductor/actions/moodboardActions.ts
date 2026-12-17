@@ -1,13 +1,23 @@
 import { z } from "zod";
 import { NO_ARGS, register, store } from "./context";
 import {
+  alignMoodboardCards,
   computeMoodboardArrange,
   defaultMoodboardLayout,
+  distributeMoodboardCards,
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
+  matchMoodboardCardSizes,
+  MOODBOARD_ALIGN_EDGES,
   MOODBOARD_BACKGROUNDS,
+  MOODBOARD_CONNECTOR_ARROWS,
+  MOODBOARD_CONNECTOR_STYLES,
   MOODBOARD_FRAMES,
+  MOODBOARD_IMAGE_FITS,
+  MOODBOARD_STROKE_MODES,
+  MoodboardConnectorSchema,
+  MoodboardStrokeSchema,
   snapMoodboardCoord,
   type MoodboardCardLayout,
   type MoodboardLayout,
@@ -16,7 +26,11 @@ import { BOARD_MODES } from "../../model/view";
 import { newId } from "../../model/ids";
 import { estimateDataUrlBytes, RowAttachmentSchema, validateAttachmentSize } from "../../model/attachment";
 import { MediaSchema } from "../../model/milestoneMap";
+import { PACK_PAGE_SIZES } from "../../model/pack";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+import { moodboardPage } from "../../output/moodboard";
 import { useBoardViewStore } from "../../state/boardViewStore";
+import { bytesToBase64 } from "../../sync/publish";
 
 function currentMoodboard(): MoodboardLayout {
   return store().sheet.moodboard ?? defaultMoodboardLayout();
@@ -69,10 +83,12 @@ register({
     z: z.number().int().min(0).optional(),
     frame: z.enum(MOODBOARD_FRAMES).optional(),
     bgColor: z.string().nullable().optional(),
+    pinned: z.boolean().optional(),
+    imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, imageFit, bringToFront, sendToBack }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
@@ -105,6 +121,11 @@ register({
       };
       if (bgColor === null) delete nextCard.bgColor;
       else if (bgColor !== undefined) nextCard.bgColor = bgColor;
+      if (pinned !== undefined) {
+        if (pinned) nextCard.pinned = true;
+        else delete nextCard.pinned;
+      }
+      if (imageFit !== undefined) nextCard.imageFit = imageFit;
       resultCard = nextCard;
       return {
         ...prev,
@@ -351,8 +372,9 @@ register({
     y: z.number().finite().optional(),
     caption: z.string().optional(),
     frame: z.enum(MOODBOARD_FRAMES).optional(),
+    pdfPage: z.number().int().min(1).default(1),
   }),
-  handler: async ({ rowId, name, mime, bytes, dataUrl, x, y, caption, frame }) => {
+  handler: async ({ rowId, name, mime, bytes, dataUrl, x, y, caption, frame, pdfPage }) => {
     const s = store();
     const cleanName = name.trim();
     const resolvedMime = mime || (isPdfFileName(cleanName) ? "application/pdf" : "application/octet-stream");
@@ -389,7 +411,7 @@ register({
       } else {
         try {
           const { prepareImage } = await import("../milestoneMap");
-          const prepared = await prepareImage(dataUrl, {}, isPdf ? { page: 1 } : undefined);
+          const prepared = await prepareImage(dataUrl, {}, isPdf ? { page: pdfPage } : undefined);
           if (!("error" in prepared)) {
             mediaCandidate = MediaSchema.parse({
               id: newId("media"),
@@ -519,5 +541,343 @@ register({
       frames: m.frames,
       swatches: m.swatches,
     };
+  },
+});
+
+register({
+  name: "moodboard.exportPdf",
+  title: "Export Mood Board as PDF…",
+  summary: "Print the active Mood Board canvas to a vector PDF page",
+  description:
+    "Render cards, section frames, color swatches, and embedded images from the active Mood Board into a scaled vector PDF document (base64-encoded).",
+  kind: "read",
+  params: z.object({
+    size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
+    title: z.string().optional(),
+  }),
+  handler: async ({ size, title }) => {
+    const { sheet } = store();
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const page = moodboardPage({
+      sheet,
+      style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
+      title,
+      embedSvg: false,
+    });
+    const { pagesToPdf } = await import("../../output/pdf");
+    const bytes = pagesToPdf([page], { library: faceLibrary() });
+    return {
+      board: title?.trim() || sheet.name || "Mood Board",
+      size,
+      pages: 1,
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
+    };
+  },
+});
+
+register({
+  name: "moodboard.exportSvg",
+  title: "Export Mood Board as SVG…",
+  summary: "Export the active Mood Board canvas as an editable vector SVG",
+  description:
+    "Render the active Mood Board canvas (cards, frames, swatches, and images) as a vector SVG document string.",
+  kind: "read",
+  params: z.object({
+    size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
+    title: z.string().optional(),
+    layered: z.boolean().optional(),
+  }),
+  handler: async ({ size, title, layered }) => {
+    const { sheet } = store();
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const page = moodboardPage({
+      sheet,
+      style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
+      title: boardName,
+      embedSvg: true,
+    });
+    const { pagesToSvg } = await import("../../output/svg");
+    const document = pagesToSvg([page], layered ? { layered: true, title: boardName } : undefined)[0] ?? "";
+    return {
+      board: boardName,
+      size,
+      document,
+    };
+  },
+});
+
+register({
+  name: "moodboard.exportPng",
+  title: "Export Mood Board as PNG…",
+  summary: "Rasterise the active Mood Board canvas to a high-DPI PNG image",
+  description:
+    "Render the active Mood Board canvas to a PNG data URL. Needs the app running in a browser or webview; use moodboard.exportSvg headless.",
+  kind: "read",
+  params: z.object({
+    size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
+    title: z.string().optional(),
+    scale: z.number().min(0.5).max(4).default(2),
+  }),
+  handler: async ({ size, title, scale }) => {
+    if (typeof document === "undefined") {
+      return { error: "PNG needs a canvas to rasterise into, so this one only works with the app running. Use moodboard.exportSvg headless." };
+    }
+    const { sheet } = store();
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const page = moodboardPage({
+      sheet,
+      style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
+      title: boardName,
+      embedSvg: true,
+    });
+    const { pageToPng } = await import("../../output/png");
+    const blob = await pageToPng(page, { scale });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return {
+      board: boardName,
+      size,
+      bytes: bytes.byteLength,
+      dataUrl: `data:image/png;base64,${bytesToBase64(bytes)}`,
+    };
+  },
+});
+
+register({
+  name: "moodboard.exportPptx",
+  title: "Export Mood Board as PPTX…",
+  summary: "Export the active Mood Board canvas as an editable slide deck (.pptx)",
+  description:
+    "Render the active Mood Board canvas into an editable OOXML slide deck (.pptx) with native cards, frames, swatches, connectors, and images (base64-encoded).",
+  kind: "read",
+  params: z.object({
+    size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
+    title: z.string().optional(),
+  }),
+  handler: async ({ size, title }) => {
+    const { sheet } = store();
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const page = moodboardPage({
+      sheet,
+      style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
+      title: boardName,
+      embedSvg: false,
+    });
+    const { pagesToPptx } = await import("../../output/pptx");
+    const bytes = pagesToPptx([page], { title: boardName });
+    return {
+      board: boardName,
+      size,
+      pages: 1,
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
+    };
+  },
+});
+
+register({
+  name: "moodboard.addConnector",
+  title: "Connect mood board cards",
+  summary: "Draw a connector arrow or line between two Mood Board cards",
+  description: "Connect two cards on the Mood Board with optional label, color, dash style, and arrowhead style.",
+  kind: "mutate",
+  params: z.object({
+    fromRowId: z.string().min(1),
+    toRowId: z.string().min(1),
+    label: z.string().default(""),
+    color: z.string().default("#64748b"),
+    style: z.enum(MOODBOARD_CONNECTOR_STYLES).default("solid"),
+    arrow: z.enum(MOODBOARD_CONNECTOR_ARROWS).default("end"),
+  }),
+  handler: ({ fromRowId, toRowId, label, color, style, arrow }) => {
+    if (fromRowId === toRowId) return { error: "Pick two different cards to connect." };
+    const s = store();
+    const hasFrom = s.sheet.rows.some((r) => String(r.id) === fromRowId);
+    const hasTo = s.sheet.rows.some((r) => String(r.id) === toRowId);
+    if (!hasFrom || !hasTo) return { error: "Both endpoints must be cards on this sheet." };
+    const conn = MoodboardConnectorSchema.parse({
+      id: newId("mbConn"),
+      fromRowId,
+      toRowId,
+      label,
+      color,
+      style,
+      arrow,
+    });
+    s.setMoodboardLayout((prev) => ({
+      ...prev,
+      connectors: [...(prev.connectors ?? []), conn],
+    }));
+    return { connectorId: conn.id, fromRowId, toRowId };
+  },
+});
+
+register({
+  name: "moodboard.updateConnector",
+  title: "Update mood board connector",
+  summary: "Modify label, color, stroke style, or arrowheads of an existing Mood Board connector",
+  description: "Edit a card-to-card connector's label, stroke style, arrow mode, or color by id.",
+  kind: "mutate",
+  params: z.object({
+    connectorId: z.string().min(1),
+    label: z.string().optional(),
+    color: z.string().optional(),
+    style: z.enum(MOODBOARD_CONNECTOR_STYLES).optional(),
+    arrow: z.enum(MOODBOARD_CONNECTOR_ARROWS).optional(),
+  }),
+  handler: ({ connectorId, label, color, style, arrow }) => {
+    const cur = currentMoodboard();
+    if (!(cur.connectors ?? []).some((c) => c.id === connectorId)) {
+      return { error: `No mood board connector ${connectorId}.` };
+    }
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      connectors: (prev.connectors ?? []).map((c) =>
+        c.id === connectorId
+          ? {
+              ...c,
+              label: label !== undefined ? label : c.label,
+              color: color !== undefined ? color : c.color,
+              style: style !== undefined ? style : c.style,
+              arrow: arrow !== undefined ? arrow : c.arrow,
+            }
+          : c,
+      ),
+    }));
+    return { connectorId };
+  },
+});
+
+register({
+  name: "moodboard.removeConnector",
+  title: "Remove mood board connector",
+  summary: "Delete a connector between two Mood Board cards",
+  description: "Remove a card-to-card connector by its id.",
+  kind: "mutate",
+  params: z.object({ connectorId: z.string().min(1) }),
+  handler: ({ connectorId }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      connectors: (prev.connectors ?? []).filter((c) => c.id !== connectorId),
+    }));
+    return { removed: connectorId };
+  },
+});
+
+register({
+  name: "moodboard.alignCards",
+  title: "Align selected mood board cards",
+  summary: "Align two or more Mood Board cards along an edge or centerline",
+  description: "Align cards (`left`, `center`, `right`, `top`, `middle`, `bottom`) in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).min(2),
+    edge: z.enum(MOODBOARD_ALIGN_EDGES),
+  }),
+  handler: ({ rowIds, edge }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      cards: alignMoodboardCards(prev.cards, rowIds, edge, prev.snapToGrid),
+    }));
+    return { edge, count: rowIds.length };
+  },
+});
+
+register({
+  name: "moodboard.distributeCards",
+  title: "Distribute selected mood board cards",
+  summary: "Evenly space three or more Mood Board cards horizontally or vertically",
+  description: "Distribute selected cards along `horizontal` or `vertical` axis in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).min(3),
+    axis: z.enum(["horizontal", "vertical"]),
+  }),
+  handler: ({ rowIds, axis }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      cards: distributeMoodboardCards(prev.cards, rowIds, axis, prev.snapToGrid),
+    }));
+    return { axis, count: rowIds.length };
+  },
+});
+
+register({
+  name: "moodboard.matchCardSize",
+  title: "Match selected card sizes",
+  summary: "Match width, height, or both across two or more selected Mood Board cards",
+  description: "Match width, height, or both of selected cards to the first selected card.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).min(2),
+    axis: z.enum(["width", "height", "both"]),
+  }),
+  handler: ({ rowIds, axis }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      cards: matchMoodboardCardSizes(prev.cards, rowIds, axis),
+    }));
+    return { axis, count: rowIds.length };
+  },
+});
+
+register({
+  name: "moodboard.addStroke",
+  title: "Add mood board ink stroke",
+  summary: "Draw a freehand pen or highlighter stroke on the Mood Board canvas",
+  description: "Append a synced freehand pen or highlighter polyline onto the Mood Board canvas.",
+  kind: "mutate",
+  params: z.object({
+    mode: z.enum(MOODBOARD_STROKE_MODES).default("pen"),
+    color: z.string().default("#1f2937"),
+    width: z.number().min(1).max(32).optional(),
+    points: z.array(z.tuple([z.number().finite(), z.number().finite()])).min(2),
+  }),
+  handler: ({ mode, color, width, points }) => {
+    const stroke = MoodboardStrokeSchema.parse({
+      id: newId("mbStroke"),
+      mode,
+      color,
+      width: width ?? (mode === "highlighter" ? 16 : 3),
+      points: points.map(([x, y]: [number, number]) => [Math.round(x), Math.round(y)]),
+    });
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      strokes: [...(prev.strokes ?? []), stroke],
+    }));
+    return { strokeId: stroke.id, mode };
+  },
+});
+
+register({
+  name: "moodboard.removeStroke",
+  title: "Remove mood board ink stroke",
+  summary: "Delete a freehand ink stroke from the Mood Board canvas",
+  description: "Remove a freehand pen or highlighter stroke by id.",
+  kind: "mutate",
+  params: z.object({ strokeId: z.string().min(1) }),
+  handler: ({ strokeId }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      strokes: (prev.strokes ?? []).filter((s) => s.id !== strokeId),
+    }));
+    return { removed: strokeId };
+  },
+});
+
+register({
+  name: "moodboard.clearStrokes",
+  title: "Clear all mood board ink",
+  summary: "Erase every freehand pen and highlighter stroke from the Mood Board canvas",
+  description: "Clear all freehand ink strokes on the active Mood Board in one undo step.",
+  kind: "mutate",
+  params: NO_ARGS,
+  handler: () => {
+    const before = (currentMoodboard().strokes ?? []).length;
+    store().setMoodboardLayout((prev) => ({ ...prev, strokes: [] }));
+    return { cleared: before };
   },
 });

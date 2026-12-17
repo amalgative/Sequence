@@ -40,8 +40,10 @@ import { AssignmentRow } from "./ResourceAssignmentRow";
 import { ResourceRow } from "./ResourcePoolRow";
 import { LoadChartEntry, Conflicts } from "./ResourceConflicts";
 import { TimeCaptureSection } from "./TimeCaptureSection";
+import { useT } from "../../i18n";
 
 export function ResourcesPanel() {
+  const { tr } = useT();
   const pool = useResourcePoolStore((s) => s.pool);
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
@@ -161,7 +163,7 @@ export function ResourcesPanel() {
           className="rail-input"
         />
         <button onClick={add} className="rail-btn rail-btn-primary">
-          Add resource
+          {tr("Add resource")}
         </button>
       </div>
 

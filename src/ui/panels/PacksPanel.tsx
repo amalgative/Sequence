@@ -29,6 +29,7 @@ const KIND_LABEL: Record<string, string> = {
   programme: "Programme — through an output template",
   milestones: "Milestones — through an output template",
   milestoneMap: "Milestone map — the view, as laid out",
+  moodboard: "Mood board — visual canvas & swatches",
   lookahead: "Look-ahead",
   report: "Report table",
   dashboard: "Dashboard",

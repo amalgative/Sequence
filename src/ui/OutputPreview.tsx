@@ -16,7 +16,7 @@
 import { activeBaseline } from "../model/baseline";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTopModalNow, useModalFocus } from "../common/modalFocus";
-import { useOutputStore } from "../state/outputStore";
+import { useOutputStore, exportTemplateJson } from "../state/outputStore";
 import { useSheetStore } from "../store/sheetStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { costOfFor } from "../engine/cost";
@@ -29,8 +29,8 @@ import { zipFiles } from "../output/zip";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
 import { regionHandles, moveRegion, type RegionId } from "./output/regions";
-import type { OutputTemplate } from "../output/template";
-import { resolveAnchor, type Anchor } from "../output/annotation";
+import { isTemplateLocked, type OutputTemplate } from "../output/template";
+import { createAnnotation, resolveAnchor, type Anchor, type Annotation } from "../output/annotation";
 import { pagesToPdf } from "../output/pdf";
 import { pagesToPptx } from "../output/pptx";
 import { faceLibrary, faceMeasurer, fallbackNote } from "../output/faceStore";
@@ -58,6 +58,7 @@ import { fileStem } from "./resultSentence";
 import { specRef } from "./specRef";
 import { previewEscape } from "./escLadder";
 import { useSettingsStore } from "../state/settingsStore";
+import { useT } from "../i18n";
 
 /** `Report — monthly pack` → `Report_monthly_pack`, as the old code did. */
 // ⚠ The rule lives in `resultSentence.ts` now, so a PDF saved from the menu and one
@@ -65,6 +66,7 @@ import { useSettingsStore } from "../state/settingsStore";
 const stem = fileStem;
 
 export function OutputPreview() {
+  const { tr } = useT();
   const open = useOutputStore((s) => s.previewOpen);
   const close = useOutputStore((s) => s.closePreview);
   const templates = useOutputStore((s) => s.templates);
@@ -72,7 +74,15 @@ export function OutputPreview() {
   const setActive = useOutputStore((s) => s.setActive);
   const page = useOutputStore((s) => s.page);
   const setPage = useOutputStore((s) => s.setPage);
+  const duplicateTemplate = useOutputStore((s) => s.duplicate);
   const updateTemplate = useOutputStore((s) => s.update);
+  const undoTemplate = useOutputStore((s) => s.undo);
+  const redoTemplate = useOutputStore((s) => s.redo);
+  const canUndo = useOutputStore((s) => s.canUndo);
+  const canRedo = useOutputStore((s) => s.canRedo);
+  const importTemplateJson = useOutputStore((s) => s.importTemplateJson);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const selectionRowId = useSheetStore((s) => s.selection.rowId);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   /**
@@ -152,8 +162,120 @@ export function OutputPreview() {
   /** Read by the Escape handler, which is registered once per opening. */
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
+  const pendingSelectIdRef = useRef<string | null>(null);
+  const annTextInputRef = useRef<HTMLInputElement | null>(null);
   const [selectionBox, setSelectionBox] = useState<Box | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedAnn = useMemo(
+    () => (selected ? template.annotations.find((a) => a.id === selected) ?? null : null),
+    [selected, template.annotations],
+  );
+
+  const ensureEditableTemplate = useCallback(() => {
+    if (!isTemplateLocked(template)) return template.id;
+    const savedPage = page;
+    const copyId = duplicateTemplate(template.id, `${template.name} (Custom)`);
+    if (savedPage > 0) setPage(savedPage);
+    return copyId;
+  }, [template, page, duplicateTemplate, setPage]);
+
+  const addAnnotation = useCallback(
+    (kind: "text" | "callout" | "rect" | "arrow" | "qr" | "rowCallout") => {
+      const pageNo = current?.index && current.index > 0 ? current.index : null;
+      const targetRow = selectionRowId ?? sheet.rows[0]?.id ?? null;
+      let ann: Annotation;
+      if (kind === "text") {
+        ann = createAnnotation({
+          kind: "text",
+          text: "Note",
+          anchor: { kind: "page", x: 0.2, y: 0.25, onPage: pageNo },
+          fontSize: 10,
+          color: "#1a1c20",
+        });
+      } else if (kind === "callout") {
+        ann = createAnnotation({
+          kind: "callout",
+          text: "Callout",
+          anchor: { kind: "page", x: 0.22, y: 0.22, onPage: pageNo },
+          to: { kind: "page", x: 0.34, y: 0.32, onPage: pageNo },
+          fontSize: 9,
+          color: "#1a1c20",
+          fill: "#fef9c3",
+          stroke: "#ca8a04",
+          strokeWidth: 1,
+        });
+      } else if (kind === "rowCallout") {
+        ann = createAnnotation({
+          kind: "callout",
+          text: "Schedule note",
+          anchor: { kind: "page", x: 0.62, y: 0.2, onPage: pageNo },
+          to: targetRow
+            ? { kind: "row", rowId: String(targetRow), dx: 0, dy: 0 }
+            : { kind: "page", x: 0.38, y: 0.32, onPage: pageNo },
+          fontSize: 9,
+          color: "#1a1c20",
+          fill: "#dcfce7",
+          stroke: "#2e7d32",
+          strokeWidth: 1,
+        });
+      } else if (kind === "rect") {
+        ann = createAnnotation({
+          kind: "rect",
+          anchor: { kind: "page", x: 0.25, y: 0.25, onPage: pageNo },
+          width: 40,
+          height: 22,
+          fill: "#fef3c7",
+          stroke: "#d97706",
+          strokeWidth: 1.2,
+        });
+      } else if (kind === "arrow") {
+        ann = createAnnotation({
+          kind: "arrow",
+          anchor: { kind: "page", x: 0.25, y: 0.35, onPage: pageNo },
+          to: { kind: "page", x: 0.42, y: 0.35, onPage: pageNo },
+          stroke: "#dc2626",
+          strokeWidth: 1.8,
+        });
+      } else {
+        ann = createAnnotation({
+          kind: "qr",
+          qrUrl: typeof window !== "undefined" ? window.location.href : "https://sequence.amalgative.com",
+          qrLabel: "Live view",
+          anchor: { kind: "page", x: 0.88, y: 0.12, onPage: pageNo },
+          width: 18,
+          height: 18,
+        });
+      }
+      pendingSelectIdRef.current = ann.id;
+      const targetId = ensureEditableTemplate();
+      updateTemplate(targetId, { annotations: [...template.annotations, ann] });
+      setSelected(ann.id);
+    },
+    [current, selectionRowId, sheet.rows, ensureEditableTemplate, template.annotations, updateTemplate],
+  );
+
+  const patchSelectedAnn = useCallback(
+    (patch: Partial<Annotation>) => {
+      if (!selectedAnn) return;
+      pendingSelectIdRef.current = selectedAnn.id;
+      const targetId = ensureEditableTemplate();
+      updateTemplate(targetId, {
+        annotations: template.annotations.map((a) => (a.id === selectedAnn.id ? { ...a, ...patch } : a)),
+      });
+    },
+    [selectedAnn, ensureEditableTemplate, template.annotations, updateTemplate],
+  );
+
+  const removeSelectedAnn = useCallback(() => {
+    if (!selectedAnn) return;
+    pendingSelectIdRef.current = null;
+    const targetId = ensureEditableTemplate();
+    updateTemplate(targetId, {
+      annotations: template.annotations.filter((a) => a.id !== selectedAnn.id),
+    });
+    setSelected(null);
+  }, [selectedAnn, ensureEditableTemplate, template.annotations, updateTemplate]);
 
   /**
    * Where to draw the outline, measured from the DOM rather than recomputed
@@ -221,7 +343,14 @@ export function OutputPreview() {
    * still re-measures on every template change because `measureSelection` runs
    * on `[template]` regardless.
    */
-  useEffect(() => setSelected(null), [template.id, page]);
+  useEffect(() => {
+    if (pendingSelectIdRef.current) {
+      setSelected(pendingSelectIdRef.current);
+      pendingSelectIdRef.current = null;
+    } else {
+      setSelected(null);
+    }
+  }, [template.id, page]);
 
   /**
    * §12.11's drag — a gesture in progress.
@@ -338,7 +467,9 @@ export function OutputPreview() {
       const next = d.next;
       updateTemplate(template.id, {
         annotations: template.annotations.map((a) =>
-          a.id === d.id && a.kind === "callout" ? { ...a, to: next } : a,
+          a.id === d.id && (a.kind === "callout" || a.kind === "arrow" || a.kind === "line")
+            ? { ...a, to: next }
+            : a,
         ),
       });
     },
@@ -402,6 +533,55 @@ export function OutputPreview() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, endDrag, endRegionDrag, close]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onEditKey = (e: KeyboardEvent) => {
+      if (!isTopModalNow(rootRef.current)) return;
+      const target = e.target as HTMLElement | null;
+      const editingInput =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (!editingInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.key.toLowerCase() === "z" && e.shiftKey) {
+          e.preventDefault();
+          redoTemplate();
+          return;
+        }
+        if (e.key.toLowerCase() === "z") {
+          e.preventDefault();
+          undoTemplate();
+          return;
+        }
+        if (e.key.toLowerCase() === "y") {
+          e.preventDefault();
+          redoTemplate();
+          return;
+        }
+      }
+      if (!selectedRef.current || e.ctrlKey || e.metaKey || e.altKey || editingInput) return;
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        removeSelectedAnn();
+        return;
+      }
+
+      if (
+        frame &&
+        selectedAnn &&
+        (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")
+      ) {
+        e.preventDefault();
+        const stepPx = (e.shiftKey ? 10 : 2) * frame.mmToPx;
+        const dx = e.key === "ArrowLeft" ? -stepPx : e.key === "ArrowRight" ? stepPx : 0;
+        const dy = e.key === "ArrowUp" ? -stepPx : e.key === "ArrowDown" ? stepPx : 0;
+        const moved = moveAnchor(selectedAnn.anchor, { dx, dy }, frame);
+        if (moved) patchSelectedAnn({ anchor: moved.anchor });
+      }
+    };
+    window.addEventListener("keydown", onEditKey, true);
+    return () => window.removeEventListener("keydown", onEditKey, true);
+  }, [open, frame, selectedAnn, patchSelectedAnn, removeSelectedAnn, undoTemplate, redoTemplate]);
+
   /**
    * ⚠ Focus in on open, kept in by Tab, back on close — `modalFocus.ts`. Until 2026-10-06 the
    * preview opened with focus left on the grid behind it. A chooser opened OVER it takes Tab
@@ -453,7 +633,7 @@ export function OutputPreview() {
             flex: "0 0 auto",
           }}
         >
-          <strong style={{ fontSize: 13, color: "var(--text)" }}>Output</strong>
+          <strong style={{ fontSize: 13, color: "var(--text)" }}>{tr("Output")}</strong>
 
           <Select
             ariaLabel="Output template"
@@ -487,7 +667,7 @@ export function OutputPreview() {
                 as the first one.
               */}
               <span style={{ fontSize: 11, color: "var(--text-dim)", minWidth: 76, textAlign: "center" }}>
-                {current?.index === 0 ? "Index" : `Page ${current?.index ?? 1} of ${current?.total ?? 1}`}
+                {current?.index === 0 ? tr("Index") : `Page ${current?.index ?? 1} of ${current?.total ?? 1}`}
               </span>
               <button
                 aria-label="Next page"
@@ -540,7 +720,7 @@ export function OutputPreview() {
               disabled={!current}
               style={navStyle}
             >
-              Export PNG
+              {tr("Export PNG")}
             </button>
           </Tooltip>
 
@@ -567,7 +747,7 @@ export function OutputPreview() {
               disabled={!pages.length}
               style={navStyle}
             >
-              Export PDF
+              {tr("Export PDF")}
             </button>
           </Tooltip>
 
@@ -591,7 +771,7 @@ export function OutputPreview() {
               disabled={!pages.length}
               style={navStyle}
             >
-              Export PPTX
+              {tr("Export PPTX")}
             </button>
           </Tooltip>
 
@@ -615,7 +795,7 @@ export function OutputPreview() {
               disabled={!current}
               style={navStyle}
             >
-              Export SVG
+              {tr("Export SVG")}
             </button>
           </Tooltip>
 
@@ -639,7 +819,7 @@ export function OutputPreview() {
               disabled={!current}
               style={navStyle}
             >
-              Layered SVG
+              {tr("Layered SVG")}
             </button>
           </Tooltip>
 
@@ -673,7 +853,172 @@ export function OutputPreview() {
               disabled={!pages.length}
               style={navStyle}
             >
-              Layered SVG ZIP
+              {tr("Layered SVG ZIP")}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Place a text note onto this sheet (auto-duplicates shipped templates)">
+            <button
+              type="button"
+              data-testid="output-add-text"
+              onClick={() => addAnnotation("text")}
+              style={navStyle}
+            >
+              {tr("+ Text")}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Place a callout annotation with leader arrow onto this sheet">
+            <button
+              type="button"
+              data-testid="output-add-callout"
+              onClick={() => addAnnotation("callout")}
+              style={navStyle}
+            >
+              {tr("+ Callout")}
+            </button>
+          </Tooltip>
+
+          <button
+            type="button"
+            data-testid="output-pin-row-callout"
+            onClick={() => addAnnotation("rowCallout")}
+            style={navStyle}
+            title={tr("Pin callout to selected Gantt row")}
+          >
+            {tr("Pin row")}
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-add-rect"
+            onClick={() => addAnnotation("rect")}
+            style={navStyle}
+            title={tr("Add highlight rectangle")}
+          >
+            {tr("+ Rect")}
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-add-arrow"
+            onClick={() => addAnnotation("arrow")}
+            style={navStyle}
+            title={tr("Add arrow pointer")}
+          >
+            {tr("+ Arrow")}
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-add-qr"
+            onClick={() => addAnnotation("qr")}
+            style={navStyle}
+            title={tr("Add live QR code stamp")}
+          >
+            {tr("+ QR")}
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-undo"
+            disabled={!canUndo}
+            onClick={undoTemplate}
+            style={navStyle}
+            title="Undo template edit (Ctrl/Cmd+Z)"
+          >
+            ↶
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-redo"
+            disabled={!canRedo}
+            onClick={redoTemplate}
+            style={navStyle}
+            title="Redo template edit (Ctrl/Cmd+Shift+Z)"
+          >
+            ↷
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-export-amout"
+            onClick={async () => {
+              setExportError(null);
+              try {
+                const json = exportTemplateJson(template);
+                await saveArtifact({
+                  defaultName: `${stem(template.name)}.amout`,
+                  data: new Blob([json], { type: "application/json" }),
+                  mime: "application/json",
+                  format: { label: "Sequence Output Template", extensions: ["amout", "json"] },
+                  title: "Export output template",
+                });
+              } catch (e) {
+                setExportError(e instanceof Error ? e.message : String(e));
+              }
+            }}
+            style={navStyle}
+            title={tr("Export output template (.amout)")}
+          >
+            .amout ↗
+          </button>
+
+          <button
+            type="button"
+            data-testid="output-import-amout"
+            onClick={() => importInputRef.current?.click()}
+            style={navStyle}
+            title={tr("Import output template (.amout)")}
+          >
+            .amout ↙
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".amout,.json"
+            style={{ display: "none" }}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const text = await file.text();
+              const res = importTemplateJson(text);
+              if (!res.ok) setExportError(res.error);
+              else setExportError(null);
+            }}
+          />
+
+          <Tooltip content="Flip title block between top and bottom of the printed sheet">
+            <button
+              type="button"
+              data-testid="output-dock-title"
+              aria-pressed={template.titleBlockPosition === "bottom"}
+              onClick={() =>
+                updateTemplate(template.id, {
+                  titleBlockPosition: template.titleBlockPosition === "top" ? "bottom" : "top",
+                })
+              }
+              style={navStyle}
+            >
+              {template.titleBlockPosition === "top" ? tr("Title: Top") : tr("Title: Bottom")}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Flip legend strip between bottom and top of the printed sheet">
+            <button
+              type="button"
+              data-testid="output-dock-legend"
+              aria-pressed={template.legendPosition === "top"}
+              onClick={() =>
+                updateTemplate(template.id, {
+                  legendPosition: template.legendPosition === "bottom" ? "top" : "bottom",
+                })
+              }
+              style={navStyle}
+            >
+              {template.legendPosition === "bottom" ? tr("Legend: Bottom") : tr("Legend: Top")}
             </button>
           </Tooltip>
 
@@ -683,13 +1028,174 @@ export function OutputPreview() {
             onClick={() => setSettingsOpen((s) => !s)}
             style={navStyle}
           >
-            Settings
+            {tr("Settings")}
           </button>
 
           <button aria-label="Close preview" onClick={close} style={navStyle}>
             ✕
           </button>
         </div>
+
+        {selectedAnn && (
+          <div
+            data-testid="output-ann-editor"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              padding: "6px 10px",
+              borderBottom: "1px solid var(--border)",
+              background: "var(--bg-app)",
+              fontSize: 11,
+              flex: "0 0 auto",
+            }}
+          >
+            <span style={{ fontWeight: 600, color: "var(--text)" }}>
+              {selectedAnn.kind === "callout"
+                ? tr("Callout")
+                : selectedAnn.kind === "qr"
+                  ? "QR"
+                  : selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse"
+                    ? tr("Shape")
+                    : tr("Annotation")}
+            </span>
+            {selectedAnn.kind === "qr" ? (
+              <>
+                <input
+                  type="text"
+                  aria-label="QR URL"
+                  placeholder="https://..."
+                  value={selectedAnn.qrUrl ?? ""}
+                  onChange={(e) => patchSelectedAnn({ qrUrl: e.target.value })}
+                  style={{
+                    width: 220,
+                    padding: "3px 6px",
+                    fontSize: 11,
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                />
+                <input
+                  ref={annTextInputRef}
+                  type="text"
+                  aria-label={tr("Annotation text")}
+                  placeholder={tr("Caption")}
+                  value={selectedAnn.qrLabel ?? ""}
+                  onChange={(e) => patchSelectedAnn({ qrLabel: e.target.value })}
+                  style={{
+                    width: 140,
+                    padding: "3px 6px",
+                    fontSize: 11,
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                />
+              </>
+            ) : selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse" ? (
+              <>
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  W(mm)
+                  <input
+                    type="number"
+                    min={4}
+                    max={250}
+                    value={Math.round(selectedAnn.width || 40)}
+                    onChange={(e) => patchSelectedAnn({ width: Math.max(4, Number(e.target.value) || 40) })}
+                    style={{ width: 52, padding: "2px 4px", fontSize: 11, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4 }}
+                  />
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  H(mm)
+                  <input
+                    type="number"
+                    min={4}
+                    max={250}
+                    value={Math.round(selectedAnn.height || 22)}
+                    onChange={(e) => patchSelectedAnn({ height: Math.max(4, Number(e.target.value) || 22) })}
+                    style={{ width: 52, padding: "2px 4px", fontSize: 11, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4 }}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <input
+                  ref={annTextInputRef}
+                  type="text"
+                  aria-label={tr("Annotation text")}
+                  value={selectedAnn.text}
+                  onChange={(e) => patchSelectedAnn({ text: e.target.value })}
+                  style={{
+                    width: 220,
+                    padding: "3px 6px",
+                    fontSize: 11,
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                />
+                <select
+                  aria-label={tr("Font size")}
+                  value={String(selectedAnn.fontSize)}
+                  onChange={(e) => patchSelectedAnn({ fontSize: Number(e.target.value) || 9 })}
+                  style={{
+                    padding: "3px 6px",
+                    fontSize: 11,
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                >
+                  {[7, 8, 9, 10, 12, 14, 18, 24].map((pt) => (
+                    <option key={pt} value={pt}>
+                      {pt}pt
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              {["#1a1c20", "#2e7d32", "#1d4ed8", "#b45309", "#b91c1c"].map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-label={`${tr("Color")} ${hex}`}
+                  onClick={() =>
+                    patchSelectedAnn(
+                      selectedAnn.kind === "rect" || selectedAnn.kind === "ellipse" || selectedAnn.kind === "arrow"
+                        ? { stroke: hex }
+                        : { color: hex },
+                    )
+                  }
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: "50%",
+                    background: hex,
+                    border:
+                      ((selectedAnn.stroke ?? selectedAnn.color) || "").toLowerCase() === hex
+                        ? "2px solid var(--text)"
+                        : "1px solid var(--border)",
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                />
+              ))}
+            </div>
+            <button type="button" onClick={removeSelectedAnn} style={navStyle}>
+              {tr("Remove")}
+            </button>
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+              {tr("Arrow keys nudge 2mm (Shift: 10mm) · Del removes")}
+            </span>
+          </div>
+        )}
 
         {/* ---- the sheet, beside the settings ---- */}
         <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
@@ -760,6 +1266,14 @@ export function OutputPreview() {
                 // the page — which is exactly what dragging to the edge does.
                 if (ann) e.currentTarget.setPointerCapture?.(e.pointerId);
               }}
+              onDoubleClick={(e) => {
+                const el = (e.target as Element).closest?.("[data-from]");
+                const id = el?.getAttribute("data-from") ?? null;
+                if (id) {
+                  setSelected(id);
+                  setTimeout(() => annTextInputRef.current?.focus(), 0);
+                }
+              }}
               onPointerMove={(e) => {
                 const d = dragRef.current;
                 const host = pageRef.current;
@@ -829,7 +1343,7 @@ export function OutputPreview() {
           {(() => {
             const scale = scaleNow();
             const ann = selected ? template.annotations.find((a) => a.id === selected) : undefined;
-            if (!scale || !frame || !ann || ann.kind !== "callout" || !ann.to) return null;
+            if (!scale || !frame || !ann || (ann.kind !== "callout" && ann.kind !== "arrow" && ann.kind !== "line") || !ann.to) return null;
             const tip = resolveAnchor(ann.to, frame);
             if (!tip) return null;
             const tx = tip.x / scale + (calloutTipOffset?.dx ?? 0);

@@ -42,6 +42,7 @@ import { specRef } from "../specRef";
 
 import { MAX_IMAGE_EDGE, ROW_OPTION_LIMIT, TIER_UNITS, groupTitle, numberInput, row, sizeLabel } from "./output/outputSettingsStyles";
 import { BandFields, PageScopeRow } from "./output/OutputSettingsFields";
+import { useT } from "../i18n";
 
 async function normaliseImage(
   file: File,
@@ -164,6 +165,7 @@ export function OutputSettings({
    */
   const [imageNote, setImageNote] = useState<string | null>(null);
   const [fontNote, setFontNote] = useState<string | null>(null);
+  const { tr } = useT();
   const uploadedFonts = customFontNames();
 
   const set = (patch: Partial<OutputTemplate>) => update(t.id, patch);
@@ -320,9 +322,9 @@ export function OutputSettings({
         style={{ border: 0, margin: 0, padding: 0, opacity: locked ? 0.5 : 1 }}
       >
         {/* ---- page, §12.6 ---- */}
-        <div style={groupTitle}>Page</div>
+        <div style={groupTitle}>{tr("Page")}</div>
         <div style={row}>
-          <span>Size</span>
+          <span>{tr("Size")}</span>
           <Select
             ariaLabel="Page size"
             value={t.page.sizeId}
@@ -331,19 +333,19 @@ export function OutputSettings({
           />
         </div>
         <div style={row}>
-          <span>Orientation</span>
+          <span>{tr("Orientation")}</span>
           <Select
             ariaLabel="Orientation"
             value={t.page.orientation}
             onChange={(v) => setPage({ orientation: v as "portrait" | "landscape" })}
             options={[
-              { value: "landscape", label: "Landscape" },
-              { value: "portrait", label: "Portrait" },
+              { value: "landscape", label: tr("Landscape") },
+              { value: "portrait", label: tr("Portrait") },
             ]}
           />
         </div>
         <div style={row}>
-          <span>Fit</span>
+          <span>{tr("Fit")}</span>
           <Select
             ariaLabel="Fit mode"
             value={t.page.fitToPages === null ? "tile" : "fit"}
@@ -411,7 +413,7 @@ export function OutputSettings({
         </div>
 
         {/* ---- timescale, §12.8 ---- */}
-        <div style={groupTitle}>Timescale</div>
+        <div style={groupTitle}>{tr("Timescale")}</div>
         {[0, 1, 2].map((i) => (
           <div style={row} key={i}>
             <span>Tier {i + 1}</span>
@@ -433,7 +435,7 @@ export function OutputSettings({
         ))}
 
         {/* ---- style, §12.7 ---- */}
-        <div style={groupTitle}>Style</div>
+        <div style={groupTitle}>{tr("Style")}</div>
         <div style={row}>
           <span title="Print-safe and monochrome exist because the monthly A3 gets photocopied">
             Palette
@@ -661,7 +663,7 @@ export function OutputSettings({
               "Right-click a column header to set one on its own."}
         </p>
 
-        <div style={groupTitle}>Typeface</div>
+        <div style={groupTitle}>{tr("Typeface")}</div>
         <div style={row}>
           <span>Family</span>
           <Select
@@ -713,7 +715,7 @@ export function OutputSettings({
         </div>
 
         {/* ---- emphasis, §12.8 ---- */}
-        <div style={groupTitle}>Emphasis</div>
+        <div style={groupTitle}>{tr("Emphasis")}</div>
         <div style={row}>
           <span title="A curtain greys everything outside the window; a highlight does the inverse">
             Window
@@ -779,7 +781,7 @@ export function OutputSettings({
           scheduler's private amber highlighting" — a switch nobody can see is
           exactly as silent as no switch.
         */}
-        <div style={groupTitle}>Sheet formatting</div>
+        <div style={groupTitle}>{tr("Sheet formatting")}</div>
         <div style={row}>
           <span>Screen rules</span>
           <Select
@@ -809,7 +811,7 @@ export function OutputSettings({
               : "The template's palette drives the colour; the sheet's shapes, dashes, heights, labels and cell styling still come through."}
         </p>
 
-        <div style={groupTitle}>Period bands</div>
+        <div style={groupTitle}>{tr("Period bands")}</div>
         <p style={{ ...row, display: "block", lineHeight: 1.4, opacity: 0.8 }}>
           {/*
             ⚠ This line used to end "data-driven bands wait on §3.5's rule engine
@@ -895,7 +897,7 @@ export function OutputSettings({
         </button>
 
         {/* ---- annotations, §12.9 ---- */}
-        <div style={groupTitle}>Annotations</div>
+        <div style={groupTitle}>{tr("Annotations")}</div>
         <p style={{ ...row, display: "block", lineHeight: 1.4, opacity: 0.8 }}>
           Notes that live on the template, so next month's report is a re-run
           rather than a rebuild. Anchor one to a row and it follows that row.
@@ -1120,7 +1122,7 @@ export function OutputSettings({
         </div>
 
         {/* ---- what is drawn ---- */}
-        <div style={groupTitle}>Show</div>
+        <div style={groupTitle}>{tr("Show")}</div>
         {(
           [
             ["showLinks", "Relationship lines"],
@@ -1155,7 +1157,7 @@ export function OutputSettings({
         )}
 
         {/* ---- §12.11's bands, sized ---- */}
-        <div style={groupTitle}>Region heights</div>
+        <div style={groupTitle}>{tr("Region heights")}</div>
         <p style={{ ...row, display: "block", lineHeight: 1.4, opacity: 0.8 }}>
           Drag a region's edge on the preview, or set it here. <em>Auto</em> sizes the band from
           its own type, which is what every template did before these existed.

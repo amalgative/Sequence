@@ -87,6 +87,7 @@ const SearchPanel = lazy(() => import("./SearchPanel").then((m) => ({ default: m
 const FindReplacePanel = lazy(() => import("./FindReplacePanel").then((m) => ({ default: m.FindReplacePanel })));
 const UnsavedCloseDialog = lazy(() => import("./UnsavedCloseDialog").then((m) => ({ default: m.UnsavedCloseDialog })));
 const RowCommentsDialog = lazy(() => import("./RowCommentsDialog").then((m) => ({ default: m.RowCommentsDialog })));
+const WorkflowRequestDialog = lazy(() => import("./WorkflowRequestDialog").then((m) => ({ default: m.WorkflowRequestDialog })));
 const RailPanelContent = lazy(() => import("./RailPanelContent").then((m) => ({ default: m.RailPanelContent })));
 
 const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
@@ -215,7 +216,7 @@ import { isWebFileKey } from "../platform/webHandles";
 import { isDesktopSurface } from "../state/surface";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { decodeDataUrlBytes } from "../model/attachment";
-import { registerAttachmentSaver } from "../state/fileExplorerStore";
+import { registerAttachmentSaver, registerScheduleOpener } from "../state/fileExplorerStore";
 
 const MAP_EDGE = "below" as const;
 
@@ -268,6 +269,21 @@ registerAttachmentSaver(async (defaultName, dataUrl, mime) => {
     title: `Save ${defaultName}`,
   });
   return true;
+});
+
+registerScheduleOpener(async (target) => {
+  const st = useSheetStore.getState();
+  if (st.dirty && typeof window !== "undefined" && typeof window.confirm === "function") {
+    const proceed = window.confirm(`Open "${target.name}" and discard unsaved changes on "${st.sheet.name}"?`);
+    if (!proceed) return false;
+  }
+  if (target.kind === "path") {
+    await st.openRecent(target.path, { canAsk: true });
+    return !useSheetStore.getState().ioError;
+  }
+  const bytes = await target.readBytes();
+  await st.openWebBytes(target.name, bytes);
+  return !useSheetStore.getState().ioError;
 });
 
 function dockPanelTitle(id: DockPanelId): string {
@@ -1877,6 +1893,7 @@ export default function App() {
       <Suspense fallback={null}>
         <CommandPalette onResult={showResult} />
         <RowCommentsDialog />
+        <WorkflowRequestDialog />
         {/* §11 — the catch-up question and paused runs, asked whatever panel is open. */}
         <AutomationQuestions />
         {/* §19's search — beside the palette and shaped like it: one finds commands, this finds content. */}

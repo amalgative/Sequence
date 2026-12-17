@@ -100,4 +100,147 @@ test("moodboard conductor actions add files/PDFs/drawings, frames, swatches, arr
   await call("moodboard.removeSwatch", { swatchId: swatch.swatchId });
   assert.equal(store().sheet.moodboard?.frames.length, 0);
   assert.equal(store().sheet.moodboard?.swatches.length, 0);
+
+  // Mood board exports (PDF & SVG) and Report Pack part kind: "moodboard"
+  const svgExport = await call<{ board: string; document: string }>("moodboard.exportSvg", {
+    size: "A3 landscape",
+    title: "Concept Pinboard",
+    layered: true,
+  });
+  assert.equal(svgExport.board, "Concept Pinboard");
+  assert.match(svgExport.document, /<svg/);
+
+  const pdfExport = await call<{ board: string; pages: number; base64: string }>("moodboard.exportPdf", {
+    size: "A4 landscape",
+    title: "Concept Pinboard",
+  });
+  assert.equal(pdfExport.pages, 1);
+  assert.ok(pdfExport.base64.length > 100);
+
+  const savedPack = await call<{ saved: string }>("pack.save", {
+    name: "Studio Presentation Pack",
+    cover: false,
+    contents: false,
+    parts: [{ kind: "moodboard", title: "Concept Pins" }],
+  });
+  const produced = await call<{ taken: string; pages: number; problems: string[] }>("pack.produce", {
+    packId: savedPack.saved,
+  });
+  assert.equal(produced.pages, 1);
+  assert.deepEqual(produced.problems, []);
+
+  // Moodboard V3: connectors, align, distribute, PPTX export
+  const conn = await call<{ connectorId: string }>("moodboard.addConnector", {
+    fromRowId: imgCard.rowId,
+    toRowId: dwgCard.rowId,
+    label: "Detail",
+    color: "#2e7d32",
+    style: "dashed",
+    arrow: "end",
+  });
+  assert.ok(conn.connectorId.startsWith("mbc_"));
+
+  await call("moodboard.alignCards", { rowIds: [imgCard.rowId, dwgCard.rowId], edge: "top" });
+  await call("moodboard.distributeCards", { rowIds: [imgCard.rowId, dwgCard.rowId, pdfCard.rowId], axis: "horizontal" });
+
+  const pptxExport = await call<{ pages: number; base64: string }>("moodboard.exportPptx", {
+    size: "A3 landscape",
+    title: "Concept Pinboard",
+  });
+  assert.equal(pptxExport.pages, 1);
+  assert.ok(pptxExport.base64.length > 100);
+
+  await call("moodboard.updateConnector", {
+    connectorId: conn.connectorId,
+    label: "Revised",
+    style: "dotted",
+    arrow: "both",
+    color: "#2e7d32",
+  });
+  const updatedConn = store().sheet.moodboard?.connectors.find((c) => c.id === conn.connectorId);
+  assert.equal(updatedConn?.label, "Revised");
+  assert.equal(updatedConn?.style, "dotted");
+  assert.equal(updatedConn?.arrow, "both");
+
+  await call("moodboard.placeCard", {
+    rowId: imgCard.rowId,
+    pinned: true,
+    imageFit: "contain",
+  });
+  assert.equal(store().sheet.moodboard?.cards[imgCard.rowId]?.pinned, true);
+  assert.equal(store().sheet.moodboard?.cards[imgCard.rowId]?.imageFit, "contain");
+
+  await call("moodboard.removeConnector", { connectorId: conn.connectorId });
+  assert.equal(store().sheet.moodboard?.connectors.length, 0);
+});
+
+test("interop Redline markups and Draft .amdpub pin directly to Mood Board when target='moodboard'", async () => {
+  await call("project.newFromPreset", { preset: "preset-mood-board-blank", replaceUnsaved: true });
+
+  const redlineRes = await call<{ imported: number; target: string }>("interop.importRedlineMarkups", {
+    target: "moodboard",
+    sourceDoc: "S-101.pdf",
+    payload: JSON.stringify({
+      markups: [
+        { subject: "Verify footing depth", status: "Open", type: "Callout", author: "LR", page: 2 },
+        { subject: "Rebar spacing ok", status: "Accepted", type: "Stamp", author: "KM", page: 3 },
+      ],
+    }),
+  });
+  assert.equal(redlineRes.imported, 2);
+  assert.equal(redlineRes.target, "moodboard");
+  assert.equal(useBoardViewStore.getState().mode, "moodboard");
+  assert.ok((store().sheet.moodboard?.frames.length ?? 0) >= 2);
+  const redlineCards = Object.values(store().sheet.moodboard?.cards ?? {});
+  assert.equal(redlineCards.length, 2);
+  assert.ok(redlineCards.some((c) => c.frame === "sticky"));
+
+  const draftRes = await call<{ imported: number; target: string }>("interop.importDraftPublishList", {
+    target: "moodboard",
+    payload: JSON.stringify({
+      format: "amalgative-draft-publish-list",
+      version: 1,
+      name: "Permit Drawing Set",
+      entries: [
+        { sheet: "Floor Plan", sheetId: "A-101", drawing: "plans/A-101.amdr", enabled: true },
+        { sheet: "Elevations", sheetId: "A-201", drawing: "plans/A-201.amdr", enabled: true },
+      ],
+    }),
+  });
+  assert.equal(draftRes.imported, 2);
+  assert.equal(draftRes.target, "moodboard");
+  const allCards = Object.values(store().sheet.moodboard?.cards ?? {});
+  assert.equal(allCards.length, 4);
+  assert.ok(allCards.some((c) => c.frame === "blueprint"));
+});
+
+test("moodboard.matchCardSize, moodboard.addStroke, moodboard.removeStroke, and moodboard.clearStrokes", async () => {
+  await call("project.newFromPreset", { preset: "preset-mood-board-blank", replaceUnsaved: true });
+  const c1 = await call<{ rowId: string }>("moodboard.addFileCard", { name: "a.svg", mime: "image/svg+xml", bytes: 40, dataUrl: "data:image/svg+xml,<svg/>", x: 40, y: 40 });
+  const c2 = await call<{ rowId: string }>("moodboard.addFileCard", { name: "b.svg", mime: "image/svg+xml", bytes: 40, dataUrl: "data:image/svg+xml,<svg/>", x: 360, y: 40 });
+  await call("moodboard.placeCard", { rowId: c1.rowId, w: 310, h: 250 });
+  await call("moodboard.placeCard", { rowId: c2.rowId, w: 200, h: 160 });
+
+  await call("moodboard.matchCardSize", { rowIds: [c1.rowId, c2.rowId], axis: "both" });
+  assert.equal(store().sheet.moodboard?.cards[c2.rowId]?.w, 310);
+  assert.equal(store().sheet.moodboard?.cards[c2.rowId]?.h, 250);
+
+  const s1 = await call<{ strokeId: string }>("moodboard.addStroke", {
+    mode: "pen",
+    color: "#1f2937",
+    points: [[10, 20], [110, 80]],
+  });
+  await call("moodboard.addStroke", {
+    mode: "highlighter",
+    color: "#facc15",
+    points: [[40, 120], [220, 120]],
+  });
+  assert.equal(store().sheet.moodboard?.strokes?.length, 2);
+
+  await call("moodboard.removeStroke", { strokeId: s1.strokeId });
+  assert.equal(store().sheet.moodboard?.strokes?.length, 1);
+
+  const cleared = await call<{ cleared: number }>("moodboard.clearStrokes", {});
+  assert.equal(cleared.cleared, 1);
+  assert.equal(store().sheet.moodboard?.strokes?.length, 0);
 });

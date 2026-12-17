@@ -64,3 +64,62 @@ test("dashboard widgets with allProjectSheets aggregate directly across all shee
   const sumBars = chart.series[0]!.values.reduce((a, b) => a + b, 0);
   assert.equal(sumBars, 25);
 });
+
+test("allProjectSheets resolves sibling scheduled derived values and portfolio cost/quality scopes", async () => {
+  const { createRow, createScheduleSheet } = await import("../model/factory");
+  const { scheduleSheet } = await import("./bridge");
+  const s1 = createScheduleSheet("Schedule A");
+  const s2 = createScheduleSheet("Schedule B");
+  s1.costingEnabled = true;
+  s2.costingEnabled = true;
+  const dur1 = s1.columns.find((c) => c.system === "duration")!.id;
+  const dur2 = s2.columns.find((c) => c.system === "duration")!.id;
+  s1.rows = [createRow({ [s1.columns[0]!.id]: "Task A", [dur1]: "3d" }, null, "a0")];
+  s2.rows = [createRow({ [s2.columns[0]!.id]: "Task B", [dur2]: "5d" }, null, "a0")];
+
+  const dash = DashboardSchema.parse({
+    id: "dsh_rollup",
+    name: "Portfolio Rollup",
+    columns: 2,
+    widgets: [
+      WidgetSchema.parse({
+        id: "wdg_dur",
+        kind: "metric",
+        title: "Avg Float",
+        span: 1,
+        column: "Total Float",
+        fn: "average",
+        source: { reportId: null, allProjectSheets: true },
+      }),
+      WidgetSchema.parse({
+        id: "wdg_qual",
+        kind: "quality",
+        title: "Portfolio Quality",
+        span: 1,
+        scope: "allProjectSheets",
+      }),
+      WidgetSchema.parse({
+        id: "wdg_cost",
+        kind: "costSummary",
+        title: "Portfolio Cost",
+        span: 1,
+        scope: "allProjectSheets",
+      }),
+    ],
+  });
+
+  const data = dashboardData(dash, {
+    sheet: s1,
+    sheets: [s1, s2],
+    read: makeValueReader(s1.columns, s1.rows, scheduleSheet(s1)),
+    quality: null,
+    sCurve: () => null,
+    viewIds: [],
+  });
+  assert.equal(data.scope, "All project sheets (2).");
+  assert.equal((data.widgets[0]!.data as { raw: number | null }).raw !== null, true);
+  assert.equal(data.widgets[1]!.data.kind, "quality");
+  const qData = data.widgets[1]!.data as { summary: { passed: number; checks: unknown[] } | null };
+  assert.ok(qData.summary && qData.summary.checks.length > 0);
+  assert.equal(data.widgets[2]!.data.kind, "costSummary");
+});

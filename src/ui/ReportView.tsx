@@ -13,6 +13,7 @@ import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { usePermissionsStore } from "../state/permissionsStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { useCostCodeStore } from "../state/costCodeStore";
+import { useT } from "../i18n";
 
 /**
  * §12.1 — a report, open: its rows (across one or many project sheets, or as a
@@ -20,6 +21,7 @@ import { useCostCodeStore } from "../state/costCodeStore";
  * a source cell is editable in the grid.
  */
 export function ReportView() {
+  const { t } = useT();
   const openId = useReportViewStore((s) => s.openId);
   const close = useReportViewStore((s) => s.close);
   const sheet = useSheetStore((s) => s.sheet);
@@ -137,7 +139,7 @@ export function ReportView() {
           <span style={{ flex: 1 }} />
           {report && result?.ok && <TakeSnapshot key={report.id} source="report" id={report.id} sourceName={report.name} />}
           <button className="tool" onClick={close}>
-            Close
+            {t("common.close")}
           </button>
         </div>
 

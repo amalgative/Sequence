@@ -765,3 +765,66 @@ test("⚠ the Schedule XML export is DETERMINISTIC — the golden above is worth
   const later = toScheduleXml({ sheet: s, result: scheduleSheet(s), now: GOLDEN_NOW + 86_400_000 });
   assert.notEqual(a, later, "the export ignored its injected clock — then the equality above is vacuous");
 });
+
+test("non-8h (10h/day) Schedule XML round-trips duration, FF/SF lag, and custom 4-day calendar", () => {
+  const base = createScheduleSheet("Ten Hour Site");
+  const nameId = base.columns[0].id;
+  const dur = sysId(base, "duration");
+  const pred = sysId(base, "predecessors");
+
+  let order = orderBetween(null, null);
+  const t1 = createRow({ [nameId]: "Drill Piers", [dur]: "3d" }, null, order);
+  order = orderBetween(order, null);
+  const t2 = createRow(
+    {
+      [nameId]: "Cap Beams",
+      [dur]: "2d",
+      [pred]: [encodeLink({ from: String(t1.id), type: "FF", lagDays: 1 })],
+    },
+    null,
+    order,
+  );
+  order = orderBetween(order, null);
+  const t3 = createRow(
+    {
+      [nameId]: "Handover Gate",
+      [dur]: "0d",
+      [pred]: [encodeLink({ from: String(t2.id), type: "SF", lagDays: -1 })],
+    },
+    null,
+    order,
+  );
+
+  const sheet: Sheet = {
+    ...base,
+    rows: [t1, t2, t3],
+    schedule: {
+      ...base.schedule,
+      projectCalendar: {
+        id: "cal_4d10h",
+        name: "4-day 10h",
+        workdays: ["monday", "tuesday", "wednesday", "thursday"],
+        hoursPerDay: 10,
+      },
+    },
+  };
+  const xml = toScheduleXml({
+    sheet,
+    result: scheduleSheet(sheet),
+    now: GOLDEN_NOW,
+    hoursPerDay: 10,
+  });
+  assert.match(xml, /<HoursPerDay>10<\/HoursPerDay>/);
+  assert.match(xml, /<Duration>PT30H0M0S<\/Duration>/);
+
+  const { sheet: round } = importScheduleXml(xml, { parser });
+  const rDur = sysId(round, "duration");
+  const rPred = sysId(round, "predecessors");
+  assert.equal(round.rows[0]!.cells[rDur], "3d");
+  assert.equal(round.rows[1]!.cells[rDur], "2d");
+  assert.equal(round.rows[2]!.cells[rDur], "0d");
+  assert.equal(readLinks(round.rows[1]!.cells[rPred])[0]!.type, "FF");
+  assert.equal(readLinks(round.rows[1]!.cells[rPred])[0]!.lagDays, 1);
+  assert.equal(readLinks(round.rows[2]!.cells[rPred])[0]!.type, "SF");
+  assert.equal(readLinks(round.rows[2]!.cells[rPred])[0]!.lagDays, -1);
+});

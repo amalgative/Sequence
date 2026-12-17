@@ -238,6 +238,17 @@ test("⛔ dashboard.exportPdf fetches the picture and embeds it", async () => {
   assert.match(atob(r.result.base64), /\/Subtype \/Image/, "the fetched picture is not in the exported PDF");
 });
 
+test("dashboard.exportPptx exports a valid OOXML slide deck with embedded media", async () => {
+  const id = await saveTextDashboard();
+  const r = (await withStubbedFetch(async () => png(), () => conductor.dispatch("dashboard.exportPptx", { dashboardId: id }))) as {
+    ok: boolean;
+    result?: { base64?: string; pages?: number; bytes?: number; error?: string };
+  };
+  assert.ok(r.result?.base64, `no PPTX: ${r.result?.error}`);
+  assert.ok((r.result?.pages ?? 0) >= 1);
+  assert.equal(atob(r.result.base64).slice(0, 2), "PK", "PPTX archive must start with ZIP header PK");
+});
+
 test("⛔ snapshot.take freezes the picture's BYTES — and on failure, the address and the reason", async () => {
   const id = await saveTextDashboard();
   const frozen = async (stub: typeof fetch) => {

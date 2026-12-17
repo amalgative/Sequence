@@ -37,6 +37,7 @@ import { isDerivedColumn } from "../model/column";
 import type { CellValue, Column, Row, Sheet } from "../model";
 import type { ResourceCalendar } from "../model/resourceCalendar";
 import type { Recurrence } from "../model/recurrence";
+import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
 import { canonical, toWireColumn, type WireColumn } from "../model/columnSync";
 
 /** One authored cell that changed between two committed states. */
@@ -187,12 +188,28 @@ export function diffResourceCalendars(
   if (a === b) return [];
   const out: { resourceId: string; value: ResourceCalendar | null }[] = [];
   for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    if (id === MOODBOARD_SYNC_RESOURCE_ID) continue;
     const before = a[id];
     const after = b[id];
     if (JSON.stringify(before ?? null) === JSON.stringify(after ?? null)) continue;
     out.push({ resourceId: id, value: after ?? null });
   }
   return out;
+}
+
+/**
+ * Whether the sheet's Mood Board canvas layout changed between two committed states.
+ * Synced over wire 1.4.0 via `resourceCalendar` with reserved `MOODBOARD_SYNC_RESOURCE_ID`.
+ */
+export function diffMoodboard(
+  prev: Pick<Sheet, "moodboard">,
+  next: Pick<Sheet, "moodboard">,
+): { changed: boolean; value: MoodboardLayout | null } {
+  const before = prev.moodboard ?? null;
+  const after = next.moodboard ?? null;
+  if (before === after) return { changed: false, value: after };
+  if (JSON.stringify(before) === JSON.stringify(after)) return { changed: false, value: after };
+  return { changed: true, value: after };
 }
 
 /**

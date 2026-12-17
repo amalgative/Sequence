@@ -39,6 +39,7 @@ import { LOAD_UNITS, bucketLabel, loadBlocker, projectLoadBlocker, projectResour
 import { useResourceLoadStore } from "../../state/resourceLoadStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
+import { useWorkflowRequestDialogStore } from "../../state/workflowRequestDialogStore";
 
 // ---------------------------------------------------------------------------
 // Resources — spec.md §7.1 and §7.3
@@ -1120,6 +1121,53 @@ register({
   },
 });
 
+function buildAndStoreWorkflowRequest(params: {
+  kind: "update" | "approval";
+  rowId: string;
+  recipients: string[];
+  columnIds: string[];
+  message: string;
+  mode?: "parallel" | "sequential";
+  outcomeColumnId?: string;
+  approvedValue?: string;
+  rejectedValue?: string;
+  lockOnApprove?: boolean;
+}) {
+  const { sheet } = store();
+  const row = sheet.rows.find((r) => String(r.id) === params.rowId);
+  if (!row) return { error: `No row with id ${params.rowId}.` };
+  const req = {
+    id: newId("workflowRequest"),
+    kind: params.kind,
+    status: "pending" as const,
+    ruleId: "manual",
+    ruleName: "Manual request",
+    rowId: params.rowId,
+    rowLabel: rowLabel(sheet.rows, sheet.columns, params.rowId),
+    createdAt: automationNow(),
+    resolvedAt: null,
+    message: params.message,
+    recipients: params.recipients,
+    columnIds: params.columnIds,
+    ...(params.kind === "approval"
+      ? {
+          mode: params.mode ?? ("parallel" as const),
+          outcomeColumnId: params.outcomeColumnId,
+          approvedValue: params.approvedValue ?? "Approved",
+          rejectedValue: params.rejectedValue ?? "Rejected",
+          lockOnApprove: params.lockOnApprove ?? true,
+        }
+      : {}),
+    decisions: [],
+    responseComment: "",
+  };
+  store().addWorkflowRequest(req);
+  return {
+    request: req,
+    pendingCount: (store().sheet.workflowRequests ?? []).filter((r) => r.status === "pending").length,
+  };
+}
+
 register({
   name: "automation.createRequest",
   title: "Create update or approval request",
@@ -1139,40 +1187,75 @@ register({
     rejectedValue: z.string().default("Rejected"),
     lockOnApprove: z.boolean().default(false),
   }),
-  handler: (params) => {
-    const { sheet } = store();
-    const row = sheet.rows.find((r) => String(r.id) === params.rowId);
-    if (!row) return { error: `No row with id ${params.rowId}.` };
-    const req = {
-      id: newId("workflowRequest"),
-      kind: params.kind,
-      status: "pending" as const,
-      ruleId: "manual",
-      ruleName: "Manual request",
-      rowId: params.rowId,
-      rowLabel: rowLabel(sheet.rows, sheet.columns, params.rowId),
-      createdAt: automationNow(),
-      resolvedAt: null,
-      message: params.message,
-      recipients: params.recipients,
-      columnIds: params.columnIds,
-      ...(params.kind === "approval"
-        ? {
-            mode: params.mode,
-            outcomeColumnId: params.outcomeColumnId,
-            approvedValue: params.approvedValue,
-            rejectedValue: params.rejectedValue,
-            lockOnApprove: params.lockOnApprove,
-          }
-        : {}),
-      decisions: [],
-      responseComment: "",
-    };
-    store().addWorkflowRequest(req);
-    return {
-      request: req,
-      pendingCount: (store().sheet.workflowRequests ?? []).filter((r) => r.status === "pending").length,
-    };
+  handler: (params) => buildAndStoreWorkflowRequest(params),
+});
+
+register({
+  name: "automate.updateRequest",
+  title: "Request an update…",
+  summary: "Open the Request an Update dialog (or send an update request directly when parameters are given)",
+  description:
+    "Send a row update request. Without parameters (menu/toolbar/palette), opens the interactive Request an Update dialog for the selected row; with `rowId` and `message`, creates the pending update request directly.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Optional row id (omit to open the dialog on the selected row)"),
+    recipients: z.array(z.string().min(1)).default(["Owner"]),
+    columnIds: z.array(z.string().min(1)).default([]),
+    message: z.string().optional(),
+  }),
+  handler: ({ rowId, recipients, columnIds, message }) => {
+    const { sheet, selection } = store();
+    if (!message) {
+      const targetRow = rowId ?? (selection.rowId ? String(selection.rowId) : sheet.rows[0] ? String(sheet.rows[0].id) : null);
+      if (!targetRow) return { error: "Add a row first before requesting an update." };
+      useWorkflowRequestDialogStore.getState().open("update", targetRow);
+      return { opened: "update", rowId: targetRow };
+    }
+    const targetRow = rowId ?? (selection.rowId ? String(selection.rowId) : sheet.rows[0] ? String(sheet.rows[0].id) : "");
+    if (!targetRow) return { error: "Add a row first before requesting an update." };
+    return buildAndStoreWorkflowRequest({ kind: "update", rowId: targetRow, recipients, columnIds, message });
+  },
+});
+
+register({
+  name: "automate.approval",
+  title: "Request an approval…",
+  summary: "Open the Request an Approval dialog (or send an approval request directly when parameters are given)",
+  description:
+    "Send a sequential or parallel row approval request. Without parameters (menu/toolbar/palette), opens the interactive Request an Approval dialog for the selected row; with `rowId` and `message`, creates the pending approval request directly.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().optional().describe("Optional row id (omit to open the dialog on the selected row)"),
+    approvers: z.array(z.string().min(1)).default(["Project Manager"]),
+    mode: z.enum(APPROVAL_MODES).default("parallel"),
+    outcomeColumnId: z.string().optional(),
+    approvedValue: z.string().default("Approved"),
+    rejectedValue: z.string().default("Rejected"),
+    lockOnApprove: z.boolean().default(true),
+    message: z.string().optional(),
+  }),
+  handler: ({ rowId, approvers, mode, outcomeColumnId, approvedValue, rejectedValue, lockOnApprove, message }) => {
+    const { sheet, selection } = store();
+    if (!message) {
+      const targetRow = rowId ?? (selection.rowId ? String(selection.rowId) : sheet.rows[0] ? String(sheet.rows[0].id) : null);
+      if (!targetRow) return { error: "Add a row first before requesting an approval." };
+      useWorkflowRequestDialogStore.getState().open("approval", targetRow);
+      return { opened: "approval", rowId: targetRow };
+    }
+    const targetRow = rowId ?? (selection.rowId ? String(selection.rowId) : sheet.rows[0] ? String(sheet.rows[0].id) : "");
+    if (!targetRow) return { error: "Add a row first before requesting an approval." };
+    return buildAndStoreWorkflowRequest({
+      kind: "approval",
+      rowId: targetRow,
+      recipients: approvers,
+      columnIds: [],
+      message,
+      mode,
+      outcomeColumnId,
+      approvedValue,
+      rejectedValue,
+      lockOnApprove,
+    });
   },
 });
 

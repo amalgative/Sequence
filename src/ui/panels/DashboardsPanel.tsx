@@ -199,6 +199,20 @@ export function DashboardsPanel() {
                     )}
                   </>
                 )}
+                {(w.kind === "resourceLoad" ||
+                  w.kind === "costSummary" ||
+                  w.kind === "earnedValue" ||
+                  w.kind === "quality") && (
+                  <Select
+                    ariaLabel={`Widget ${i + 1} scope`}
+                    value={String((w as { scope?: string }).scope ?? "activeSheet")}
+                    options={[
+                      { value: "activeSheet", label: "This schedule" },
+                      { value: "allProjectSheets", label: "All project sheets" },
+                    ]}
+                    onChange={(v) => setWidget(i, { scope: v === "allProjectSheets" ? "allProjectSheets" : undefined })}
+                  />
+                )}
                 {w.kind === "earnedValue" && (
                   // ⚠ No formula picker here: the EAC formula is the programme's, so a dashboard cannot quote a different forecast.
                   <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Uses this schedule's EAC formula — the one chosen in the row details' Earned value section.</span>

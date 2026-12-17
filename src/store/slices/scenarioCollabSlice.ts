@@ -1,6 +1,7 @@
 import { descendantsOf, newId, type RowId, type Sheet } from "../../model";
 import { applyColumnChange, fromWireColumn } from "../../model/columnSync";
 import { snapshotBrokenHammocks } from "../../model/hammockCell";
+import { MoodboardLayoutSchema } from "../../model/moodboard";
 import { RecurrenceSchema } from "../../model/recurrence";
 import { ResourceCalendarSchema } from "../../model/resourceCalendar";
 import {
@@ -52,6 +53,7 @@ type ScenarioCollabSlice = Pick<
   | "applyRemoteRows"
   | "applyRemoteRowDelete"
   | "applyRemoteResourceCalendar"
+  | "applyRemoteMoodboard"
   | "applyRemoteRecurrence"
   | "applyRemoteColumn"
 >;
@@ -331,6 +333,28 @@ export function createScenarioCollabSlice(
           nextCalendars = { ...sheet.resourceCalendars, [resourceId]: parsed.data };
         }
         return { ...sheet, resourceCalendars: nextCalendars };
+      });
+      return parsedOk;
+    },
+
+    applyRemoteMoodboard: (value) => {
+      let parsedOk = true;
+      applyRemote((sheet) => {
+        if (value === null || value === undefined) {
+          if (sheet.moodboard === undefined) return sheet;
+          const nextSheet = { ...sheet };
+          delete nextSheet.moodboard;
+          return nextSheet;
+        }
+        const parsed = MoodboardLayoutSchema.safeParse(value);
+        if (!parsed.success) {
+          parsedOk = false;
+          return sheet;
+        }
+        if (JSON.stringify(sheet.moodboard ?? null) === JSON.stringify(parsed.data)) {
+          return sheet;
+        }
+        return { ...sheet, moodboard: parsed.data };
       });
       return parsedOk;
     },

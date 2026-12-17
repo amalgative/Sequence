@@ -26,6 +26,9 @@ import { isPanelEnabled } from "../../panels/panels";
 import { PANELS, VISIBLE_PANELS, type PanelDef, type PanelId } from "../../panels/panels";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useUiDockStore } from "../../state/uiDockStore";
+import { useNotificationsStore } from "../../state/notificationsStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { unreadCount } from "../../model/notification";
 import { dragReorder, fullOrder, insertionIndex, railAreas, railSeparators } from "../../model/railOrder";
 import { RailIcon } from "../railIcons";
 import { conductor } from "../../conductor/actions";
@@ -56,6 +59,9 @@ export function ActivityBar({
    */
   const rail = useWorkspaceStore((s) => s.workspace.rail);
   const detailOpen = useUiDockStore((s) => s.detailOpen);
+  const notifications = useNotificationsStore((s) => s.notifications);
+  const identity = useSettingsStore((s) => s.settings.collab.identity);
+  const unreadNotifications = unreadCount(notifications, identity || "");
   const { tr } = useT();
   const { top, bottom } = railAreas(VISIBLE_PANELS, rail);
   /** Thin lines between neighbouring icons of different groups — over the CURRENT order. */
@@ -187,6 +193,7 @@ export function ActivityBar({
         aria-label={tr(p.label)}
         aria-pressed={on}
         style={{
+          position: "relative",
           width: 30,
           height: 30,
           display: "grid",
@@ -206,6 +213,29 @@ export function ActivityBar({
       >
         {/* ⚠ One SVG box for every panel, so none can render bigger than another. */}
         <RailIcon id={p.id} />
+        {p.id === "notifications" && unreadNotifications > 0 && (
+          <span
+            data-testid="rail-notifications-badge"
+            style={{
+              position: "absolute",
+              top: 2,
+              right: 2,
+              minWidth: 13,
+              height: 13,
+              padding: "0 3px",
+              borderRadius: 999,
+              background: "var(--accent)",
+              color: "var(--accent-fg)",
+              fontSize: 9,
+              fontWeight: 700,
+              lineHeight: "13px",
+              textAlign: "center",
+              pointerEvents: "none",
+            }}
+          >
+            {unreadNotifications > 99 ? "99+" : unreadNotifications}
+          </span>
+        )}
       </button>
       </Tooltip>
     );

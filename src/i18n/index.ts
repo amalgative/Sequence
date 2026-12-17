@@ -59,11 +59,44 @@ export async function loadLocaleBundle(locale: ResolvedLocale): Promise<LocaleBu
         case "zh-CN":
           mod = await import("./bundles/zh-CN");
           break;
+        case "zh-TW":
+          mod = await import("./bundles/zh-TW");
+          break;
         case "ko":
           mod = await import("./bundles/ko");
           break;
+        case "it":
+          mod = await import("./bundles/it");
+          break;
+        case "nl":
+          mod = await import("./bundles/nl");
+          break;
+        case "pl":
+          mod = await import("./bundles/pl");
+          break;
         case "ar":
           mod = await import("./bundles/ar");
+          break;
+        case "sv":
+          mod = await import("./bundles/sv");
+          break;
+        case "no":
+          mod = await import("./bundles/no");
+          break;
+        case "da":
+          mod = await import("./bundles/da");
+          break;
+        case "tr":
+          mod = await import("./bundles/tr");
+          break;
+        case "vi":
+          mod = await import("./bundles/vi");
+          break;
+        case "hi":
+          mod = await import("./bundles/hi");
+          break;
+        case "he":
+          mod = await import("./bundles/he");
           break;
       }
       if (mod?.default) {

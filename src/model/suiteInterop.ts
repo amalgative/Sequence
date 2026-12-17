@@ -12,6 +12,7 @@ export interface CompanionAppLink {
   app: SuiteCompanionApp;
   label: string;
   url: string;
+  desktopUrl?: string;
 }
 
 export interface RedlineMarkupItem {
@@ -369,11 +370,27 @@ export function companionAppFor(ref: {
   const lowerUrl = url.toLowerCase();
   const lowerName = name.toLowerCase();
 
-  if (lowerUrl.startsWith("amalgative-draft://") || lowerUrl.includes("draft.amalgative.com")) {
-    return { app: "draft", label: "Open in Draft", url };
+  if (lowerUrl.startsWith("amalgative-draft://")) {
+    return { app: "draft", label: "Open in Draft", url, desktopUrl: url };
   }
-  if (lowerUrl.startsWith("amalgative-redline://") || lowerUrl.includes("redline.amalgative.com")) {
-    return { app: "redline", label: "Open in Redline", url };
+  if (lowerUrl.includes("draft.amalgative.com")) {
+    return {
+      app: "draft",
+      label: "Open in Draft",
+      url,
+      desktopUrl: `amalgative-draft://open?doc=${encodeURIComponent(url)}`,
+    };
+  }
+  if (lowerUrl.startsWith("amalgative-redline://")) {
+    return { app: "redline", label: "Open in Redline", url, desktopUrl: url };
+  }
+  if (lowerUrl.includes("redline.amalgative.com")) {
+    return {
+      app: "redline",
+      label: "Open in Redline",
+      url,
+      desktopUrl: `amalgative-redline://open?doc=${encodeURIComponent(url)}`,
+    };
   }
 
   const isDraftFile = /\.(amdr|amdpub|dxf|dwg)(?:$|\?)/i.test(lowerName) || /\.(amdr|amdpub|dxf|dwg)(?:$|\?)/i.test(lowerUrl);
@@ -383,6 +400,7 @@ export function companionAppFor(ref: {
       app: "draft",
       label: "Open in Draft",
       url: safeDoc ? `https://draft.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://draft.amalgative.com",
+      desktopUrl: safeDoc ? `amalgative-draft://open?doc=${encodeURIComponent(safeDoc)}` : "amalgative-draft://open",
     };
   }
 
@@ -393,6 +411,7 @@ export function companionAppFor(ref: {
       app: "redline",
       label: "Open in Redline",
       url: safeDoc ? `https://redline.amalgative.com/?doc=${encodeURIComponent(safeDoc)}` : "https://redline.amalgative.com",
+      desktopUrl: safeDoc ? `amalgative-redline://open?doc=${encodeURIComponent(safeDoc)}` : "amalgative-redline://open",
     };
   }
 

@@ -22,6 +22,7 @@ import { useSearchStore } from "../state/searchStore";
 import { useSheetStore } from "../store/sheetStore";
 import { SEARCH_KINDS, SEARCH_KIND_LABELS, SEARCH_NOT_YET, type SearchKind } from "../model/savedSearch";
 import type { SearchHit } from "../engine/search";
+import { useT } from "../i18n";
 
 /** What the list shows with an empty box: the schedule's saved searches, then the person's recent ones. */
 type Suggestion = { kind: "saved"; id: string; name: string; query: string; kinds: SearchKind[] } | { kind: "recent"; query: string; kinds: SearchKind[] };
@@ -60,6 +61,7 @@ function Marked({ text, marks }: { text: string; marks: [number, number][] }) {
 }
 
 export function SearchPanel({ onResult }: { onResult?: (title: string, result: unknown, action: string) => void }) {
+  const { tr } = useT();
   const open = useSearchStore((s) => s.open);
   const openCount = useSearchStore((s) => s.openCount);
   const recent = useSearchStore((s) => s.recent);
@@ -368,7 +370,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
               </button>
             )}
             <button className="tool" disabled={!query.trim()} onMouseDown={(e) => e.preventDefault()} onClick={() => void saveSearch()}>
-              Save search…
+              {tr("Save search")}…
             </button>
           </div>
           <div data-search-not-yet>{SEARCH_NOT_YET}</div>

@@ -9,11 +9,50 @@
 import { z } from "zod";
 import { idSchema } from "./ids";
 
+/** Reserved `resourceId` carrying the room's shared Mood Board layout over wire 1.4.0. */
+export const MOODBOARD_SYNC_RESOURCE_ID = "__moodboard__";
+
 export const MOODBOARD_BACKGROUNDS = ["dots", "grid", "plain", "cork"] as const;
 export type MoodboardBackground = (typeof MOODBOARD_BACKGROUNDS)[number];
 
-export const MOODBOARD_FRAMES = ["card", "frameless", "polaroid", "blueprint"] as const;
+export const MOODBOARD_FRAMES = ["card", "frameless", "polaroid", "blueprint", "sticky"] as const;
 export type MoodboardFrameStyle = (typeof MOODBOARD_FRAMES)[number];
+
+export const MOODBOARD_IMAGE_FITS = ["cover", "contain"] as const;
+export type MoodboardImageFit = (typeof MOODBOARD_IMAGE_FITS)[number];
+
+export const MOODBOARD_CONNECTOR_STYLES = ["solid", "dashed", "dotted"] as const;
+export type MoodboardConnectorStyle = (typeof MOODBOARD_CONNECTOR_STYLES)[number];
+
+export const MOODBOARD_CONNECTOR_ARROWS = ["end", "both", "none"] as const;
+export type MoodboardConnectorArrow = (typeof MOODBOARD_CONNECTOR_ARROWS)[number];
+
+export const MOODBOARD_STROKE_MODES = ["pen", "highlighter"] as const;
+export type MoodboardStrokeMode = (typeof MOODBOARD_STROKE_MODES)[number];
+
+export const MoodboardStrokeSchema = z
+  .object({
+    id: idSchema("mbStroke"),
+    mode: z.enum(MOODBOARD_STROKE_MODES).default("pen"),
+    color: z.string().min(1).default("#1f2937"),
+    width: z.number().min(1).max(32).default(3),
+    points: z.array(z.tuple([z.number().finite(), z.number().finite()])).min(2),
+  })
+  .strict();
+export type MoodboardStroke = z.infer<typeof MoodboardStrokeSchema>;
+
+export const MoodboardConnectorSchema = z
+  .object({
+    id: idSchema("mbConn"),
+    fromRowId: z.string().min(1),
+    toRowId: z.string().min(1),
+    label: z.string().default(""),
+    color: z.string().default("#64748b"),
+    style: z.enum(MOODBOARD_CONNECTOR_STYLES).default("solid"),
+    arrow: z.enum(MOODBOARD_CONNECTOR_ARROWS).default("end"),
+  })
+  .strict();
+export type MoodboardConnector = z.infer<typeof MoodboardConnectorSchema>;
 
 export const MoodboardCardLayoutSchema = z
   .object({
@@ -25,6 +64,7 @@ export const MoodboardCardLayoutSchema = z
     frame: z.enum(MOODBOARD_FRAMES).default("card"),
     bgColor: z.string().optional(),
     pinned: z.boolean().optional(),
+    imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
   })
   .strict();
 export type MoodboardCardLayout = z.infer<typeof MoodboardCardLayoutSchema>;
@@ -60,6 +100,8 @@ export const MoodboardLayoutSchema = z
     cards: z.record(MoodboardCardLayoutSchema).default({}),
     frames: z.array(MoodboardSectionFrameSchema).default([]),
     swatches: z.array(MoodboardSwatchSchema).default([]),
+    connectors: z.array(MoodboardConnectorSchema).default([]),
+    strokes: z.array(MoodboardStrokeSchema).default([]),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;
@@ -71,6 +113,8 @@ export function defaultMoodboardLayout(): MoodboardLayout {
     cards: {},
     frames: [],
     swatches: [],
+    connectors: [],
+    strokes: [],
   };
 }
 
@@ -155,4 +199,243 @@ export function computeMoodboardArrange(
   });
 
   return out;
+}
+
+export interface MoodboardViewport {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Spatial viewport culling for Mood Board cards so boards with thousands of pinned
+ * drawings/images only mount DOM nodes for cards inside (or near) the visible canvas.
+ */
+export function filterVisibleMoodboardCards<T extends { rowId: string; box: MoodboardCardLayout }>(
+  items: readonly T[],
+  viewport: MoodboardViewport,
+  opts?: { overscan?: number; alwaysIncludeIds?: ReadonlySet<string>; minCountToCull?: number },
+): T[] {
+  const minCount = opts?.minCountToCull ?? 80;
+  if (items.length < minCount) return items as T[];
+  const overscan = opts?.overscan ?? 320;
+  const minX = viewport.left - overscan;
+  const maxX = viewport.right + overscan;
+  const minY = viewport.top - overscan;
+  const maxY = viewport.bottom + overscan;
+  const always = opts?.alwaysIncludeIds;
+  return items.filter(({ rowId, box }) => {
+    if (always?.has(rowId)) return true;
+    const x1 = box.x;
+    const y1 = box.y;
+    const x2 = box.x + box.w;
+    const y2 = box.y + box.h;
+    return x2 >= minX && x1 <= maxX && y2 >= minY && y1 <= maxY;
+  });
+}
+
+export const MOODBOARD_ALIGN_EDGES = ["left", "center", "right", "top", "middle", "bottom"] as const;
+
+export type MoodboardAlignEdge = (typeof MOODBOARD_ALIGN_EDGES)[number];
+
+/**
+ * Align a set of Mood Board cards along a common edge or centerline.
+ */
+export function alignMoodboardCards(
+  cards: Record<string, MoodboardCardLayout>,
+  rowIds: readonly string[],
+  edge: MoodboardAlignEdge,
+  snapToGrid = false,
+): Record<string, MoodboardCardLayout> {
+  const targets = rowIds.map((id) => ({ id, box: cards[id] })).filter((x): x is { id: string; box: MoodboardCardLayout } => Boolean(x.box));
+  if (targets.length < 2) return cards;
+
+  let anchor = 0;
+  if (edge === "left") anchor = Math.min(...targets.map((t) => t.box.x));
+  else if (edge === "right") anchor = Math.max(...targets.map((t) => t.box.x + t.box.w));
+  else if (edge === "center") {
+    const minX = Math.min(...targets.map((t) => t.box.x));
+    const maxX = Math.max(...targets.map((t) => t.box.x + t.box.w));
+    anchor = (minX + maxX) / 2;
+  } else if (edge === "top") anchor = Math.min(...targets.map((t) => t.box.y));
+  else if (edge === "bottom") anchor = Math.max(...targets.map((t) => t.box.y + t.box.h));
+  else {
+    const minY = Math.min(...targets.map((t) => t.box.y));
+    const maxY = Math.max(...targets.map((t) => t.box.y + t.box.h));
+    anchor = (minY + maxY) / 2;
+  }
+
+  const next = { ...cards };
+  for (const { id, box } of targets) {
+    let x = box.x;
+    let y = box.y;
+    if (edge === "left") x = anchor;
+    else if (edge === "center") x = anchor - box.w / 2;
+    else if (edge === "right") x = anchor - box.w;
+    else if (edge === "top") y = anchor;
+    else if (edge === "middle") y = anchor - box.h / 2;
+    else if (edge === "bottom") y = anchor - box.h;
+    next[id] = {
+      ...box,
+      x: snapMoodboardCoord(Math.max(0, x), snapToGrid),
+      y: snapMoodboardCoord(Math.max(0, y), snapToGrid),
+    };
+  }
+  return next;
+}
+
+/**
+ * Evenly distribute 3+ selected Mood Board cards along horizontal or vertical axis
+ * while preserving the outermost cards.
+ */
+export function distributeMoodboardCards(
+  cards: Record<string, MoodboardCardLayout>,
+  rowIds: readonly string[],
+  axis: "horizontal" | "vertical",
+  snapToGrid = false,
+): Record<string, MoodboardCardLayout> {
+  const targets = rowIds.map((id) => ({ id, box: cards[id] })).filter((x): x is { id: string; box: MoodboardCardLayout } => Boolean(x.box));
+  if (targets.length < 3) return cards;
+
+  const sorted = [...targets].sort((a, b) => (axis === "horizontal" ? a.box.x - b.box.x : a.box.y - b.box.y));
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const start = axis === "horizontal" ? first.box.x : first.box.y;
+  const end = axis === "horizontal" ? last.box.x + last.box.w : last.box.y + last.box.h;
+  const occupied = sorted.reduce((sum, t) => sum + (axis === "horizontal" ? t.box.w : t.box.h), 0);
+  const gap = (end - start - occupied) / (sorted.length - 1);
+
+  const next = { ...cards };
+  let cursor = start;
+  for (let i = 0; i < sorted.length; i++) {
+    const { id, box } = sorted[i]!;
+    if (i > 0 && i < sorted.length - 1) {
+      next[id] =
+        axis === "horizontal"
+          ? { ...box, x: snapMoodboardCoord(Math.max(0, cursor), snapToGrid) }
+          : { ...box, y: snapMoodboardCoord(Math.max(0, cursor), snapToGrid) };
+    }
+    cursor += (axis === "horizontal" ? box.w : box.h) + gap;
+  }
+  return next;
+}
+
+/**
+ * Return ids of Mood Board cards intersecting a normalized canvas marquee rectangle.
+ */
+export function findCardsInMarquee(
+  cards: ReadonlyArray<{ rowId: string; box: MoodboardCardLayout }>,
+  rect: { x1: number; y1: number; x2: number; y2: number },
+): string[] {
+  const minX = Math.min(rect.x1, rect.x2);
+  const maxX = Math.max(rect.x1, rect.x2);
+  const minY = Math.min(rect.y1, rect.y2);
+  const maxY = Math.max(rect.y1, rect.y2);
+  return cards
+    .filter(({ box }) => box.x + box.w >= minX && box.x <= maxX && box.y + box.h >= minY && box.y <= maxY)
+    .map((c) => c.rowId);
+}
+
+export interface MoodboardSnapGuide {
+  axis: "x" | "y";
+  pos: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Snap a moving card against peer cards' left/center/right X and top/middle/bottom Y alignments
+ * within `threshold` px and emit visual alignment guide segments spanning both boxes.
+ */
+export function computeMoodboardSnapGuides(
+  moving: { x: number; y: number; w: number; h: number },
+  others: ReadonlyArray<{ x: number; y: number; w: number; h: number }>,
+  threshold = 8,
+): { x: number; y: number; guides: MoodboardSnapGuide[] } {
+  let snappedX = moving.x;
+  let snappedY = moving.y;
+  let bestDx = threshold + 1;
+  let bestDy = threshold + 1;
+  let xGuide: MoodboardSnapGuide | null = null;
+  let yGuide: MoodboardSnapGuide | null = null;
+
+  const movingXAnchors = [
+    { offset: 0, val: moving.x },
+    { offset: moving.w / 2, val: moving.x + moving.w / 2 },
+    { offset: moving.w, val: moving.x + moving.w },
+  ];
+  const movingYAnchors = [
+    { offset: 0, val: moving.y },
+    { offset: moving.h / 2, val: moving.y + moving.h / 2 },
+    { offset: moving.h, val: moving.y + moving.h },
+  ];
+
+  for (const peer of others) {
+    const peerXAnchors = [peer.x, peer.x + peer.w / 2, peer.x + peer.w];
+    for (const ma of movingXAnchors) {
+      for (const px of peerXAnchors) {
+        const diff = Math.abs(ma.val - px);
+        if (diff <= threshold && diff < bestDx) {
+          bestDx = diff;
+          snappedX = Math.max(0, Math.round(px - ma.offset));
+          xGuide = {
+            axis: "x",
+            pos: Math.round(px),
+            from: Math.round(Math.min(moving.y, peer.y) - 12),
+            to: Math.round(Math.max(moving.y + moving.h, peer.y + peer.h) + 12),
+          };
+        }
+      }
+    }
+
+    const peerYAnchors = [peer.y, peer.y + peer.h / 2, peer.y + peer.h];
+    for (const ma of movingYAnchors) {
+      for (const py of peerYAnchors) {
+        const diff = Math.abs(ma.val - py);
+        if (diff <= threshold && diff < bestDy) {
+          bestDy = diff;
+          snappedY = Math.max(0, Math.round(py - ma.offset));
+          yGuide = {
+            axis: "y",
+            pos: Math.round(py),
+            from: Math.round(Math.min(moving.x, peer.x) - 12),
+            to: Math.round(Math.max(moving.x + moving.w, peer.x + peer.w) + 12),
+          };
+        }
+      }
+    }
+  }
+
+  const guides: MoodboardSnapGuide[] = [];
+  if (xGuide) guides.push(xGuide);
+  if (yGuide) guides.push(yGuide);
+  return { x: snappedX, y: snappedY, guides };
+}
+
+/**
+ * Match width, height, or both across 2+ selected Mood Board cards using the first selected
+ * card as reference.
+ */
+export function matchMoodboardCardSizes(
+  cards: Record<string, MoodboardCardLayout>,
+  rowIds: readonly string[],
+  axis: "width" | "height" | "both",
+): Record<string, MoodboardCardLayout> {
+  const targets = rowIds
+    .map((id) => ({ id, box: cards[id] }))
+    .filter((x): x is { id: string; box: MoodboardCardLayout } => Boolean(x.box));
+  if (targets.length < 2) return cards;
+  const ref = targets[0]!.box;
+  const targetW = Math.max(140, Math.min(960, ref.w));
+  const targetH = Math.max(120, Math.min(960, ref.h));
+  const next = { ...cards };
+  for (const { id, box } of targets) {
+    next[id] = {
+      ...box,
+      w: axis === "width" || axis === "both" ? targetW : box.w,
+      h: axis === "height" || axis === "both" ? targetH : box.h,
+    };
+  }
+  return next;
 }

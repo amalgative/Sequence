@@ -38,6 +38,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: build .app and .dmg (unsigned)

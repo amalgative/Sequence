@@ -10,6 +10,7 @@ import { rowLabel } from "../../model/rowLabel";
 import { specRef } from "../../specRef";
 import { useTodayIso } from "../../state/useTodayIso";
 import { useSheetStore } from "../../store/sheetStore";
+import { useT } from "../../i18n";
 
 /**
  * §10.3 — Linked documents & days-of-cover tracking.
@@ -30,6 +31,7 @@ const STATUS_BADGE: Record<DaysOfCoverStatus, { label: string; bg: string; fg: s
 };
 
 export function DocumentsPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
@@ -50,6 +52,7 @@ export function DocumentsPanel() {
   const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
   const redlineTakeoffInputRef = useRef<HTMLInputElement>(null);
   const draftPublishInputRef = useRef<HTMLInputElement>(null);
+  const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
     const map = new Map<string, DocumentLink>();
@@ -150,11 +153,20 @@ export function DocumentsPanel() {
     const file = files?.[0];
     if (!file) return;
     const text = await file.text();
+    const importMode = suiteTargetRef.current;
+    suiteTargetRef.current = "default";
     const params =
       action === "interop.importRedlineMarkups"
-        ? { payload: text, sourceDoc: file.name, target: "newKanbanSheet" }
+        ? {
+            payload: text,
+            sourceDoc: file.name,
+            target: importMode === "moodboard" ? "moodboard" : "newKanbanSheet",
+          }
         : action === "interop.importDraftPublishList"
-          ? { payload: text, target: "active" }
+          ? {
+              payload: text,
+              target: importMode === "moodboard" ? "moodboard" : "active",
+            }
           : { payload: text };
     const r = await conductor.dispatch(action, params);
     const res = (r.ok ? r.result : { error: r.error }) as {
@@ -218,7 +230,7 @@ export function DocumentsPanel() {
       <div style={{ padding: "4px 12px 6px", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         {!adding && (
           <button className="tool" onClick={openAddForm} disabled={sheet.rows.length === 0}>
-            + Link document
+            + {tr("Add document")}
           </button>
         )}
       </div>
@@ -242,30 +254,58 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
-            onClick={() => redlineMarkupsInputRef.current?.click()}
+            onClick={() => {
+              suiteTargetRef.current = "default";
+              redlineMarkupsInputRef.current?.click();
+            }}
           >
-            Import Redline markups
+            {tr("Import Redline markups")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="pin-redline-moodboard"
+            onClick={() => {
+              suiteTargetRef.current = "moodboard";
+              redlineMarkupsInputRef.current?.click();
+            }}
+          >
+            {tr("Pin markups to Board")}
           </button>
           <button
             type="button"
             className="tool"
             onClick={() => redlineTakeoffInputRef.current?.click()}
           >
-            Import Redline takeoff
+            {tr("Import Redline takeoff")}
           </button>
           <button
             type="button"
             className="tool"
-            onClick={() => draftPublishInputRef.current?.click()}
+            onClick={() => {
+              suiteTargetRef.current = "default";
+              draftPublishInputRef.current?.click();
+            }}
           >
-            Import Draft .amdpub
+            {tr("Import Draft .amdpub")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="pin-draft-moodboard"
+            onClick={() => {
+              suiteTargetRef.current = "moodboard";
+              draftPublishInputRef.current?.click();
+            }}
+          >
+            {tr("Pin .amdpub to Board")}
           </button>
           <button
             type="button"
             className="tool"
             onClick={() => void exportDraftList()}
           >
-            Export Draft .amdpub
+            {tr("Export Draft .amdpub")}
           </button>
         </div>
         <input

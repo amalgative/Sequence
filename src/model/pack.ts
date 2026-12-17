@@ -57,10 +57,12 @@ export const PackPartSchema = z.discriminatedUnion("kind", [
    * through an output template; this is the presentation view a person laid out.
    */
   z.object({ ...base, kind: z.literal("milestoneMap"), mapId: z.string().nullable().default(null) }).strict(),
+  /** §6.3 / Design Studio — the active Mood Board canvas plotted to scale. */
+  z.object({ ...base, kind: z.literal("moodboard") }).strict(),
 ]);
 export type PackPart = z.infer<typeof PackPartSchema>;
 export type PackPartKind = PackPart["kind"];
-export const PACK_PART_KINDS = ["narrative", "programme", "milestones", "milestoneMap", "lookahead", "report", "dashboard", "sCurve", "quality", "changes"] as const satisfies readonly PackPartKind[];
+export const PACK_PART_KINDS = ["narrative", "programme", "milestones", "milestoneMap", "moodboard", "lookahead", "report", "dashboard", "sCurve", "quality", "changes"] as const satisfies readonly PackPartKind[];
 
 export const PACK_CADENCES = ["daily", "weekly", "fortnightly", "monthly"] as const;
 export type PackCadence = (typeof PACK_CADENCES)[number];
@@ -132,6 +134,8 @@ export function partTitle(part: PackPart, names: { report: (id: string) => strin
       return "Change register";
     case "milestoneMap":
       return names.map?.(part.mapId) ?? "Milestone map";
+    case "moodboard":
+      return "Mood board";
   }
 }
 

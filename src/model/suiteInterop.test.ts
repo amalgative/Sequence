@@ -117,10 +117,18 @@ test("parseDraftPublishList and buildDraftPublishList round-trip .amdpub v1", ()
 });
 
 test("companionAppFor matches Redline PDFs and Draft drawings safely", () => {
-  assert.equal(companionAppFor({ name: "S-101.pdf", mime: "application/pdf" })?.app, "redline");
-  assert.equal(companionAppFor({ name: "details.amdr" })?.app, "draft");
+  const redline = companionAppFor({ name: "S-101.pdf", mime: "application/pdf" });
+  assert.equal(redline?.app, "redline");
+  assert.equal(redline?.desktopUrl, "amalgative-redline://open?doc=S-101.pdf");
+
+  const draft = companionAppFor({ name: "details.amdr" });
+  assert.equal(draft?.app, "draft");
+  assert.equal(draft?.desktopUrl, "amalgative-draft://open?doc=details.amdr");
+
   assert.equal(companionAppFor({ name: "submittal.amdpub" })?.app, "draft");
-  assert.equal(companionAppFor({ url: "https://draft.amalgative.com/open/123" })?.app, "draft");
+  const webDraft = companionAppFor({ url: "https://draft.amalgative.com/open/123" });
+  assert.equal(webDraft?.app, "draft");
+  assert.ok(webDraft?.desktopUrl?.startsWith("amalgative-draft://open?doc="));
   assert.equal(companionAppFor({ name: "photo.png", mime: "image/png" }), null);
   assert.equal(normalizeMarkupStatusToLane("Accepted"), "Done");
 });

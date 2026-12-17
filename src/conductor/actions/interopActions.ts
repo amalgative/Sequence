@@ -10,10 +10,13 @@ import {
 } from "../../model/interop";
 import {
   buildDraftPublishList,
+  normalizeMarkupStatusToLane,
   parseDraftPublishList,
   parseRedlineMarkupsInput,
   parseRedlineTakeoffInput,
 } from "../../model/suiteInterop";
+import { showBoard } from "../../model/viewSurfaces";
+import { useBoardViewStore } from "../../state/boardViewStore";
 import {
   auditInteropLinks,
   buildRecordSovHandoff,
@@ -365,7 +368,10 @@ register({
   params: z.object({
     payload: z.string().min(1).describe("Redline markups JSON or CSV string"),
     sourceDoc: z.string().optional().describe("Source PDF filename or URL"),
-    target: z.enum(["newKanbanSheet", "active"]).default("newKanbanSheet").describe("Create a new Kanban Punch List sheet or append to the active sheet"),
+    target: z
+      .enum(["newKanbanSheet", "active", "moodboard"])
+      .default("newKanbanSheet")
+      .describe("Create a new Kanban Punch List sheet, append to the active sheet, or pin onto the active Mood Board"),
     sheetName: z.string().optional().describe("Optional sheet name when creating a new Kanban sheet"),
   }),
   handler: ({ payload, sourceDoc, target, sheetName }) => {
@@ -382,6 +388,7 @@ register({
     }
 
     let imported = 0;
+    const pinnedMarkups: { rowId: string; lane: ReturnType<typeof normalizeMarkupStatusToLane> }[] = [];
     store().runAsOneStep(() => {
       let st = store();
       const titleCol = st.sheet.columns[0]?.id ?? null;
@@ -451,15 +458,72 @@ register({
           });
           store().addDocumentLink(rowId, link);
         }
+        pinnedMarkups.push({ rowId: String(rowId), lane: normalizeMarkupStatusToLane(item.status) });
         imported++;
       }
+
+      if (target === "moodboard" && pinnedMarkups.length > 0) {
+        const LANES: ReadonlyArray<{ lane: ReturnType<typeof normalizeMarkupStatusToLane>; color: string }> = [
+          { lane: "To Do", color: "#64748b" },
+          { lane: "In Progress", color: "#2563eb" },
+          { lane: "Review", color: "#d97706" },
+          { lane: "Done", color: "#16a34a" },
+        ];
+        const byLane = new Map<string, string[]>();
+        for (const m of pinnedMarkups) {
+          const arr = byLane.get(m.lane) ?? [];
+          arr.push(m.rowId);
+          byLane.set(m.lane, arr);
+        }
+        store().setMoodboardLayout((prev) => {
+          const nextCards = { ...prev.cards };
+          const nextFrames = [...prev.frames];
+          const baseZ = Object.keys(nextCards).length + 1;
+          let zCursor = baseZ;
+          let colIdx = 0;
+          for (const { lane, color } of LANES) {
+            const ids = byLane.get(lane);
+            if (!ids || ids.length === 0) continue;
+            const fx = 40 + colIdx * 288;
+            const fy = 40;
+            const fh = Math.max(280, 64 + ids.length * 196);
+            nextFrames.push({
+              id: newId("mbFrame"),
+              title: `${lane} (${ids.length})`,
+              x: fx,
+              y: fy,
+              w: 264,
+              h: fh,
+              color,
+            });
+            ids.forEach((id, idx) => {
+              nextCards[id] = {
+                x: fx + 18,
+                y: fy + 44 + idx * 190,
+                w: 228,
+                h: 172,
+                z: zCursor++,
+                frame: lane === "Done" ? "card" : "sticky",
+              };
+            });
+            colIdx++;
+          }
+          return { ...prev, frames: nextFrames, cards: nextCards };
+        });
+      }
     });
+
+    if (target === "moodboard") {
+      useBoardViewStore.getState().setMode("moodboard");
+      showBoard();
+    }
 
     const finalSheet = store().sheet;
     return {
       sheetId: finalSheet.id,
       sheetName: finalSheet.name,
       imported,
+      target,
       format: parsed.format,
     };
   },
@@ -560,7 +624,10 @@ register({
   kind: "mutate",
   params: z.object({
     payload: z.string().min(1).describe(".amdpub JSON text"),
-    target: z.enum(["newSheet", "active"]).default("active").describe("Import into a new sheet or the active sheet"),
+    target: z
+      .enum(["newSheet", "active", "moodboard"])
+      .default("active")
+      .describe("Import into a new sheet, the active sheet, or pin onto the active Mood Board"),
     sheetName: z.string().optional().describe("Optional sheet name when target is newSheet"),
   }),
   handler: ({ payload, target, sheetName }) => {
@@ -579,6 +646,7 @@ register({
     }
 
     let imported = 0;
+    const pinnedSheetIds: string[] = [];
     store().runAsOneStep(() => {
       const st = store();
       const titleCol = st.sheet.columns[0]?.id ?? null;
@@ -605,15 +673,60 @@ register({
           issuedDate: null,
         });
         store().addDocumentLink(rowId, link);
+        pinnedSheetIds.push(String(rowId));
         imported++;
       }
+
+      if (target === "moodboard" && pinnedSheetIds.length > 0) {
+        store().setMoodboardLayout((prev) => {
+          const cols = Math.min(3, Math.max(1, pinnedSheetIds.length));
+          const rowsCount = Math.ceil(pinnedSheetIds.length / cols);
+          const fx = 40;
+          const fy = 40 + prev.frames.length * 44;
+          const fw = Math.max(320, cols * 260 + 36);
+          const fh = Math.max(260, rowsCount * 204 + 60);
+          const nextFrames = [
+            ...prev.frames,
+            {
+              id: newId("mbFrame"),
+              title: parsed.data.name || "Drawing Set",
+              x: fx,
+              y: fy,
+              w: fw,
+              h: fh,
+              color: "#2563eb",
+            },
+          ];
+          const nextCards = { ...prev.cards };
+          const baseZ = Object.keys(nextCards).length + 1;
+          pinnedSheetIds.forEach((id, idx) => {
+            const col = idx % cols;
+            const r = Math.floor(idx / cols);
+            nextCards[id] = {
+              x: fx + 18 + col * 260,
+              y: fy + 44 + r * 200,
+              w: 240,
+              h: 180,
+              z: baseZ + idx,
+              frame: "blueprint",
+            };
+          });
+          return { ...prev, frames: nextFrames, cards: nextCards };
+        });
+      }
     });
+
+    if (target === "moodboard") {
+      useBoardViewStore.getState().setMode("moodboard");
+      showBoard();
+    }
 
     const finalSheet = store().sheet;
     return {
       imported,
       listName: parsed.data.name,
       sheetId: finalSheet.id,
+      target,
     };
   },
 });

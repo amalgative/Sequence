@@ -7,7 +7,7 @@ import { arrayBufferToBase64 } from "../../ipc/commands";
 import { lookaheadFor } from "../../engine/lookahead";
 import { anchorLabel, lengthLabel, LOOKAHEAD_MAX_DAYS, LOOKAHEAD_PRESETS, LOOKAHEAD_PRINT_SIZES, LOOKAHEAD_STARTS, LOOKAHEAD_TARGETS, LookaheadSettingsSchema, type LookaheadSettings, type LookaheadWindow } from "../../model/lookAheadSettings";
 import { ReportBuilder, summarize } from "../../io/fidelity";
-import { useOutputStore } from "../../state/outputStore";
+import { exportTemplateJson, useOutputStore } from "../../state/outputStore";
 import { applyDock, captureDock, openPanel, showCalendar } from "../../model/viewSurfaces";
 import { useSettingsStore } from "../../state/settingsStore";
 import { OutputTemplateSchema, isTemplateLocked, readTemplatePath, writeTemplatePath } from "../../output/template";
@@ -865,5 +865,36 @@ register({
     });
     out.update(t.id, { ...t, annotations: [...t.annotations, ann] });
     return { id: ann.id, template: t.name, qrUrl: ann.qrUrl, label: ann.qrLabel };
+  },
+});
+
+register({
+  name: "output.exportTemplate",
+  title: "Export output template (.amout)…",
+  summary: "Serialize an output template as shareable .amout JSON",
+  description: "Export the active or named output template to portable .amout JSON.",
+  kind: "read",
+  params: z.object({ templateId: z.string().optional() }),
+  handler: ({ templateId }) => {
+    const out = useOutputStore.getState();
+    const t = templateId
+      ? (out.templates.find((item) => item.id === templateId) ?? out.templates.find((item) => item.name === templateId))
+      : out.templates.find((item) => item.id === out.activeId) ?? out.templates[0];
+    if (!t) return { error: `No output template ${templateId ?? "active"}.` };
+    return { name: t.name, json: exportTemplateJson(t) };
+  },
+});
+
+register({
+  name: "output.importTemplate",
+  title: "Import output template (.amout)…",
+  summary: "Load an output template from .amout JSON into workspace templates",
+  description: "Validate and import a .amout output template JSON document into the workspace.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    const res = useOutputStore.getState().importTemplateJson(json);
+    if (!res.ok) return { error: res.error };
+    return { imported: res.id, name: res.name };
   },
 });

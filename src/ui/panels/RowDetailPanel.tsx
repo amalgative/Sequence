@@ -63,6 +63,7 @@ import { DETAIL_SECTIONS, rowDetailFields } from "../../model/rowDetail";
 import { makeFormulaCellReader } from "../../engine/formula/evaluate";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
+import { useT } from "../../i18n";
 import { costOfFor } from "../../engine/cost";
 import { SpecRef, specRef } from "../specRef";
 
@@ -593,6 +594,7 @@ async function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function RowAttachments({ rowId }: { rowId: string }) {
+  const { tr } = useT();
   const attachments = useSheetStore((s) => s.sheet.attachments);
   const renameRowAttachment = useSheetStore((s) => s.renameRowAttachment);
   const list = attachmentsForRow(attachments, rowId);
@@ -700,7 +702,7 @@ export function RowAttachments({ rowId }: { rowId: string }) {
       }}
     >
       <div style={sectionTitle}>
-        Attachments
+        {tr("Attachments")}
         <SpecRef style="dot">§13.2</SpecRef>
       </div>
       {list.length === 0 && (
@@ -853,6 +855,7 @@ export function RowAttachments({ rowId }: { rowId: string }) {
         <ImageLightbox
           title={previewAtt.name}
           src={(previewAtt.dataUrl || previewAtt.blobRef?.url)!}
+          labels={{ close: tr("Close"), previous: tr("Previous"), next: tr("Next") }}
           onClose={() => setPreviewAtt(null)}
         />
       )}

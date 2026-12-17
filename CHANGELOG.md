@@ -21,6 +21,44 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.14 — 2026-12-17
+### Added
+
+- **Full 20-Language Display & RTL Support:** Expanded display languages to all 20 locales (`English`, `Español`, `Français`, `Deutsch`, `Português (Brasil)`, `日本語`, `简体中文`, `繁體中文`, `한국어`, `Italiano`, `Nederlands`, `Polski`, `العربية`, `Svenska`, `Norsk`, `Dansk`, `Türkçe`, `Tiếng Việt`, `हिन्दी`, and `עברית`, plus `System default`), adding 11 new lazy-loaded locale bundles and full RTL document support for Hebrew (`he`) alongside Arabic (`ar`).
+- **Multi-Sheet Cross-Project Dashboard Rollups & My Work Filter:** Added per-widget `Active sheet` vs `All project sheets` scope across Cost Summary, Earned Value, Resource Load, and Quality Scorecards, plus a sheet filter dropdown in **My Work**.
+- **Output Designer V2 (`Print / plot…`):** Added a 40-step template undo/redo stack (`Ctrl/Cmd+Z` / `Shift+Z` / `Y`), `+ Rect`, `+ Arrow`, `+ QR` live stamps, `Pin row` callouts, draggable arrow/line endpoints, kind-aware inline annotation editing, and `.amout` template export/import (`output.exportTemplate`, `output.importTemplate`).
+- **Mood Board V5 (Freehand Ink, Eyedropper, Match Sizes & Live Collaborator Presence):** Added `Pen` and `Highlighter` freehand ink drawing (`Clear ink` + vector PDF/SVG/PNG/PPTX export), image-pixel `Eyedropper` swatch sampling, multi-select `Match W` / `Match H` sizing, and live collaborator presence badges on the Mood Board toolbar and cards.
+- **Notifications, Digests & Activity UX:** Added an unread badge on the Notifications Activity Bar button, `Schedule` and `Workflow` filters, a pending workflow requests summary card with direct Automation panel link, one-click row/comment `Jump`, and an inline `Quiet hours` toggle.
+- **Governance & Workspace Standards (`Settings ▸ Grid ▸ New sheets` & Rule Provenance):** Added reusable Column Sets management in Settings, portable `.amstd` Workspace Standards export/import (`standards.export`, `standards.import` for Column Sets, custom Named Styles, Workspace Profiles, and Output Templates), and shadowed-property badges with one-click `Move above` priority reordering in Formatting Studio.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.9.13 — 2026-12-17
+### Added
+
+- **Live Multi-User Mood Board Sync:** Collaborators in the same room now see live Mood Board card moves, resizes, locks, image fit changes, section frames, color swatches, and connectors in real time, and late joiners hydrate the current board layout automatically upon connecting.
+- **Mood Board Studio V2/V3/V4 (Sticky Notes, Connectors, Alignment, Snap Guides, Lock & Exports):** Added sticky-note cards, clickable card-to-card connectors with an inline label/style/arrow/color editor bar, magnetic drag alignment snap guides, card lock (`Lock card` / `Unlock card` with badge), image fit mode (`Fill (cover)` vs `Fit (contain)`), multi-select marquee with Align/Distribute toolbar controls, multi-page PDF picker, zoom/pan gallery Lightbox (`Previous`/`Next`), and one-click `PNG`, `SVG`, `PDF`, and `PPTX` slide exports.
+- **Output Preview Direct Manipulation & Dashboard PPTX Export:** Place `+ Text` and `+ Callout` annotations directly in **Print / plot…** preview (auto-duplicating shipped templates), edit annotation text/size/color inline, nudge with Arrow keys (`2mm`, or `10mm` with `Shift`), remove with `Delete`, re-dock Title & Legend bands (`Top`/`Bottom`), and export live Dashboard packs to `.pptx` slides.
+- **File Explorer Folders & Suite Interop Improvements:** Upload/pick whole folders into **File Explorer**, switch Redline/Draft interop imports to pin directly onto **Mood Board**, and open Redline or Draft files via desktop deep-links when running on desktop.
+
+### Changed
+
+- **Full 9-Locale Interior Translations & Verified Live Server Parity:** Localized secondary panels, Mood Board studio controls, Output Preview actions, and Room History pagination across all 9 supported languages (including Arabic RTL), and expanded live multi-user sync verification for Dynamic Views row/column scoping and Published Read-Only Links.
+
+### Fixed
+
+- Hardened macOS release packaging (`.github/workflows/macos.yml`), improved Light/Dark theme contrast and popup stacking hygiene, and expanded non-8-hour calendar round-trip coverage for XER and Schedule XML schedules.
+
+### Removed
+
+---
+
 ## 0.9.12 — 2026-12-16
 ### Added
 

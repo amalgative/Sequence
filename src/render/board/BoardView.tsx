@@ -2113,6 +2113,7 @@ export function BoardView() {
         <ImageLightbox
           title={previewCover.title}
           src={previewCover.src}
+          labels={{ close: t("common.close"), previous: tr("Previous"), next: tr("Next") }}
           onClose={() => setPreviewCover(null)}
         />
       )}

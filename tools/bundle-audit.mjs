@@ -54,8 +54,9 @@ const cfg = {
    * ⚠ A mark added here that the site does not carry (or vice versa) re-opens
    * the gap silently, because both guards go on passing.
    *
-   * ⚠⚠ **WIDENED 2026-10-10 (decided: the new names are watched) — and every entry is
-   * a SUBSTRING in a minified bundle, so short names cannot be here.** Measured
+   * ⚠⚠ **WIDENED 2026-10-10 (decided: the new names are watched) — English-word marks
+   * are matched with `\b...\b` word boundaries (`tmRe` below), while keeping short
+   * non-unique acronyms out of the bundle scan.** Measured
    * against Sequence's, Draft's and Redline's built bundles that day: `p6` hit 9
    * times in Sequence (minified identifiers, a capability key) and 142 in
    * Redline, `msp` 2 and 47, `jira` once in Draft's and Redline's base64, and

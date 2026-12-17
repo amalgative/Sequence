@@ -24,6 +24,7 @@ import { formatCalendarExceptions, parseCalendarExceptions } from "../model/cale
 import { shiftMinutes, type ShiftDef } from "../model/shifts";
 import type { ProjectCalendar } from "../model/scheduleSettings";
 import { specRef } from "./specRef";
+import { useT } from "../i18n";
 
 const SHORT: Record<WeekdayName, string> = {
   monday: "Mon",
@@ -58,6 +59,7 @@ function parseShifts(raw: string): { shifts: ShiftDef[]; bad: string[] } {
 }
 
 export function CalendarDialog({ onClose }: { onClose: () => void }) {
+  const { tr } = useT();
   const current = useSheetStore((s) => s.sheet.schedule.projectCalendar);
   const setProjectCalendar = useSheetStore((s) => s.setProjectCalendar);
   const hourPrecision = useSheetStore((s) => s.sheet.schedule.hourPrecision);
@@ -184,7 +186,7 @@ export function CalendarDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Dialog title="Working calendar" onConfirm={confirm} onCancel={onClose} error={error}>
+    <Dialog title={tr("Project calendar")} onConfirm={confirm} onCancel={onClose} error={error}>
       <p style={{ fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5, margin: "0 0 8px" }}>
         Which days this programme works, and the dates that differ. Durations are counted in
         working days, so changing this re-plans every date.

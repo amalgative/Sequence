@@ -36,8 +36,10 @@ import { row, field, groupTitle } from "./permissionsPanelStyles";
 import { EffectiveRole, MentionGrants } from "./PermissionsGrantsSection";
 import { RoomSection, ServerModel } from "./PermissionsRoomSection";
 import { ViewRowFilter, ShareControls, PublishedLinks } from "./PermissionsSharingSection";
+import { useT } from "../../i18n";
 
 export function PermissionsPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const assignments = usePermissionsStore((s) => s.assignments);
   const dynamicViews = usePermissionsStore((s) => s.dynamicViews);
@@ -85,7 +87,7 @@ export function PermissionsPanel() {
 
       <PublishedLinks />
 
-      <div style={groupTitle}>Role assignments<SpecRef style="dot">§14.1</SpecRef></div>
+      <div style={groupTitle}>{tr("Role assignments")}<SpecRef style="dot">§14.1</SpecRef></div>
       {assignments.length === 0 && (
         <div style={{ ...row, color: "var(--text-dim)" }}>None yet.</div>
       )}
@@ -179,7 +181,7 @@ export function PermissionsPanel() {
 
       <EffectiveRole />
 
-      <div style={groupTitle}>Dynamic views<SpecRef style="dot">§14.2</SpecRef></div>
+      <div style={groupTitle}>{tr("Dynamic views")}<SpecRef style="dot">§14.2</SpecRef></div>
       <div style={{ ...row, color: "var(--text-dim)", display: "block", lineHeight: 1.5 }}>
         A filtered, column-restricted slice of this sheet. The recipient never
         sees the sheet, the other rows, the hidden columns, or each other.

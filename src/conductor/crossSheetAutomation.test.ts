@@ -290,3 +290,29 @@ test("automation requestApproval enforces sequential order, writes outcome colum
   assert.equal(row(store().sheet, "Pour slab").cells[approvalCol.id], "Signed Off");
   assert.ok((store().sheet.lockedRows ?? []).includes(pour.id), "approved row must be locked");
 });
+
+test("automate.updateRequest and automate.approval support dialog-open and direct request modes", async () => {
+  const { useWorkflowRequestDialogStore } = await import("../state/workflowRequestDialogStore");
+  const pour = row(store().sheet, "Pour slab");
+  const statusCol = col(store().sheet, "Status");
+
+  const openedUpd = await call("automate.updateRequest", { rowId: String(pour.id) });
+  assert.equal(openedUpd.opened, "update");
+  assert.equal(useWorkflowRequestDialogStore.getState().kind, "update");
+  useWorkflowRequestDialogStore.getState().close();
+
+  const createdUpd = await call("automate.updateRequest", {
+    rowId: String(pour.id),
+    recipients: ["Lead"],
+    columnIds: [statusCol.id],
+    message: "Confirm concrete cure status",
+  });
+  const req = createdUpd.request as { id: string; kind: string };
+  assert.equal(req.kind, "update");
+  assert.ok(Number(createdUpd.pendingCount) >= 1);
+
+  const openedApp = await call("automate.approval", { rowId: String(pour.id) });
+  assert.equal(openedApp.opened, "approval");
+  assert.equal(useWorkflowRequestDialogStore.getState().kind, "approval");
+  useWorkflowRequestDialogStore.getState().close();
+});

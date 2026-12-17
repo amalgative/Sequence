@@ -28,6 +28,8 @@ import {
 } from "../../platform/fileExplorer";
 import {
   EXPLORER_DRAG_MIME,
+  getDraggedExplorerFile,
+  openExplorerSchedule,
   setDraggedExplorerFile,
   useFileExplorerStore,
 } from "../../state/fileExplorerStore";
@@ -37,6 +39,9 @@ import { useSheetStore } from "../../store/sheetStore";
 import { showBoard } from "../../model/viewSurfaces";
 import { formatAttachmentBytes } from "../../model/attachment";
 import { fileExtensionBadge } from "../../model/moodboard";
+import { companionAppFor } from "../../model/suiteInterop";
+import { sequenceHost } from "../../licensing/sequenceHost";
+import { isDesktopSurface } from "../../state/surface";
 import { conductor } from "../../conductor/actions";
 import { ImageLightbox } from "../../common/ImageLightbox";
 import { Select } from "../../common/Select";
@@ -84,6 +89,7 @@ export function FileExplorerPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const webkitInputRef = useRef<HTMLInputElement>(null);
 
   const desktop = isDesktopExplorer();
@@ -279,14 +285,49 @@ export function FileExplorerPanel() {
     }
   };
 
+  const openScheduleEntry = async (entry: ExplorerEntry) => {
+    try {
+      const ok = await openExplorerSchedule(
+        session?.kind === "tauri"
+          ? { kind: "path", path: entry.path, name: entry.name }
+          : {
+              kind: "bytes",
+              name: entry.name,
+              readBytes: async () => {
+                if (entry.file) return new Uint8Array(await entry.file.arrayBuffer());
+                const dataUrl = await readExplorerEntryDataUrl(entry);
+                const comma = dataUrl.indexOf(",");
+                const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : "";
+                const bin = atob(b64);
+                const out = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+                return out;
+              },
+            },
+      );
+      if (ok) {
+        useNoticeStore.getState().show(`Opened "${entry.name}".`);
+      } else {
+        const ioErr = useSheetStore.getState().ioError;
+        if (ioErr) useNoticeStore.getState().show(ioErr, { tone: "refusal", undoAfter: null });
+      }
+    } catch (e) {
+      useNoticeStore.getState().show(String(e), { tone: "refusal", undoAfter: null });
+    }
+  };
+
   const openEntryPreview = async (entry: ExplorerEntry) => {
     if (entry.isDir) {
       await openDirEntry(entry);
       return;
     }
+    if (entry.category === "schedule") {
+      await openScheduleEntry(entry);
+      return;
+    }
     if (entry.category === "image") {
       try {
-        const src = await readExplorerEntryDataUrl(entry);
+        const src = thumbs[entry.id] ?? (await readExplorerEntryDataUrl(entry));
         setPreview({ title: entry.name, src });
       } catch (e) {
         useNoticeStore.getState().show(String(e), { tone: "refusal", undoAfter: null });
@@ -303,6 +344,32 @@ export function FileExplorerPanel() {
       }),
     [session?.entries, search, category, showHidden],
   );
+
+  // Lazily populate bounded live thumbnails (<= 4 MB, up to 40 visible images per folder)
+  useEffect(() => {
+    setThumbs({});
+    if (!session) return;
+    let cancelled = false;
+    const candidates = filteredEntries
+      .filter((entry) => !entry.isDir && entry.category === "image" && entry.size > 0 && entry.size <= 4 * 1024 * 1024)
+      .slice(0, 40);
+    if (candidates.length === 0) return;
+    void (async () => {
+      for (const entry of candidates) {
+        if (cancelled) return;
+        try {
+          const url = await readExplorerEntryDataUrl(entry);
+          if (cancelled) return;
+          setThumbs((prev) => (prev[entry.id] ? prev : { ...prev, [entry.id]: url }));
+        } catch {
+          // ignore unreadable thumbnails cleanly
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.currentPath, filteredEntries]);
 
   // Hidden `<input webkitdirectory>` handler for browsers without File System Access API
   const webkitInputProps = {
@@ -553,9 +620,20 @@ export function FileExplorerPanel() {
                   e.dataTransfer.setData("text/plain", entry.name);
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                onDragEnd={() => setDraggedExplorerFile(null)}
+                onDragEnd={() => {
+                  // Defer clear slightly so sync/async onDrop consumers on the same tick can read it
+                  setTimeout(() => {
+                    if (getDraggedExplorerFile()?.id === entry.id) setDraggedExplorerFile(null);
+                  }, 50);
+                }}
                 onDoubleClick={() => void openEntryPreview(entry)}
-                title={entry.isDir ? tr("Double-click to open folder") : `${entry.name} (${formatAttachmentBytes(entry.size)})`}
+                title={
+                  entry.isDir
+                    ? tr("Double-click to open folder")
+                    : entry.category === "schedule"
+                      ? `${entry.name} — ${tr("Double-click to open schedule")}`
+                      : `${entry.name} (${formatAttachmentBytes(entry.size)})`
+                }
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -564,24 +642,40 @@ export function FileExplorerPanel() {
                   borderRadius: 4,
                   border: "1px solid transparent",
                   background: "var(--bg-app)",
-                  cursor: entry.isDir ? "pointer" : "grab",
+                  cursor: entry.isDir || entry.category === "schedule" ? "pointer" : "grab",
                 }}
               >
-                <span
-                  style={{
-                    fontSize: 9,
-                    fontWeight: 700,
-                    minWidth: 30,
-                    textAlign: "center",
-                    padding: "2px 4px",
-                    borderRadius: 3,
-                    background: badgeColor,
-                    color: "#ffffff",
-                    flexShrink: 0,
-                  }}
-                >
-                  {entry.isDir ? "DIR" : fileExtensionBadge(entry.name)}
-                </span>
+                {thumbs[entry.id] ? (
+                  <img
+                    src={thumbs[entry.id]}
+                    alt=""
+                    data-explorer-thumb={entry.name}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      objectFit: "cover",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <span
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 700,
+                      minWidth: 30,
+                      textAlign: "center",
+                      padding: "2px 4px",
+                      borderRadius: 3,
+                      background: badgeColor,
+                      color: "#ffffff",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {entry.isDir ? "DIR" : fileExtensionBadge(entry.name)}
+                  </span>
+                )}
                 <span
                   style={{
                     flex: "1 1 auto",
@@ -599,6 +693,41 @@ export function FileExplorerPanel() {
                     <span style={{ fontSize: 10, color: "var(--text-dim)", flexShrink: 0 }}>
                       {formatAttachmentBytes(entry.size)}
                     </span>
+                    {entry.category === "schedule" && (
+                      <button
+                        type="button"
+                        className="tool"
+                        data-explorer-open={entry.name}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openScheduleEntry(entry);
+                        }}
+                        title={tr("Open schedule file")}
+                        style={{ fontSize: 10, padding: "1px 5px" }}
+                      >
+                        {tr("Open")}
+                      </button>
+                    )}
+                    {(() => {
+                      const companion = companionAppFor({ name: entry.name, url: entry.path || undefined, mime: entry.mime });
+                      if (!companion) return null;
+                      const launchUrl = isDesktopSurface() && companion.desktopUrl ? companion.desktopUrl : companion.url;
+                      return (
+                        <button
+                          type="button"
+                          className="tool"
+                          data-explorer-companion={entry.name}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void sequenceHost.openExternal(launchUrl);
+                          }}
+                          title={tr(companion.label)}
+                          style={{ fontSize: 10, padding: "1px 5px" }}
+                        >
+                          {companion.app === "draft" ? tr("Draft") : tr("Redline")}
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       className="tool"
@@ -633,7 +762,14 @@ export function FileExplorerPanel() {
         </div>
       )}
 
-      {preview && <ImageLightbox title={preview.title} src={preview.src} onClose={() => setPreview(null)} />}
+      {preview && (
+        <ImageLightbox
+          title={preview.title}
+          src={preview.src}
+          labels={{ close: tr("Close"), previous: tr("Previous"), next: tr("Next") }}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }

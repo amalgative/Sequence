@@ -4,6 +4,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { conductor } from "../../conductor/actions";
 import { sentenceNames } from "../../conductor/automation";
 import { Select } from "../../common/Select";
+import { useT } from "../../i18n";
 import {
   ACTION_KINDS,
   AUTOMATION_LINK_TYPES,
@@ -105,6 +106,7 @@ const blank = (): Draft => ({ name: "", enabled: true, trigger: starterTrigger("
 const OUTCOME: Record<string, string> = { ran: "Ran", paused: "Paused — asked you", declined: "Declined", skipped: "Skipped", stopped: "Stopped (chain too deep)", failed: "Could not act" };
 
 export function AutomationPanel() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const pool = useResourcePoolStore((s) => s.pool);
@@ -159,13 +161,13 @@ export function AutomationPanel() {
         {!draft && historyOf === null && !showRequests && (
           <div className="rail-row">
             <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
-              New rule
+              {tr("New rule")}
             </button>
             <button className="rail-btn" onClick={() => setHistoryOf("all")}>
-              History
+              {tr("History")}
             </button>
             <button className="rail-btn" data-automation-requests-tab onClick={() => setShowRequests(true)}>
-              Requests{pendingCount > 0 ? ` (${pendingCount})` : ""}
+              {tr("Workflow requests")}{pendingCount > 0 ? ` (${pendingCount})` : ""}
             </button>
           </div>
         )}

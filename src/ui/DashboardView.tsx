@@ -19,6 +19,7 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { fileStem } from "./resultSentence";
 import { hasTauri } from "../ipc/commands";
 import { TakeSnapshot } from "./SnapshotView";
+import { useT } from "../i18n";
 
 type CrossFilter = { column: string; value: string; sourceWidgetId: string };
 
@@ -31,6 +32,7 @@ type CrossFilter = { column: string; value: string; sourceWidgetId: string };
  * report, live"; "a live Gantt") — a frozen dashboard is §12.3's snapshot, a deliberate act.
  */
 export function DashboardView() {
+  const { t, tr } = useT();
   const openId = useDashboardViewStore((s) => s.openId);
   const open = useDashboardViewStore((s) => s.open);
   const close = useDashboardViewStore((s) => s.close);
@@ -222,13 +224,20 @@ export function DashboardView() {
                 </>
               )}
               <TakeSnapshot key={dashboard.id} source="dashboard" id={dashboard.id} sourceName={dashboard.name} />
-              <button className="btn" onClick={() => void exportPdf(dashboard.id, dashboard.name, setNote)}>
-                Export as PDF…
+              <button className="btn" onClick={() => void exportDashboardFile("pdf", dashboard.id, dashboard.name, setNote)}>
+                {tr("Export as PDF…")}
+              </button>
+              <button
+                className="btn"
+                data-testid="dashboard-export-pptx"
+                onClick={() => void exportDashboardFile("pptx", dashboard.id, dashboard.name, setNote)}
+              >
+                {tr("Export as PPTX…")}
               </button>
             </>
           )}
           <button className="tool" onClick={close}>
-            Close
+            {t("common.close")}
           </button>
         </div>
 
@@ -610,18 +619,35 @@ export function WidgetBody({
 }
 
 /**
- * Print, then hand the PDF to the same save path every export uses (a chooser on the desktop, a
- * download on the web) — and say where it went, or that it was cancelled.
+ * Export the dashboard to PDF or PPTX through the shared save path (desktop chooser
+ * or browser download) and report the written path or cancellation.
  */
-async function exportPdf(dashboardId: string, name: string, setNote: (n: { text: string; error?: boolean } | null) => void) {
-  const r = await conductor.dispatch("dashboard.exportPdf", { dashboardId });
+async function exportDashboardFile(
+  kind: "pdf" | "pptx",
+  dashboardId: string,
+  name: string,
+  setNote: (n: { text: string; error?: boolean } | null) => void,
+) {
+  const action = kind === "pptx" ? "dashboard.exportPptx" : "dashboard.exportPdf";
+  const r = await conductor.dispatch(action, { dashboardId });
   const res = (r.ok ? r.result : { error: r.error }) as { base64?: string; error?: string };
-  if (!res.base64) return setNote({ text: res.error ?? "The dashboard could not be printed.", error: true });
+  if (!res.base64) return setNote({ text: res.error ?? "The dashboard could not be exported.", error: true });
   const bin = atob(res.base64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const mime =
+    kind === "pptx"
+      ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      : "application/pdf";
+  const format = kind === "pptx" ? ARTIFACT_FORMATS.pptx : ARTIFACT_FORMATS.pdf;
   try {
-    const written = await saveArtifact({ defaultName: `${fileStem(name)}.pdf`, data: bytes, mime: "application/pdf", format: ARTIFACT_FORMATS.pdf, title: "Export dashboard" });
+    const written = await saveArtifact({
+      defaultName: `${fileStem(name)}.${kind}`,
+      data: bytes,
+      mime,
+      format,
+      title: "Export dashboard",
+    });
     setNote(written ? { text: hasTauri() ? `Written to ${written}` : `Downloaded ${written}.` } : { text: "Export cancelled." });
   } catch (e) {
     setNote({ text: `Could not write the file: ${e instanceof Error ? e.message : String(e)}`, error: true });
@@ -896,6 +922,20 @@ function WidgetConfigForm({
       )}
       {widget.kind === "sCurve" && (
         <Select ariaLabel="S-curve period unit" value={String(widget.unit ?? "month")} options={PERIOD_UNITS.map((u) => ({ value: u, label: `By ${u}` }))} onChange={(v) => patch({ unit: v })} />
+      )}
+      {(widget.kind === "resourceLoad" ||
+        widget.kind === "costSummary" ||
+        widget.kind === "earnedValue" ||
+        widget.kind === "quality") && (
+        <Select
+          ariaLabel="Widget scope"
+          value={String(widget.scope ?? "activeSheet")}
+          options={[
+            { value: "activeSheet", label: "This schedule" },
+            { value: "allProjectSheets", label: "All project sheets" },
+          ]}
+          onChange={(v) => patch({ scope: v === "allProjectSheets" ? "allProjectSheets" : undefined })}
+        />
       )}
       {widget.kind === "resourceLoad" && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>

@@ -23,6 +23,7 @@ import { planReplace, replaceableColumn, selectionBlock, visibleRowOrder, type R
 import { countSentence, replaceSentence } from "../model/findReplace";
 import { cellKey, useFindReplaceStore, type FindScope } from "../state/findReplaceStore";
 import { useSheetStore } from "../store/sheetStore";
+import { useT } from "../i18n";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -32,6 +33,7 @@ const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8
 const check: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" };
 
 export function FindReplacePanel() {
+  const { tr } = useT();
   const open = useFindReplaceStore((s) => s.open);
   const openCount = useFindReplaceStore((s) => s.openCount);
   const documentOpen = useSheetStore((s) => s.documentOpen);
@@ -257,7 +259,7 @@ export function FindReplacePanel() {
     <div
       role="dialog"
       aria-modal="false"
-      aria-label="Find and replace"
+      aria-label={tr("Find and replace")}
       data-find-replace
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -282,7 +284,7 @@ export function FindReplacePanel() {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
-        <strong style={{ flex: "1 1 auto" }}>Find and replace</strong>
+        <strong style={{ flex: "1 1 auto" }}>{tr("Find and replace")}</strong>
         <button className="tool" aria-label="Close Find and replace" onClick={close}>
           ✕
         </button>
@@ -290,10 +292,10 @@ export function FindReplacePanel() {
 
       <div style={{ padding: "8px 12px" }}>
         <label style={row}>
-          <span style={label}>Find</span>
+          <span style={label}>{tr("Find")}</span>
           <input
             ref={findRef}
-            aria-label="Find"
+            aria-label={tr("Find")}
             value={find}
             spellCheck={false}
             onChange={(e) => {
@@ -311,9 +313,9 @@ export function FindReplacePanel() {
           />
         </label>
         <label style={row}>
-          <span style={label}>Replace with</span>
+          <span style={label}>{tr("Replace with")}</span>
           <input
-            aria-label="Replace with"
+            aria-label={tr("Replace with")}
             value={replace}
             spellCheck={false}
             onChange={(e) => {
@@ -333,7 +335,7 @@ export function FindReplacePanel() {
         <div style={{ ...row, gap: 14, paddingLeft: 100 }}>
           <label style={check}>
             <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
-            Match case
+            {tr("Match case")}
           </label>
           <label style={check}>
             <input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} />
@@ -430,13 +432,13 @@ export function FindReplacePanel() {
           Find previous
         </button>
         <button className="tool" disabled={!canReplace} onClick={() => findNext(1)}>
-          Find next
+          {tr("Find next")}
         </button>
         <button className="tool" disabled={!canReplace} onClick={() => void replaceOne()}>
-          Replace
+          {tr("Replace")}
         </button>
         <button className="btn" disabled={!canReplace} onClick={() => void replaceAll()}>
-          Replace all
+          {tr("Replace all")}
         </button>
       </div>
     </div>

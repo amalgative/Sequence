@@ -68,6 +68,7 @@ import { ShortcutsSettings } from "./ShortcutsSettings";
 import { UpdatesSettings } from "./UpdatesSettings";
 import { OutputTemplatesSettings } from "./OutputTemplatesSettings";
 import { CalendarLibrarySettings } from "./CalendarLibrarySettings";
+import { ColumnSetsSettings } from "./ColumnSetsSettings";
 import { useSecretsStore } from "../state/secretsStore";
 import { useCollabStore } from "../state/collabStore";
 import { deriveRemoteMcpUrl, probeRemoteMcp } from "../engine/remoteMcpClient";
@@ -301,6 +302,8 @@ function surfaceFor(surface: SettingSurface) {
       return <OutputTemplatesSettings />;
     case "calendarLibrary":
       return <CalendarLibrarySettings />;
+    case "columnSets":
+      return <ColumnSetsSettings />;
     case "aiSecrets":
       return <AiSecretsSettings />;
     default: {

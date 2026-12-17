@@ -26,6 +26,7 @@ import { CREATABLE_COLUMN_TYPES } from "../model/column";
 import type { ColumnType } from "../model";
 import { DEFAULT_SYMBOL_SET, SYMBOL_SETS, SYMBOL_SET_IDS, type SymbolSetId } from "../model/symbols";
 import { SymbolMark } from "../render/grid/CellPicker";
+import { useT } from "../i18n";
 
 /** What each type is FOR, in the words somebody choosing one would use. */
 const TYPE_HINT: Partial<Record<ColumnType, string>> = {
@@ -60,6 +61,7 @@ export function ColumnDialog({
   onClose: () => void;
 }) {
   const columns = useSheetStore((s) => s.sheet.columns);
+  const { tr } = useT();
   const selected = useSheetStore((s) => s.selection.columnId);
   /** ⚠ Read when the dialog OPENED: clicking about the grid behind it must not move where it goes. */
   const [place] = useState(() => placementParams(request, selected));
@@ -124,7 +126,7 @@ export function ColumnDialog({
   };
 
   return (
-    <Dialog title="Add a column" onConfirm={() => void confirm()} onCancel={onClose} error={error} confirmLabel="Add">
+    <Dialog title={tr("Add column")} onConfirm={() => void confirm()} onCancel={onClose} error={error} confirmLabel={tr("Add")}>
       <p data-placement style={{ fontSize: 11, color: "var(--text-dim)", margin: "0 0 6px" }}>
         {placementSentence(columns, place)}
       </p>
@@ -207,7 +209,7 @@ export function ColumnDialog({
           </button>
         ))}
       </div>
-      <DialogField label="Heading">
+      <DialogField label={tr("Column name")}>
         <input
           aria-label="New column name"
           value={name}
@@ -220,7 +222,7 @@ export function ColumnDialog({
         />
       </DialogField>
 
-      <DialogField label="Type" hint={TYPE_HINT[type]}>
+      <DialogField label={tr("Column type")} hint={TYPE_HINT[type]}>
         <Select
           ariaLabel="New column type"
           value={type}
