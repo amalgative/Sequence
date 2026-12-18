@@ -800,4 +800,20 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Prepared forensic delay ${str(r.format) ?? "markdown"} report.`,
   }),
+  "resource.exportLoadCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "resource-load")}-resource-load.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+  "resource.exportLoadXlsx": (r) =>
+    str(r.xlsxBase64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "resource-load")}-resource-load.xlsx`, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", artifact: "xlsx", base64: str(r.xlsxBase64) }] }
+      : null,
+  "cost.exportSummaryCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "cost-summary")}-cost-summary.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+  "cost.exportSummaryXlsx": (r) =>
+    str(r.xlsxBase64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "cost-summary")}-cost-summary.xlsx`, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", artifact: "xlsx", base64: str(r.xlsxBase64) }] }
+      : null,
 };

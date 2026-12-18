@@ -77,7 +77,7 @@ import { useTodayIso } from "../../state/useTodayIso";
 import { contactBadgeColor, contactInitials } from "../grid/contactBadge";
 import { useT } from "../../i18n";
 import { MoodboardView } from "./MoodboardView";
-import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME } from "../../state/fileExplorerStore";
+import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME, saveAttachedFile } from "../../state/fileExplorerStore";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -147,6 +147,9 @@ export function BoardView() {
   const [compTags, setCompTags] = useState<string[]>([]);
   const [compChecklist, setCompChecklist] = useState("");
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [criticalOnly, setCriticalOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [assignedOnly, setAssignedOnly] = useState(false);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [bulkOwnerDraft, setBulkOwnerDraft] = useState<string>("");
   const shiftAnchorRef = useRef<string | null>(null);
@@ -168,6 +171,15 @@ export function BoardView() {
     () => sheet.columns.find((c) => c.type === "contact" || /\b(owner|assignee)\b/i.test(c.name)) ?? null,
     [sheet.columns],
   );
+  const ownerCellByRow = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!ownerCol) return map;
+    for (const r of sheet.rows) {
+      const val = formatCell(r.cells[ownerCol.id] ?? null, ownerCol).trim();
+      if (val) map.set(r.id, val);
+    }
+    return map;
+  }, [sheet.rows, ownerCol]);
   const candidateFieldColumns = useMemo(
     () => sheet.columns.filter((c) => c.id !== effectiveGroupById && c.id !== sheet.columns[0]?.id),
     [sheet.columns, effectiveGroupById],
@@ -796,6 +808,130 @@ export function BoardView() {
             padding: "2px 6px",
           }}
         />
+        {(
+          [
+            ["critical", tr("Critical"), criticalOnly, () => setCriticalOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
+            ["overdue", tr("Overdue"), overdueOnly, () => setOverdueOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
+            ["assigned", tr("Assigned"), assignedOnly, () => setAssignedOnly((v) => !v), false],
+          ] as const
+        ).map(([key, label, active, toggle, disabled]) => (
+          <button
+            key={key}
+            type="button"
+            data-board-filter={key}
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={toggle}
+            style={{
+              background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
+              border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
+              borderRadius: 3,
+              color: active ? "var(--accent)" : "var(--text)",
+              fontSize: 11,
+              fontWeight: active ? 600 : 400,
+              padding: "2px 7px",
+              cursor: disabled ? "default" : "pointer",
+              opacity: disabled ? 0.45 : 1,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        {(criticalOnly || overdueOnly || assignedOnly || activeTagFilter || search.trim()) && (
+          <button
+            type="button"
+            data-board-filter-clear
+            onClick={() => {
+              setCriticalOnly(false);
+              setOverdueOnly(false);
+              setAssignedOnly(false);
+              setActiveTagFilter(null);
+              setSearch("");
+            }}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: "var(--text-dim)",
+              fontSize: 11,
+              padding: "2px 6px",
+              cursor: "pointer",
+            }}
+          >
+            {tr("Clear")}
+          </button>
+        )}
+        <button
+          type="button"
+          data-board-export-csv
+          onClick={async () => {
+            const r = await conductor.dispatch("board.exportCsv", {
+              search: search.trim() || undefined,
+              criticalOnly,
+              overdueOnly,
+              assignedOnly,
+              tag: activeTagFilter,
+              today: todayIso,
+            });
+            const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; error?: string };
+            if (!res.csv) {
+              useNoticeStore.getState().show(res.error ?? "Board CSV export failed.", { tone: "refusal", undoAfter: null });
+              return;
+            }
+            const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
+            const fileName = `${stem}-board.csv`;
+            const bytes = new TextEncoder().encode(res.csv);
+            let bin = "";
+            for (const b of bytes) bin += String.fromCharCode(b);
+            await saveAttachedFile(fileName, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv;charset=utf-8");
+            useNoticeStore.getState().show(`Saved ${fileName}`);
+          }}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 7px",
+            cursor: "pointer",
+          }}
+        >
+          {tr("CSV…")}
+        </button>
+        <button
+          type="button"
+          data-board-export-pdf
+          onClick={async () => {
+            const r = await conductor.dispatch("board.exportPdf", {
+              search: search.trim() || undefined,
+              criticalOnly,
+              overdueOnly,
+              assignedOnly,
+              tag: activeTagFilter,
+              today: todayIso,
+            });
+            const res = (r.ok ? r.result : { error: r.error }) as { pdfBase64?: string; error?: string };
+            if (!res.pdfBase64) {
+              useNoticeStore.getState().show(res.error ?? "Board PDF export failed.", { tone: "refusal", undoAfter: null });
+              return;
+            }
+            const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
+            const fileName = `${stem}-board.pdf`;
+            await saveAttachedFile(fileName, `data:application/pdf;base64,${res.pdfBase64}`, "application/pdf");
+            useNoticeStore.getState().show(`Saved ${fileName}`);
+          }}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 7px",
+            cursor: "pointer",
+          }}
+        >
+          {tr("PDF…")}
+        </button>
         <Select
           ariaLabel="Sort cards"
           value={effectiveHideDates && (sortBy === "start" || sortBy === "finish") ? "sheet" : sortBy}
@@ -1132,10 +1268,14 @@ export function BoardView() {
             {!swimCollapsed && (
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
               {swim.lanes.map((lane) => {
-                const tagFiltered = activeTagFilter
-                  ? lane.cards.filter((c) => c.tags?.some((t) => t.label === activeTagFilter))
-                  : lane.cards;
-                const visibleCards = sortBoardCards(filterBoardCards(tagFiltered, search), sortBy);
+                const chipFiltered = lane.cards.filter((c) => {
+                  if (activeTagFilter && !c.tags?.some((t) => t.label === activeTagFilter)) return false;
+                  if (criticalOnly && !effectiveHideDates && !c.isCritical) return false;
+                  if (overdueOnly && !effectiveHideDates && !c.isOverdue) return false;
+                  if (assignedOnly && !(c.assignees && c.assignees.length > 0) && !ownerCellByRow.has(c.rowId)) return false;
+                  return true;
+                });
+                const visibleCards = sortBoardCards(filterBoardCards(chipFiltered, search), sortBy);
                 const isCollapsed = Boolean(collapsedLanes[lane.key]);
                 const isDropTarget = dragOverTarget?.swimKey === swim.key && dragOverTarget?.laneKey === lane.key;
                 const laneColor =

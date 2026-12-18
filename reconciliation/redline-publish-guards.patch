@@ -1,0 +1,199 @@
+--- a/tools/publish.mjs
++++ b/tools/publish.mjs
+@@ -85,6 +85,39 @@
+ const all = findArtifacts(BUNDLE_DIR);
+ const artifacts = all.filter((f) => UPDATABLE.some(([re]) => re.test(f)) || ALSO_UPLOAD.some((re) => re.test(f)));
+ 
++/**
++ * ⚠⚠ **A `.sig` WITH NOTHING TO SIGN FOR IS THE SILENT UN-PUBLISH.**
++ *
++ * The build only writes a `.sig` when it produced an updater artifact. If one
++ * exists and `UPDATABLE` does not classify the file beside it, the manifest goes
++ * out **without that platform in it** — and every installed build on it polls a
++ * path nobody writes, checks successfully, and finds nothing. Forever.
++ *
++ * This is not hypothetical: on 2026-08-19 Draft's first signed Tauri 2 build
++ * produced `…AppImage` + `…AppImage.sig` while this table matched only
++ * `.AppImage.tar.gz`, and publish reported **"no update targets in this build"**
++ * followed by advice to enable a setting that was already on and sign a build
++ * that was already signed. The table was written against Tauri 1's shapes.
++ *
++ * So the check is not "did we find targets" — it is "is anything SIGNED that we
++ * failed to recognise", which catches the next shape change on any platform.
++ */
++const orphanSigs = all
++  .filter((f) => f.endsWith(".sig"))
++  .map((f) => f.slice(0, -4))
++  .filter((f) => existsSync(f) && !UPDATABLE.some(([re]) => re.test(f)));
++if (orphanSigs.length) {
++  console.error(
++    "publish: these artifacts are SIGNED but are not update targets:\n" +
++      orphanSigs.map((f) => `    ${basename(f)}`).join("\n") +
++      "\n  ⚠ The build signed them, so it meant them to be updatable. Publishing now would\n" +
++      "    write a manifest WITHOUT them, and every installed build on that platform would\n" +
++      "    poll a path nobody writes — checking successfully and finding nothing, forever.\n" +
++      "  Add the pattern to UPDATABLE (it changed between Tauri 1 and 2).",
++  );
++  process.exit(1);
++}
++
+ if (!artifacts.length) {
+   console.error(
+     `publish: no artifacts under ${BUNDLE_DIR}.\n` +
+@@ -93,6 +126,156 @@
+   process.exit(1);
+ }
+ 
++/**
++ * ⚠⚠ **A MISSING ARTEFACT FAILS LOUDLY; A STALE ONE PASSES QUIETLY.** The check
++ * above catches an empty bundle directory. Nothing caught a FULL one left over
++ * from a previous identity, and on 2026-08-26 that was the live state: the
++ * product had been renamed `Amalgative Manage` → `Amalgative Sequence` and
++ * versioned 0.1.0 → 0.5.0, while `src-tauri/target/release/bundle` still held a
++ * `.deb` and an `.rpm` built thirteen days earlier. `--dry-run` reported
++ *
++ *     would PUT  sequence/0.5.0-beta.1/Amalgative-Manage_0.1.0_amd64.deb
++ *
++ * and passed every other check. A release cut that day would have published
++ * binaries carrying the dead product name, from a tree nobody had built since.
++ *
++ * ⚠ The filename is the only evidence available here — Tauri derives it from
++ * `productName` and `version`, so an artifact whose name disagrees with
++ * `tauri.conf.json` was built from a different configuration. That is a fact
++ * about the FILE, not a guess about intent.
++ *
++ * ⚠ Deliberately strict and loud. The cost of a false stop is a rebuild; the
++ * cost of a false pass is shipping the wrong binary under the right version
++ * number, which cannot be withdrawn from the people who already downloaded it.
++ */
++const PRODUCT_IN_NAME = new RegExp(
++  conf.productName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[ _-]"),
++  "i",
++);
++const mismatched = artifacts.filter((f) => {
++  const name = basename(f);
++  return !PRODUCT_IN_NAME.test(name) || !name.includes(conf.version);
++});
++if (mismatched.length) {
++  console.error(
++    `publish: ${mismatched.length} artifact(s) do not match tauri.conf.json ` +
++      `(${conf.productName} ${conf.version}) — they are from an EARLIER BUILD:\n` +
++      mismatched.map((f) => `    ${basename(f)}`).join("\n") +
++      "\n\n  These would upload under the CURRENT version number while carrying the old\n" +
++      "  identity. Rebuild, do not rename:\n\n" +
++      "    rm -rf src-tauri/target/release/bundle && npm run tauri build\n",
++  );
++  process.exit(1);
++}
++
++/**
++ * ⚠⚠ **A PARTIAL SET PASSES EVERY CHECK ABOVE.** The count check catches an EMPTY
++ * bundle directory and the name check catches a STALE one. Neither catches a
++ * bundle that is current, correctly named, and simply MISSING one format.
++ *
++ * That was live from 2026-08-26 to 2026-08-27, and it was not hypothetical: for
++ * that whole day `npm run tauri build` exited 1 with the AppImage step failing
++ * while `.deb` and `.rpm` were written. `--dry-run` reported two artifacts and
++ * passed. The AppImage is the ONLY format of the three that can SELF-UPDATE
++ * (see UPDATABLE above), so the silent outcome is a Linux release nobody can be
++ * updated from — and the download page offering two formats where it promises
++ * three.
++ *
++ * ⚠ Scoped BY PLATFORM, and it has to be: a macOS or Windows build has no
++ * AppImage and demanding one would stop every release that is not Linux. The
++ * rule is only "if this build produced ANY member of a family, it produced ALL
++ * of them" — which fires on the real defect and cannot fire on a platform that
++ * was never being built.
++ *
++ * ⚠⚠ **ONLY THE LINUX FAMILY IS LISTED, DELIBERATELY.** Tauri's `targets: "all"`
++ * really does write all three on Linux — measured here, not assumed. What
++ * Windows and macOS emit has never been built on this machine, so a family for
++ * either would be a PREDICTION, and a wrong one would stop a release that is
++ * fine. Add one when there is a build to measure it against, not before.
++ * ⚠ Until then a macOS build losing its `.dmg` still passes — a KNOWN gap,
++ * written down rather than half-guarded.
++ *
++ * ⚠ Strict and loud, like the check above, and with no override flag: the cost
++ * of a false stop is a rebuild, the cost of a false pass is a release that
++ * cannot be updated.
++ */
++const PLATFORM_FAMILIES = [{ platform: "Linux", formats: [".AppImage", ".deb", ".rpm"] }];
++
++for (const { platform, formats } of PLATFORM_FAMILIES) {
++  const present = formats.filter((ext) => artifacts.some((f) => basename(f).endsWith(ext)));
++  if (!present.length) continue; // this platform was not built at all - not our business
++  const missing = formats.filter((ext) => !present.includes(ext));
++  if (missing.length) {
++    console.error(
++      `publish: this is a ${platform} build and it is INCOMPLETE - ` +
++        `${missing.length} of ${formats.length} formats are missing:\n` +
++        missing.map((e) => `    ${e}${e === ".AppImage" ? "   <- the only UPDATABLE format" : ""}`).join("\n") +
++        `\n\n  Present: ${present.join(", ")}\n\n` +
++        "  A build that writes some formats and not others exits NON-ZERO at the bundle\n" +
++        "  step while leaving a directory that looks fine. Read the build's exit code,\n" +
++        "  not its output directory. Rebuild, do not publish a partial set:\n\n" +
++        "    rm -rf src-tauri/target/release/bundle && npm run tauri build\n",
++    );
++    process.exit(1);
++  }
++}
++
++/**
++ * ⚠⚠ **THE BETA COUNTER IS IN NEITHER `productName` NOR `version`, SO THE NAME
++ * CHECK ABOVE CANNOT SEE A COUNTER BUMP AT ALL.**
++ *
++ * `tauri.conf.json` carries `0.5.0` for `0.5.0-beta.1` and for `0.5.0-beta.2`
++ * alike — Tauri wants a plain semver there — so every artefact filename is
++ * byte-identical across a beta cut. On 2026-08-27 that was live: `0.5.0-beta.2`
++ * was tagged while `bundle/` still held the pre-cut build, and it passed the
++ * count check, the name check AND the platform-family check. What it actually
++ * contained was
++ *
++ *     Amalgative Sequence 0.5.0 B1 (566caf4+, 2026-08-18)
++ *
++ * — the old build string, and worse the old **release date**, which is what
++ * starts the 120-day beta expiry clock. Testers would have been handed a window
++ * already nine days spent, by a binary calling itself B1, under a B2 URL.
++ *
++ * ⚠ The obvious check does not work: the version string is NOT greppable in any
++ * of the three artefacts — `.AppImage` is squashfs, `.deb` and `.rpm` carry
++ * compressed payloads, and all three return zero hits. Measured, not assumed.
++ * Decompressing them here would mean depending on `ar`, `tar` and `rpm2cpio`,
++ * and this file is deliberately dependency-free.
++ *
++ * ⚠ Comparing against the built BINARY does not work either, and for a reason
++ * worth writing down: Tauri **re-patches** `target/release/<app>` between
++ * bundles ("Patching … with bundle type information: deb / rpm / appimage"), so
++ * its mtime lands in the MIDDLE of the artefacts, not before them. An ordering
++ * check against it looks reasonable and is simply wrong.
++ *
++ * What is left is the one file whose mtime means something exact: `version.json`
++ * is REWRITTEN by `tools/release.mjs` at the moment of the cut. So an artefact
++ * older than it was built for a version that is no longer the one being
++ * published. That is the whole failure, stated directly.
++ *
++ * ⚠ **An mtime is evidence, not proof** — `touch` defeats it, and a filesystem
++ * that loses timestamps would too. It is not trying to stop a forgery; it stops
++ * the thing that actually happens, which is cutting a release and forgetting to
++ * rebuild before publishing.
++ */
++{
++  const cutAt = statSync("version.json").mtimeMs;
++  const stale = artifacts.filter((f) => statSync(f).mtimeMs < cutAt);
++  if (stale.length) {
++    console.error(
++      `publish: ${stale.length} artifact(s) were built BEFORE ${display} was cut:\n` +
++        stale.map((f) => `    ${basename(f)}`).join("\n") +
++        `\n\n  version.json was written at ${new Date(cutAt).toISOString()}; these predate it.\n` +
++        "  Their filenames are correct — the beta counter is not in a filename — but the\n" +
++        "  binaries inside carry the PREVIOUS build string and the PREVIOUS release date,\n" +
++        "  which is what starts the beta expiry clock. Rebuild before publishing:\n\n" +
++        "    rm -rf src-tauri/target/release/bundle && npm run tauri build\n",
++    );
++    process.exit(1);
++  }
++}
++
+ /* -- SigV4 ---------------------------------------------------------------- */
+ 
+ const sha256hex = (b) => createHash("sha256").update(b).digest("hex");

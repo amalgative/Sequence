@@ -26,7 +26,13 @@ import { useCollabStore } from "../../state/collabStore";
 import { bytesToBase64 } from "../../sync/publish";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import { useCostCodeStore } from "../../state/costCodeStore";
-import { projectEarnedValue } from "../../engine/earnedValue";
+import { projectEarnedValue, EAC_FORMULA_NAMES } from "../../engine/earnedValue";
+import { sCurve, PERIOD_UNITS } from "../../engine/cashflow";
+import {
+  costSummaryToCsv,
+  costSummaryToXlsx,
+  type CostSummaryExportInput,
+} from "../../io/export/analyticsExport";
 import { currencySymbol, CURRENCY_CODE_RE, EAC_FORMULAS, exchangeRateAt, type EacFormula } from "../../model/costSettings";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { proposeDataDate } from "../../engine/proposal";
@@ -1038,5 +1044,96 @@ register({
           ? forensicDelayToJson(report)
           : forensicDelayToMarkdown(report);
     return { format, content };
+  },
+});
+
+function buildCostSummaryInput(unit: (typeof PERIOD_UNITS)[number] = "month"): CostSummaryExportInput {
+  const { sheet, derived } = store();
+  const pool = useResourcePoolStore.getState().pool;
+  const codes = useCostCodeStore.getState().codes;
+  const formula: EacFormula = sheet.cost?.eacFormula ?? "cpi";
+  const ev = projectEarnedValue(sheet, formula).project;
+  const costs =
+    derived && sheet.costingEnabled
+      ? rowCosts(derived, sheet.assignments ?? {}, pool, costReadersFor(sheet))
+      : [];
+  const rolled = rollUpByCostCode(costs, sheet.costAllocations ?? {}, codes);
+  const cf = sCurve(sheet, derived, pool, unit);
+  return {
+    sheetName: sheet.name || "Schedule",
+    baseCurrency: sheet.cost?.baseCurrency ?? "USD",
+    dataDate: sheet.schedule.dataDate ?? "",
+    formulaName: EAC_FORMULA_NAMES[formula],
+    ev: {
+      bac: ev.bac,
+      pv: ev.pv,
+      ev: ev.ev,
+      ac: ev.ac,
+      cv: ev.cv,
+      sv: ev.sv,
+      cpi: ev.cpi,
+      spi: ev.spi,
+      eac: ev.eac,
+      etc: ev.etc,
+      vac: ev.vac,
+      tcpi: ev.tcpi,
+    },
+    costCodes: rolled.totals.map((t) => ({
+      code: t.code,
+      name: t.name,
+      own: t.own,
+      rolled: t.rolled,
+    })),
+    uncoded: rolled.uncoded,
+    unknownCode: rolled.unknownCode,
+    cashflow: cf.periods.map((p) => ({
+      label: p.label,
+      start: p.start,
+      end: p.end,
+      planned: p.planned,
+      plannedCumulative: p.plannedCumulative,
+      baseline: p.baseline,
+      baselineCumulative: p.baselineCumulative,
+    })),
+  };
+}
+
+register({
+  name: "cost.exportSummaryCsv",
+  title: "Export cost & earned value summary as CSV…",
+  summary: "Export Earned Value KPIs, cost code rollup, and time-phased cash flow as CSV",
+  description:
+    "Formats project Earned Value metrics (BAC, PV, EV, AC, CV, SV, CPI, SPI, EAC, VAC), Cost Code totals, and Cash Flow S-curve periods as RFC-4180 CSV.",
+  kind: "read",
+  params: z.object({ unit: z.enum(PERIOD_UNITS).default("month") }),
+  handler: ({ unit }) => {
+    const summary = buildCostSummaryInput(unit);
+    const csv = costSummaryToCsv(summary);
+    return {
+      name: summary.sheetName,
+      codeCount: summary.costCodes.length,
+      periodCount: summary.cashflow.length,
+      csv,
+    };
+  },
+});
+
+register({
+  name: "cost.exportSummaryXlsx",
+  title: "Export cost & earned value summary as XLSX…",
+  summary: "Export Earned Value KPIs, cost code rollup, and time-phased cash flow as XLSX",
+  description:
+    "Builds a styled .xlsx workbook (base64-encoded) with Earned Value KPIs, Cost Code rollup, and Cash Flow S-curve periods.",
+  kind: "read",
+  params: z.object({ unit: z.enum(PERIOD_UNITS).default("month") }),
+  handler: ({ unit }) => {
+    const summary = buildCostSummaryInput(unit);
+    const bytes = costSummaryToXlsx(summary, Date.now());
+    return {
+      name: summary.sheetName,
+      codeCount: summary.costCodes.length,
+      periodCount: summary.cashflow.length,
+      xlsxBase64: bytesToBase64(bytes),
+    };
   },
 });

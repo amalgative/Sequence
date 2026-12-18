@@ -233,6 +233,11 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       : { kind: "message", text: "No files are attached yet. Drop a file on a row or use Attach file… in Row Detail." };
   },
 
+  "comment.exportCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "comments")}-comments.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+
   /* ---- §12.10 packs ------------------------------------------------------- */
   "pack.save": (r) => (str(r.saved) ? { kind: "message", text: `${r.created ? "Created" : "Saved"} the pack “${str(r.name)}” (${plural(num(r.parts) ?? 0, "part")}). Produce it to make the document.` } : null),
   "pack.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the pack “${str(r.name)}”. The packs it produced are kept; undo brings it back.` } : null),
@@ -585,6 +590,14 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
 
   /* ---- Board / Mood Board ------------------------------------------------ */
   "board.setMode": (r) => ({ kind: "message", text: `Board switched to ${str(r.mode) === "moodboard" ? "Mood Board" : "Kanban"} mode.` }),
+  "board.exportCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "board")}-board.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+  "board.exportPdf": (r) =>
+    str(r.pdfBase64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "board")}-board.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.pdfBase64) }] }
+      : null,
   "moodboard.placeCard": () => ({ kind: "quiet" }),
   "moodboard.addFrame": (r) => ({ kind: "message", text: `Added section frame "${str(r.title) ?? "Section"}".` }),
   "moodboard.updateFrame": () => ({ kind: "quiet" }),

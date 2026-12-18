@@ -52,6 +52,7 @@ import { attachToRow, removeFromRow, rowPictures, type PictureNote, type RowPict
 
 import { sheetBackedReader } from "../../model/sheetBacked";
 import type { RelationshipType, Sheet } from "../../model/sheet";
+import { childrenOf, type RowId } from "../../model";
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
 import { findSystemColumn } from "../../model/column";
@@ -73,6 +74,8 @@ import { RowActivity, RowComments } from "./RowCollabSections";
 export { RowActivity, RowComments, RowFormatProvenance, RowEarnedValue };
 
 export function RowDetailFields() {
+  const { tr } = useT();
+  const [copiedRef, setCopiedRef] = useState(false);
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
@@ -109,11 +112,82 @@ export function RowDetailFields() {
   );
   const rowNumber = sheet.rows.findIndex((r) => r.id === row.id) + 1;
   const hiddenCount = fields.filter((f) => f.hidden).length;
+  const rowTitleRef = `Row ${rowNumber} — ${fields[0]?.text || "(unnamed)"}`;
+
+  const addSubtask = () => {
+    const st = useSheetStore.getState();
+    const existingChildren = childrenOf(st.sheet.rows, row.id);
+    let createdId: RowId | null = null;
+    st.runAsOneStep(() => {
+      const cur = useSheetStore.getState();
+      if (existingChildren.length > 0) {
+        createdId = cur.addRow(existingChildren[existingChildren.length - 1].id, "below");
+      } else {
+        createdId = cur.addRow(row.id, "below");
+        if (createdId) cur.indent(createdId);
+      }
+      if (cur.view.collapsed.has(row.id)) {
+        const nextCollapsed = new Set(cur.view.collapsed);
+        nextCollapsed.delete(row.id);
+        cur.setCollapsed(nextCollapsed);
+      }
+    });
+    if (createdId && sheet.columns[0]) {
+      useSheetStore.getState().select(createdId, sheet.columns[0].id);
+    }
+    useNoticeStore.getState().show(`Added subtask under Row ${rowNumber}.`, { undoAfter: useSheetStore.getState().sheet });
+  };
+
+  const copyReference = async () => {
+    try {
+      await navigator.clipboard?.writeText(rowTitleRef);
+    } catch {
+      // Clipboard may be unavailable in non-secure / headless contexts.
+    }
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 1500);
+    useNoticeStore.getState().show(`Copied “${rowTitleRef}”`, { undoAfter: null });
+  };
 
   return (
     <div>
       <div style={{ fontSize: 14, color: "var(--text)" }}>
-        {`Row ${rowNumber} — ${fields[0]?.text || "(unnamed)"}`}
+        {rowTitleRef}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          data-detail-add-subtask
+          onClick={addSubtask}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            color: "var(--text)",
+            fontSize: 11,
+            padding: "2px 8px",
+            cursor: "pointer",
+          }}
+        >
+          {tr("+ Subtask")}
+        </button>
+        <button
+          type="button"
+          data-detail-copy-ref
+          onClick={() => void copyReference()}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            color: copiedRef ? "var(--accent)" : "var(--text)",
+            borderColor: copiedRef ? "var(--accent)" : "var(--border)",
+            fontSize: 11,
+            padding: "2px 8px",
+            cursor: "pointer",
+          }}
+        >
+          {copiedRef ? tr("Copied") : tr("Copy reference")}
+        </button>
       </div>
       <div style={sectionTitle}>
         Fields

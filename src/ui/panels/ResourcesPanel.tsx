@@ -41,6 +41,8 @@ import { ResourceRow } from "./ResourcePoolRow";
 import { LoadChartEntry, Conflicts } from "./ResourceConflicts";
 import { TimeCaptureSection } from "./TimeCaptureSection";
 import { useT } from "../../i18n";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { useNoticeStore } from "../../state/noticeStore";
 
 export function ResourcesPanel() {
   const { tr } = useT();
@@ -90,6 +92,41 @@ export function ResourcesPanel() {
   const add = () => {
     useResourcePoolStore.getState().add(kind, name);
     setName("");
+  };
+
+  const exportLoad = async (fmt: "csv" | "xlsx") => {
+    const stem = (sheet.name || "resource-load").replace(/[^\w-]+/g, "_") || "resource-load";
+    const r = await conductor.dispatch(
+      fmt === "csv" ? "resource.exportLoadCsv" : "resource.exportLoadXlsx",
+      {},
+    );
+    const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; xlsxBase64?: string; error?: string };
+    if (fmt === "csv" && res.csv) {
+      await saveArtifact({
+        defaultName: `${stem}-resource-load.csv`,
+        data: res.csv,
+        mime: "text/csv;charset=utf-8",
+        format: ARTIFACT_FORMATS.csv,
+        title: "Export resource load CSV",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-resource-load.csv`);
+      return;
+    }
+    if (fmt === "xlsx" && res.xlsxBase64) {
+      const bin = atob(res.xlsxBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await saveArtifact({
+        defaultName: `${stem}-resource-load.xlsx`,
+        data: bytes,
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        format: ARTIFACT_FORMATS.xlsx,
+        title: "Export resource load XLSX",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-resource-load.xlsx`);
+      return;
+    }
+    useNoticeStore.getState().show(res.error ?? "Resource load export failed.", { tone: "refusal", undoAfter: null });
   };
 
   return (
@@ -221,6 +258,27 @@ export function ResourcesPanel() {
       </div>
 
       <LoadChartEntry />
+
+      <div style={{ padding: "8px 12px", borderTop: "1px solid var(--border)", display: "flex", gap: 4 }}>
+        <button
+          type="button"
+          data-resource-export-csv
+          onClick={() => void exportLoad("csv")}
+          className="rail-btn"
+          style={{ flex: 1 }}
+        >
+          {tr("CSV…")}
+        </button>
+        <button
+          type="button"
+          data-resource-export-xlsx
+          onClick={() => void exportLoad("xlsx")}
+          className="rail-btn"
+          style={{ flex: 1 }}
+        >
+          {tr("XLSX…")}
+        </button>
+      </div>
 
       <Conflicts />
 

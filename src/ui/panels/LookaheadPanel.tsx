@@ -84,6 +84,10 @@ export function LookaheadPanel() {
   // would fight them. The setting changes only when the text is a valid length.
   const [customText, setCustomText] = useState<string | null>(null);
   const [customUnit, setCustomUnit] = useState<LookaheadUnit | null>(null);
+  const [search, setSearch] = useState("");
+  const [criticalOnly, setCriticalOnly] = useState(false);
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [constrainedOnly, setConstrainedOnly] = useState(false);
   const unit = customUnit ?? settings.unit;
   // ⚠ Kept with the schedule it was written about, and dropped when that schedule is replaced —
   // `documentNote.ts`. `at` is the epoch the message belongs to: an export's, from when it began.
@@ -203,6 +207,7 @@ export function LookaheadPanel() {
                     key={w}
                     aria-pressed={on}
                     data-preset={w}
+                    data-lookahead-preset={w}
                     onClick={() => {
                       setCustomText(null);
                       setCustomUnit(null);
@@ -414,35 +419,124 @@ export function LookaheadPanel() {
               {la.la.rows.filter((r) => r.flags.length > 0).length} with constraints
             </div>
             <div>Click a row to select it in the schedule.</div>
-          </div>
-
-          {la.la.rows.length === 0 ? (
-            <Note>
-              Nothing is active or starting in this window. A longer window, or a data date
-              that has moved on, will show more.
-            </Note>
-          ) : (
-            la.la.groups.map((g) => (
-              <div key={g.key}>
-                {groupBy && (
-                  <div
+            <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 5 }}>
+              <input
+                type="search"
+                data-lookahead-search
+                aria-label={tr("Filter look-ahead tasks")}
+                placeholder={tr("Filter look-ahead tasks…")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ ...field, fontSize: 11 }}
+              />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                {(
+                  [
+                    ["critical", tr("Critical"), criticalOnly, () => setCriticalOnly((v) => !v)],
+                    ["overdue", tr("Overdue"), overdueOnly, () => setOverdueOnly((v) => !v)],
+                    ["constrained", tr("Constrained"), constrainedOnly, () => setConstrainedOnly((v) => !v)],
+                  ] as const
+                ).map(([key, label, active, toggle]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-lookahead-filter={key}
+                    aria-pressed={active}
+                    onClick={toggle}
                     style={{
-                      padding: "4px 12px",
-                      background: "var(--bg-alt, transparent)",
-                      borderBottom: "1px solid var(--border)",
-                      color: "var(--text-dim)",
+                      ...chip,
+                      padding: "2px 6px",
                       fontSize: 10,
+                      ...(active ? chipOn : {}),
                     }}
                   >
-                    {g.key} · {g.rows.length}
+                    {label}
+                  </button>
+                ))}
+                {(search.trim() || criticalOnly || overdueOnly || constrainedOnly) && (
+                  <button
+                    type="button"
+                    data-lookahead-filter-clear
+                    onClick={() => {
+                      setSearch("");
+                      setCriticalOnly(false);
+                      setOverdueOnly(false);
+                      setConstrainedOnly(false);
+                    }}
+                    style={{ ...chip, padding: "2px 6px", fontSize: 10 }}
+                  >
+                    {tr("Clear")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {(() => {
+            const q = search.trim().toLowerCase();
+            const cutoff = sheet.schedule.dataDate ?? la.window.from;
+            const filtering = Boolean(q || criticalOnly || overdueOnly || constrainedOnly);
+            const matchesRow = (r: LookaheadRow, groupKey = "") => {
+              if (criticalOnly && !r.critical) return false;
+              if (overdueOnly && !(r.finish < cutoff && r.percentComplete < 100)) return false;
+              if (constrainedOnly && r.flags.length === 0) return false;
+              if (q) {
+                const hay = `${r.name} ${r.owner ?? ""} ${groupKey}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+              }
+              return true;
+            };
+            const filteredGroups = filtering
+              ? la.la.groups
+                  .map((g) => ({ ...g, rows: g.rows.filter((r) => matchesRow(r, g.key)) }))
+                  .filter((g) => g.rows.length > 0)
+              : la.la.groups;
+            const shownCount = filteredGroups.reduce((s, g) => s + g.rows.length, 0);
+            if (la.la.rows.length === 0) {
+              return (
+                <Note>
+                  Nothing is active or starting in this window. A longer window, or a data date
+                  that has moved on, will show more.
+                </Note>
+              );
+            }
+            if (shownCount === 0) {
+              return (
+                <Note>
+                  {tr("No look-ahead tasks match the active standup filters.")}
+                </Note>
+              );
+            }
+            return (
+              <>
+                {filtering && (
+                  <div style={{ padding: "4px 12px", fontSize: 10, color: "var(--text-dim)", borderBottom: "1px solid var(--border)" }}>
+                    {shownCount} / {la.la.rows.length} shown
                   </div>
                 )}
-                {g.rows.map((r) => (
-                  <LookaheadItem key={r.rowId} row={r} nameOf={nameOf} onPick={goTo} />
+                {filteredGroups.map((g) => (
+                  <div key={g.key}>
+                    {groupBy && (
+                      <div
+                        style={{
+                          padding: "4px 12px",
+                          background: "var(--bg-alt, transparent)",
+                          borderBottom: "1px solid var(--border)",
+                          color: "var(--text-dim)",
+                          fontSize: 10,
+                        }}
+                      >
+                        {g.key} · {g.rows.length}
+                      </div>
+                    )}
+                    {g.rows.map((r) => (
+                      <LookaheadItem key={r.rowId} row={r} nameOf={nameOf} onPick={goTo} />
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))
-          )}
+              </>
+            );
+          })()}
         </>
       )}
 

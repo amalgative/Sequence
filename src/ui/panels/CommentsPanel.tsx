@@ -36,6 +36,9 @@ import { useSheetStore } from "../../store/sheetStore";
 import type { Comment } from "../../model/comment";
 import { specRef } from "../../specRef";
 import { useT } from "../../i18n";
+import { conductor } from "../../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { useNoticeStore } from "../../state/noticeStore";
 
 export function CommentsPanel() {
   const { t } = useT();
@@ -78,6 +81,7 @@ export function Conversation({
   label?: string;
   mentionNote?: boolean;
 }) {
+  const { tr } = useT();
   const comments = useCommentsStore((s) => s.comments);
   const store = useCommentsStore();
   const sheet = useSheetStore((s) => s.sheet);
@@ -89,6 +93,8 @@ export function Conversation({
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [quickName, setQuickName] = useState("");
+  const [search, setSearch] = useState("");
+  const [authorFilter, setAuthorFilter] = useState("");
 
   /**
    * ⚠ `null` is the honest actor for somebody with no identity set — the same
@@ -124,8 +130,47 @@ export function Conversation({
   };
 
   const roots = threadRoots(comments, threadKey);
-  const shown = showResolved ? roots : roots.filter((c) => c.resolvedAt === null);
+  const authors = Array.from(
+    new Set(
+      roots
+        .flatMap((r) => [r, ...repliesTo(comments, r.id)])
+        .filter((c) => c.deletedAt === null && c.author)
+        .map((c) => c.author),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+  const query = search.trim().toLowerCase();
+  const matchesFilter = (root: Comment) => {
+    const thread = [root, ...repliesTo(comments, root.id)];
+    if (authorFilter && !thread.some((c) => c.deletedAt === null && c.author === authorFilter)) return false;
+    if (query && !thread.some((c) => c.deletedAt === null && `${c.author} ${c.body}`.toLowerCase().includes(query))) return false;
+    return true;
+  };
   const resolvedCount = roots.length - roots.filter((c) => c.resolvedAt === null).length;
+  const shown = (showResolved ? roots : roots.filter((c) => c.resolvedAt === null)).filter(matchesFilter);
+
+  const exportCsv = async () => {
+    const r = await conductor.dispatch("comment.exportCsv", {
+      rowId: threadKey,
+      search: search.trim() || undefined,
+      author: authorFilter || undefined,
+      includeResolved: showResolved,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; error?: string };
+    if (!res.csv) {
+      useNoticeStore.getState().show(res.error ?? "Comment export failed.", { tone: "refusal", undoAfter: null });
+      return;
+    }
+    const stem = (sheet.name || "comments").replace(/[^\w-]+/g, "_") || "comments";
+    const fileName = `${stem}-comments.csv`;
+    await saveArtifact({
+      defaultName: fileName,
+      data: res.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: "Export comments CSV",
+    });
+    useNoticeStore.getState().show(`Saved ${fileName}`);
+  };
 
   /**
    * ⚠ Focus and this conversation's controls (0.6.6 accessibility walk, a shared scenario's
@@ -186,6 +231,53 @@ export function Conversation({
         </div>
       )}
 
+      <div
+        style={{
+          padding: "8px 12px",
+          borderBottom: "1px solid var(--border)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <input
+          type="search"
+          data-comments-search
+          aria-label={tr("Search comments")}
+          placeholder={tr("Search comments…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="rail-input"
+          style={{ width: "100%", fontSize: 11 }}
+        />
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <select
+            data-comments-author
+            aria-label={tr("Filter by author")}
+            value={authorFilter}
+            onChange={(e) => setAuthorFilter(e.target.value)}
+            className="rail-input"
+            style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+          >
+            <option value="">{tr("All authors")}</option>
+            {authors.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            data-comments-export-csv
+            onClick={() => void exportCsv()}
+            className="rail-btn"
+            style={{ flex: "0 0 auto", fontSize: 11 }}
+          >
+            {tr("Export CSV…")}
+          </button>
+        </div>
+      </div>
+
       {resolvedCount > 0 && (
         <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
           <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
@@ -204,7 +296,11 @@ export function Conversation({
 
       {shown.length === 0 ? (
         <div style={{ padding: "10px 12px", fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
-          {roots.length === 0 ? empty : "Every thread here is resolved."}
+          {roots.length === 0
+            ? empty
+            : query || authorFilter
+              ? tr("No comments match the active filter.")
+              : "Every thread here is resolved."}
         </div>
       ) : (
         shown.map((root) => (

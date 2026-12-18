@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.19 — 2026-12-17
+### Added
+- **Kanban Board V3 — Quick Filter Chips & CSV/PDF Exports (`BoardView`, `boardExport`)**: Created `src/output/boardExport.ts` (`extractBoardExportData`, `boardToCsv`, `boardToPdfPages`), registered `board.exportCsv` and `board.exportPdf`, added one-click **Critical**, **Overdue**, **Assigned**, and **Clear** chips beside Board search, and added direct **CSV…** and **PDF…** export buttons saving with active filters and lane WIP counts.
+- **Resource Load & Cost Analytics Exports (`ResourcesPanel`, `CostPanel`, `analyticsExport`)**: Created `src/io/export/analyticsExport.ts` (`resourceLoadToCsv`, `resourceLoadToXlsx`, `costSummaryToCsv`, `costSummaryToXlsx`), registered `resource.exportLoadCsv`, `resource.exportLoadXlsx`, `cost.exportSummaryCsv`, and `cost.exportSummaryXlsx`, and added direct **CSV…** / **XLSX…** export controls in both panels.
+- **Output Designer V6 — Collapsible Page Thumbnail Rail & Direct Page Jump (`OutputPreview`)**: Added `[data-output-pages-toggle]` toolbar button, collapsible left `[data-output-thumb-rail]` rendering scaled vector page previews with active-page highlight and one-click jump, and `[data-output-page-jump]` numeric page navigation input.
+- **Gantt Fit-to-Schedule, Jump-to-Today & Quick Scale Presets (`ScheduleView`, `Toolbar`)**: Added **Fit** (`[data-gantt-fit]`), **Today** (`[data-gantt-today]`), and quick timescale presets (`[data-gantt-scale-preset]` `W` / `M` / `Q`) right beside Gantt zoom controls.
+- **Look-Ahead Field Standup Polish (`LookaheadPanel`)**: Exposed `[data-lookahead-preset]` window preset pills, live task/group search (`[data-lookahead-search]`), and **Critical**, **Overdue**, and **Constrained** standup filter chips (`[data-lookahead-filter]`).
+- **Comments & Row Detail V2 (`CommentsPanel`, `RowDetailPanel`, `taskEditActions`)**: Registered `comment.exportCsv`, added live comment search (`[data-comments-search]`), author filter (`[data-comments-author]`), and **Export CSV…** in `CommentsPanel`, plus quick **+ Subtask** (`[data-detail-add-subtask]`) and **Copy reference** (`[data-detail-copy-ref]`) controls in `RowDetailPanel`.
+- **Localization & Release Verification**: Synced 25 new UI phrases across all 20 locale bundles (`en` + 19 non-English locales), updated `surface.json` (`550` actions) and `COMMAND_REGISTER.html` (`548` actions), and verified `v0.9.18` CI green across all 5 desktop and web workflows.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.18 — 2026-12-17
 ### Added
 - **Dashboard V2 — Global Filter Bar & Widget Drill-Down (`DashboardView`, `engine/dashboard.ts`)**: Added `DashboardGlobalFilter` and `applyGlobalFilter` (`text`, `owner`, date window, `criticalOnly`), rendered a live dashboard-wide filter bar (`[data-dashboard-filter-bar]`) with **Apply to Grid**, and added widget drill-down actions (`Inspect checks →`, `Open report →`, `View in Grid →`).

@@ -283,6 +283,47 @@ export function ScheduleView() {
   };
   const applyFitRef = useRef(applyFit);
   applyFitRef.current = applyFit;
+
+  const handleFitSchedule = useCallback(() => {
+    const el = ganttScroll.current;
+    const d = useSheetStore.getState().derived;
+    const win = timelineWindow(d);
+    if (!el || el.clientWidth === 0) {
+      useNoticeStore.getState().show("The Gantt is not showing. Switch to Gantt or Split first.", { undoAfter: null });
+      return;
+    }
+    if (!win) {
+      useNoticeStore.getState().show("The schedule has no dates to show yet.", { undoAfter: null });
+      return;
+    }
+    const span = programmeSpan(d);
+    if (!span) {
+      useNoticeStore.getState().show("The schedule has no dates to show yet.", { undoAfter: null });
+      return;
+    }
+    const fit = fitView(span, WINDOW_PAD, win.from, el.clientWidth, pxPerDayRef.current, labelReachRef.current?.(null) ?? []);
+    applyFitRef.current(el, fit);
+  }, []);
+
+  const handleJumpToday = useCallback(() => {
+    const el = ganttScroll.current;
+    const win = timelineWindow(useSheetStore.getState().derived);
+    if (!el || el.clientWidth === 0) {
+      useNoticeStore.getState().show("The Gantt is not showing. Switch to Gantt or Split first.", { undoAfter: null });
+      return;
+    }
+    if (!win) {
+      useNoticeStore.getState().show("The schedule has no dates to show yet.", { undoAfter: null });
+      return;
+    }
+    const day = todayLocal();
+    const off = todayOffTimeline(day, win);
+    if (off) {
+      useNoticeStore.getState().show(off, { undoAfter: null });
+      return;
+    }
+    el.scrollLeft = scrollLeftToCentre(toDayIndex(day), win.from, pxPerDayRef.current, el.clientWidth);
+  }, []);
   useEffect(() => {
     type Ready = { ok: true; el: HTMLDivElement; win: { from: string; to: string } } | { ok: false; reason: string };
     const ready = (): Ready => {
@@ -976,6 +1017,8 @@ export function ScheduleView() {
         quickFilterOpen={quickFilterOpen}
         quickFilterActive={isQuickFilterActive(quickFilter)}
         onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
+        onFitSchedule={handleFitSchedule}
+        onJumpToday={handleJumpToday}
       />
       {quickFilterOpen && (
         <QuickFilterBar

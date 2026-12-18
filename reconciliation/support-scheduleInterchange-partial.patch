@@ -1,0 +1,22 @@
+--- a/site/status.json
++++ b/site/status.json
+@@ -1051,9 +1051,16 @@
+     "sequence.scheduleInterchange": {
+       "product": "sequence",
+       "title": "Schedule-interchange import and export",
+-      "state": "planned",
+-      "note": "Not in the beta, and deferred rather than refused. spec.md §17 specifies it in full and §17.2 argues for it on principle — \"export is not a retention hostage; a customer who wants to leave can take a working schedule with them\". The menu entries stay out of a beta build because they dispatch to nothing, not because the capability is unwanted. ⚠ NAME COLLISION: the menu ACTION `file.exportSchedule` is THIS feature, the §17 interchange — not `sequence.exportSchedule`, which is the CSV/ICS data export and is a different capability at a different state. Grepping `exportSchedule` lands you in whichever you did not want.",
+-      "absent": "src/io/export/mspXml.ts"
++      "state": "partial",
++      "gap": "Schedule-interchange XML is now read AND written (2026-08-30), so a programme with its logic — hierarchy, dependencies, lag, constraints and progress — can leave Sequence for another scheduler rather than only as a table. The XER format is the outstanding half and has NEITHER direction: nothing in the action registry mentions it. §17.2's argument that \"export is not a retention hostage\" is therefore kept for schedule XML, CSV and XLSX, and not yet for the format most incumbent schedulers read.",
++      "note": "Half in the beta as of 2026-08-30, having been wholly deferred before that. spec.md §17 specifies it in full and §17.2 argues for it on principle — \"export is not a retention hostage; a customer who wants to leave can take a working schedule with them\". ⚠ The menu row `File ▸ Export ▸ Schedule interchange…` STILL dispatches to nothing and is still kept out of a beta build; the schedule-XML half is a separate row that does. ⚠ NAME COLLISION: the menu ACTION `file.exportSchedule` is THIS feature, the §17 interchange — not `sequence.exportSchedule`, which is the CSV/ICS data export and is a different capability at a different state. Grepping `exportSchedule` lands you in whichever you did not want.",
++      "evidence": {
++        "path": "src/io/export/mspXml.ts"
++      },
++      "absent": {
++        "path": "surface.json",
++        "grep": "Xer"
++      }
+     },
+     "sequence.exportSchedule": {
+       "product": "sequence",

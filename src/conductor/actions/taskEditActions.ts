@@ -628,3 +628,75 @@ register({
     return { resolved: true, id, nowResolved: resolved };
   },
 });
+
+function commentCsvCell(v: string): string {
+  const s = String(v ?? "");
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[,"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+register({
+  name: "comment.exportCsv",
+  title: "Export comments as CSV…",
+  summary: "Export schedule and row comment threads as RFC-4180 CSV",
+  description:
+    "Formats active (or resolved, when `includeResolved: true`) schedule/row comments as CSV with columns ID, Scope, Row, Author, Created At, Status, Parent ID, and Body. Supports optional `search`, `author`, and `rowId` filters.",
+  kind: "read",
+  params: z.object({
+    rowId: z.string().nullable().optional(),
+    search: z.string().optional(),
+    author: z.string().optional(),
+    includeResolved: z.boolean().default(true),
+  }),
+  handler: ({ rowId, search, author, includeResolved }) => {
+    const s = store();
+    const comments = useCommentsStore.getState().comments;
+    const byId = new Map<string, (typeof comments)[number]>(comments.map((c) => [String(c.id), c]));
+    const nameCol = s.sheet.columns[0]?.id;
+    const rowLabelById = new Map<string, string>(
+      s.sheet.rows.map((r, idx) => [
+        String(r.id),
+        `Row ${idx + 1}: ${String((nameCol ? r.cells[nameCol] : "") ?? "").trim() || "(unnamed)"}`,
+      ]),
+    );
+    const q = (search ?? "").trim().toLowerCase();
+    const wantAuthor = (author ?? "").trim();
+
+    const filtered = comments
+      .filter((c) => c.deletedAt === null)
+      .filter((c) => {
+        if (rowId !== undefined && c.rowId !== rowId) return false;
+        const root = c.parentId ? byId.get(c.parentId) ?? c : c;
+        if (!includeResolved && isResolved(root)) return false;
+        if (wantAuthor && c.author !== wantAuthor) return false;
+        if (q) {
+          const rowText = c.rowId ? (rowLabelById.get(c.rowId) ?? c.rowId) : "Sheet conversation";
+          const hay = `${c.body} ${c.author} ${rowText}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.at - b.at);
+
+    const lines: string[] = [
+      ["ID", "Scope", "Row", "Author", "Created At", "Status", "Parent ID", "Body"].map(commentCsvCell).join(","),
+    ];
+    for (const c of filtered) {
+      const root = c.parentId ? byId.get(c.parentId) ?? c : c;
+      const scope = c.rowId ? "Row" : "Sheet";
+      const rowText = c.rowId ? (rowLabelById.get(c.rowId) ?? c.rowId) : "";
+      const created = new Date(c.at).toISOString();
+      const status = isResolved(root) ? "Resolved" : "Open";
+      lines.push(
+        [c.id, scope, rowText, c.author, created, status, c.parentId ?? "", c.body]
+          .map(commentCsvCell)
+          .join(","),
+      );
+    }
+    return {
+      name: s.sheet.name || "comments",
+      count: filtered.length,
+      csv: lines.join("\r\n"),
+    };
+  },
+});

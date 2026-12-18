@@ -1,0 +1,112 @@
+# The cross-repo coupling check — run this BEFORE touching a vendored schema.
+#
+# ⚠⚠ **Why this is not part of `gate.yml`.** The drift tests read a SIBLING CHECKOUT and
+# skip when it is absent, so that a bare clone and ordinary CI stay green. The consequence,
+# measured on 2026-08-04: `gate.yml` reports **8 skipped** while a developer with both
+# repos side by side reports **0**. The only guards on the family's two product-to-product
+# couplings therefore run **nowhere automatic** — which is the exact thing this repo's gate
+# file was written about, one level up: "the point of a gate nobody runs is nil, and 'green
+# locally' is a claim about one machine on one afternoon."
+#
+# ⚠ It is `workflow_dispatch` rather than automatic because the quantities app's repository is PRIVATE
+# and cloning it needs a credential this repo does not have by default. Run it by hand from
+# the Actions tab before changing either side of a coupling, and after changing one.
+# **To make it automatic**, add a repo-scoped PAT or GitHub App token as the secret named
+# below and add `pull_request:` to the triggers — nothing else here needs to change.
+#
+# ## ⚠⚠ What it actually guards
+#
+# Coupling (8) `quantityLink` (Build authors, Sequence vendors) and coupling (9)
+# `scheduleStatus` (Sequence authors, Build vendors). **Neither has a passthrough** — both
+# schemas are `.strict()` all the way down — so a field added on one side and not mirrored
+# does not degrade, it **REFUSES every document**. Both repos' suites stay green while every
+# import breaks. These tests are the only thing anywhere that would say so.
+#
+# ⚠ Coupling (9) has a second reason: the quantities app **cannot host a drift test at all**
+# (no Node types in its app tsconfig, and Vite's `?raw` cannot reach outside its project
+# root), so a change made in Build's vendored copy is invisible to every test in Build.
+
+name: couplings
+
+on:
+  workflow_dispatch:
+
+jobs:
+  drift:
+    name: vendored schemas agree across repos
+    runs-on: ubuntu-latest
+    steps:
+      # ⚠ Both repos land as SIBLINGS under the workspace, because that is the layout
+      # `src/model/siblingRepo.ts` scans: it walks the workspace root and matches a
+      # directory by NORMALISED name, folding case, spaces and dashes to underscores.
+      # Checking either one out at the default path breaks the lookup and every test skips.
+      #
+      # ⚠ Until 2026-08-11 the lookup was a literal path, so a checkout in a directory
+      # spelled any other way resolved to nothing. Since 2026-10-13 the gates name each
+      # sibling by a KEY — a public repository's name, or `quantities` for the unreleased
+      # app — and the paths below are those keys: `Sequence`, and `quantities`, which the
+      # resolver finds by folding exactly as it finds a plain clone's folder.
+      #
+      # ⚠⚠ A skipping drift test is GREEN. Read the SKIP count, never the pass count.
+      - uses: actions/checkout@v5
+        with:
+          path: Sequence
+
+      # ⚠⚠ `continue-on-error` so the DIAGNOSTIC below is what fails the job. Found by
+      # running it: without this the checkout fails first, the explanatory step is
+      # SKIPPED, and an operator sees actions/checkout's raw git error instead of the
+      # one line telling them which secret to add. A guard nobody can act on is barely
+      # a guard — and the job still fails, just legibly.
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          repository: oshata/amalgative_build
+          path: quantities
+          # ⚠ Falls back to the default token, which can only read a PUBLIC sibling. For a
+          # private one, add the secret; the step below explains the failure rather than
+          # letting the run look like a pass.
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+
+      - name: the sibling checkout is real
+        # ⚠ `always()` so it reports even when the checkout above already failed — that
+        # is precisely the case it exists to explain.
+        if: always()
+        run: |
+          if [ ! -f quantities/src/io/scheduleStatus.ts ]; then
+            echo "::error::the quantities app did not check out — the drift tests would all SKIP"
+            echo "Add a repo-scoped PAT as the secret SIBLING_REPO_TOKEN (the repo is private)."
+            exit 1
+          fi
+          echo "sibling present: $(ls quantities/src/io/*.ts | wc -l) io modules"
+
+      - uses: actions/setup-node@v5
+        with:
+          # ⚠ One home for the version — see `.nvmrc`. Changed 2026-09-14 with gate.yml.
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: Sequence/package-lock.json
+
+      - run: npm ci
+        working-directory: Sequence
+
+      # ⚠⚠ **The skip count is the assertion.** Running the drift tests is not enough: they
+      # PASS BY SKIPPING when the sibling is missing, so a job that merely ran them would be
+      # green in exactly the case this workflow exists to catch. `# skipped 0` is the only
+      # output that means the couplings were actually compared.
+      - name: drift tests ran, and did not skip
+        working-directory: Sequence
+        run: |
+          set -o pipefail
+          npx tsc -p tsconfig.test.json --noEmit
+          node --import tsx --test 'src/**/*.drift.test.ts' | tee drift.log
+          skipped=$(grep -E '^# skipped ' drift.log | awk '{print $3}')
+          tests=$(grep -E '^# tests ' drift.log | awk '{print $3}')
+          echo "ran $tests coupling checks, $skipped skipped"
+          if [ "$skipped" != "0" ]; then
+            echo "::error::$skipped drift test(s) SKIPPED — the couplings were not compared"
+            exit 1
+          fi
+          if [ "$tests" -lt 2 ]; then
+            echo "::error::only $tests drift tests found — the glob has gone blind"
+            exit 1
+          fi

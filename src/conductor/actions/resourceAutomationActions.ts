@@ -40,6 +40,88 @@ import { useResourceLoadStore } from "../../state/resourceLoadStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useWorkflowRequestDialogStore } from "../../state/workflowRequestDialogStore";
+import {
+  resourceLoadToCsv,
+  resourceLoadToXlsx,
+  type ResourceLoadExportRow,
+} from "../../io/export/analyticsExport";
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+function collectResourceLoadRows(): ResourceLoadExportRow[] {
+  const { sheet, derived } = store();
+  const pool = useResourcePoolStore.getState().pool;
+  const assignCounts = new Map<string, number>();
+  for (const list of Object.values(sheet.assignments ?? {})) {
+    for (const a of list) {
+      assignCounts.set(a.resourceId, (assignCounts.get(a.resourceId) ?? 0) + 1);
+    }
+  }
+  const loadById = new Map<string, { peak: number; peakDate: string; overDays: number; indDays: number; personDays: number }>();
+  if (derived && sheet.resourcingEnabled) {
+    const weekStart = useSettingsStore.getState().settings.grid.firstDayOfWeek;
+    const loaded = resourceLoad(derived, sheet.assignments ?? {}, pool, {
+      unit: "day",
+      weekStart,
+      people: peopleCalendarsOf(sheet),
+    });
+    for (const sr of loaded.series) {
+      let peakDate = "";
+      let bestPeak = -1;
+      for (const b of sr.buckets) {
+        if (b.peak >= bestPeak && b.peak > 0) {
+          bestPeak = b.peak;
+          peakDate = b.peakDate || b.start;
+        }
+      }
+      loadById.set(sr.resourceId, {
+        peak: Math.round(sr.peak * 100) / 100,
+        peakDate,
+        overDays: sr.overDays,
+        indDays: sr.indeterminateDays,
+        personDays: Math.round(sr.personDays * 100) / 100,
+      });
+    }
+  }
+  const poolById = new Map(pool.map((r) => [String(r.id), r]));
+  const orderedIds: string[] = [...pool.map((r) => String(r.id))];
+  for (const id of assignCounts.keys()) {
+    if (!poolById.has(id)) orderedIds.push(id);
+  }
+  return orderedIds.map((id) => {
+    const res = poolById.get(id);
+    const load = loadById.get(id);
+    const cap = res?.capacity?.[0];
+    const capStr = cap
+      ? cap.count !== null
+        ? String(cap.count)
+        : cap.percent !== null
+          ? `${cap.percent}%`
+          : "100%"
+      : "100%";
+    const unitStr = res?.rates?.[0]?.unit ?? "day";
+    return {
+      resourceId: id,
+      resource: res?.name ?? `Unknown (${id})`,
+      kind: res?.kind ?? "unknown",
+      capacity: capStr,
+      unit: unitStr,
+      assignments: assignCounts.get(id) ?? 0,
+      totalPersonDays: load?.personDays ?? 0,
+      peakLoad: load?.peak ?? 0,
+      peakDate: load?.peakDate ?? "",
+      overAllocatedDays: load?.overDays ?? 0,
+      indeterminateDays: load?.indDays ?? 0,
+    };
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Resources — spec.md §7.1 and §7.3
@@ -247,6 +329,45 @@ register({
           })),
         })),
       })),
+    };
+  },
+});
+
+register({
+  name: "resource.exportLoadCsv",
+  title: "Export resource load as CSV…",
+  summary: "Export workspace resource pool, assignments, peak load, and over-allocated days as CSV",
+  description:
+    "Formats the resource pool and active schedule load metrics (assignments, total person-days, peak load, peak date, over-allocated days) into RFC-4180 CSV.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const rows = collectResourceLoadRows();
+    const csv = resourceLoadToCsv(rows, sheet.name);
+    const overAllocatedCount = rows.filter((r) => r.overAllocatedDays > 0).length;
+    return { name: sheet.name, resourceCount: rows.length, overAllocatedCount, csv };
+  },
+});
+
+register({
+  name: "resource.exportLoadXlsx",
+  title: "Export resource load as XLSX…",
+  summary: "Export workspace resource pool, assignments, peak load, and over-allocated days as XLSX",
+  description:
+    "Builds a styled .xlsx workbook (base64-encoded) summarizing the resource pool, assignments, total person-days, peak load, and over-allocated days.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const rows = collectResourceLoadRows();
+    const bytes = resourceLoadToXlsx(rows, sheet.name, Date.now());
+    const overAllocatedCount = rows.filter((r) => r.overAllocatedDays > 0).length;
+    return {
+      name: sheet.name,
+      resourceCount: rows.length,
+      overAllocatedCount,
+      xlsxBase64: toBase64(bytes),
     };
   },
 });

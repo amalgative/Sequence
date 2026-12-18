@@ -18,6 +18,18 @@ import { activeBaseline } from "../../model/baseline";
 import { LINK_MODES, isFiltering } from "../../model/view";
 import { drivenForward, drivingPathBack } from "../../engine/schedule/drivingPath";
 import { criticalFilterMatch } from "../../engine/schedule/critical";
+import { boardToCsv, boardToPdfPages, type BoardExportFilter } from "../../output/boardExport";
+import { pagesToPdf } from "../../output/pdf";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
 
 // ---------------------------------------------------------------------------
 // View
@@ -919,5 +931,75 @@ register({
   handler: ({ hideDates }) => {
     useBoardViewStore.getState().setHideDates(hideDates);
     return { hideDates };
+  },
+});
+
+const boardExportFilterParams = z.object({
+  search: z.string().optional(),
+  criticalOnly: z.boolean().optional(),
+  overdueOnly: z.boolean().optional(),
+  assignedOnly: z.boolean().optional(),
+  tag: z.string().nullable().optional(),
+  today: z.string().optional(),
+});
+
+function buildBoardExportContext(filter?: BoardExportFilter) {
+  const s = store();
+  const bv = useBoardViewStore.getState();
+  const pool = useResourcePoolStore.getState().pool;
+  const names = new Map(pool.map((r) => [String(r.id), r.name]));
+  const laneCol = boardLaneColumn(s.sheet);
+  const byPeople = bv.swimlanesBy === PEOPLE_SWIMLANES;
+  return {
+    sheet: s.sheet,
+    derived: s.derived,
+    groupByColumnId: laneCol?.id ?? null,
+    swimlaneColumnId: byPeople ? null : bv.swimlanesBy || null,
+    swimlaneByPeople: byPeople,
+    resourceNameOf: (id: string) => names.get(id) ?? id,
+    wipLimits: s.view.boardWipLimits[laneCol?.id ?? ""],
+    hideDates: bv.hideDates,
+    filter,
+  };
+}
+
+register({
+  name: "board.exportCsv",
+  title: "Export board as CSV…",
+  summary: "Export the Kanban board cards and lane WIP counts to CSV",
+  description:
+    "Formats Kanban board lanes, swimlanes, WIP counts, dates, owners, and flags as RFC-4180 CSV, honoring active board filters.",
+  kind: "read",
+  params: boardExportFilterParams,
+  handler: (params) => {
+    const ctx = buildBoardExportContext(params);
+    const out = boardToCsv(ctx);
+    return { name: ctx.sheet.name, ...out };
+  },
+});
+
+register({
+  name: "board.exportPdf",
+  title: "Export board as PDF…",
+  summary: "Print the Kanban board lanes and cards to a vector PDF",
+  description:
+    "Formats Kanban board lanes, swimlanes, WIP counts, dates, owners, and flags into a landscape vector PDF (base64-encoded).",
+  kind: "read",
+  params: boardExportFilterParams,
+  handler: async (params) => {
+    const ctx = buildBoardExportContext(params);
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const out = boardToPdfPages(ctx, {
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(out.pages, { library: faceLibrary() });
+    return {
+      name: ctx.sheet.name,
+      pageCount: out.pages.length,
+      rowCount: out.rowCount,
+      laneCount: out.laneCount,
+      pdfBase64: toBase64(bytes),
+    };
   },
 });

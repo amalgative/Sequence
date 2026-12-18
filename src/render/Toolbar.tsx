@@ -39,6 +39,8 @@ export function Toolbar({
   quickFilterOpen = false,
   quickFilterActive = false,
   onToggleQuickFilter,
+  onFitSchedule,
+  onJumpToday,
 }: {
   shown: number;
   matched: number;
@@ -51,6 +53,8 @@ export function Toolbar({
   quickFilterOpen?: boolean;
   quickFilterActive?: boolean;
   onToggleQuickFilter?: () => void;
+  onFitSchedule?: () => void;
+  onJumpToday?: () => void;
 }) {
   const view = useSheetStore((s) => s.view);
   const ganttLook = useSettingsStore((s) => s.settings.gantt);
@@ -323,6 +327,68 @@ export function Toolbar({
           +
         </button>
       </Tooltip>
+      {onFitSchedule && (
+        <Tooltip content={tr("Fit full schedule to viewport")}>
+          <button
+            type="button"
+            data-gantt-fit
+            onClick={onFitSchedule}
+            style={btn}
+            aria-label={tr("Fit schedule to view")}
+          >
+            {tr("Fit")}
+          </button>
+        </Tooltip>
+      )}
+      {onJumpToday && (
+        <Tooltip content={tr("Jump to today")}>
+          <button
+            type="button"
+            data-gantt-today
+            onClick={onJumpToday}
+            style={btn}
+            aria-label={tr("Jump to today")}
+          >
+            {tr("Today")}
+          </button>
+        </Tooltip>
+      )}
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }} role="group" aria-label={tr("Timescale presets")}>
+        {(
+          [
+            ["week", "W", 24, "Week scale"],
+            ["month", "M", 8, "Month scale"],
+            ["quarter", "Q", 3, "Quarter scale"],
+          ] as const
+        ).map(([id, label, px, tip]) => {
+          const active =
+            id === "week"
+              ? pxPerDay >= 16
+              : id === "month"
+                ? pxPerDay >= 5 && pxPerDay < 16
+                : pxPerDay < 5;
+          return (
+            <Tooltip key={id} content={tr(tip)}>
+              <button
+                type="button"
+                data-gantt-scale-preset={id}
+                aria-pressed={active}
+                onClick={() => setPxPerDay(() => px)}
+                style={{
+                  ...btn,
+                  minWidth: 22,
+                  padding: "2px 6px",
+                  fontWeight: active ? 600 : 400,
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                  backgroundColor: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
+                }}
+              >
+                {label}
+              </button>
+            </Tooltip>
+          );
+        })}
+      </div>
       {/*
         §6.2's timescale columns.
         ⚠ This was a read-only LABEL of whatever the zoom had chosen. It is a

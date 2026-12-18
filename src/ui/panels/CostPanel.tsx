@@ -28,6 +28,7 @@ import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import type { RowId } from "../../model/ids";
 import { specRef } from "../../specRef";
 import { useT } from "../../i18n";
+import { useNoticeStore } from "../../state/noticeStore";
 
 export function CostPanel() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -36,7 +37,7 @@ export function CostPanel() {
   const selection = useSheetStore((s) => s.selection);
   const pool = useResourcePoolStore((s) => s.pool);
   const codes = useCostCodeStore((s) => s.codes);
-  const { bcp47 } = useT();
+  const { tr, bcp47 } = useT();
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -88,6 +89,41 @@ export function CostPanel() {
       format: ARTIFACT_FORMATS.csv,
       title: "Export Change Control summary CSV",
     });
+  };
+
+  const exportCostSummary = async (fmt: "csv" | "xlsx") => {
+    const stem = (sheet.name || "cost-summary").replace(/[^\w-]+/g, "_") || "cost-summary";
+    const r = await conductor.dispatch(
+      fmt === "csv" ? "cost.exportSummaryCsv" : "cost.exportSummaryXlsx",
+      { unit: "month" },
+    );
+    const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; xlsxBase64?: string; error?: string };
+    if (fmt === "csv" && res.csv) {
+      await saveArtifact({
+        defaultName: `${stem}-cost-summary.csv`,
+        data: res.csv,
+        mime: "text/csv;charset=utf-8",
+        format: ARTIFACT_FORMATS.csv,
+        title: "Export cost summary CSV",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-cost-summary.csv`);
+      return;
+    }
+    if (fmt === "xlsx" && res.xlsxBase64) {
+      const bin = atob(res.xlsxBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await saveArtifact({
+        defaultName: `${stem}-cost-summary.xlsx`,
+        data: bytes,
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        format: ARTIFACT_FORMATS.xlsx,
+        title: "Export cost summary XLSX",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-cost-summary.xlsx`);
+      return;
+    }
+    useNoticeStore.getState().show(res.error ?? "Cost summary export failed.", { tone: "refusal", undoAfter: null });
   };
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
@@ -314,6 +350,24 @@ export function CostPanel() {
       )}
 
       {/* The chart of accounts. */}
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 4 }}>
+        <button
+          type="button"
+          data-cost-export-csv
+          onClick={() => void exportCostSummary("csv")}
+          style={{ ...field, flex: 1, cursor: "pointer" }}
+        >
+          {tr("CSV…")}
+        </button>
+        <button
+          type="button"
+          data-cost-export-xlsx
+          onClick={() => void exportCostSummary("xlsx")}
+          style={{ ...field, flex: 1, cursor: "pointer" }}
+        >
+          {tr("XLSX…")}
+        </button>
+      </div>
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
           COST CODES · SHARED ACROSS THE WORKSPACE

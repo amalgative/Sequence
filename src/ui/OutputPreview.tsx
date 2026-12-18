@@ -164,8 +164,32 @@ export function OutputPreview() {
    * sheet: nothing on it can be selected, dragged or resized.
    */
   const pages = result?.pages ?? [];
-  const current = pages[Math.min(page, Math.max(0, pages.length - 1))];
-  const frame = result?.anchors[Math.min(page, Math.max(0, pages.length - 1))] ?? null;
+  const clampedPage = Math.min(page, Math.max(0, pages.length - 1));
+  const current = pages[clampedPage];
+  const frame = result?.anchors[clampedPage] ?? null;
+
+  const [thumbsOpen, setThumbsOpen] = useState(true);
+  const [pageJumpDraft, setPageJumpDraft] = useState<string | null>(null);
+  const thumbSvgs = useMemo(() => {
+    const map = new Map<number, string>();
+    if (!open || !thumbsOpen || pages.length === 0) return map;
+    const maxRender = 24;
+    const half = Math.floor(maxRender / 2);
+    const start = Math.max(0, Math.min(pages.length - maxRender, clampedPage - half));
+    const end = Math.min(pages.length, start + maxRender);
+    for (let i = start; i < end; i++) {
+      const p = pages[i];
+      if (!p) continue;
+      map.set(
+        i,
+        pageToSvg(p, { title: template.name }).replace(
+          "<svg ",
+          '<svg style="width:100%;height:100%;display:block" ',
+        ),
+      );
+    }
+    return map;
+  }, [open, thumbsOpen, pages, clampedPage, template.name]);
 
   /** §12.11 — the annotation the pointer selected, by `OpSource.from`. */
   const [selected, setSelected] = useState<string | null>(null);
@@ -788,36 +812,89 @@ export function OutputPreview() {
             </button>
           </Tooltip>
 
+          <Tooltip content="Show or hide collapsible page thumbnail sidebar">
+            <button
+              type="button"
+              data-output-pages-toggle
+              aria-pressed={thumbsOpen}
+              onClick={() => setThumbsOpen((v) => !v)}
+              style={{
+                ...navStyle,
+                borderColor: thumbsOpen ? "var(--accent)" : undefined,
+                color: thumbsOpen ? "var(--accent)" : undefined,
+              }}
+            >
+              {tr("Pages")}
+            </button>
+          </Tooltip>
+
           <span style={{ flex: 1 }} />
 
-          {pages.length > 1 && (
+          {pages.length >= 1 && (
             <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <button
-                aria-label="Previous page"
-                disabled={page <= 0}
-                onClick={() => setPage(page - 1)}
-                style={navStyle}
-              >
-                ‹
-              </button>
-              {/*
-                ⚠ Labelled from the PAGE's own numbering, not from its position
-                in the array. §12.6's index sheet is `index: 0` and sits first,
-                so counting positions would call it "Page 1 of 5" — the one
-                sheet in the set that is not a page of the programme, announced
-                as the first one.
-              */}
-              <span style={{ fontSize: 11, color: "var(--text-dim)", minWidth: 76, textAlign: "center" }}>
+              {pages.length > 1 && (
+                <button
+                  aria-label="Previous page"
+                  disabled={page <= 0}
+                  onClick={() => setPage(page - 1)}
+                  style={navStyle}
+                >
+                  ‹
+                </button>
+              )}
+              <span style={{ fontSize: 11, color: "var(--text-dim)", minWidth: 72, textAlign: "center" }}>
                 {current?.index === 0 ? tr("Index") : `Page ${current?.index ?? 1} of ${current?.total ?? 1}`}
               </span>
-              <button
-                aria-label="Next page"
-                disabled={page >= pages.length - 1}
-                onClick={() => setPage(page + 1)}
-                style={navStyle}
-              >
-                ›
-              </button>
+              {pages.length > 1 && (
+                <>
+                  <input
+                    type="number"
+                    data-output-page-jump
+                    aria-label={tr("Jump to page")}
+                    min={1}
+                    max={pages.length}
+                    value={pageJumpDraft ?? String(clampedPage + 1)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setPageJumpDraft(raw);
+                      const n = Number(raw);
+                      if (Number.isInteger(n) && n >= 1 && n <= pages.length) {
+                        setPage(n - 1);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        const n = Number(pageJumpDraft ?? clampedPage + 1);
+                        if (Number.isFinite(n)) {
+                          setPage(Math.max(0, Math.min(pages.length - 1, Math.round(n) - 1)));
+                        }
+                        setPageJumpDraft(null);
+                      } else if (e.key === "Escape") {
+                        setPageJumpDraft(null);
+                      }
+                    }}
+                    onBlur={() => setPageJumpDraft(null)}
+                    style={{
+                      width: 44,
+                      padding: "2px 4px",
+                      fontSize: 11,
+                      background: "var(--bg-app)",
+                      color: "var(--text)",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      textAlign: "center",
+                    }}
+                  />
+                  <button
+                    aria-label="Next page"
+                    disabled={page >= pages.length - 1}
+                    onClick={() => setPage(page + 1)}
+                    style={navStyle}
+                  >
+                    ›
+                  </button>
+                </>
+              )}
             </span>
           )}
 
@@ -1561,8 +1638,94 @@ export function OutputPreview() {
           </div>
         )}
 
-        {/* ---- the sheet, beside the settings ---- */}
+        {/* ---- the sheet, beside the thumbnail rail and settings ---- */}
         <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+        {thumbsOpen && pages.length > 0 && (
+          <aside
+            data-output-thumb-rail
+            aria-label={tr("Page thumbnails")}
+            style={{
+              width: 152,
+              flex: "0 0 auto",
+              borderRight: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              overflowY: "auto",
+              padding: 8,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              {tr("Pages")} ({pages.length})
+            </div>
+            {pages.map((p, i) => {
+              const active = i === clampedPage;
+              const svgThumb = thumbSvgs.get(i);
+              return (
+                <button
+                  key={`${p.index}-${i}`}
+                  type="button"
+                  data-output-thumb-page={i}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setPageJumpDraft(null);
+                    setPage(i);
+                  }}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    padding: 4,
+                    borderRadius: 4,
+                    background: active ? "color-mix(in srgb, var(--accent) 14%, var(--bg-app))" : "var(--bg-app)",
+                    border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "100%",
+                      aspectRatio: `${p.widthMm} / ${p.heightMm}`,
+                      background: "#ffffff",
+                      borderRadius: 2,
+                      overflow: "hidden",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    {svgThumb ? (
+                      <div
+                        style={{ width: "100%", height: "100%" }}
+                        dangerouslySetInnerHTML={{ __html: svgThumb }}
+                      />
+                    ) : (
+                      <span style={{ fontSize: 10, color: "#64748b" }}>
+                        {p.index === 0 ? tr("Index") : `P${p.index}`}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: 10,
+                      fontWeight: active ? 600 : 500,
+                      color: active ? "var(--accent)" : "var(--text)",
+                    }}
+                  >
+                    <span>{p.index === 0 ? tr("Index") : `${tr("Page")} ${p.index}`}</span>
+                    <span style={{ color: "var(--text-dim)" }}>#{i + 1}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </aside>
+        )}
         <div
           style={{
             flex: "1 1 auto",
