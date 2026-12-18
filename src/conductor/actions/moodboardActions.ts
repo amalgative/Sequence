@@ -19,6 +19,7 @@ import {
   MOODBOARD_FONT_FAMILIES,
   MOODBOARD_FRAMES,
   MOODBOARD_IMAGE_FITS,
+  MOODBOARD_IMAGE_POSITIONS,
   MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
   MOODBOARD_SWATCH_LAYOUTS,
@@ -63,7 +64,7 @@ function stripExt(name: string): string {
 register({
   name: "board.setMode",
   title: "Switch board mode",
-  summary: "Toggle Board view between structured Kanban lanes and freeform Mood Board / Design Board",
+  summary: "Toggle Board view between structured Kanban lanes and freeform Design Board",
   description:
     "Set the active Board view mode to `kanban` (grouped lane columns) or `moodboard` (freeform spatial design pinboard with images, PDFs, drawings, section frames, and color swatches).",
   kind: "mutate",
@@ -78,10 +79,10 @@ register({
 
 register({
   name: "moodboard.placeCard",
-  title: "Place or style mood board card",
-  summary: "Move, resize, restyle, or re-order a row card on the Mood Board canvas",
+  title: "Place or style design board card",
+  summary: "Move, resize, restyle, or re-order a row card on the Design Board canvas",
   description:
-    "Update coordinates `(x, y)`, size `(w, h)`, frame style (`card`, `frameless`, `polaroid`, `blueprint`), background tint, or z-index for a card on the Mood Board.",
+    "Update coordinates `(x, y)`, size `(w, h)`, frame style (`card`, `frameless`, `polaroid`, `blueprint`), background tint, or z-index for a card on the Design Board.",
   kind: "mutate",
   params: z.object({
     rowId: z.string().min(1),
@@ -95,11 +96,12 @@ register({
     pinned: z.boolean().optional(),
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
+    imagePosition: z.enum(MOODBOARD_IMAGE_POSITIONS).optional(),
     approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, approval, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, imagePosition, approval, bringToFront, sendToBack }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
@@ -141,6 +143,7 @@ register({
         else delete nextCard.hidden;
       }
       if (imageFit !== undefined) nextCard.imageFit = imageFit;
+      if (imagePosition !== undefined) nextCard.imagePosition = imagePosition;
       if (approval === null) delete nextCard.approval;
       else if (approval !== undefined) nextCard.approval = approval;
       resultCard = nextCard;
@@ -177,9 +180,9 @@ register({
 
 register({
   name: "moodboard.addFrame",
-  title: "Add mood board section frame",
-  summary: "Create a titled grouping frame on the Mood Board canvas",
-  description: "Add a labeled section frame (backdrop container) onto the Mood Board canvas.",
+  title: "Add design board section frame",
+  summary: "Create a titled grouping frame on the Design Board canvas",
+  description: "Add a labeled section frame (backdrop container) onto the Design Board canvas.",
   kind: "mutate",
   params: z.object({
     title: z.string().default("Section"),
@@ -212,9 +215,9 @@ register({
 
 register({
   name: "moodboard.updateFrame",
-  title: "Update mood board section frame",
-  summary: "Move, resize, rename, or recolor a Mood Board section frame",
-  description: "Modify a Mood Board section frame's title, position, size, or accent color.",
+  title: "Update design board section frame",
+  summary: "Move, resize, rename, or recolor a Design Board section frame",
+  description: "Modify a Design Board section frame's title, position, size, or accent color.",
   kind: "mutate",
   params: z.object({
     frameId: z.string().min(1),
@@ -229,7 +232,7 @@ register({
     const cur = currentMoodboard();
     const existing = cur.frames.find((f) => f.id === frameId);
     if (!existing) {
-      return { error: `No mood board frame ${frameId}.` };
+      return { error: `No design board frame ${frameId}.` };
     }
     store().setMoodboardLayout((prev) => {
       const f = prev.frames.find((item) => item.id === frameId);
@@ -265,8 +268,8 @@ register({
 
 register({
   name: "moodboard.removeFrame",
-  title: "Remove mood board section frame",
-  summary: "Delete a section frame from the Mood Board canvas",
+  title: "Remove design board section frame",
+  summary: "Delete a section frame from the Design Board canvas",
   description: "Remove a section frame without deleting any cards inside it.",
   kind: "mutate",
   params: z.object({
@@ -284,8 +287,8 @@ register({
 register({
   name: "moodboard.addSwatch",
   title: "Add color swatch",
-  summary: "Add a color palette swatch onto the Mood Board canvas",
-  description: "Place a named hex color swatch chip onto the Mood Board canvas.",
+  summary: "Add a color palette swatch onto the Design Board canvas",
+  description: "Place a named hex color swatch chip onto the Design Board canvas.",
   kind: "mutate",
   params: z.object({
     label: z.string().default("New Swatch"),
@@ -318,8 +321,8 @@ register({
 register({
   name: "moodboard.updateSwatch",
   title: "Update color swatch",
-  summary: "Move, rename, or change the color of a Mood Board swatch",
-  description: "Modify an existing Mood Board swatch position, label, or hex color.",
+  summary: "Move, rename, or change the color of a Design Board swatch",
+  description: "Modify an existing Design Board swatch position, label, or hex color.",
   kind: "mutate",
   params: z.object({
     swatchId: z.string().min(1),
@@ -382,8 +385,8 @@ register({
 register({
   name: "moodboard.removeSwatch",
   title: "Remove color swatch",
-  summary: "Delete a color swatch from the Mood Board canvas",
-  description: "Remove a color palette swatch from the active sheet's Mood Board.",
+  summary: "Delete a color swatch from the Design Board canvas",
+  description: "Remove a color palette swatch from the active sheet's Design Board.",
   kind: "mutate",
   params: z.object({
     swatchId: z.string().min(1),
@@ -400,8 +403,8 @@ register({
 register({
   name: "moodboard.importPalette",
   title: "Import material color palette",
-  summary: "Merge or replace color swatches with hex codes and finish specs onto the Mood Board",
-  description: "Import a reusable set of color swatches (hex, label, and optional material/finish spec) onto the active Mood Board in one undoable step.",
+  summary: "Merge or replace color swatches with hex codes and finish specs onto the Design Board",
+  description: "Import a reusable set of color swatches (hex, label, and optional material/finish spec) onto the active Design Board in one undoable step.",
   kind: "mutate",
   params: z.object({
     swatches: z
@@ -433,9 +436,9 @@ register({
 
 register({
   name: "moodboard.setBackground",
-  title: "Set mood board canvas background",
+  title: "Set design board canvas background",
   summary: "Choose canvas texture (dots, grid, plain, or cork) and snap-to-grid",
-  description: "Configure Mood Board backdrop style and grid snapping.",
+  description: "Configure Design Board backdrop style and grid snapping.",
   kind: "mutate",
   params: z.object({
     background: z.enum(MOODBOARD_BACKGROUNDS).optional(),
@@ -455,9 +458,9 @@ register({
 
 register({
   name: "moodboard.autoArrange",
-  title: "Auto-arrange mood board cards",
-  summary: "Tidy Mood Board cards into a masonry, uniform grid, or compact pinboard layout",
-  description: "Recompute non-overlapping positions for all visible Mood Board cards in a single undo step.",
+  title: "Auto-arrange design board cards",
+  summary: "Tidy Design Board cards into a masonry, uniform grid, or compact pinboard layout",
+  description: "Recompute non-overlapping positions for all visible Design Board cards in a single undo step.",
   kind: "mutate",
   params: z.object({
     style: z.enum(["masonry", "grid", "compact"]).default("masonry"),
@@ -475,10 +478,10 @@ register({
 
 register({
   name: "moodboard.addFileCard",
-  title: "Pin file as mood board card",
-  summary: "Create a Mood Board card (or update an existing row) from an image, PDF, drawing, or file",
+  title: "Pin file as design board card",
+  summary: "Create a Design Board card (or update an existing row) from an image, PDF, drawing, or file",
   description:
-    "Attach a dropped or picked file (image, PDF, CAD drawing, spec) to a new or existing row, generate a visual thumbnail when supported, and place the card on the Mood Board canvas.",
+    "Attach a dropped or picked file (image, PDF, CAD drawing, spec) to a new or existing row, generate a visual thumbnail when supported, and place the card on the Design Board canvas.",
   kind: "mutate",
   params: z.object({
     rowId: z.string().optional(),
@@ -642,8 +645,8 @@ register({
 
 register({
   name: "moodboard.summary",
-  title: "Read mood board summary",
-  summary: "Return cards, frames, swatches, and canvas settings on the active Mood Board",
+  title: "Read design board summary",
+  summary: "Return cards, frames, swatches, and canvas settings on the active Design Board",
   description: "Inspect placed cards, frames, swatches, and background configuration on the active sheet.",
   kind: "read",
   params: NO_ARGS,
@@ -664,16 +667,17 @@ register({
 
 register({
   name: "moodboard.exportPdf",
-  title: "Export Mood Board as PDF…",
-  summary: "Print the active Mood Board canvas to a vector PDF page",
+  title: "Export Design Board as PDF…",
+  summary: "Print the active Design Board canvas to a vector PDF page",
   description:
-    "Render cards, section frames, color swatches, and embedded images from the active Mood Board into a scaled vector PDF document (base64-encoded).",
+    "Render cards, section frames, color swatches, and embedded images from the active Design Board into a scaled vector PDF document (base64-encoded).",
   kind: "read",
   params: z.object({
     size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
     title: z.string().optional(),
+    titleBlock: z.boolean().optional(),
   }),
-  handler: async ({ size, title }) => {
+  handler: async ({ size, title, titleBlock }) => {
     const { sheet } = store();
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const page = moodboardPage({
@@ -681,11 +685,12 @@ register({
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title,
       embedSvg: false,
+      titleBlock,
     });
     const { pagesToPdf } = await import("../../output/pdf");
     const bytes = pagesToPdf([page], { library: faceLibrary() });
     return {
-      board: title?.trim() || sheet.name || "Mood Board",
+      board: title?.trim() || sheet.name || "Design Board",
       size,
       pages: 1,
       bytes: bytes.length,
@@ -696,25 +701,27 @@ register({
 
 register({
   name: "moodboard.exportSvg",
-  title: "Export Mood Board as SVG…",
-  summary: "Export the active Mood Board canvas as an editable vector SVG",
+  title: "Export Design Board as SVG…",
+  summary: "Export the active Design Board canvas as an editable vector SVG",
   description:
-    "Render the active Mood Board canvas (cards, frames, swatches, and images) as a vector SVG document string.",
+    "Render the active Design Board canvas (cards, frames, swatches, and images) as a vector SVG document string.",
   kind: "read",
   params: z.object({
     size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
     title: z.string().optional(),
     layered: z.boolean().optional(),
+    titleBlock: z.boolean().optional(),
   }),
-  handler: async ({ size, title, layered }) => {
+  handler: async ({ size, title, layered, titleBlock }) => {
     const { sheet } = store();
     await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
       sheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title: boardName,
       embedSvg: true,
+      titleBlock,
     });
     const { pagesToSvg } = await import("../../output/svg");
     const document = pagesToSvg([page], layered ? { layered: true, title: boardName } : undefined)[0] ?? "";
@@ -728,28 +735,30 @@ register({
 
 register({
   name: "moodboard.exportPng",
-  title: "Export Mood Board as PNG…",
-  summary: "Rasterise the active Mood Board canvas to a high-DPI PNG image",
+  title: "Export Design Board as PNG…",
+  summary: "Rasterise the active Design Board canvas to a high-DPI PNG image",
   description:
-    "Render the active Mood Board canvas to a PNG data URL. Needs the app running in a browser or webview; use moodboard.exportSvg headless.",
+    "Render the active Design Board canvas to a PNG data URL. Needs the app running in a browser or webview; use moodboard.exportSvg headless.",
   kind: "read",
   params: z.object({
     size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
     title: z.string().optional(),
     scale: z.number().min(0.5).max(4).default(2),
+    titleBlock: z.boolean().optional(),
   }),
-  handler: async ({ size, title, scale }) => {
+  handler: async ({ size, title, scale, titleBlock }) => {
     if (typeof document === "undefined") {
       return { error: "PNG needs a canvas to rasterise into, so this one only works with the app running. Use moodboard.exportSvg headless." };
     }
     const { sheet } = store();
     await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
       sheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title: boardName,
       embedSvg: true,
+      titleBlock,
     });
     const { pageToPng } = await import("../../output/png");
     const blob = await pageToPng(page, { scale });
@@ -765,10 +774,10 @@ register({
 
 register({
   name: "moodboard.exportPptx",
-  title: "Export Mood Board as PPTX…",
-  summary: "Export the active Mood Board canvas as an editable slide deck (.pptx)",
+  title: "Export Design Board as PPTX…",
+  summary: "Export the active Design Board canvas as an editable slide deck (.pptx)",
   description:
-    "Render the active Mood Board canvas into an editable OOXML slide deck (.pptx) with native cards, frames, swatches, connectors, and images (base64-encoded).",
+    "Render the active Design Board canvas into an editable OOXML slide deck (.pptx) with native cards, frames, swatches, connectors, and images (base64-encoded).",
   kind: "read",
   params: z.object({
     size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
@@ -777,7 +786,7 @@ register({
   handler: async ({ size, title }) => {
     const { sheet } = store();
     await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const boardName = title?.trim() || sheet.name || "Mood Board";
+    const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
       sheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
@@ -798,9 +807,9 @@ register({
 
 register({
   name: "moodboard.addConnector",
-  title: "Connect mood board cards",
-  summary: "Draw a connector arrow or line between two Mood Board cards",
-  description: "Connect two cards on the Mood Board with optional label, color, dash style, and arrowhead style.",
+  title: "Connect design board cards",
+  summary: "Draw a connector arrow or line between two Design Board cards",
+  description: "Connect two cards on the Design Board with optional label, color, dash style, and arrowhead style.",
   kind: "mutate",
   params: z.object({
     fromRowId: z.string().min(1),
@@ -835,8 +844,8 @@ register({
 
 register({
   name: "moodboard.updateConnector",
-  title: "Update mood board connector",
-  summary: "Modify label, color, stroke style, or arrowheads of an existing Mood Board connector",
+  title: "Update design board connector",
+  summary: "Modify label, color, stroke style, or arrowheads of an existing Design Board connector",
   description: "Edit a card-to-card connector's label, stroke style, arrow mode, or color by id.",
   kind: "mutate",
   params: z.object({
@@ -849,7 +858,7 @@ register({
   handler: ({ connectorId, label, color, style, arrow }) => {
     const cur = currentMoodboard();
     if (!(cur.connectors ?? []).some((c) => c.id === connectorId)) {
-      return { error: `No mood board connector ${connectorId}.` };
+      return { error: `No design board connector ${connectorId}.` };
     }
     store().setMoodboardLayout((prev) => ({
       ...prev,
@@ -871,8 +880,8 @@ register({
 
 register({
   name: "moodboard.removeConnector",
-  title: "Remove mood board connector",
-  summary: "Delete a connector between two Mood Board cards",
+  title: "Remove design board connector",
+  summary: "Delete a connector between two Design Board cards",
   description: "Remove a card-to-card connector by its id.",
   kind: "mutate",
   params: z.object({ connectorId: z.string().min(1) }),
@@ -887,8 +896,8 @@ register({
 
 register({
   name: "moodboard.alignCards",
-  title: "Align selected mood board cards",
-  summary: "Align two or more Mood Board cards along an edge or centerline",
+  title: "Align selected design board cards",
+  summary: "Align two or more Design Board cards along an edge or centerline",
   description: "Align cards (`left`, `center`, `right`, `top`, `middle`, `bottom`) in one undo step.",
   kind: "mutate",
   params: z.object({
@@ -906,8 +915,8 @@ register({
 
 register({
   name: "moodboard.distributeCards",
-  title: "Distribute selected mood board cards",
-  summary: "Evenly space three or more Mood Board cards horizontally or vertically",
+  title: "Distribute selected design board cards",
+  summary: "Evenly space three or more Design Board cards horizontally or vertically",
   description: "Distribute selected cards along `horizontal` or `vertical` axis in one undo step.",
   kind: "mutate",
   params: z.object({
@@ -926,7 +935,7 @@ register({
 register({
   name: "moodboard.matchCardSize",
   title: "Match selected card sizes",
-  summary: "Match width, height, or both across two or more selected Mood Board cards",
+  summary: "Match width, height, or both across two or more selected Design Board cards",
   description: "Match width, height, or both of selected cards to the first selected card.",
   kind: "mutate",
   params: z.object({
@@ -944,9 +953,9 @@ register({
 
 register({
   name: "moodboard.addStroke",
-  title: "Add mood board ink stroke",
-  summary: "Draw a freehand pen or highlighter stroke on the Mood Board canvas",
-  description: "Append a synced freehand pen or highlighter polyline onto the Mood Board canvas.",
+  title: "Add design board ink stroke",
+  summary: "Draw a freehand pen or highlighter stroke on the Design Board canvas",
+  description: "Append a synced freehand pen or highlighter polyline onto the Design Board canvas.",
   kind: "mutate",
   params: z.object({
     mode: z.enum(MOODBOARD_STROKE_MODES).default("pen"),
@@ -972,8 +981,8 @@ register({
 
 register({
   name: "moodboard.removeStroke",
-  title: "Remove mood board ink stroke",
-  summary: "Delete a freehand ink stroke from the Mood Board canvas",
+  title: "Remove design board ink stroke",
+  summary: "Delete a freehand ink stroke from the Design Board canvas",
   description: "Remove a freehand pen or highlighter stroke by id.",
   kind: "mutate",
   params: z.object({ strokeId: z.string().min(1) }),
@@ -988,9 +997,9 @@ register({
 
 register({
   name: "moodboard.clearStrokes",
-  title: "Clear all mood board ink",
-  summary: "Erase every freehand pen and highlighter stroke from the Mood Board canvas",
-  description: "Clear all freehand ink strokes on the active Mood Board in one undo step.",
+  title: "Clear all design board ink",
+  summary: "Erase every freehand pen and highlighter stroke from the Design Board canvas",
+  description: "Clear all freehand ink strokes on the active Design Board in one undo step.",
   kind: "mutate",
   params: NO_ARGS,
   handler: () => {
@@ -1002,8 +1011,8 @@ register({
 
 register({
   name: "moodboard.addShape",
-  title: "Add mood board canvas shape or label",
-  summary: "Place a freeform shape (rect, circle, callout) or standalone text label on the Mood Board",
+  title: "Add design board canvas shape or label",
+  summary: "Place a freeform shape (rect, circle, callout) or standalone text label on the Design Board",
   description: "Add a vector shape or standalone canvas text label without creating a schedule row.",
   kind: "mutate",
   params: z.object({
@@ -1045,9 +1054,9 @@ register({
 
 register({
   name: "moodboard.updateShape",
-  title: "Update mood board shape",
-  summary: "Move, resize, retext, or style a shape or standalone label on the Mood Board",
-  description: "Update geometry, text, kind, color, fill, or fontSize for an existing Mood Board shape.",
+  title: "Update design board shape",
+  summary: "Move, resize, retext, or style a shape or standalone label on the Design Board",
+  description: "Update geometry, text, kind, color, fill, or fontSize for an existing Design Board shape.",
   kind: "mutate",
   params: z.object({
     shapeId: z.string().min(1),
@@ -1067,7 +1076,7 @@ register({
   }),
   handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, fontFamily, letterSpacing, locked, hidden }) => {
     const exists = (currentMoodboard().shapes ?? []).some((s) => s.id === shapeId);
-    if (!exists) return { error: `No shape "${shapeId}" on the Mood Board.` };
+    if (!exists) return { error: `No shape "${shapeId}" on the Design Board.` };
     store().setMoodboardLayout((prev) => {
       const shapes = prev.shapes ?? [];
       const curShape = shapes.find((s) => s.id === shapeId);
@@ -1116,9 +1125,9 @@ register({
 
 register({
   name: "moodboard.removeShape",
-  title: "Remove mood board shape",
-  summary: "Delete a shape or standalone text label from the Mood Board",
-  description: "Remove a Mood Board canvas shape or standalone label by id.",
+  title: "Remove design board shape",
+  summary: "Delete a shape or standalone text label from the Design Board",
+  description: "Remove a Design Board canvas shape or standalone label by id.",
   kind: "mutate",
   params: z.object({ shapeId: z.string().min(1) }),
   handler: ({ shapeId }) => {
@@ -1132,9 +1141,9 @@ register({
 
 register({
   name: "moodboard.exportTemplate",
-  title: "Export mood board template (.ammb)",
+  title: "Export design board template (.ammb)",
   summary: "Save frames, palette swatches, shapes, strokes, and backdrop as a reusable .ammb template",
-  description: "Exports the active Mood Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.",
+  description: "Exports the active Design Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.",
   kind: "read",
   params: z.object({ name: z.string().optional() }),
   handler: ({ name }) => {
@@ -1147,9 +1156,9 @@ register({
 
 register({
   name: "moodboard.importTemplate",
-  title: "Import mood board template (.ammb)",
-  summary: "Apply a saved .ammb Mood Board template onto the active board",
-  description: "Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Mood Board.",
+  title: "Import design board template (.ammb)",
+  summary: "Apply a saved .ammb Design Board template onto the active board",
+  description: "Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Design Board.",
   kind: "mutate",
   params: z.object({ json: z.string().min(1) }),
   handler: ({ json }) => {
@@ -1176,9 +1185,9 @@ register({
 
 register({
   name: "moodboard.setExportHeader",
-  title: "Set mood board export header",
+  title: "Set design board export header",
   summary: "Configure client name, subtitle, and optional studio logo shown on exported PDF/SVG/PPTX sheets",
-  description: "Stores optional export cover header details on the active Mood Board.",
+  description: "Stores optional export cover header details on the active Design Board.",
   kind: "mutate",
   params: z.object({
     clientName: z.string().optional(),

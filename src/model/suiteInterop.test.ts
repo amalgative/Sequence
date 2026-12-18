@@ -6,6 +6,7 @@ import {
   normalizeMarkupStatusToLane,
   parseCsvRows,
   parseDraftPublishList,
+  parseDrawingRevisionBadge,
   parseRedlineMarkupsInput,
   parseRedlineTakeoffInput,
 } from "./suiteInterop";
@@ -148,4 +149,15 @@ test("companionAppFor matches Redline PDFs and Draft drawings safely", () => {
   assert.equal(webRedline?.app, "redline");
   assert.ok(webRedline?.url.includes("page=5") && webRedline?.url.includes("anchor=call-3"));
   assert.ok(webRedline?.desktopUrl?.includes("page=5") && webRedline?.desktopUrl?.includes("anchor=call-3"));
+});
+
+test("parseDrawingRevisionBadge extracts sheet numbers and revisions without false-matching words like Room", () => {
+  assert.deepEqual(parseDrawingRevisionBadge("Canal Reading Room.png"), { sheetNo: null, rev: null });
+  assert.deepEqual(parseDrawingRevisionBadge("Roof Plan.pdf"), { sheetNo: null, rev: null });
+  assert.deepEqual(parseDrawingRevisionBadge("West View.jpg"), { sheetNo: null, rev: null });
+  assert.deepEqual(parseDrawingRevisionBadge("A101_MainLobby_RevC.amdr"), { sheetNo: "A101", rev: "Rev C" });
+  assert.deepEqual(parseDrawingRevisionBadge("ID-204 Lighting Plan R2.pdf"), { sheetNo: "ID-204", rev: "Rev 2" });
+  assert.deepEqual(parseDrawingRevisionBadge("S-301_Section_v12A.pdf"), { sheetNo: "S-301", rev: "Rev 12A" });
+  assert.deepEqual(parseDrawingRevisionBadge("plans/A-201.amdr"), { sheetNo: "A-201", rev: null });
+  assert.deepEqual(parseDrawingRevisionBadge("plans/A-101_RevB.amdr"), { sheetNo: "A-101", rev: "Rev B" });
 });

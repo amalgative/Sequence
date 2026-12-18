@@ -309,7 +309,7 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   }),
   "moodboard.setExportHeader": () => ({
     kind: "message",
-    text: "Updated Mood Board export cover header.",
+    text: "Updated Design Board export cover header.",
   }),
   "file.forgetRecent": (r) => ({
     kind: "message",

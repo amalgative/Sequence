@@ -36,10 +36,12 @@ const FOOTER = /Page \d+ of \d+$/;
 const footerOf = (p: PlottedPage) => textOps(p).find((o) => FOOTER.test(o.text) && o.anchor === "end" && o.size === pt(PACK_FOOTER.pt));
 
 test("⛔ the sizes are the model's, and each is the paper it names at 96 dpi", () => {
-  assert.deepEqual([...PACK_PAGE_SIZES], ["A4 portrait", "A4 landscape", "A3 landscape"]);
+  assert.deepEqual([...PACK_PAGE_SIZES], ["A4 portrait", "A4 landscape", "A3 landscape", "11x17 landscape", "ARCH D landscape"]);
   assert.deepEqual(packPageGeometry("A4 portrait"), { widthMm: 210, heightMm: 297, widthPx: 794, heightPx: 1123 });
   assert.deepEqual(packPageGeometry("A4 landscape"), { widthMm: 297, heightMm: 210, widthPx: 1123, heightPx: 794 });
   assert.deepEqual(packPageGeometry("A3 landscape"), { widthMm: 420, heightMm: 297, widthPx: 1587, heightPx: 1123 });
+  assert.deepEqual(packPageGeometry("11x17 landscape"), { widthMm: 431.8, heightMm: 279.4, widthPx: 1632, heightPx: 1056 });
+  assert.deepEqual(packPageGeometry("ARCH D landscape"), { widthMm: 914.4, heightMm: 609.6, widthPx: 3456, heightPx: 2304 });
 });
 
 test("⛔ the cover prints the title and its provenance — data date and snapshot — IN the page", () => {

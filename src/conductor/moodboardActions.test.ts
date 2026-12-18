@@ -195,22 +195,34 @@ test("interop Redline markups and Draft .amdpub pin directly to Mood Board when 
   assert.equal(redlineCards.length, 2);
   assert.ok(redlineCards.some((c) => c.frame === "sticky"));
 
-  const draftRes = await call<{ imported: number; target: string }>("interop.importDraftPublishList", {
+  const draftRes = await call<{ imported: number; target: string; sheetTags: number }>("interop.importDraftPublishList", {
     target: "moodboard",
     payload: JSON.stringify({
       format: "amalgative-draft-publish-list",
       version: 1,
       name: "Permit Drawing Set",
       entries: [
-        { sheet: "Floor Plan", sheetId: "A-101", drawing: "plans/A-101.amdr", enabled: true },
+        { sheet: "Floor Plan", sheetId: "A-101", drawing: "plans/A-101_RevB.amdr", enabled: true },
         { sheet: "Elevations", sheetId: "A-201", drawing: "plans/A-201.amdr", enabled: true },
       ],
     }),
   });
   assert.equal(draftRes.imported, 2);
   assert.equal(draftRes.target, "moodboard");
+  assert.equal(draftRes.sheetTags, 2);
+  assert.equal(redlineRes.imported, 2);
+  const takeoffRes = await call<{ imported: number; target: string; sheetTags: number }>("interop.importRedlineTakeoff", {
+    target: "moodboard",
+    sheetName: "Takeoff Quantities",
+    payload: JSON.stringify({
+      items: [{ subject: "Perforated Metal Screen", space: "West Facade", metric: "area", value: 1820, unit: "sqft", document: "A-301_RevC.pdf" }],
+    }),
+  });
+  assert.equal(takeoffRes.imported, 1);
+  assert.equal(takeoffRes.target, "moodboard");
+  assert.equal(takeoffRes.sheetTags, 1);
   const allCards = Object.values(store().sheet.moodboard?.cards ?? {});
-  assert.equal(allCards.length, 4);
+  assert.equal(allCards.length, 5);
   assert.ok(allCards.some((c) => c.frame === "blueprint"));
 });
 

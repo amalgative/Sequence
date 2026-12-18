@@ -1215,7 +1215,7 @@ register({
   title: "Export Client Presentation Deck",
   summary: "Compile the active Client Presentation Deck slides into a unified PDF or PPTX handout",
   description:
-    "Renders cover page and enabled presentation deck views (Mood Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.",
+    "Renders cover page and enabled presentation deck views (Design Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.",
   kind: "read",
   params: z.object({
     format: z.enum(["pdf", "pptx"]).default("pdf"),
@@ -1281,7 +1281,7 @@ register({
 
     for (const slideId of chosenSlides) {
       if (slideId === "moodboard") {
-        pages.push(moodboardPage({ sheet: moodboardSheet, style, title: `${deckTitle} — Mood Board`, embedSvg: false }));
+        pages.push(moodboardPage({ sheet: moodboardSheet, style, title: `${deckTitle} — Design Board`, embedSvg: false }));
       } else if (slideId === "schedule" && schedSheet.scheduleEnabled) {
         const ctx = await readyPlotContext(undefined, schedSheet);
         if (!("error" in ctx)) {
@@ -1342,9 +1342,9 @@ register({
 register({
   name: "view.exportClientHandout",
   title: "Export Interactive HTML Client Handout",
-  summary: "Compile a single offline HTML package with mood board lightbox, KPIs, and timeline",
+  summary: "Compile a single offline HTML package with design board lightbox, KPIs, and timeline",
   description:
-    "Builds a self-contained HTML5 client review document containing the branded cover header, interactive Mood Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.",
+    "Builds a self-contained HTML5 client review document containing the branded cover header, interactive Design Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.",
   kind: "read",
   params: z.object({
     title: z.string().optional(),

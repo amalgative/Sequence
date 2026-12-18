@@ -12,6 +12,7 @@ import {
   buildDraftPublishList,
   normalizeMarkupStatusToLane,
   parseDraftPublishList,
+  parseDrawingRevisionBadge,
   parseRedlineMarkupsInput,
   parseRedlineTakeoffInput,
 } from "../../model/suiteInterop";
@@ -26,6 +27,12 @@ import {
 } from "../../engine/interopBridge";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
 import { rowLabel } from "../../model/rowLabel";
+
+function formatSheetBadgeTag(fileName: string): string | null {
+  const badge = parseDrawingRevisionBadge(fileName);
+  if (badge.sheetNo && badge.rev) return `${badge.sheetNo} · ${badge.rev}`;
+  return badge.sheetNo ?? badge.rev ?? null;
+}
 
 function docCsvCell(v: string): string {
   const s = String(v ?? "");
@@ -403,7 +410,7 @@ register({
     target: z
       .enum(["newKanbanSheet", "active", "moodboard"])
       .default("newKanbanSheet")
-      .describe("Create a new Kanban Punch List sheet, append to the active sheet, or pin onto the active Mood Board"),
+      .describe("Create a new Kanban Punch List sheet, append to the active sheet, or pin onto the active Design Board"),
     sheetName: z.string().optional().describe("Optional sheet name when creating a new Kanban sheet"),
   }),
   handler: ({ payload, sourceDoc, target, sheetName }) => {
@@ -467,6 +474,9 @@ register({
       }
 
       let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+      const docBadge = parsed.sourceDoc ? parseDrawingRevisionBadge(parsed.sourceDoc) : null;
+      const docTag = parsed.sourceDoc ? formatSheetBadgeTag(parsed.sourceDoc) : null;
+      let sheetTags = 0;
       for (const item of parsed.items) {
         const rowId = store().addRow(lastRowId, "below");
         lastRowId = rowId;
@@ -476,16 +486,24 @@ register({
         if (tagsCol && item.type) writes.push({ rowId, columnId: tagsCol, value: item.type });
         if (authorCol && item.author) writes.push({ rowId, columnId: authorCol, value: item.author });
         if (pageCol && item.page !== null) writes.push({ rowId, columnId: pageCol, value: String(item.page) });
-        if (notesCol && item.comments) writes.push({ rowId, columnId: notesCol, value: item.comments });
+        const itemTag = docTag ?? formatSheetBadgeTag(item.subject || "");
+        if (itemTag) sheetTags++;
+        const noteParts = [itemTag, item.comments].filter(Boolean);
+        const noteText =
+          itemTag && item.comments && item.comments.toUpperCase().includes(itemTag.toUpperCase())
+            ? item.comments
+            : noteParts.join(" — ");
+        if (notesCol && noteText) writes.push({ rowId, columnId: notesCol, value: noteText });
         if (writes.length > 0) store().setCells(writes);
 
         const doc = parsed.sourceDoc;
         if (doc) {
+          const revLabel = item.page !== null ? `p.${item.page}` : (docBadge?.rev ?? "");
           const link = DocumentLinkSchema.parse({
             id: `doc_${newId("media")}`,
             title: doc,
             url: /^https?:/i.test(doc) ? doc : "",
-            revision: item.page !== null ? `p.${item.page}` : "",
+            revision: revLabel,
             issuedDate: null,
           });
           store().addDocumentLink(rowId, link);
@@ -543,7 +561,13 @@ register({
           return { ...prev, frames: nextFrames, cards: nextCards };
         });
       }
+      if (sheetTags > 0) pinnedMarkups.push({ rowId: `__tags:${sheetTags}`, lane: "To Do" });
     });
+
+    const sheetTagsCount = (() => {
+      const marker = pinnedMarkups.find((m) => m.rowId.startsWith("__tags:"));
+      return marker ? Number(marker.rowId.slice(7)) : 0;
+    })();
 
     if (target === "moodboard") {
       useBoardViewStore.getState().setMode("moodboard");
@@ -556,6 +580,7 @@ register({
       sheetName: finalSheet.name,
       imported,
       target,
+      sheetTags: sheetTagsCount,
       format: parsed.format,
     };
   },
@@ -571,13 +596,19 @@ register({
   params: z.object({
     payload: z.string().min(1).describe("Redline takeoff JSON or CSV string"),
     sheetName: z.string().optional().describe("Optional group label when all items share no space"),
+    target: z
+      .enum(["active", "moodboard"])
+      .default("active")
+      .describe("Insert rows into the active view or pin each takeoff card onto the active Design Board"),
   }),
-  handler: ({ payload, sheetName }) => {
+  handler: ({ payload, sheetName, target }) => {
     const parsed = parseRedlineTakeoffInput(payload);
     if (!parsed.ok) return { error: parsed.error };
 
     const distinctSpaces = [...new Set(parsed.items.map((i) => i.space).filter(Boolean))];
     let imported = 0;
+    let sheetTags = 0;
+    const pinnedRowIds: string[] = [];
 
     store().runAsOneStep(() => {
       const st = store();
@@ -600,13 +631,20 @@ register({
 
       const writeTakeoffRow = (rowId: RowId, item: (typeof parsed.items)[number]) => {
         const writes: { rowId: RowId; columnId: ColumnId; value: string | number }[] = [];
+        const docBadge = item.document ? formatSheetBadgeTag(item.document) : null;
+        if (docBadge) sheetTags++;
         if (titleCol) writes.push({ rowId, columnId: titleCol, value: item.subject });
         if (qtyCol) writes.push({ rowId, columnId: qtyCol, value: item.value });
         if (unitCol && item.unit) writes.push({ rowId, columnId: unitCol, value: item.unit });
         if (metricCol && item.metric) writes.push({ rowId, columnId: metricCol, value: item.metric });
         if (spaceCol && item.space) writes.push({ rowId, columnId: spaceCol, value: item.space });
-        if (notesCol && item.document) writes.push({ rowId, columnId: notesCol, value: item.document });
+        const docText =
+          docBadge && item.document && !item.document.toUpperCase().includes(docBadge.toUpperCase())
+            ? `${docBadge} · ${item.document}`
+            : item.document || docBadge || "";
+        if (notesCol && docText) writes.push({ rowId, columnId: notesCol, value: docText });
         if (writes.length > 0) store().setCells(writes);
+        pinnedRowIds.push(String(rowId));
         imported++;
       };
 
@@ -637,12 +675,57 @@ register({
           writeTakeoffRow(rowId, item);
         }
       }
+
+      if (target === "moodboard" && pinnedRowIds.length > 0) {
+        store().setMoodboardLayout((prev) => {
+          const cols = Math.min(3, Math.max(1, pinnedRowIds.length));
+          const rowsCount = Math.ceil(pinnedRowIds.length / cols);
+          const fx = 40;
+          const fy = 40 + prev.frames.length * 44;
+          const fw = Math.max(320, cols * 260 + 36);
+          const fh = Math.max(260, rowsCount * 204 + 60);
+          const nextFrames = [
+            ...prev.frames,
+            {
+              id: newId("mbFrame"),
+              title: sheetName?.trim() || "Redline Takeoff",
+              x: fx,
+              y: fy,
+              w: fw,
+              h: fh,
+              color: "#0ea5e9",
+            },
+          ];
+          const nextCards = { ...prev.cards };
+          const baseZ = Object.keys(nextCards).length + 1;
+          pinnedRowIds.forEach((id, idx) => {
+            const col = idx % cols;
+            const r = Math.floor(idx / cols);
+            nextCards[id] = {
+              x: fx + 18 + col * 260,
+              y: fy + 44 + r * 200,
+              w: 240,
+              h: 180,
+              z: baseZ + idx,
+              frame: "blueprint",
+            };
+          });
+          return { ...prev, frames: nextFrames, cards: nextCards };
+        });
+      }
     });
+
+    if (target === "moodboard") {
+      useBoardViewStore.getState().setMode("moodboard");
+      showBoard();
+    }
 
     return {
       imported,
       spaces: distinctSpaces.length,
       format: parsed.format,
+      target,
+      sheetTags,
     };
   },
 });
@@ -659,7 +742,7 @@ register({
     target: z
       .enum(["newSheet", "active", "moodboard"])
       .default("active")
-      .describe("Import into a new sheet, the active sheet, or pin onto the active Mood Board"),
+      .describe("Import into a new sheet, the active sheet, or pin onto the active Design Board"),
     sheetName: z.string().optional().describe("Optional sheet name when target is newSheet"),
     refreshExisting: z
       .boolean()
@@ -684,6 +767,7 @@ register({
     let imported = 0;
     let updated = 0;
     let created = 0;
+    let sheetTags = 0;
     const pinnedSheetIds: string[] = [];
     store().runAsOneStep(() => {
       const st = store();
@@ -693,8 +777,14 @@ register({
       let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
 
       for (const entry of enabled) {
-        const sheetNumVal = (entry.sheetId || entry.sheet || "").trim();
         const drawingVal = entry.drawing.trim();
+        const badgeFromFile = parseDrawingRevisionBadge(drawingVal);
+        const badgeFromTitle = parseDrawingRevisionBadge(entry.sheet);
+        const detectedSheet = badgeFromFile.sheetNo ?? badgeFromTitle.sheetNo;
+        const detectedRev = badgeFromFile.rev ?? badgeFromTitle.rev;
+        const sheetNumVal = (entry.sheetId || detectedSheet || entry.sheet || "").trim();
+        if (detectedSheet || detectedRev) sheetTags++;
+
         const existingRow =
           target === "active" && refreshExisting
             ? store().sheet.rows.find((r) => {
@@ -726,11 +816,12 @@ register({
         const existingLinks = store().sheet.documentLinks?.[rowId] ?? [];
         const hasSameLink = existingLinks.some((d) => d.url.trim() === entry.drawing.trim());
         if (!hasSameLink) {
+          const revString = [entry.sheetId || detectedSheet || "", detectedRev || ""].filter(Boolean).join(" · ");
           const link = DocumentLinkSchema.parse({
             id: `doc_${newId("media")}`,
             title: entry.sheet,
             url: entry.drawing,
-            revision: entry.sheetId || "",
+            revision: revString,
             issuedDate: null,
           });
           store().addDocumentLink(rowId, link);
@@ -788,6 +879,7 @@ register({
       imported,
       updated,
       created,
+      sheetTags,
       listName: parsed.data.name,
       sheetId: finalSheet.id,
       target,

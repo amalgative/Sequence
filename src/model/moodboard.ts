@@ -21,6 +21,9 @@ export type MoodboardFrameStyle = (typeof MOODBOARD_FRAMES)[number];
 export const MOODBOARD_IMAGE_FITS = ["cover", "contain"] as const;
 export type MoodboardImageFit = (typeof MOODBOARD_IMAGE_FITS)[number];
 
+export const MOODBOARD_IMAGE_POSITIONS = ["center", "top", "bottom", "left", "right"] as const;
+export type MoodboardImagePosition = (typeof MOODBOARD_IMAGE_POSITIONS)[number];
+
 export const MOODBOARD_CONNECTOR_STYLES = ["solid", "dashed", "dotted"] as const;
 export type MoodboardConnectorStyle = (typeof MOODBOARD_CONNECTOR_STYLES)[number];
 
@@ -98,6 +101,7 @@ export const MoodboardCardLayoutSchema = z
     pinned: z.boolean().optional(),
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
+    imagePosition: z.enum(MOODBOARD_IMAGE_POSITIONS).optional(),
     approval: z.enum(MOODBOARD_APPROVALS).optional(),
   })
   .strict();
@@ -496,7 +500,7 @@ export const MoodboardTemplateSchema = z
   .object({
     format: z.literal(AMMB_FORMAT),
     version: z.literal(1),
-    name: z.string().min(1).default("Mood Board Template"),
+    name: z.string().min(1).default("Design Board Template"),
     layout: MoodboardLayoutSchema,
   })
   .strict();
@@ -516,7 +520,7 @@ export function serializeMoodboardTemplate(input: { name?: string; layout: Moodb
     MoodboardTemplateSchema.parse({
       format: AMMB_FORMAT,
       version: 1,
-      name: input.name?.trim() || "Mood Board Template",
+      name: input.name?.trim() || "Design Board Template",
       layout: cleanLayout,
     }),
     null,
@@ -531,13 +535,13 @@ export function parseMoodboardTemplate(
   try {
     raw = JSON.parse(jsonText);
   } catch {
-    return { ok: false, error: "Could not parse Mood Board template JSON." };
+    return { ok: false, error: "Could not parse Design Board template JSON." };
   }
   const parsed = MoodboardTemplateSchema.safeParse(raw);
   if (!parsed.success) {
     return {
       ok: false,
-      error: `Invalid Mood Board template: ${parsed.error.issues[0]?.message ?? "schema mismatch"}.`,
+      error: `Invalid Design Board template: ${parsed.error.issues[0]?.message ?? "schema mismatch"}.`,
     };
   }
   return { ok: true, name: parsed.data.name, layout: parsed.data.layout };
@@ -581,7 +585,7 @@ export function applyMoodboardDragStep(
   op: MoodboardDragOp,
   dx: number,
   dy: number,
-  opts?: { preserveAspect?: boolean },
+  opts?: { preserveAspect?: boolean; moveChildren?: boolean },
 ): { layout: MoodboardLayout; guides: MoodboardSnapGuide[]; changed: boolean } {
   if (op.kind === "cardMove") {
     const entryIds = Object.keys(op.origins);
@@ -670,10 +674,60 @@ export function applyMoodboardDragStep(
     const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
     const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
     if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
+    const adx = nx - target.x;
+    const ady = ny - target.y;
+    const moveChildren = opts?.moveChildren !== false;
+    const inFrame = (cx: number, cy: number) =>
+      cx >= target.x && cx <= target.x + target.w && cy >= target.y && cy <= target.y + target.h;
+
+    let nextCards = baseLayout.cards;
+    let nextSwatches = baseLayout.swatches;
+    let nextShapes = baseLayout.shapes ?? [];
+
+    if (moveChildren && (adx !== 0 || ady !== 0)) {
+      let cardsChanged = false;
+      const updatedCards: Record<string, MoodboardCardLayout> = { ...baseLayout.cards };
+      for (const [rowId, card] of Object.entries(baseLayout.cards)) {
+        if (card.pinned) continue;
+        if (inFrame(card.x + card.w / 2, card.y + card.h / 2)) {
+          updatedCards[rowId] = {
+            ...card,
+            x: Math.max(0, Math.round(card.x + adx)),
+            y: Math.max(0, Math.round(card.y + ady)),
+          };
+          cardsChanged = true;
+        }
+      }
+      if (cardsChanged) nextCards = updatedCards;
+
+      nextSwatches = baseLayout.swatches.map((sw) => {
+        const swW = sw.width ?? 200;
+        const swH = sw.layout === "tall" ? 160 : 72;
+        if (!inFrame(sw.x + swW / 2, sw.y + swH / 2)) return sw;
+        return {
+          ...sw,
+          x: Math.max(0, Math.round(sw.x + adx)),
+          y: Math.max(0, Math.round(sw.y + ady)),
+        };
+      });
+
+      nextShapes = nextShapes.map((sh) => {
+        if (sh.locked || !inFrame(sh.x + sh.w / 2, sh.y + sh.h / 2)) return sh;
+        return {
+          ...sh,
+          x: Math.max(0, Math.round(sh.x + adx)),
+          y: Math.max(0, Math.round(sh.y + ady)),
+        };
+      });
+    }
+
     return {
       layout: {
         ...baseLayout,
         frames: baseLayout.frames.map((f) => (f.id === op.frameId ? { ...f, x: nx, y: ny } : f)),
+        cards: nextCards,
+        swatches: nextSwatches,
+        shapes: nextShapes,
       },
       guides: [],
       changed: true,

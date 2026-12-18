@@ -108,7 +108,7 @@ export function applyMoodboardPaletteSwatches(
 
 /** Format a designer-ready Markdown material schedule + CSS `:root` variable block. */
 export function formatPaletteSpecMarkdown(name: string, swatches: readonly MoodboardSwatch[]): string {
-  const title = name.trim() || "Mood Board";
+  const title = name.trim() || "Design Board";
   const rows = swatches.map((sw, idx) => {
     const label = (sw.label || `Swatch ${idx + 1}`).replace(/\|/g, "\\|");
     const spec = (sw.spec ?? "").replace(/\|/g, "\\|") || "—";

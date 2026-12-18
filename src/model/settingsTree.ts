@@ -342,7 +342,6 @@ export const SETTINGS_TREE: SettingGroup[] = [
               options: [
                 { value: "dark", label: "Dark" },
                 { value: "light", label: "Light" },
-                { value: "studio", label: "Warm Studio" },
                 { value: "oled", label: "OLED black" },
                 { value: "custom", label: "Custom" },
               ],

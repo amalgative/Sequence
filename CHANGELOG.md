@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.26 — 2026-12-18
+### Added
+- **Canal Branch Library Showcase Preset (`projectPresets`, `StartScreen`)**: Replaced the studio interior starter with the architectural **Canal Branch Library** showcase (`preset-studio-interior`), featuring a 3-sheet workspace (Paper Design Board with 3 section frames and 5 tall desert-modern material swatches, 60% DD Delivery Schedule, and Phase Kanban Board).
+- **Presentation Deck Cover Editor & Architectural Title-Block Sheets (`PresentationDeckBar`, `pack`, `packPages`, `output/moodboard`, `moodboardActions`, `MoodboardView`)**: Added an inline **Edit Cover** popover (`[data-deck-cover-editor]`) directly inside the live Presentation Deck HUD, single-click lightbox image zoom during live presentation mode, `11x17 landscape` and `ARCH D landscape` sheet sizes, and an optional architectural sheet border + title-block stamp (`titleBlock: true`, quick export buttons for **PDF 11×17 (Title Block)** and **PDF ARCH D (Title Block)**).
+- **Design Board Interaction & Framing Upgrades (`moodboard`, `moodboardActions`, `MoodboardView`, `clientHandoutHtml`)**: Added cursor-centered `Ctrl`/`Cmd` + mouse-wheel zoom on the Design Board canvas, per-card image focal-point controls (`imagePosition`: `center`, `top`, `bottom`, `left`, `right`) in canvas and HTML handout export, and automatic moving of contained unlocked cards, swatches, and shapes when dragging a section frame (hold `Alt` to move only the frame).
+- **Suite Round-Trip Polish (`interopActions`, `tailActions`)**: Auto-tagged AEC sheet numbers and revisions when importing Redline markups, Redline takeoffs, and Draft `.amdpub` publish lists; added `target: "moodboard"` support on `interop.importRedlineTakeoff` to pin takeoff cards directly onto Design Boards; and added `preset` (`full`, `draft-bim`, `redline-4d`) metadata on `schedule.exportStatus` `.amsts` exports.
+
+### Changed
+- **Design Board Rename (`BoardView`, `MoodboardView`, `StartScreen`, `i18n`, `projectPresets`)**: Renamed user-facing **"Mood Board"** labels to **"Design Board"** across menus, toolbars, presets, command docs, and all 20 locales while keeping `.ammb` files and internal schema keys backward-compatible.
+- **Unified Built-In Theme Palette (`themes`, `schema`, `settingsTree`, `ThemeSelect`, `StartScreen`, `NetworkView`)**: Standardized built-in themes to **Dark**, **Light**, **OLED**, and **Custom** across the Amalgative suite; legacy `"studio"` theme settings migrate automatically to `"light"`.
+- **Network Diagram Foreground Pills & Loop Separation (`networkDiagram`, `NetworkView`, `tokens.css`)**: Moved connector edge labels onto a foreground pill overlay above task cards and computed non-overlapping curved offsets (`curveOffset`, `labelX`, `labelY`) for parallel and bidirectional loop edges in live views, SVG, PDF, and PPTX exports.
+
+### Fixed
+- **Drawing Revision Badge Parser (`suiteInterop`)**: Tightened short `r`/`v` prefix matching in `parseDrawingRevisionBadge` to require a leading digit (and stripped leading directory paths), preventing words like `"Reading Room"` from false-matching as `"Rev OOM"` while cleanly detecting sheet numbers like `"plans/A-201.amdr"`.
+
+### Removed
+- Removed the built-in `"studio"` (**Warm Studio**) theme preset (legacy saved configs automatically fall back to **Light**).
+
+---
+
 ## 0.9.25 — 2026-12-18
 ### Added
 - **Multi-Sheet Presentation Deck & Branded Cover Slide (`presentationDeckStore`, `PresentationDeckBar`, `reportPackSnapshotActions`)**: Auto-switches across multi-sheet projects between Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard slides during live Client Presentation Deck playback and PDF/PPTX export, and adds an optional branded **Cover** slide (`data-deck-cover-toggle`) with project dates and studio logo.

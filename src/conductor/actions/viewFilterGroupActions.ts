@@ -983,7 +983,7 @@ register({
   name: "view.presentDeck",
   title: "Present client deck…",
   summary: "Start or stop full-screen multi-view client presentation mode",
-  description: "Steps smoothly across Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.",
+  description: "Steps smoothly across Design Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.",
   kind: "read",
   params: z
     .object({

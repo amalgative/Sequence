@@ -143,7 +143,7 @@ test("moodboardPage handles an empty sheet gracefully without throwing", () => {
     sheet,
     style: { size: "A4 landscape", family: "sans-serif" },
   });
-  assert.ok(page.ops.some((op) => op.op === "text" && op.text.includes("Mood Board is empty")));
+  assert.ok(page.ops.some((op) => op.op === "text" && op.text.includes("Design Board is empty")));
 });
 
 test("moodboardPage prints swatch material specification alongside hex color", () => {
@@ -156,4 +156,32 @@ test("moodboardPage prints swatch material specification alongside hex color", (
     style: { size: "A3 landscape", family: "sans-serif" },
   });
   assert.ok(page.ops.some((op) => op.op === "text" && op.text.includes("#D6CFC2") && op.text.includes("Honed 20mm")));
+});
+
+test("moodboardPage supports 11x17 and ARCH D architectural sheets with titleBlock", () => {
+  const sheet = createKanbanSheet("Canal Library Envelope");
+  sheet.moodboard = MoodboardLayoutSchema.parse({
+    exportHeader: { clientName: "Canal Branch Library", subtitle: "60% DD Submittal" },
+    swatches: [{ id: "mbs_1", label: "Perforated Aluminum", hex: "#525860", x: 40, y: 40 }],
+  });
+
+  const tabloid = moodboardPage({
+    sheet,
+    style: { size: "11x17 landscape", family: "sans-serif" },
+    titleBlock: true,
+  });
+  assert.equal(tabloid.widthMm, 431.8);
+  assert.equal(tabloid.heightMm, 279.4);
+  assert.ok(tabloid.ops.some((op) => op.op === "rect" && op.from === "titleblock"));
+  assert.ok(tabloid.ops.some((op) => op.op === "text" && op.from === "titleblock" && op.text.includes("11X17 LANDSCAPE")));
+
+  const archD = moodboardPage({
+    sheet,
+    style: { size: "ARCH D landscape", family: "sans-serif" },
+    titleBlock: true,
+  });
+  assert.equal(archD.widthMm, 914.4);
+  assert.equal(archD.heightMm, 609.6);
+  const pdf = pagesToPdf([archD]);
+  assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
 });

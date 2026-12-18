@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.25 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.26 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -1934,122 +1934,122 @@ one. <strong>35 have a chord;
 <tbody>
 <tr>
 <td><code>moodboard.addConnector</code></td>
-<td>Connect mood board cards</td>
+<td>Connect design board cards</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Connect two cards on the Mood Board with optional label, color, dash style, and arrowhead style.</td>
+<td class="desc">Connect two cards on the Design Board with optional label, color, dash style, and arrowhead style.</td>
 </tr>
 <tr>
 <td><code>moodboard.addFileCard</code></td>
-<td>Pin file as mood board card</td>
+<td>Pin file as design board card</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Attach a dropped or picked file (image, PDF, CAD drawing, spec) to a new or existing row, generate a visual thumbnail when supported, and place the card on the Mood Board canvas.</td>
+<td class="desc">Attach a dropped or picked file (image, PDF, CAD drawing, spec) to a new or existing row, generate a visual thumbnail when supported, and place the card on the Design Board canvas.</td>
 </tr>
 <tr>
 <td><code>moodboard.addFrame</code></td>
-<td>Add mood board section frame</td>
+<td>Add design board section frame</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Add a labeled section frame (backdrop container) onto the Mood Board canvas.</td>
+<td class="desc">Add a labeled section frame (backdrop container) onto the Design Board canvas.</td>
 </tr>
 <tr>
 <td><code>moodboard.addShape</code></td>
-<td>Add mood board canvas shape or label</td>
+<td>Add design board canvas shape or label</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Add a vector shape or standalone canvas text label without creating a schedule row.</td>
 </tr>
 <tr>
 <td><code>moodboard.addStroke</code></td>
-<td>Add mood board ink stroke</td>
+<td>Add design board ink stroke</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Append a synced freehand pen or highlighter polyline onto the Mood Board canvas.</td>
+<td class="desc">Append a synced freehand pen or highlighter polyline onto the Design Board canvas.</td>
 </tr>
 <tr>
 <td><code>moodboard.addSwatch</code></td>
 <td>Add color swatch</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Place a named hex color swatch chip onto the Mood Board canvas.</td>
+<td class="desc">Place a named hex color swatch chip onto the Design Board canvas.</td>
 </tr>
 <tr>
 <td><code>moodboard.alignCards</code></td>
-<td>Align selected mood board cards</td>
+<td>Align selected design board cards</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Align cards (`left`, `center`, `right`, `top`, `middle`, `bottom`) in one undo step.</td>
 </tr>
 <tr>
 <td><code>moodboard.autoArrange</code></td>
-<td>Auto-arrange mood board cards</td>
+<td>Auto-arrange design board cards</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Recompute non-overlapping positions for all visible Mood Board cards in a single undo step.</td>
+<td class="desc">Recompute non-overlapping positions for all visible Design Board cards in a single undo step.</td>
 </tr>
 <tr>
 <td><code>moodboard.clearStrokes</code></td>
-<td>Clear all mood board ink</td>
+<td>Clear all design board ink</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Clear all freehand ink strokes on the active Mood Board in one undo step.</td>
+<td class="desc">Clear all freehand ink strokes on the active Design Board in one undo step.</td>
 </tr>
 <tr>
 <td><code>moodboard.distributeCards</code></td>
-<td>Distribute selected mood board cards</td>
+<td>Distribute selected design board cards</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Distribute selected cards along `horizontal` or `vertical` axis in one undo step.</td>
 </tr>
 <tr>
 <td><code>moodboard.exportPdf</code></td>
-<td>Export Mood Board as PDF&#8230;</td>
+<td>Export Design Board as PDF&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Render cards, section frames, color swatches, and embedded images from the active Mood Board into a scaled vector PDF document (base64-encoded).</td>
+<td class="desc">Render cards, section frames, color swatches, and embedded images from the active Design Board into a scaled vector PDF document (base64-encoded).</td>
 </tr>
 <tr>
 <td><code>moodboard.exportPng</code></td>
-<td>Export Mood Board as PNG&#8230;</td>
+<td>Export Design Board as PNG&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Render the active Mood Board canvas to a PNG data URL. Needs the app running in a browser or webview; use moodboard.exportSvg headless.</td>
+<td class="desc">Render the active Design Board canvas to a PNG data URL. Needs the app running in a browser or webview; use moodboard.exportSvg headless.</td>
 </tr>
 <tr>
 <td><code>moodboard.exportPptx</code></td>
-<td>Export Mood Board as PPTX&#8230;</td>
+<td>Export Design Board as PPTX&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Render the active Mood Board canvas into an editable OOXML slide deck (.pptx) with native cards, frames, swatches, connectors, and images (base64-encoded).</td>
+<td class="desc">Render the active Design Board canvas into an editable OOXML slide deck (.pptx) with native cards, frames, swatches, connectors, and images (base64-encoded).</td>
 </tr>
 <tr>
 <td><code>moodboard.exportSvg</code></td>
-<td>Export Mood Board as SVG&#8230;</td>
+<td>Export Design Board as SVG&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Render the active Mood Board canvas (cards, frames, swatches, and images) as a vector SVG document string.</td>
+<td class="desc">Render the active Design Board canvas (cards, frames, swatches, and images) as a vector SVG document string.</td>
 </tr>
 <tr>
 <td><code>moodboard.exportTemplate</code></td>
-<td>Export mood board template (.ammb)</td>
+<td>Export design board template (.ammb)</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Exports the active Mood Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.</td>
+<td class="desc">Exports the active Design Board layout structure (frames, swatches, shapes, ink strokes, backdrop) to .ammb JSON.</td>
 </tr>
 <tr>
 <td><code>moodboard.importPalette</code></td>
 <td>Import material color palette</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Import a reusable set of color swatches (hex, label, and optional material/finish spec) onto the active Mood Board in one undoable step.</td>
+<td class="desc">Import a reusable set of color swatches (hex, label, and optional material/finish spec) onto the active Design Board in one undoable step.</td>
 </tr>
 <tr>
 <td><code>moodboard.importTemplate</code></td>
-<td>Import mood board template (.ammb)</td>
+<td>Import design board template (.ammb)</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Mood Board.</td>
+<td class="desc">Parses a .ammb template and applies its backdrop, frames, swatches, shapes, and strokes onto the active Design Board.</td>
 </tr>
 <tr>
 <td><code>moodboard.matchCardSize</code></td>
@@ -2060,35 +2060,35 @@ one. <strong>35 have a chord;
 </tr>
 <tr>
 <td><code>moodboard.placeCard</code></td>
-<td>Place or style mood board card</td>
+<td>Place or style design board card</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Update coordinates `(x, y)`, size `(w, h)`, frame style (`card`, `frameless`, `polaroid`, `blueprint`), background tint, or z-index for a card on the Mood Board.</td>
+<td class="desc">Update coordinates `(x, y)`, size `(w, h)`, frame style (`card`, `frameless`, `polaroid`, `blueprint`), background tint, or z-index for a card on the Design Board.</td>
 </tr>
 <tr>
 <td><code>moodboard.removeConnector</code></td>
-<td>Remove mood board connector</td>
+<td>Remove design board connector</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Remove a card-to-card connector by its id.</td>
 </tr>
 <tr>
 <td><code>moodboard.removeFrame</code></td>
-<td>Remove mood board section frame</td>
+<td>Remove design board section frame</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Remove a section frame without deleting any cards inside it.</td>
 </tr>
 <tr>
 <td><code>moodboard.removeShape</code></td>
-<td>Remove mood board shape</td>
+<td>Remove design board shape</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Remove a Mood Board canvas shape or standalone label by id.</td>
+<td class="desc">Remove a Design Board canvas shape or standalone label by id.</td>
 </tr>
 <tr>
 <td><code>moodboard.removeStroke</code></td>
-<td>Remove mood board ink stroke</td>
+<td>Remove design board ink stroke</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Remove a freehand pen or highlighter stroke by id.</td>
@@ -2098,56 +2098,56 @@ one. <strong>35 have a chord;
 <td>Remove color swatch</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Remove a color palette swatch from the active sheet's Mood Board.</td>
+<td class="desc">Remove a color palette swatch from the active sheet's Design Board.</td>
 </tr>
 <tr>
 <td><code>moodboard.setBackground</code></td>
-<td>Set mood board canvas background</td>
+<td>Set design board canvas background</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Configure Mood Board backdrop style and grid snapping.</td>
+<td class="desc">Configure Design Board backdrop style and grid snapping.</td>
 </tr>
 <tr>
 <td><code>moodboard.setExportHeader</code></td>
-<td>Set mood board export header</td>
+<td>Set design board export header</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Stores optional export cover header details on the active Mood Board.</td>
+<td class="desc">Stores optional export cover header details on the active Design Board.</td>
 </tr>
 <tr>
 <td><code>moodboard.summary</code></td>
-<td>Read mood board summary</td>
+<td>Read design board summary</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Inspect placed cards, frames, swatches, and background configuration on the active sheet.</td>
 </tr>
 <tr>
 <td><code>moodboard.updateConnector</code></td>
-<td>Update mood board connector</td>
+<td>Update design board connector</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Edit a card-to-card connector's label, stroke style, arrow mode, or color by id.</td>
 </tr>
 <tr>
 <td><code>moodboard.updateFrame</code></td>
-<td>Update mood board section frame</td>
+<td>Update design board section frame</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Modify a Mood Board section frame's title, position, size, or accent color.</td>
+<td class="desc">Modify a Design Board section frame's title, position, size, or accent color.</td>
 </tr>
 <tr>
 <td><code>moodboard.updateShape</code></td>
-<td>Update mood board shape</td>
+<td>Update design board shape</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Update geometry, text, kind, color, fill, or fontSize for an existing Mood Board shape.</td>
+<td class="desc">Update geometry, text, kind, color, fill, or fontSize for an existing Design Board shape.</td>
 </tr>
 <tr>
 <td><code>moodboard.updateSwatch</code></td>
 <td>Update color swatch</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Modify an existing Mood Board swatch position, label, or hex color.</td>
+<td class="desc">Modify an existing Design Board swatch position, label, or hex color.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-network"><code>network</code> <span class="count">11</span></h3>
@@ -2468,7 +2468,7 @@ one. <strong>35 have a chord;
 <td>Save a report pack&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Create or replace a pack &#8212; an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (A4 portrait, A4 landscape, A3 landscape); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId &#8212; a milestone map printed as it looks; omit for the first}, network {layoutStyle, criticalOnly, showSummaries}, moodboard {}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register &#8212; what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.</td>
+<td class="desc">Create or replace a pack &#8212; an ordered set of outputs produced as ONE document. Branding: title, subtitle, organisation, logo (data URL), accent colour, and the page size of the pack's own pages (A4 portrait, A4 landscape, A3 landscape, 11x17 landscape, ARCH D landscape); `cover` and `contents` switch those pages on. Parts, in order, each with optional `title` and `appendix` (appendices print last, lettered): narrative {text}, programme {templateId}, milestones {templateId}, milestoneMap {mapId &#8212; a milestone map printed as it looks; omit for the first}, network {layoutStyle, criticalOnly, showSummaries}, moodboard {}, lookahead {weeks}, report {reportId}, dashboard {dashboardId}, sCurve {unit}, quality, changes (the change register &#8212; what moved since this pack was last produced). A programme or milestone part plots at ITS template's page size. Saved with the schedule; one undo step.</td>
 </tr>
 <tr>
 <td><code>pack.setSchedule</code></td>
@@ -4450,7 +4450,7 @@ one. <strong>35 have a chord;
 <td>Export Interactive HTML Client Handout</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Builds a self-contained HTML5 client review document containing the branded cover header, interactive Mood Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.</td>
+<td class="desc">Builds a self-contained HTML5 client review document containing the branded cover header, interactive Design Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.</td>
 </tr>
 <tr>
 <td><code>view.exportJson</code></td>
@@ -4464,7 +4464,7 @@ one. <strong>35 have a chord;
 <td>Export Client Presentation Deck</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Renders cover page and enabled presentation deck views (Mood Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.</td>
+<td class="desc">Renders cover page and enabled presentation deck views (Design Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.</td>
 </tr>
 <tr>
 <td><code>view.filter</code></td>
@@ -4555,7 +4555,7 @@ one. <strong>35 have a chord;
 <td>Present client deck&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Steps smoothly across Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.</td>
+<td class="desc">Steps smoothly across Design Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.</td>
 </tr>
 <tr>
 <td><code>view.removeUnderlay</code></td>

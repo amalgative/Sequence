@@ -51,7 +51,7 @@ import { DEFAULT_RETENTION } from "../backupRetention";
  * TYPE lives in `theme/themes.ts`, which owns the palette; this only persists
  * the values.
  */
-export const ThemePresetSchema = z.enum(["dark", "light", "studio", "oled", "custom"]);
+export const ThemePresetSchema = z.enum(["dark", "light", "oled", "custom"]);
 
 const ThemeColorsObject = z.object({
   bgApp: z.string().catch("#0f1013"),
@@ -67,7 +67,7 @@ const ThemeColorsObject = z.object({
 });
 
 const ThemeObject = z.object({
-  preset: ThemePresetSchema.catch("dark"),
+  preset: z.preprocess((v) => (v === "studio" ? "light" : v), ThemePresetSchema).catch("dark"),
   colors: ThemeColorsObject.default({}),
   /** Interface size multiplier for the chrome. */
   scale: z.number().min(0.75).max(1.75).catch(1),

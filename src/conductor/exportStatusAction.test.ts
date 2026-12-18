@@ -148,3 +148,21 @@ test("⚠⚠ an EMPTY document carries the sentence — zero is the answer needi
     "an empty export said nothing, which reads as a broken export",
   );
 });
+
+test("schedule.exportStatus supports Draft BIM and Redline 3D 4D presets with additive metadata", async () => {
+  useSheetStore.getState().setSheet(bound());
+  const draft = ok<Status & { preset: string; targetApp: string; filename: string; phaseNames: string[] }>(
+    await conductor.dispatch("schedule.exportStatus", { preset: "draft-bim" }),
+  );
+  assert.equal(draft.preset, "draft-bim");
+  assert.equal(draft.targetApp, "Draft BIM");
+  assert.ok(draft.filename.endsWith("-draft-4d.amsts"));
+  assert.deepEqual(draft.phaseNames, [PHASE]);
+
+  const redline = ok<Status & { preset: string; targetApp: string; filename: string; phaseNames: string[] }>(
+    await conductor.dispatch("schedule.exportStatus", { preset: "redline-4d" }),
+  );
+  assert.equal(redline.preset, "redline-4d");
+  assert.equal(redline.targetApp, "Redline 3D");
+  assert.ok(redline.filename.endsWith("-redline-4d.amsts"));
+});

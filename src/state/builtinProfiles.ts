@@ -98,7 +98,7 @@ export const BUILTIN_PROFILES: BuiltinProfile[] = [
     id: "builtin:design",
     name: "Design Studio",
     description:
-      "For architects and designers — Board/Mood Board and Network up front with File Explorer, Comments, and Resources visible while hiding heavy CPM controls.",
+      "For architects and designers — Board/Design Board and Network up front with File Explorer, Comments, and Resources visible while hiding heavy CPM controls.",
     workspace: workspace({
       hiddenPanels: ["quality", "baselines", "recovery", "scenarios", "rules", "automation"],
       hiddenMenus: ["schedule", "rules"],

@@ -7,7 +7,7 @@
  * native OS or in-app File Explorer drag-and-drop.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { BoardMode } from "../../model/view";
 import {
   applyMoodboardDragStep,
@@ -245,6 +245,11 @@ export function MoodboardView({
   } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const pendingWheelScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const ammbInputRef = useRef<HTMLInputElement>(null);
   const paletteInputRef = useRef<HTMLInputElement>(null);
@@ -383,6 +388,41 @@ export function MoodboardView({
     return () => ro.disconnect();
   }, []);
 
+  // Cursor-centered Ctrl/Cmd + wheel zoom on the Design Board canvas
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const prevZoom = zoomRef.current;
+      const factor = Math.exp(-e.deltaY * 0.002);
+      const nextZoom = Math.max(0.25, Math.min(2.5, Number((prevZoom * factor).toFixed(3))));
+      if (nextZoom === prevZoom) return;
+      const rect = el.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      const relY = e.clientY - rect.top;
+      const canvasX = (el.scrollLeft + relX - panRef.current.x) / prevZoom;
+      const canvasY = (el.scrollTop + relY - panRef.current.y) / prevZoom;
+      pendingWheelScrollRef.current = {
+        scrollLeft: Math.max(0, Math.round(canvasX * nextZoom + panRef.current.x - relX)),
+        scrollTop: Math.max(0, Math.round(canvasY * nextZoom + panRef.current.y - relY)),
+      };
+      setZoom(nextZoom);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingWheelScrollRef.current;
+    const el = viewportRef.current;
+    if (!pending || !el) return;
+    pendingWheelScrollRef.current = null;
+    el.scrollLeft = pending.scrollLeft;
+    el.scrollTop = pending.scrollTop;
+  }, [zoom]);
+
   const cardItemsForCull = useMemo(
     () => cardPlacements.map((c) => ({ ...c, rowId: String(c.row.id) })),
     [cardPlacements],
@@ -496,7 +536,10 @@ export function MoodboardView({
         return;
       }
 
-      const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy, { preserveAspect: e.shiftKey });
+      const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy, {
+        preserveAspect: e.shiftKey,
+        moveChildren: !e.altKey,
+      });
       dragPreviewRef.current = { layout: step.layout, changed: step.changed };
       setDragPreview(step.layout);
       setSnapGuides(step.guides);
@@ -590,7 +633,7 @@ export function MoodboardView({
   const pinFilesAt = useCallback(
     async (files: File[], dropX: number, dropY: number, existingRowId?: string) => {
       if (files.length === 0) return;
-      useNoticeStore.getState().show(`Pinning ${files.length} file${files.length === 1 ? "" : "s"} to Mood Board…`);
+      useNoticeStore.getState().show(`Pinning ${files.length} file${files.length === 1 ? "" : "s"} to Design Board…`);
       for (let i = 0; i < files.length; i++) {
         const file = files[i]!;
         const dataUrl = await fileToDataUrl(file);
@@ -641,19 +684,27 @@ export function MoodboardView({
     [clientToCanvas, pinFilesAt, pinResolvedFile],
   );
 
-  const exportMoodboard = useCallback(async (format: "pdf" | "svg" | "png" | "pptx") => {
+  const exportMoodboard = useCallback(async (
+    format: "pdf" | "svg" | "png" | "pptx",
+    opts?: { size?: "A3 landscape" | "11x17 landscape" | "ARCH D landscape"; titleBlock?: boolean },
+  ) => {
     setExportingFormat(format);
+    const pageSize = opts?.size ?? "A3 landscape";
     try {
       const stem = (sheet.name || "mood-board").replace(/[\\/:*?"<>|]+/g, "-").trim() || "mood-board";
       if (format === "pdf") {
-        const res = await conductor.dispatch("moodboard.exportPdf", { size: "A3 landscape" });
+        const res = await conductor.dispatch("moodboard.exportPdf", {
+          size: pageSize,
+          ...(opts?.titleBlock ? { titleBlock: true } : {}),
+        });
         const payload = res.ok ? (res.result as { base64?: string; error?: string }) : { error: res.error };
         if (payload.error || !payload.base64) {
           useNoticeStore.getState().show(payload.error ?? "PDF export failed.", { tone: "refusal", undoAfter: null });
           return;
         }
-        await saveAttachedFile(`${stem}.pdf`, `data:application/pdf;base64,${payload.base64}`, "application/pdf");
-        useNoticeStore.getState().show(`Exported Mood Board PDF (${stem}.pdf).`);
+        const suffix = pageSize === "ARCH D landscape" ? "-arch-d" : pageSize === "11x17 landscape" ? "-11x17" : "";
+        await saveAttachedFile(`${stem}${suffix}.pdf`, `data:application/pdf;base64,${payload.base64}`, "application/pdf");
+        useNoticeStore.getState().show(`Exported Design Board PDF (${stem}${suffix}.pdf).`);
       } else if (format === "pptx") {
         const res = await conductor.dispatch("moodboard.exportPptx", { size: "A3 landscape" });
         const payload = res.ok ? (res.result as { base64?: string; error?: string }) : { error: res.error };
@@ -663,7 +714,7 @@ export function MoodboardView({
         }
         const pptxMime = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
         await saveAttachedFile(`${stem}.pptx`, `data:${pptxMime};base64,${payload.base64}`, pptxMime);
-        useNoticeStore.getState().show(`Exported Mood Board PPTX (${stem}.pptx).`);
+        useNoticeStore.getState().show(`Exported Design Board PPTX (${stem}.pptx).`);
       } else if (format === "svg") {
         const res = await conductor.dispatch("moodboard.exportSvg", { size: "A3 landscape", layered: true });
         const payload = res.ok ? (res.result as { document?: string; error?: string }) : { error: res.error };
@@ -675,7 +726,7 @@ export function MoodboardView({
         let bin = "";
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
         await saveAttachedFile(`${stem}.svg`, `data:image/svg+xml;base64,${btoa(bin)}`, "image/svg+xml");
-        useNoticeStore.getState().show(`Exported Mood Board SVG (${stem}.svg).`);
+        useNoticeStore.getState().show(`Exported Design Board SVG (${stem}.svg).`);
       } else {
         const res = await conductor.dispatch("moodboard.exportPng", { size: "A3 landscape", scale: 2 });
         const payload = res.ok ? (res.result as { dataUrl?: string; error?: string }) : { error: res.error };
@@ -684,7 +735,7 @@ export function MoodboardView({
           return;
         }
         await saveAttachedFile(`${stem}.png`, payload.dataUrl, "image/png");
-        useNoticeStore.getState().show(`Exported Mood Board PNG (${stem}.png).`);
+        useNoticeStore.getState().show(`Exported Design Board PNG (${stem}.png).`);
       }
     } finally {
       setExportingFormat(null);
@@ -910,6 +961,18 @@ export function MoodboardView({
                 label: `${curBox.imageFit === "contain" ? "✓ " : ""}${tr("Image: Fit (contain)")}`,
                 onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, imageFit: "contain" }),
               },
+              ...(
+                [
+                  ["center", "Focus: Center"],
+                  ["top", "Focus: Top"],
+                  ["bottom", "Focus: Bottom"],
+                  ["left", "Focus: Left"],
+                  ["right", "Focus: Right"],
+                ] as const
+              ).map(([pos, label]) => ({
+                label: `${(curBox.imagePosition ?? "center") === pos ? "✓ " : ""}${tr(label)}`,
+                onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, imagePosition: pos }),
+              })),
             ]
           : []),
         {
@@ -981,6 +1044,14 @@ export function MoodboardView({
           setSnapGuides([]);
           setMarquee(null);
           setStrokeDraft(null);
+          return;
+        }
+        if (previewMedia) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPreviewMedia(null);
+          }
           return;
         }
         if (presenting) {
@@ -1134,7 +1205,7 @@ export function MoodboardView({
               cursor: "pointer",
             }}
           >
-            {tr("Mood Board")}
+            {tr("Design Board")}
           </button>
         </div>
 
@@ -1477,7 +1548,7 @@ export function MoodboardView({
           data-moodboard-export="pdf"
           disabled={exportingFormat !== null}
           onClick={() => void exportMoodboard("pdf")}
-          title={tr("Export Mood Board as vector PDF")}
+          title={tr("Export Design Board as vector PDF")}
         >
           {tr("Export PDF")}
         </button>
@@ -1487,10 +1558,30 @@ export function MoodboardView({
               <button
                 type="button"
                 className="tool"
+                data-moodboard-export="pdf-11x17"
+                disabled={exportingFormat !== null}
+                onClick={() => void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true })}
+                title={tr("Export 11×17 architectural sheet PDF with title block")}
+              >
+                {tr("PDF 11×17 (Title Block)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export="pdf-arch-d"
+                disabled={exportingFormat !== null}
+                onClick={() => void exportMoodboard("pdf", { size: "ARCH D landscape", titleBlock: true })}
+                title={tr("Export ARCH D architectural sheet PDF with title block")}
+              >
+                {tr("PDF ARCH D (Title Block)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
                 data-moodboard-export="png"
                 disabled={exportingFormat !== null}
                 onClick={() => void exportMoodboard("png")}
-                title={tr("Export Mood Board as PNG image")}
+                title={tr("Export Design Board as PNG image")}
               >
                 PNG
               </button>
@@ -1500,7 +1591,7 @@ export function MoodboardView({
                 data-moodboard-export="svg"
                 disabled={exportingFormat !== null}
                 onClick={() => void exportMoodboard("svg")}
-                title={tr("Export Mood Board as vector SVG")}
+                title={tr("Export Design Board as vector SVG")}
               >
                 SVG
               </button>
@@ -1510,7 +1601,7 @@ export function MoodboardView({
                 data-moodboard-export="pptx"
                 disabled={exportingFormat !== null}
                 onClick={() => void exportMoodboard("pptx")}
-                title={tr("Export Mood Board as PPTX")}
+                title={tr("Export Design Board as PPTX")}
               >
                 PPTX
               </button>
@@ -1533,7 +1624,7 @@ export function MoodboardView({
                       `data:application/json;base64,${btoa(bin)}`,
                       "application/json",
                     );
-                    useNoticeStore.getState().show(`Exported Mood Board template (${payload.filename}).`);
+                    useNoticeStore.getState().show(`Exported Design Board template (${payload.filename}).`);
                   })();
                 }}
                 title={tr("Export frames, swatches, and shapes as .ammb template")}
@@ -1545,7 +1636,7 @@ export function MoodboardView({
                 className="tool"
                 data-moodboard-import-ammb
                 onClick={() => ammbInputRef.current?.click()}
-                title={tr("Import a .ammb Mood Board template")}
+                title={tr("Import a .ammb Design Board template")}
               >
                 .ammb ↙
               </button>
@@ -1670,7 +1761,7 @@ export function MoodboardView({
                   className="toolbar-more-menu"
                   data-moodboard-export-menu
                   role="region"
-                  aria-label={tr("Mood Board export and templates")}
+                  aria-label={tr("Design Board export and templates")}
                 >
                   {exportIoButtons}
                 </div>
@@ -1763,7 +1854,7 @@ export function MoodboardView({
           data-moodboard-undo
           disabled={!canUndo}
           onClick={() => useSheetStore.getState().undo()}
-          title={tr("Undo last Mood Board change")}
+          title={tr("Undo last Design Board change")}
           style={{ opacity: canUndo ? 1 : 0.45 }}
         >
           ↺ {tr("Undo")}
@@ -1774,7 +1865,7 @@ export function MoodboardView({
           data-moodboard-redo
           disabled={!canRedo}
           onClick={() => useSheetStore.getState().redo()}
-          title={tr("Redo last undone Mood Board change")}
+          title={tr("Redo last undone Design Board change")}
           style={{ opacity: canRedo ? 1 : 0.45 }}
         >
           ↻ {tr("Redo")}
@@ -1805,7 +1896,7 @@ export function MoodboardView({
               ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
               : undefined
           }
-          title={tr("Show or hide Mood Board layers drawer")}
+          title={tr("Show or hide Design Board layers drawer")}
         >
           {tr("Layers")}
         </button>
@@ -2099,7 +2190,7 @@ export function MoodboardView({
               boxShadow: "0 6px 20px rgba(0,0,0,0.28)",
             }}
           >
-            {tr("Drop images, PDFs, or drawings anywhere to pin them to the Mood Board")}
+            {tr("Drop images, PDFs, or drawings anywhere to pin them to the Design Board")}
           </div>
         )}
 
@@ -2120,7 +2211,7 @@ export function MoodboardView({
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
-              {tr("Mood Board Canvas")}
+              {tr("Design Board Canvas")}
             </div>
             <div style={{ fontSize: 12, maxWidth: 420, lineHeight: 1.5 }}>
               {tr("Drag and drop images, PDFs, drawings, or files from your OS or File Explorer panel, or use the toolbar above to add swatches, notes, and section frames.")}
@@ -2722,6 +2813,7 @@ export function MoodboardView({
                 data-moodboard-card={rowId}
                 onMouseDown={(e) => {
                   if (e.button !== 0) return;
+                  if (presenting || deckActive) return;
                   if ((e.target as HTMLElement).closest("button, input, a")) return;
                   e.stopPropagation();
                   if (connectMode) {
@@ -2901,24 +2993,36 @@ export function MoodboardView({
                 {primaryMedia ? (
                   <div
                     onClick={(e) => {
-                      if (!eyedropperActive) return;
-                      e.stopPropagation();
-                      const imgEl = e.currentTarget.querySelector("img");
-                      const hex = imgEl ? sampleColorFromImageClick(imgEl, e.clientX, e.clientY) : "#2e7d32";
-                      setEyedropperActive(false);
-                      void conductor.dispatch("moodboard.addSwatch", {
-                        hex,
-                        label: displayTitle.slice(0, 18),
-                        x: box.x + box.w + 16,
-                        y: box.y,
-                      });
+                      if (eyedropperActive) {
+                        e.stopPropagation();
+                        const imgEl = e.currentTarget.querySelector("img");
+                        const hex = imgEl ? sampleColorFromImageClick(imgEl, e.clientX, e.clientY) : "#2e7d32";
+                        setEyedropperActive(false);
+                        void conductor.dispatch("moodboard.addSwatch", {
+                          hex,
+                          label: displayTitle.slice(0, 18),
+                          x: box.x + box.w + 16,
+                          y: box.y,
+                        });
+                        return;
+                      }
+                      if (presenting || deckActive) {
+                        e.stopPropagation();
+                        setPreviewMedia({ rowId, title: displayTitle, src: primaryMedia.src });
+                      }
                     }}
                     onDoubleClick={(e) => {
                       if (eyedropperActive) return;
                       e.stopPropagation();
                       setPreviewMedia({ rowId, title: displayTitle, src: primaryMedia.src });
                     }}
-                    title={eyedropperActive ? tr("Click to sample color swatch") : tr("Double-click to open full size")}
+                    title={
+                      eyedropperActive
+                        ? tr("Click to sample color swatch")
+                        : presenting || deckActive
+                          ? tr("Click to enlarge in lightbox")
+                          : tr("Double-click to open full size")
+                    }
                     style={{
                       flex: "1 1 auto",
                       minHeight: 72,
@@ -2940,6 +3044,7 @@ export function MoodboardView({
                         width: "100%",
                         height: "100%",
                         objectFit: box.imageFit ?? "cover",
+                        objectPosition: box.imagePosition ?? "center",
                         display: "block",
                       }}
                     />
@@ -3673,7 +3778,7 @@ export function MoodboardView({
         </div>
       </div>
       {compactToolbar && !presenting && !deckActive && (
-        <div className="moodboard-studio-dock" data-moodboard-studio-dock role="toolbar" aria-label={tr("Mood Board creation tools")}>
+        <div className="moodboard-studio-dock" data-moodboard-studio-dock role="toolbar" aria-label={tr("Design Board creation tools")}>
           <button
             type="button"
             className="tool"
@@ -4042,7 +4147,7 @@ export function MoodboardView({
           onCancel={() => setHeaderDialogOpen(false)}
         >
           <p style={{ margin: "0 0 10px", fontSize: 12, color: "var(--text-dim)" }}>
-            {tr("Optional project & client branding shown across exported Mood Board PDF, SVG, and PPTX sheets.")}
+            {tr("Optional project & client branding shown across exported Design Board PDF, SVG, and PPTX sheets.")}
           </p>
           <DialogField label={tr("Client or studio name")}>
             <input
@@ -4050,7 +4155,7 @@ export function MoodboardView({
               data-moodboard-header-client
               value={headerClientDraft}
               onChange={(e) => setHeaderClientDraft(e.target.value)}
-              placeholder={tr("e.g. Atelier Solis · Westward Residence")}
+              placeholder={tr("e.g. Canal Branch Library · 60% DD")}
             />
           </DialogField>
           <DialogField label={tr("Issue subtitle / revision note")}>

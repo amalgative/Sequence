@@ -441,7 +441,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
 
   const themeKind = (): "dark" | "light" => {
     const p = useSettingsStore.getState().settings.theme.preset;
-    return p === "light" || p === "studio" ? "light" : "dark";
+    return p === "light" ? "light" : "dark";
   };
 
   const exportSvg = () => {
@@ -1375,11 +1375,6 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                           ? "2 3"
                           : undefined;
                   const pathD = edgeSvgPath(e, e.routing ?? routing);
-                  const edgeLabel =
-                    e.label ||
-                    (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
-                      ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
-                      : "");
                   const edgeMuted =
                     traceEmphasis !== null &&
                     !traceEmphasis.links.has(ganttEdgeKey(e.fromRowId, e.toRowId));
@@ -1416,17 +1411,6 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         markerStart={markerStart}
                         markerEnd={markerEnd}
                       />
-                      {edgeLabel && (
-                        <text
-                          x={(e.x1 + e.x2) / 2}
-                          y={(e.y1 + e.y2) / 2 - 6}
-                          fontSize={10}
-                          textAnchor="middle"
-                          fill="var(--text-dim)"
-                        >
-                          {edgeLabel}
-                        </text>
-                      )}
                     </g>
                   );
                 })}
@@ -1687,6 +1671,46 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                   </div>
                 );
               })}
+
+              <div className="seq-network-edge-labels">
+                {layout.edges.map((e) => {
+                  const edgeLabel =
+                    e.label ||
+                    (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
+                      ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
+                      : "");
+                  if (!edgeLabel) return null;
+                  const touchesSelection = activeSelection.has(e.fromRowId) || activeSelection.has(e.toRowId);
+                  const isEdgeSel = selectedEdgeId === e.id;
+                  const edgeMuted =
+                    traceEmphasis !== null &&
+                    !traceEmphasis.links.has(ganttEdgeKey(e.fromRowId, e.toRowId));
+                  return (
+                    <button
+                      key={`lbl:${e.id}`}
+                      type="button"
+                      className={[
+                        "seq-network-edge-pill",
+                        isEdgeSel ? "is-selected" : touchesSelection ? "is-active" : e.critical ? "is-critical" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      data-network-edge-label={e.id}
+                      style={{
+                        left: e.labelX ?? (e.x1 + e.x2) / 2,
+                        top: e.labelY ?? (e.y1 + e.y2) / 2,
+                        opacity: edgeMuted ? MUTED_ALPHA : 1,
+                      }}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setSelectedEdgeId(e.id);
+                      }}
+                    >
+                      {edgeLabel}
+                    </button>
+                  );
+                })}
+              </div>
 
               {selectedEdge && (
                 <div

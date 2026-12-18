@@ -495,7 +495,7 @@ export function BoardView() {
               cursor: "pointer",
             }}
           >
-            Open as Mood Board / Design Board
+            Open as Design Board
           </button>
         </div>
       </div>
@@ -751,7 +751,7 @@ export function BoardView() {
               cursor: "pointer",
             }}
           >
-            {tr("Mood Board")}
+            {tr("Design Board")}
           </button>
         </div>
         <span>Lanes</span>

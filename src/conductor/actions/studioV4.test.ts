@@ -42,7 +42,7 @@ describe("Studio V4 polish, Presentation Deck V2, Warm Studio & Handoff V2", () 
     const shapeId = (shpRes.result as { shapeId: string }).shapeId;
 
     const hdrRes = await conductor.dispatch("moodboard.setExportHeader", {
-      clientName: "Atelier Solis",
+      clientName: "Canal Branch Library",
       subtitle: "60% DD Material Board",
     });
     assert.equal(hdrRes.ok, true);
@@ -53,11 +53,11 @@ describe("Studio V4 polish, Presentation Deck V2, Warm Studio & Handoff V2", () 
     const shape = updated.moodboard?.shapes.find((s) => s.id === shapeId);
     assert.equal(shape?.fontFamily, "serif");
     assert.equal(shape?.letterSpacing, 2);
-    assert.equal(updated.moodboard?.exportHeader?.clientName, "Atelier Solis");
+    assert.equal(updated.moodboard?.exportHeader?.clientName, "Canal Branch Library");
 
     const plotted = moodboardPage({ sheet: updated, style: { size: "A3 landscape", family: "sans-serif" }, embedSvg: false });
     const allText = plotted.ops.filter((o) => o.op === "text").map((o) => o.text).join(" ");
-    assert.match(allText, /Atelier Solis/);
+    assert.match(allText, /Canal Branch Library/);
     assert.match(allText, /60% DD Material Board/);
 
     MoodboardShapeSchema.parse(shape);
@@ -85,7 +85,7 @@ describe("Studio V4 polish, Presentation Deck V2, Warm Studio & Handoff V2", () 
     const pdfRes = await conductor.dispatch("view.exportPresentationDeck", {
       format: "pdf",
       slides: ["moodboard"],
-      title: "Solis Client Review",
+      title: "Canal Branch Client Review",
     });
     assert.equal(pdfRes.ok, true);
     const pdfOut = pdfRes.result as { pageCount: number; base64: string; mime: string };
@@ -96,7 +96,7 @@ describe("Studio V4 polish, Presentation Deck V2, Warm Studio & Handoff V2", () 
     const pptxRes = await conductor.dispatch("view.exportPresentationDeck", {
       format: "pptx",
       slides: ["moodboard"],
-      title: "Solis Client Review",
+      title: "Canal Branch Client Review",
     });
     assert.equal(pptxRes.ok, true);
     const pptxOut = pptxRes.result as { pageCount: number; base64: string; mime: string };
@@ -106,9 +106,8 @@ describe("Studio V4 polish, Presentation Deck V2, Warm Studio & Handoff V2", () 
     deck.resetSlides();
   });
 
-  it("Warm Studio theme preset, studioBarFinish schema default, and showcase presets validate", () => {
-    assert.ok(THEME_PRESETS.studio);
-    assert.equal(THEME_PRESETS.studio.bgApp, "#f4f1ea");
+  it("Built-in theme presets match suite (dark/light/oled), studioBarFinish schema default, and showcase presets validate", () => {
+    assert.deepEqual(Object.keys(THEME_PRESETS), ["dark", "light", "oled"]);
     assert.equal(GanttSchema.parse({}).studioBarFinish, false);
     assert.equal(GanttSchema.parse({ studioBarFinish: true }).studioBarFinish, true);
 

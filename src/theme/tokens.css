@@ -1309,14 +1309,11 @@ html[data-format-painter] [data-surface="timeline"] * {
 }
 
 html[data-theme="light"] .modal,
-html[data-theme="light"] .toolbar-more-menu,
-html[data-theme="studio"] .modal,
-html[data-theme="studio"] .toolbar-more-menu {
+html[data-theme="light"] .toolbar-more-menu {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
 }
 
-html[data-theme="light"] .presentation-deck-hud,
-html[data-theme="studio"] .presentation-deck-hud {
+html[data-theme="light"] .presentation-deck-hud {
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
 }
 
@@ -1471,4 +1468,41 @@ html[data-theme="studio"] .presentation-deck-hud {
 .moodboard-card-surface:focus-within .moodboard-stamp-idle {
   opacity: 1;
 }
+
+/* ── Network edge label foreground pills ───────────────────────────────── */
+.seq-network-edge-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.seq-network-edge-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.seq-network-edge-pill.is-selected,
+.seq-network-edge-pill.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.seq-network-edge-pill.is-critical {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 

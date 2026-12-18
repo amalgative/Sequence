@@ -27,6 +27,8 @@ export interface MoodboardPlotInput {
   snapshotName?: string;
   /** Allow vector `data:image/svg+xml` `<image>` ops (ideal for SVG/PNG export; PDF keeps vector badge fallback unless normalized to PNG). */
   embedSvg?: boolean;
+  /** Draw an architectural border & bottom-right submittal title-block stamp (ideal for 11x17 and ARCH D sheets). */
+  titleBlock?: boolean;
 }
 
 const C = {
@@ -152,7 +154,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
 
   // Header band
   const hdr = layout.exportHeader;
-  const titleText = input.title?.trim() || sheet.name || "Mood Board";
+  const titleText = input.title?.trim() || sheet.name || "Design Board";
   const logoImg = hdr?.logoDataUrl ? readImageSrc(hdr.logoDataUrl) : null;
   const logoOffset = logoImg ? 34 : 0;
   if (logoImg && hdr?.logoDataUrl) {
@@ -197,7 +199,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
   });
 
   const subY = titleY + 14;
-  const provenanceParts = [hdr?.clientName, hdr?.subtitle, sheet.name, input.snapshotName ?? "Mood Board Canvas"].filter(Boolean);
+  const provenanceParts = [hdr?.clientName, hdr?.subtitle, sheet.name, input.snapshotName ?? "Design Board Canvas"].filter(Boolean);
   const provenance = provenanceParts.join(" · ");
   ops.push({
     op: "text",
@@ -222,10 +224,127 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
     layer: "chrome",
   });
 
-  const bodyX = margin;
+  const bodyX = input.titleBlock ? margin + 10 : margin;
   const bodyY = ruleY + 10;
-  const bodyW = g.widthPx - margin * 2;
-  const bodyH = Math.max(80, g.heightPx - margin - bodyY - 14);
+  const bodyW = input.titleBlock ? g.widthPx - margin * 2 - 20 : g.widthPx - margin * 2;
+  const tbH = input.titleBlock ? 82 : 0;
+  const bodyH = Math.max(80, g.heightPx - margin - bodyY - (input.titleBlock ? tbH + 14 : 14));
+
+  if (input.titleBlock) {
+    const innerW = g.widthPx - margin * 2;
+    const innerH = g.heightPx - margin * 2;
+    const tbY = g.heightPx - margin - tbH;
+    const tbW = Math.min(480, Math.max(300, Math.round(innerW * 0.36)));
+    const tbX = g.widthPx - margin - tbW;
+    const today = new Date().toISOString().slice(0, 10);
+    const clientLine = hdr?.clientName?.trim() || "Amalgative Sequence Studio";
+    const subLine = hdr?.subtitle?.trim() || "Architectural Design Board";
+
+    ops.push(
+      {
+        op: "rect",
+        x: margin,
+        y: margin,
+        w: innerW,
+        h: innerH,
+        stroke: C.text,
+        strokeWidth: 1.5,
+        radius: 0,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "rect",
+        x: tbX,
+        y: tbY,
+        w: tbW,
+        h: tbH,
+        fill: "#ffffff",
+        stroke: C.text,
+        strokeWidth: 1.2,
+        radius: 0,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "line",
+        x1: margin,
+        y1: tbY,
+        x2: g.widthPx - margin,
+        y2: tbY,
+        stroke: C.border,
+        strokeWidth: 0.9,
+        layer: "chrome",
+      },
+      {
+        op: "line",
+        x1: tbX,
+        y1: tbY + 4,
+        x2: tbX + tbW,
+        y2: tbY + 4,
+        stroke: accent,
+        strokeWidth: 3,
+        layer: "chrome",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 24,
+        text: fitText(clientLine.toUpperCase(), 8.5, tbW - 24, measure),
+        size: 8.5,
+        family: style.family,
+        weight: 700,
+        fill: accent,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 44,
+        text: fitText(titleText, 12.5, tbW - 24, measure, true),
+        size: 12.5,
+        family: style.family,
+        weight: 700,
+        fill: C.text,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 60,
+        text: fitText(subLine, 8.5, tbW - 24, measure),
+        size: 8.5,
+        family: style.family,
+        fill: C.dim,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 75,
+        text: `${style.size.toUpperCase()}  ·  DATE ${today}`,
+        size: 8,
+        family: style.family,
+        fill: C.dim,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: margin + 12,
+        y: tbY + 46,
+        text: `${input.snapshotName ?? "DESIGN BOARD"}  ·  ${cards.length} CARDS  ·  ${layout.swatches.length} FINISHES`,
+        size: 8.5,
+        family: style.family,
+        fill: C.dim,
+        layer: "chrome",
+        from: "titleblock",
+      },
+    );
+  }
 
   // Canvas backdrop panel
   ops.push({
@@ -270,7 +389,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
       op: "text",
       x: bodyX + bodyW / 2,
       y: bodyY + bodyH / 2,
-      text: "This Mood Board is empty — drop images, PDFs, drawings, or notes onto the canvas.",
+      text: "This Design Board is empty — drop images, PDFs, drawings, or notes onto the canvas.",
       size: 11,
       family: style.family,
       fill: C.dim,

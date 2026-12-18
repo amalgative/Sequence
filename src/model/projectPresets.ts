@@ -697,6 +697,161 @@ function buildMoodboardColumns() {
   ];
 }
 
+function buildCanalBranchLibraryBoardSheet(customName?: string): Sheet {
+  const columns = buildMoodboardColumns();
+  const [titleCol, stageCol, , notesCol] = columns as [
+    ReturnType<typeof createColumn>,
+    ReturnType<typeof createColumn>,
+    ReturnType<typeof createColumn>,
+    ReturnType<typeof createColumn>,
+  ];
+
+  const cardsSpec: {
+    title: string;
+    stage: string;
+    notes: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    frame: "card" | "polaroid" | "blueprint" | "frameless";
+    svg: string;
+    caption: string;
+  }[] = [
+    {
+      title: "Perforated Metal Screen Study",
+      stage: "Concept",
+      notes: "0.125\" anodized aluminum screen · 38% open area · western sun control.",
+      x: 48,
+      y: 92,
+      w: 264,
+      h: 240,
+      frame: "polaroid",
+      caption: "Phoenix canal solar-shading screen aperture & glare study",
+      svg: `<rect width="360" height="220" fill="#1e242b"/><rect x="24" y="34" width="312" height="148" fill="#525860" stroke="#94a3b8" stroke-width="2"/><g fill="#f59e0b" fill-opacity="0.35"><circle cx="54" cy="64" r="5"/><circle cx="78" cy="64" r="5"/><circle cx="102" cy="64" r="5"/><circle cx="126" cy="64" r="5"/><circle cx="150" cy="64" r="5"/><circle cx="66" cy="86" r="5"/><circle cx="90" cy="86" r="5"/><circle cx="114" cy="86" r="5"/><circle cx="138" cy="86" r="5"/><circle cx="162" cy="86" r="5"/><circle cx="54" cy="108" r="5"/><circle cx="78" cy="108" r="5"/><circle cx="102" cy="108" r="5"/><circle cx="126" cy="108" r="5"/><circle cx="150" cy="108" r="5"/></g><line x1="24" y1="154" x2="336" y2="154" stroke="#cbd5e1" stroke-width="2"/><text x="36" y="172" fill="#e2e8f0" font-family="sans-serif" font-size="11" font-weight="bold">PERF ALUM SCREEN · 38% OPEN · WEST FACADE</text>`,
+    },
+    {
+      title: "West Canal Shading Facade",
+      stage: "Materials",
+      notes: "HSS 12x6 charcoal steel canopy over board-formed concrete canal plinth.",
+      x: 332,
+      y: 92,
+      w: 264,
+      h: 240,
+      frame: "card",
+      caption: "Canal frontage section — overhang depth & desert thermal mass",
+      svg: `<rect width="360" height="220" fill="#f2ece1"/><rect x="0" y="164" width="360" height="56" fill="#6d8b99" fill-opacity="0.45"/><rect x="28" y="64" width="304" height="22" fill="#2a2e33"/><rect x="48" y="86" width="144" height="78" fill="#525860"/><rect x="192" y="86" width="120" height="78" fill="#9e988e"/><line x1="48" y1="112" x2="192" y2="112" stroke="#cbd5e1" stroke-dasharray="4 3"/><text x="28" y="44" fill="#2a2e33" font-family="sans-serif" font-size="12" font-weight="bold">CANAL FRONTAGE · SUNNYSLOPE &amp; CENTRAL</text>`,
+    },
+    {
+      title: "Daylight Reading Room",
+      stage: "Materials",
+      notes: "Rift white oak acoustic ceiling slats with north triple low-E glazing.",
+      x: 48,
+      y: 412,
+      w: 256,
+      h: 240,
+      frame: "card",
+      caption: "Interior acoustic baffle & daylighting material assembly",
+      svg: `<rect width="360" height="220" fill="#ebe4d8"/><rect x="24" y="28" width="312" height="52" fill="#c8a878"/><g stroke="#8f7247" stroke-width="2"><line x1="24" y1="40" x2="336" y2="40"/><line x1="24" y1="52" x2="336" y2="52"/><line x1="24" y1="64" x2="336" y2="64"/></g><rect x="24" y="88" width="180" height="92" fill="#6d8b99" fill-opacity="0.4" stroke="#475569" stroke-width="2"/><rect x="216" y="88" width="120" height="92" fill="#9e988e"/><text x="24" y="202" fill="#334155" font-family="sans-serif" font-size="11" font-weight="bold">READING HALL · WHITE OAK &amp; LOW-E IGU</text>`,
+    },
+    {
+      title: "Level 01 Core & Reading Plan (A-101)",
+      stage: "Drawings",
+      notes: "60% DD floor plate, shaded canal porch & structural column bay check.",
+      x: 352,
+      y: 412,
+      w: 248,
+      h: 240,
+      frame: "blueprint",
+      caption: "60% DD plan vignette linked to Draft & Redline markups",
+      svg: `<rect width="360" height="220" fill="#0f2942"/><g stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1"><line x1="0" y1="55" x2="360" y2="55"/><line x1="0" y1="110" x2="360" y2="110"/><line x1="0" y1="165" x2="360" y2="165"/><line x1="90" y1="0" x2="90" y2="220"/><line x1="180" y1="0" x2="180" y2="220"/><line x1="270" y1="0" x2="270" y2="220"/></g><rect x="44" y="42" width="272" height="136" fill="none" stroke="#e0f2fe" stroke-width="2.5"/><line x1="176" y1="42" x2="176" y2="178" stroke="#e0f2fe" stroke-width="2"/><line x1="44" y1="112" x2="316" y2="112" stroke="#7dd3fc" stroke-width="1.5" stroke-dasharray="6 4"/><text x="52" y="30" fill="#bae6fd" font-family="monospace" font-size="12">SHEET A-101 · CANAL READING HALL</text>`,
+    },
+  ];
+
+  const rows: Row[] = [];
+  const mediaList = [] as ReturnType<typeof MediaSchema.parse>[];
+  const cardLayouts: Record<string, { x: number; y: number; w: number; h: number; z: number; frame: "card" | "polaroid" | "blueprint" | "frameless" }> = {};
+
+  cardsSpec.forEach((c, idx) => {
+    const r = appendRow(rows, {
+      [titleCol.id]: c.title,
+      [stageCol.id]: c.stage,
+      [notesCol.id]: c.notes,
+    });
+    rows.push(r);
+    const dataUrl = makeSvgDataUrl(c.svg);
+    mediaList.push(
+      MediaSchema.parse({
+        id: newId("media"),
+        rowId: r.id,
+        name: `${c.title}.svg`,
+        caption: c.caption,
+        src: dataUrl,
+        width: 360,
+        height: 220,
+        bytes: dataUrl.length,
+        thumb: dataUrl,
+        original: null,
+        addedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    cardLayouts[r.id] = {
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: c.h,
+      z: idx + 1,
+      frame: c.frame,
+    };
+  });
+
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name: customName?.trim() || "Canal Branch Library — 60% DD",
+    scheduleEnabled: false,
+    columns,
+    rows,
+    media: mediaList,
+    moodboard: MoodboardLayoutSchema.parse({
+      background: "paper",
+      snapToGrid: true,
+      exportHeader: {
+        clientName: "Canal Branch Library",
+        subtitle: "60% Design Development · Sunnyslope & Central, Phoenix",
+      },
+      cards: cardLayouts,
+      frames: [
+        { id: newId("mbFrame"), title: "Canal Facade & Shading", x: 32, y: 48, w: 584, h: 304, color: "#0ea5e9" },
+        { id: newId("mbFrame"), title: "Reading Room & Materials", x: 32, y: 368, w: 288, h: 304, color: "#2e7d32" },
+        { id: newId("mbFrame"), title: "60% DD Deliverables", x: 336, y: 368, w: 280, h: 304, color: "#6366f1" },
+      ],
+      swatches: [
+        { id: newId("mbSwatch"), label: "Perforated Aluminum Screen", hex: "#525860", spec: "0.125\" AL · 38% Open · West/Canal", layout: "tall", width: 216, x: 644, y: 64 },
+        { id: newId("mbSwatch"), label: "Board-Formed Concrete", hex: "#9E988E", spec: "Cast-in-Place · 6\" Douglas Fir Form", layout: "tall", width: 216, x: 876, y: 64 },
+        { id: newId("mbSwatch"), label: "Exposed Structural Steel", hex: "#2A2E33", spec: "HSS 12x6 · Matte Charcoal Primer", layout: "tall", width: 216, x: 644, y: 268 },
+        { id: newId("mbSwatch"), label: "Rift-Cut White Oak", hex: "#C8A878", spec: "Acoustic Slats · Clear Matte Seal", layout: "tall", width: 216, x: 876, y: 268 },
+        { id: newId("mbSwatch"), label: "Solar-Control IGU", hex: "#6D8B99", spec: "SHGC 0.24 · Triple Low-E North", layout: "tall", width: 216, x: 644, y: 472 },
+      ],
+      shapes: [
+        {
+          id: newId("mbShape"),
+          kind: "text",
+          x: 32,
+          y: 10,
+          w: 560,
+          h: 32,
+          text: "CANAL BRANCH LIBRARY · MATERIAL DIRECTION",
+          color: "#2a2e33",
+          fill: null,
+          fontSize: 15,
+          fontFamily: "serif",
+          letterSpacing: 1.4,
+        },
+      ],
+    }),
+  });
+}
+
 function buildDesignMoodboardSheet(customName?: string): Sheet {
   const columns = buildMoodboardColumns();
   const [titleCol, stageCol, , notesCol] = columns as [ReturnType<typeof createColumn>, ReturnType<typeof createColumn>, ReturnType<typeof createColumn>, ReturnType<typeof createColumn>];
@@ -802,7 +957,7 @@ function buildDesignMoodboardSheet(customName?: string): Sheet {
 
   return SheetSchema.parse({
     id: newId("sheet"),
-    name: customName?.trim() || "Design Mood Board",
+    name: customName?.trim() || "Design Board",
     scheduleEnabled: false,
     columns,
     rows,
@@ -831,7 +986,7 @@ function buildDesignMoodboardSheet(customName?: string): Sheet {
 function buildBlankMoodboardSheet(customName?: string): Sheet {
   return SheetSchema.parse({
     id: newId("sheet"),
-    name: customName?.trim() || "Mood Board",
+    name: customName?.trim() || "Design Board",
     scheduleEnabled: false,
     columns: buildMoodboardColumns(),
     rows: [],
@@ -972,16 +1127,16 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
   },
   {
     id: "preset-mood-board-design",
-    name: "Mood Board & Design Studio",
+    name: "Design Board & Studio",
     category: "board",
     tagline: "Visual pinboard for precedents, drawings, PDFs, swatches & material notes",
     description:
-      "Opens directly in Mood Board view with Concept, Materials, Drawings, and Specs frames, color swatches, and drag-and-drop support for images, drawings, and PDFs.",
+      "Opens directly in Design Board view with Concept, Materials, Drawings, and Specs frames, color swatches, and drag-and-drop support for images, drawings, and PDFs.",
     defaultView: "board",
     defaultBoardMode: "moodboard",
     scheduleEnabled: false,
     sheetCount: 1,
-    badges: ["Mood Board", "Images · PDFs", "No dates"],
+    badges: ["Design Board", "Images · PDFs", "No dates"],
     build: ({ name }) => ({
       sheets: [buildDesignMoodboardSheet(name)],
       activeIndex: 0,
@@ -989,16 +1144,16 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
   },
   {
     id: "preset-mood-board-blank",
-    name: "Blank Mood Board / Pinboard",
+    name: "Blank Design Board / Pinboard",
     category: "board",
     tagline: "Clean freeform canvas to drag images, PDFs, drawings & swatches onto",
     description:
-      "Starts with an empty Mood Board canvas ready for drag-and-drop images, PDFs, CAD drawings, color swatches, and section frames without schedule dates.",
+      "Starts with an empty Design Board canvas ready for drag-and-drop images, PDFs, CAD drawings, color swatches, and section frames without schedule dates.",
     defaultView: "board",
     defaultBoardMode: "moodboard",
     scheduleEnabled: false,
     sheetCount: 1,
-    badges: ["Mood Board", "Blank", "No dates"],
+    badges: ["Design Board", "Blank", "No dates"],
     build: ({ name }) => ({
       sheets: [buildBlankMoodboardSheet(name)],
       activeIndex: 0,
@@ -1169,55 +1324,29 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
   },
   {
     id: "preset-studio-interior",
-    name: "Boutique Interior Design Studio",
+    name: "Canal Branch Library",
     category: "design",
-    tagline: "Warm Editorial palette, paper material board & FF&E schedule",
+    tagline: "Phoenix civic architecture · perforated-metal shading, Design Board & 60% DD",
     description:
-      "Presentation-grade interior architecture project pre-styled with the Warm Editorial Studio theme, paper Mood Board material swatches, FF&E milestones, and Executive Summary dashboard.",
+      "Presentation-grade Phoenix civic library showcase pre-styled with a paper Design Board, perforated aluminum & concrete material palette, 60% DD schedule, phase Kanban board, and Executive Summary dashboard.",
     defaultView: "board",
     defaultBoardMode: "moodboard",
     scheduleEnabled: false,
-    sheetCount: 2,
-    badges: ["Showcase", "Warm Editorial", "Mood Board", "Schedule"],
+    sheetCount: 3,
+    badges: ["Showcase", "Architecture", "Design Board", "Schedule"],
     build: ({ start, name }) => {
-      const mb = buildDesignMoodboardSheet(name?.trim() ? `${name.trim()} — Finish Board` : "Material & Finish Studio Board");
-      const styledBoard = SheetSchema.parse({
-        ...mb,
-        moodboard: {
-          ...(mb.moodboard ?? MoodboardLayoutSchema.parse({})),
-          background: "paper",
-          exportHeader: {
-            clientName: "Atelier Solis",
-            subtitle: "60% Design Development · Material Direction",
-          },
-          swatches: [
-            { id: newId("mbSwatch"), label: "Honed Travertine", hex: "#DDD4C4", spec: "Stone Slab · 20mm Matte", width: 224, x: 656, y: 80 },
-            { id: newId("mbSwatch"), label: "Rift White Oak", hex: "#B98D63", spec: "Millwork · Bona Natural", width: 224, x: 656, y: 176 },
-            { id: newId("mbSwatch"), label: "Aged Brass", hex: "#B08D57", spec: "Hardware · Unlacquered Satin", width: 224, x: 656, y: 272 },
-            { id: newId("mbSwatch"), label: "Belgian Boucle", hex: "#E8E2D7", spec: "Upholstery · Heavy Rub Grade A", width: 224, x: 656, y: 368 },
-          ],
-          shapes: [
-            {
-              id: newId("mbShape"),
-              kind: "text",
-              x: 32,
-              y: 8,
-              w: 500,
-              h: 32,
-              text: "MATERIAL DIRECTION & FINISH PALETTE",
-              color: "#3f3830",
-              fill: null,
-              fontSize: 16,
-              fontFamily: "serif",
-              letterSpacing: 1.5,
-            },
-          ],
-        },
-      });
-      const schedRaw = buildDesignScheduleSheet(start, name?.trim() || "Interior Architecture & FF&E Schedule", true);
-      const barOverrides = applyStudioThemeToSheet(schedRaw, "warm-editorial");
+      const styledBoard = buildCanalBranchLibraryBoardSheet(
+        name?.trim() ? `${name.trim()} — 60% DD` : "Canal Branch Library — 60% DD",
+      );
+      const schedRaw = buildDesignScheduleSheet(
+        start,
+        name?.trim() ? `${name.trim()} — Delivery Schedule` : "Canal Branch Library — Delivery Schedule",
+        true,
+      );
+      const barOverrides = applyStudioThemeToSheet(schedRaw, "architectural-slate");
       const styledSchedule = SheetSchema.parse({ ...schedRaw, barOverrides });
-      return { sheets: [styledBoard, styledSchedule], activeIndex: 0 };
+      const phaseBoard = buildDesignPhaseBoardSheet("Canal Branch Library — Phase Board");
+      return { sheets: [styledBoard, styledSchedule, phaseBoard], activeIndex: 0 };
     },
   },
   {
@@ -1259,9 +1388,9 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
     id: "preset-creative-campaign",
     name: "Creative Campaign & Brand Launch",
     category: "design",
-    tagline: "Sage & Terracotta theme, Linen Mood Board & launch schedule",
+    tagline: "Sage & Terracotta theme, Linen Design Board & launch schedule",
     description:
-      "Editorial launch calendar and Linen canvas mood board styled with the Sage & Terracotta theme for creative direction, art production, and client sign-off.",
+      "Editorial launch calendar and Linen canvas design board styled with the Sage & Terracotta theme for creative direction, art production, and client sign-off.",
     defaultView: "grid",
     scheduleEnabled: true,
     sheetCount: 2,

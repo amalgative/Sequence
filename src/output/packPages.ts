@@ -37,6 +37,8 @@ const SIZES_MM: Record<PackPageSize, { widthMm: number; heightMm: number }> = {
   "A4 portrait": { widthMm: 210, heightMm: 297 },
   "A4 landscape": { widthMm: 297, heightMm: 210 },
   "A3 landscape": { widthMm: 420, heightMm: 297 },
+  "11x17 landscape": { widthMm: 431.8, heightMm: 279.4 },
+  "ARCH D landscape": { widthMm: 914.4, heightMm: 609.6 },
 };
 
 /** A pack page size in millimetres and pixels. */

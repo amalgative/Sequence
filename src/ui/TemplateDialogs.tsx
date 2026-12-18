@@ -230,7 +230,7 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
     if (filterTab === "all") return allItems;
     if (filterTab === "design") {
       return allItems.filter(
-        (i) => i.group === "design" || i.badges.some((b) => b.includes("30/60/90") || b === "Mood Board"),
+        (i) => i.group === "design" || i.badges.some((b) => b.includes("30/60/90") || b === "Design Board"),
       );
     }
     return allItems.filter((i) => i.group === filterTab);

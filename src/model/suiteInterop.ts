@@ -471,11 +471,16 @@ export interface DrawingRevisionBadge {
  * (`Rev C`, `Rev 2`, `R3`, `v4`) from attached drawing/PDF filenames for companion badges.
  */
 export function parseDrawingRevisionBadge(fileName: string): DrawingRevisionBadge {
-  const base = fileName.replace(/\.[^.]+$/, "");
+  const leaf = fileName.replace(/^.*[/\\]/, "");
+  const base = leaf.replace(/\.[^.]+$/, "");
   const sheetMatch = /(?:^|[\s_-])([A-Z]{1,3}[-_.]?\d{2,4}(?:\.\d+)?)(?=$|[\s_-])/i.exec(base);
-  const revMatch = /(?:^|[\s_-])(?:rev|r|v)[\s._-]?([A-Z0-9]{1,3})(?=$|[\s_-])/i.exec(base);
+  const fullRevMatch = /(?:^|[\s_-])rev[\s._-]?([A-Z0-9]{1,3})(?=$|[\s_-])/i.exec(base);
+  const shortRevMatch = fullRevMatch
+    ? null
+    : /(?:^|[\s_-])[rv][\s._-]?(\d{1,3}[A-Z]?)(?=$|[\s_-])/i.exec(base);
+  const revCode = fullRevMatch?.[1] ?? shortRevMatch?.[1] ?? null;
   return {
     sheetNo: sheetMatch ? sheetMatch[1]!.toUpperCase() : null,
-    rev: revMatch ? `Rev ${revMatch[1]!.toUpperCase()}` : null,
+    rev: revCode ? `Rev ${revCode.toUpperCase()}` : null,
   };
 }

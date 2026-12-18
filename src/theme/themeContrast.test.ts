@@ -478,8 +478,8 @@ test("⚠⚠ RECORDED: `border` misses WCAG 1.4.11's 3:1 in every preset — pin
    */
   assert.equal(
     Object.keys(measured).length,
-    12,
-    `4 presets × 3 surfaces — got ${Object.keys(measured).length}. A preset appeared or ` +
+    9,
+    `3 presets × 3 surfaces — got ${Object.keys(measured).length}. A preset appeared or ` +
       "vanished, and the band below is no longer measuring what it was written against.",
   );
   assert.ok(

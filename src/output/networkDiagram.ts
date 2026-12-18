@@ -97,6 +97,9 @@ export interface NetworkEdge {
   readonly lineStyle?: EdgeLineStyle;
   readonly strokeWidth?: number;
   readonly routing?: NetworkRouting;
+  readonly curveOffset?: number;
+  readonly labelX?: number;
+  readonly labelY?: number;
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
@@ -136,26 +139,104 @@ export interface NetworkLayoutOptions {
 
 /** Build an SVG path `d` string for an edge using `curved`, `orthogonal`, or `straight` routing. */
 export function edgeSvgPath(
-  edge: Pick<NetworkEdge, "x1" | "y1" | "x2" | "y2">,
+  edge: Pick<NetworkEdge, "x1" | "y1" | "x2" | "y2" | "curveOffset">,
   routing: NetworkRouting = "curved",
 ): string {
   const { x1, y1, x2, y2 } = edge;
+  const off = edge.curveOffset ?? 0;
+  const dxLine = x2 - x1;
+  const dyLine = y2 - y1;
+  const len = Math.hypot(dxLine, dyLine) || 1;
+  const nx = -dyLine / len;
+  const ny = dxLine / len;
+
   if (routing === "straight") {
+    if (off !== 0) {
+      const cx = Math.round((x1 + x2) / 2 + nx * off * 2);
+      const cy = Math.round((y1 + y2) / 2 + ny * off * 2);
+      return `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
+    }
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
   if (routing === "orthogonal") {
     if (x2 >= x1 + 16) {
-      const midX = Math.round((x1 + x2) / 2);
+      const midX = Math.round((x1 + x2) / 2 + off * 0.65);
       return `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
     }
-    const offset = 24;
-    const midY = Math.round((y1 + y2) / 2);
+    const offset = Math.round(24 + Math.abs(off) * 0.45);
+    const midY = Math.round((y1 + y2) / 2 + off);
     return `M ${x1} ${y1} L ${x1 + offset} ${y1} L ${x1 + offset} ${midY} L ${x2 - offset} ${midY} L ${x2 - offset} ${y2} L ${x2} ${y2}`;
+  }
+  if (off !== 0) {
+    const cx = Math.round((x1 + x2) / 2 + nx * off * 2);
+    const cy = Math.round((y1 + y2) / 2 + ny * off * 2);
+    return `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
   }
   const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
   const c1x = x2 >= x1 ? x1 + dx : x1 - dx;
   const c2x = x2 >= x1 ? x2 - dx : x2 + dx;
   return `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+}
+
+/**
+ * Separate parallel or bidirectional edges between the same pair of nodes and compute
+ * collision-free foreground label coordinates `(labelX, labelY)` along each path midpoint.
+ */
+export function assignEdgeRoutingAndLabels(
+  edges: readonly NetworkEdge[],
+  defaultRouting: NetworkRouting = "curved",
+): NetworkEdge[] {
+  const groups = new Map<string, number[]>();
+  edges.forEach((e, idx) => {
+    const a = e.fromRowId <= e.toRowId ? e.fromRowId : e.toRowId;
+    const b = e.fromRowId <= e.toRowId ? e.toRowId : e.fromRowId;
+    const key = `${a}::${b}`;
+    const list = groups.get(key);
+    if (list) list.push(idx);
+    else groups.set(key, [idx]);
+  });
+
+  const offsets = new Array<number>(edges.length).fill(0);
+  for (const indices of groups.values()) {
+    const k = indices.length;
+    if (k <= 1) continue;
+    for (let i = 0; i < k; i++) {
+      const idx = indices[i]!;
+      const e = edges[idx]!;
+      const canonOffset = (i - (k - 1) / 2) * 44;
+      const isCanon = e.fromRowId <= e.toRowId;
+      offsets[idx] = isCanon ? canonOffset : -canonOffset;
+    }
+  }
+
+  return edges.map((e, idx) => {
+    const curveOffset = Math.round(offsets[idx] ?? 0);
+    const route = e.routing ?? defaultRouting;
+    const midX = (e.x1 + e.x2) / 2;
+    const midY = (e.y1 + e.y2) / 2;
+    const dx = e.x2 - e.x1;
+    const dy = e.y2 - e.y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    let labelX = Math.round(midX + nx * curveOffset);
+    let labelY = Math.round(midY + ny * curveOffset);
+    if (route === "orthogonal") {
+      if (e.x2 >= e.x1 + 16) {
+        labelX = Math.round(midX + curveOffset * 0.65);
+        labelY = Math.round(midY + curveOffset * 0.4);
+      } else {
+        labelX = Math.round(midX);
+        labelY = Math.round(midY + curveOffset);
+      }
+    }
+    return {
+      ...e,
+      ...(curveOffset !== 0 ? { curveOffset } : {}),
+      labelX,
+      labelY,
+    };
+  });
 }
 
 function edgeEndpoints(fromNode: NetworkNode, toNode: NetworkNode): { x1: number; y1: number; x2: number; y2: number } {
@@ -530,7 +611,7 @@ export function buildNetworkLayout(
 
   return {
     nodes,
-    edges,
+    edges: assignEdgeRoutingAndLabels(edges, opts.routing ?? "curved"),
     width: Math.max(480, maxRight),
     height: Math.max(320, maxBottom),
     criticalCount,
@@ -645,7 +726,7 @@ export function buildProjectNetworkLayout(
 
   return {
     nodes: allNodes,
-    edges: allEdges,
+    edges: assignEdgeRoutingAndLabels(allEdges, opts.routing ?? "curved"),
     sheetBands: bands,
     width: Math.max(480, maxWidth),
     height: Math.max(320, bandY),
@@ -838,16 +919,6 @@ export function buildNetworkSvg(
     const sw = e.strokeWidth ?? (touchesSelection || e.driving || e.critical || e.kind === "flow" ? 2 : 1.25);
     const d = edgeSvgPath(e, e.routing ?? opts?.routing ?? "curved");
     parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash}${markerStart}${markerEnd}/>`);
-    const edgeText =
-      e.label ||
-      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
-        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
-        : "");
-    if (edgeText) {
-      parts.push(
-        `<text x="${(e.x1 + e.x2) / 2}" y="${(e.y1 + e.y2) / 2 - 4}" font-family="sans-serif" font-size="10" text-anchor="middle" fill="${palette.dim}">${escapeXml(edgeText)}</text>`,
-      );
-    }
   }
 
   for (const n of layout.nodes) {
@@ -867,6 +938,25 @@ export function buildNetworkSvg(
       `<text x="${n.x + n.w / 2}" y="${n.y + 48}" font-family="sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="${palette.text}">${escapeXml(title)}</text>`,
       `<text x="${n.x + padX}" y="${n.y + n.h - 12}" font-family="sans-serif" font-size="10" fill="${palette.dim}">${escapeXml(dates)}</text>`,
       `<text x="${n.x + n.w - padX}" y="${n.y + n.h - 12}" font-family="sans-serif" font-size="10" text-anchor="end" fill="${tfColor}">TF ${n.totalFloat ?? "—"}d</text>`,
+      `</g>`,
+    );
+  }
+
+  for (const e of layout.edges) {
+    const edgeText =
+      e.label ||
+      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
+        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
+        : "");
+    if (!edgeText) continue;
+    const lx = e.labelX ?? Math.round((e.x1 + e.x2) / 2);
+    const ly = e.labelY ?? Math.round((e.y1 + e.y2) / 2);
+    const pillW = Math.max(44, Math.min(180, Math.round(edgeText.length * 6.2 + 16)));
+    const pillH = 18;
+    parts.push(
+      `<g>`,
+      `<rect x="${lx - pillW / 2}" y="${ly - pillH / 2}" width="${pillW}" height="${pillH}" rx="9" fill="${palette.panel}" stroke="${palette.border}"/>`,
+      `<text x="${lx}" y="${ly + 3.5}" font-family="sans-serif" font-size="10" font-weight="600" text-anchor="middle" fill="${palette.text}">${escapeXml(edgeText)}</text>`,
       `</g>`,
     );
   }
@@ -974,14 +1064,20 @@ export function networkLayoutToPlottedPage(
       route === "orthogonal" && x2 >= x1 + 16
         ? [
             [x1, y1],
-            [Math.round((x1 + x2) / 2), y1],
-            [Math.round((x1 + x2) / 2), y2],
+            [Math.round((x1 + x2) / 2 + (e.curveOffset ?? 0) * 0.65), y1],
+            [Math.round((x1 + x2) / 2 + (e.curveOffset ?? 0) * 0.65), y2],
             [x2, y2],
           ]
-        : [
-            [x1, y1],
-            [x2, y2],
-          ];
+        : (e.curveOffset ?? 0) !== 0
+          ? [
+              [x1, y1],
+              [ox + (e.labelX ?? Math.round((e.x1 + e.x2) / 2)), oy + (e.labelY ?? Math.round((e.y1 + e.y2) / 2))],
+              [x2, y2],
+            ]
+          : [
+              [x1, y1],
+              [x2, y2],
+            ];
     ops.push({
       op: "polyline",
       points: pts,
@@ -990,24 +1086,6 @@ export function networkLayoutToPlottedPage(
       arrow: (e.arrowHead ?? "filled") !== "none",
       layer: "links",
     });
-    const edgeText =
-      e.label ||
-      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
-        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
-        : "");
-    if (edgeText) {
-      ops.push({
-        op: "text",
-        x: (x1 + x2) / 2,
-        y: (y1 + y2) / 2 - 4,
-        text: edgeText,
-        size: 9,
-        family: "sans-serif",
-        anchor: "middle",
-        fill: palette.dim,
-        layer: "links",
-      });
-    }
   }
 
   for (const n of layout.nodes) {
@@ -1082,6 +1160,45 @@ export function networkLayoutToPlottedPage(
         family: "sans-serif",
         anchor: "end",
         fill: n.critical ? palette.danger : palette.dim,
+        layer: "bars",
+      },
+    );
+  }
+
+  for (const e of layout.edges) {
+    const edgeText =
+      e.label ||
+      (e.kind === "schedule" && (e.type !== "FS" || e.lagDays !== 0)
+        ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
+        : "");
+    if (!edgeText) continue;
+    const lx = ox + (e.labelX ?? Math.round((e.x1 + e.x2) / 2));
+    const ly = oy + (e.labelY ?? Math.round((e.y1 + e.y2) / 2));
+    const pillW = Math.max(42, Math.min(168, Math.round(edgeText.length * 5.8 + 14)));
+    const pillH = 16;
+    ops.push(
+      {
+        op: "rect",
+        x: lx - pillW / 2,
+        y: ly - pillH / 2,
+        w: pillW,
+        h: pillH,
+        radius: 8,
+        fill: palette.panel,
+        stroke: e.color ?? (e.critical ? palette.danger : palette.border),
+        strokeWidth: 0.9,
+        layer: "bars",
+      },
+      {
+        op: "text",
+        x: lx,
+        y: ly + 3,
+        text: edgeText,
+        size: 9,
+        family: "sans-serif",
+        weight: 600,
+        anchor: "middle",
+        fill: palette.text,
         layer: "bars",
       },
     );

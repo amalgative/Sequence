@@ -637,7 +637,7 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   },
 
   /* ---- Board / Mood Board ------------------------------------------------ */
-  "board.setMode": (r) => ({ kind: "message", text: `Board switched to ${str(r.mode) === "moodboard" ? "Mood Board" : "Kanban"} mode.` }),
+  "board.setMode": (r) => ({ kind: "message", text: `Board switched to ${str(r.mode) === "moodboard" ? "Design Board" : "Kanban"} mode.` }),
   "board.exportCsv": (r) =>
     str(r.csv)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "board")}-board.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
@@ -649,13 +649,13 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "moodboard.placeCard": () => ({ kind: "quiet" }),
   "moodboard.addFrame": (r) => ({ kind: "message", text: `Added section frame "${str(r.title) ?? "Section"}".` }),
   "moodboard.updateFrame": () => ({ kind: "quiet" }),
-  "moodboard.removeFrame": () => ({ kind: "message", text: "Removed section frame from Mood Board." }),
+  "moodboard.removeFrame": () => ({ kind: "message", text: "Removed section frame from Design Board." }),
   "moodboard.addSwatch": (r) => ({ kind: "message", text: `Added swatch "${str(r.label) ?? ""}" (${str(r.hex) ?? ""}).` }),
   "moodboard.updateSwatch": () => ({ kind: "quiet" }),
-  "moodboard.removeSwatch": () => ({ kind: "message", text: "Removed swatch from Mood Board." }),
-  "moodboard.setBackground": (r) => ({ kind: "message", text: `Mood Board backdrop set to ${str(r.background) ?? "dots"}.` }),
+  "moodboard.removeSwatch": () => ({ kind: "message", text: "Removed swatch from Design Board." }),
+  "moodboard.setBackground": (r) => ({ kind: "message", text: `Design Board backdrop set to ${str(r.background) ?? "dots"}.` }),
   "moodboard.autoArrange": (r) => ({ kind: "message", text: `Arranged ${plural(num(r.count) ?? 0, "card")} in ${str(r.style) ?? "masonry"} layout.` }),
-  "moodboard.addFileCard": (r) => ({ kind: "message", text: `Pinned "${str(r.name) ?? "file"}" to the Mood Board.` }),
+  "moodboard.addFileCard": (r) => ({ kind: "message", text: `Pinned "${str(r.name) ?? "file"}" to the Design Board.` }),
   "moodboard.exportPdf": (r) =>
     str(r.base64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.board) ?? "mood-board")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
@@ -684,23 +684,23 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
       : null,
   "moodboard.addConnector": () => ({ kind: "quiet" }),
   "moodboard.updateConnector": () => ({ kind: "quiet" }),
-  "moodboard.removeConnector": () => ({ kind: "message", text: "Removed connector from Mood Board." }),
+  "moodboard.removeConnector": () => ({ kind: "message", text: "Removed connector from Design Board." }),
   "moodboard.alignCards": (r) => ({ kind: "message", text: `Aligned ${plural(num(r.count) ?? 0, "card")} (${str(r.edge) ?? "left"}).` }),
   "moodboard.distributeCards": (r) => ({ kind: "message", text: `Distributed ${plural(num(r.count) ?? 0, "card")} (${str(r.axis) ?? "horizontal"}).` }),
   "moodboard.matchCardSize": (r) => ({ kind: "message", text: `Matched ${str(r.axis) ?? "size"} across ${plural(num(r.count) ?? 0, "card")}.` }),
   "moodboard.addStroke": () => ({ kind: "quiet" }),
   "moodboard.removeStroke": () => ({ kind: "quiet" }),
   "moodboard.clearStrokes": (r) => ({ kind: "message", text: `Cleared ${plural(num(r.cleared) ?? 0, "ink stroke")}.` }),
-  "moodboard.addShape": (r) => ({ kind: "message", text: `Added ${str(r.kind) ?? "shape"} to Mood Board.` }),
+  "moodboard.addShape": (r) => ({ kind: "message", text: `Added ${str(r.kind) ?? "shape"} to Design Board.` }),
   "moodboard.updateShape": () => ({ kind: "quiet" }),
-  "moodboard.removeShape": () => ({ kind: "message", text: "Removed shape from Mood Board." }),
+  "moodboard.removeShape": () => ({ kind: "message", text: "Removed shape from Design Board." }),
   "moodboard.exportTemplate": (r) =>
     str(r.json)
       ? { kind: "files", files: [{ filename: str(r.filename) ?? "mood-board.ammb", mime: "application/json", artifact: "json", text: str(r.json) }] }
       : null,
   "moodboard.importTemplate": (r) => ({
     kind: "message",
-    text: `Imported Mood Board template "${str(r.name) ?? ""}" (${plural(num(r.frames) ?? 0, "frame")}, ${plural(num(r.shapes) ?? 0, "shape")}).`,
+    text: `Imported Design Board template "${str(r.name) ?? ""}" (${plural(num(r.frames) ?? 0, "frame")}, ${plural(num(r.shapes) ?? 0, "shape")}).`,
   }),
   "moodboard.importPalette": (r) => ({
     kind: "message",
@@ -737,7 +737,7 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
 
   "moodboard.summary": (r) => ({
     kind: "message",
-    text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,
+    text: `Design Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,
   }),
   "settings.exportJson": (r) =>
     typeof r.json === "string"

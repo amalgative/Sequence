@@ -161,3 +161,34 @@ test("Network Diagram V3 collapsible phase swimlanes omit hidden nodes and compa
   assert.ok(collapsed.nodes.length < full.nodes.length);
   assert.ok(collapsed.edges.length <= full.edges.length);
 });
+
+test("Network Diagram V4 separates bidirectional loop edges and renders foreground label pills", () => {
+  const kanban = createKanbanSheet("Loop Test");
+  const r0 = String(kanban.rows[0]!.id);
+  const r1 = String(kanban.rows[1]!.id);
+  const forward = createFlowEdge(r0, r1, { style: "solid", label: "Submit 90%" });
+  const reverse = createFlowEdge(r1, r0, { style: "dashed", label: "Permit comments" });
+
+  const layout = buildNetworkLayout(kanban, null, {
+    mode: "flow",
+    flowEdges: [forward, reverse],
+  });
+  assert.equal(layout.edges.length, 2);
+  const eFwd = layout.edges.find((e) => e.fromRowId === r0 && e.toRowId === r1)!;
+  const eRev = layout.edges.find((e) => e.fromRowId === r1 && e.toRowId === r0)!;
+  assert.ok((eFwd.curveOffset ?? 0) !== 0, "bidirectional edges receive non-zero curveOffset");
+  assert.ok((eRev.curveOffset ?? 0) !== 0, "reverse edge receives non-zero curveOffset");
+
+  const dist = Math.hypot((eFwd.labelX ?? 0) - (eRev.labelX ?? 0), (eFwd.labelY ?? 0) - (eRev.labelY ?? 0));
+  assert.ok(dist >= 20, `expected bidirectional edge labels >= 20px apart, got ${dist}`);
+  assert.ok(edgeSvgPath(eFwd, "curved").includes(" Q "));
+  assert.ok(edgeSvgPath(eRev, "curved").includes(" Q "));
+
+  const svg = buildNetworkSvg(layout, { theme: "light" });
+  assert.ok(svg.includes('rx="9"'));
+  assert.ok(svg.includes("Submit 90%") && svg.includes("Permit comments"));
+
+  const page = networkLayoutToPlottedPage(layout, { theme: "light" });
+  const pillRects = page.ops.filter((op) => op.op === "rect" && op.radius === 8 && op.layer === "bars");
+  assert.equal(pillRects.length, 2);
+});

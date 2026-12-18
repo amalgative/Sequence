@@ -65,3 +65,22 @@ test("resolveProjectPreset resolves by id or case-insensitive name and refuses u
   assert.ok("error" in bad);
   assert.match(bad.error, /Unknown preset/);
 });
+
+test("preset-studio-interior builds the Canal Branch Library architectural showcase", () => {
+  const preset = resolveProjectPreset("preset-studio-interior");
+  assert.ok(!("error" in preset));
+  assert.equal(preset.name, "Canal Branch Library");
+  const built = preset.build({ start: "2026-06-01" });
+  assert.equal(built.sheets.length, 3);
+  const board = built.sheets[0]!;
+  assert.equal(board.name, "Canal Branch Library — 60% DD");
+  assert.equal(board.moodboard?.background, "paper");
+  assert.equal(board.moodboard?.frames.length, 3);
+  assert.deepEqual(
+    board.moodboard?.frames.map((f) => f.title),
+    ["Canal Facade & Shading", "Reading Room & Materials", "60% DD Deliverables"],
+  );
+  assert.equal(board.moodboard?.swatches.length, 5);
+  assert.ok(board.moodboard?.swatches.every((sw) => sw.layout === "tall" && sw.width === 216));
+  assert.equal(board.moodboard?.exportHeader?.clientName, "Canal Branch Library");
+});

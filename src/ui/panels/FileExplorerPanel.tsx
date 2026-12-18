@@ -260,7 +260,7 @@ export function FileExplorerPanel() {
       }
       useBoardViewStore.getState().setMode("moodboard");
       showBoard();
-      useNoticeStore.getState().show(`Pinned "${entry.name}" to Mood Board.`);
+      useNoticeStore.getState().show(`Pinned "${entry.name}" to Design Board.`);
     } catch (e) {
       useNoticeStore.getState().show(String(e), { tone: "refusal", undoAfter: null });
     }
@@ -638,12 +638,12 @@ export function FileExplorerPanel() {
                   for (const entry of batch) {
                     await pinToMoodboard(entry);
                   }
-                  useNoticeStore.getState().show(`Pinned ${batch.length} ${batch.length === 1 ? "file" : "files"} to Mood Board.`);
+                  useNoticeStore.getState().show(`Pinned ${batch.length} ${batch.length === 1 ? "file" : "files"} to Design Board.`);
                 } finally {
                   setPinningAll(false);
                 }
               }}
-              title={tr("Pin up to 20 visible files to the active Mood Board")}
+              title={tr("Pin up to 20 visible files to the active Design Board")}
               style={{ fontSize: 10, padding: "1px 6px" }}
             >
               {pinningAll ? tr("Pinning…") : tr("Pin visible")}
@@ -677,7 +677,7 @@ export function FileExplorerPanel() {
         >
           <div style={{ fontWeight: 600, color: "var(--text)" }}>{tr("Set a working directory")}</div>
           <div style={{ fontSize: 11, lineHeight: 1.5 }}>
-            {tr("Choose any folder of images, drawings, PDFs, or sheets. Drag files directly onto the Mood Board or Board cards, or click Pin to add them.")}
+            {tr("Choose any folder of images, drawings, PDFs, or sheets. Drag files directly onto the Design Board or Board cards, or click Pin to add them.")}
           </div>
           {!desktop && !supportsBrowserDirectoryPicker() && (
             <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
@@ -796,7 +796,7 @@ export function FileExplorerPanel() {
                         e.stopPropagation();
                         void pinToMoodboard(entry);
                       }}
-                      title={tr("Pin to Mood Board")}
+                      title={tr("Pin to Design Board")}
                       style={{ fontSize: 9, padding: "1px 4px" }}
                     >
                       {tr("Pin")}
@@ -967,7 +967,7 @@ export function FileExplorerPanel() {
                         e.stopPropagation();
                         void pinToMoodboard(entry);
                       }}
-                      title={tr("Pin to Mood Board")}
+                      title={tr("Pin to Design Board")}
                       style={{ fontSize: 10, padding: "1px 5px" }}
                     >
                       {tr("Pin")}

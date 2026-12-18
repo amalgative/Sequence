@@ -67,8 +67,10 @@ register({
      * or left empty rather than invented. It is metadata for a reader, never a key.
      */
     projectNumber: z.string().optional(),
+    /** Optional 4D companion export preset (`full` | `draft-bim` | `redline-4d`). */
+    preset: z.enum(["full", "draft-bim", "redline-4d"]).default("full"),
   }),
-  handler: ({ projectNumber }) => {
+  handler: ({ projectNumber, preset }) => {
     const { sheet, derived } = store();
     // ⚠ A sheet the engine will not schedule has no dates to export, and a document of invented
     // ones would colour a model from nothing. Refused with the reason rather than emitted empty.
@@ -81,11 +83,19 @@ register({
       name: sheet.name,
       number: projectNumber ?? "",
     });
+    const stem = (sheet.name || "schedule").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "schedule";
+    const filenameSuffix = preset === "draft-bim" ? "-draft-4d" : preset === "redline-4d" ? "-redline-4d" : "";
+    const targetApp = preset === "draft-bim" ? "Draft BIM" : preset === "redline-4d" ? "Redline 3D" : "Build / 4D";
+    const phaseNames = [...new Set(document.entries.filter((e) => e.kind === "phase").map((e) => e.key))].sort();
     return {
       text: serializeScheduleStatus(document),
       dataDate: document.dataDate,
       phases: document.entries.filter((e) => e.kind === "phase").length,
       links: document.entries.filter((e) => e.kind === "link").length,
+      preset,
+      targetApp,
+      filename: `${stem}${filenameSuffix}.amsts`,
+      phaseNames,
       // ⚠ Reported, because zero is the answer a person needs explaining: nothing is bound to a
       // Build link yet, so there is nothing for Build to colour and the document is honest but
       // empty. Silence here would read as a broken export.

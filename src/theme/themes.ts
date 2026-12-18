@@ -23,7 +23,7 @@ export interface ThemeColors {
   danger: string;
 }
 
-export type ThemePreset = "dark" | "light" | "studio" | "oled";
+export type ThemePreset = "dark" | "light" | "oled";
 
 export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
   dark: {
@@ -73,18 +73,6 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
     selection: "#157a3a",
     grip: "#157a3a",
     danger: "#c92a1e",
-  },
-  studio: {
-    bgApp: "#f4f1ea",
-    bgPanel: "#fcfbf7",
-    bgElev: "#eae5da",
-    border: "#d3ccc0",
-    text: "#1f1d1a",
-    textDim: "#5d584f",
-    accent: "#147236",
-    selection: "#147236",
-    grip: "#147236",
-    danger: "#b8281c",
   },
   oled: {
     bgApp: "#000000",

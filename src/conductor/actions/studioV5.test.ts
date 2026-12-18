@@ -100,8 +100,8 @@ describe("Studio V5 features (Stamps, Tall Swatches, Multi-Sheet Deck & Cover, C
 
     const html = Buffer.from(out.base64, "base64").toString("utf8");
     assert.ok(html.startsWith("<!doctype html>"));
-    assert.ok(html.includes("Atelier Solis"));
-    assert.ok(html.includes("Honed Travertine"));
+    assert.ok(html.includes("Canal Branch Library"));
+    assert.ok(html.includes("Perforated Aluminum Screen"));
     assert.ok(html.includes("Approved"));
     assert.ok(html.includes("<svg "));
   });

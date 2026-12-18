@@ -25,7 +25,7 @@ import { PERIOD_UNITS } from "./dashboard";
  * ⚠ Saved on the sheet like reports and dashboards, in file schema 7 (no release has written 7).
  */
 
-export const PACK_PAGE_SIZES = ["A4 portrait", "A4 landscape", "A3 landscape"] as const;
+export const PACK_PAGE_SIZES = ["A4 portrait", "A4 landscape", "A3 landscape", "11x17 landscape", "ARCH D landscape"] as const;
 export type PackPageSize = (typeof PACK_PAGE_SIZES)[number];
 
 const base = {
@@ -143,7 +143,7 @@ export function partTitle(part: PackPart, names: { report: (id: string) => strin
     case "milestoneMap":
       return names.map?.(part.mapId) ?? "Milestone map";
     case "moodboard":
-      return "Mood board";
+      return "Design board";
     case "network":
       return "Network diagram";
   }

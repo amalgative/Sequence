@@ -3,7 +3,6 @@ import { conductor } from "../conductor/actions";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { useStudioModeStore } from "../state/studioModeStore";
-import { useSettingsStore } from "../state/settingsStore";
 import { useUpdaterStore } from "../state/updaterStore";
 import { usePwaInstallStore } from "../platform/pwaInstall";
 import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
@@ -42,7 +41,6 @@ export function StartScreen() {
   const togglePin = useRecentFilesStore((s) => s.togglePin);
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const setCompactToolbar = useStudioModeStore((s) => s.setCompactToolbar);
-  const themePreset = useSettingsStore((s) => s.settings.theme.preset);
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
   const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
   const installingPwa = usePwaInstallStore((s) => s.installing);
@@ -206,8 +204,8 @@ export function StartScreen() {
         <div style={{ display: "grid", gap: 2 }}>
           <strong style={{ fontSize: 11 }}>{tr("Workspace feel")}</strong>
           <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
-            {compactToolbar && themePreset === "studio"
-              ? tr("Studio Creative: Warm paper theme, 7-icon rail & clean presentation framing")
+            {compactToolbar
+              ? tr("Studio Creative: Clean 7-icon rail, studio bar finish & presentation framing")
               : tr("Full Scheduling: Classic dark/light grid with all 23 technical panels")}
           </span>
         </div>
@@ -215,19 +213,18 @@ export function StartScreen() {
           <button
             type="button"
             data-workspace-feel="studio"
-            aria-pressed={compactToolbar && themePreset === "studio"}
+            aria-pressed={compactToolbar}
             onClick={() => {
               setCompactToolbar(true);
-              run("settings.set", { path: "theme.preset", value: "studio" });
               run("settings.set", { path: "gantt.studioBarFinish", value: true });
             }}
             style={{
               border: "none",
               padding: "4px 10px",
               fontSize: 11,
-              fontWeight: compactToolbar && themePreset === "studio" ? 600 : 400,
-              background: compactToolbar && themePreset === "studio" ? "var(--accent)" : "var(--bg-app)",
-              color: compactToolbar && themePreset === "studio" ? "var(--accent-fg)" : "var(--text)",
+              fontWeight: compactToolbar ? 600 : 400,
+              background: compactToolbar ? "var(--accent)" : "var(--bg-app)",
+              color: compactToolbar ? "var(--accent-fg)" : "var(--text)",
               cursor: "pointer",
             }}
           >
@@ -236,10 +233,9 @@ export function StartScreen() {
           <button
             type="button"
             data-workspace-feel="engineering"
-            aria-pressed={!compactToolbar && themePreset !== "studio"}
+            aria-pressed={!compactToolbar}
             onClick={() => {
               setCompactToolbar(false);
-              if (themePreset === "studio") run("settings.set", { path: "theme.preset", value: "dark" });
               run("settings.set", { path: "gantt.studioBarFinish", value: false });
             }}
             style={{
@@ -247,9 +243,9 @@ export function StartScreen() {
               borderLeft: "1px solid var(--border)",
               padding: "4px 10px",
               fontSize: 11,
-              fontWeight: !compactToolbar && themePreset !== "studio" ? 600 : 400,
-              background: !compactToolbar && themePreset !== "studio" ? "var(--accent)" : "var(--bg-app)",
-              color: !compactToolbar && themePreset !== "studio" ? "var(--accent-fg)" : "var(--text)",
+              fontWeight: !compactToolbar ? 600 : 400,
+              background: !compactToolbar ? "var(--accent)" : "var(--bg-app)",
+              color: !compactToolbar ? "var(--accent-fg)" : "var(--text)",
               cursor: "pointer",
             }}
           >
@@ -353,9 +349,9 @@ export function StartScreen() {
               cursor: "pointer",
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Mood Board & Design Studio")}</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Design Board & Studio")}</div>
             <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
-              {tr("Mood Board")} · Images · PDFs · {t("board.noDatesBanner")}
+              {tr("Design Board")} · Images · PDFs · {t("board.noDatesBanner")}
             </div>
           </button>
           <button
@@ -386,9 +382,9 @@ export function StartScreen() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
           {(
             [
-              ["preset-studio-interior", "Boutique Interior Design Studio", "Paper Mood Board · Warm Editorial", ["#4a3f35", "#9e5a47", "#b8860b"]],
+              ["preset-studio-interior", "Canal Branch Library", "Paper Design Board · Architecture", ["#525860", "#c8a878", "#6d8b99"]],
               ["preset-residential-renovation", "Residential Renovation & Permit Track", "Arch Slate · AHJ Permits · Dashboard", ["#334155", "#4a6fa5", "#c28e2b"]],
-              ["preset-creative-campaign", "Creative Campaign & Brand Launch", "Linen Mood Board · Sage & Terracotta", ["#3d5245", "#5a7d6a", "#c06c52"]],
+              ["preset-creative-campaign", "Creative Campaign & Brand Launch", "Linen Design Board · Sage & Terracotta", ["#3d5245", "#5a7d6a", "#c06c52"]],
             ] as const
           ).map(([id, title, sub, swatches]) => (
             <button

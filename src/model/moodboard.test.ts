@@ -322,6 +322,38 @@ test("applyMoodboardDragStep previews moves & resizes without pushing undo steps
   const movedFrame = applyMoodboardDragStep(base, { kind: "frameMove", frameId: "mbf_1", origX: 32, origY: 32 }, 48, 32);
   assert.equal(movedFrame.changed, true);
   assert.equal(movedFrame.layout.frames[0]?.x, 80);
+  // Contained card, swatch, and shape move together by the same snapped delta (+48, +32).
+  assert.equal(movedFrame.layout.cards.row_1?.x, 96);
+  assert.equal(movedFrame.layout.cards.row_1?.y, 96);
+  assert.equal(movedFrame.layout.swatches[0]?.x, 112);
+  assert.equal(movedFrame.layout.swatches[0]?.y, 112);
+  assert.equal(movedFrame.layout.shapes[0]?.x, 128);
+  assert.equal(movedFrame.layout.shapes[0]?.y, 128);
+
+  // Alt-drag (`moveChildren: false`), pinned cards, and outside cards stay fixed.
+  const frameOnly = applyMoodboardDragStep(
+    base,
+    { kind: "frameMove", frameId: "mbf_1", origX: 32, origY: 32 },
+    48,
+    32,
+    { moveChildren: false },
+  );
+  assert.equal(frameOnly.layout.frames[0]?.x, 80);
+  assert.equal(frameOnly.layout.cards.row_1?.x, 48);
+
+  const mixed = MoodboardLayoutSchema.parse({
+    ...base,
+    cards: {
+      row_1: { x: 48, y: 64, w: 244, h: 220, z: 1, frame: "card", imagePosition: "top" },
+      row_pinned: { x: 64, y: 80, w: 180, h: 140, z: 2, frame: "card", pinned: true },
+      row_outside: { x: 600, y: 400, w: 200, h: 180, z: 3, frame: "card" },
+    },
+  });
+  assert.equal(mixed.cards.row_1?.imagePosition, "top");
+  const movedMixed = applyMoodboardDragStep(mixed, { kind: "frameMove", frameId: "mbf_1", origX: 32, origY: 32 }, 48, 32);
+  assert.equal(movedMixed.layout.cards.row_1?.x, 96);
+  assert.equal(movedMixed.layout.cards.row_pinned?.x, 64);
+  assert.equal(movedMixed.layout.cards.row_outside?.x, 600);
 
   const movedSwatch = applyMoodboardDragStep(base, { kind: "swatchMove", swatchId: "mbs_1", origX: 64, origY: 80 }, 32, 16);
   assert.equal(movedSwatch.changed, true);

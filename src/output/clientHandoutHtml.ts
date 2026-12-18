@@ -150,7 +150,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           ${
             imgSrc
               ? `<button type="button" class="board-thumb" data-lightbox-src="${escapeHtml(imgSrc)}" data-lightbox-title="${escapeHtml(title)}">
-                   <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" />
+                   <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" style="object-fit:${escapeHtml(box?.imageFit ?? "cover")};object-position:${escapeHtml(box?.imagePosition ?? "center")};" />
                  </button>`
               : ""
           }

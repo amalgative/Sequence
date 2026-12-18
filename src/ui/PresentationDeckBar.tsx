@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { conductor } from "../conductor/actions";
 import { useMilestoneMapViewStore } from "../state/milestoneMapViewStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
@@ -174,6 +174,11 @@ export function PresentationDeckBar() {
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | null>(null);
+  const [coverEditorOpen, setCoverEditorOpen] = useState(false);
+  const [coverClientDraft, setCoverClientDraft] = useState("");
+  const [coverSubDraft, setCoverSubDraft] = useState("");
+  const [coverLogoDraft, setCoverLogoDraft] = useState("");
+  const coverLogoInputRef = useRef<HTMLInputElement>(null);
 
   const visibleSlides = enabledSlidesOf(allSlides);
   const safeIndex = Math.min(slideIndex, Math.max(0, visibleSlides.length - 1));
@@ -201,7 +206,8 @@ export function PresentationDeckBar() {
       if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        if (customizerOpen) setCustomizerOpen(false);
+        if (coverEditorOpen) setCoverEditorOpen(false);
+        else if (customizerOpen) setCustomizerOpen(false);
         else stop();
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
@@ -213,7 +219,7 @@ export function PresentationDeckBar() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, customizerOpen, setCustomizerOpen, stop, next, prev]);
+  }, [active, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
 
   const exportDeck = async (format: "pdf" | "pptx" | "html") => {
     setExporting(format);
@@ -248,6 +254,21 @@ export function PresentationDeckBar() {
   const brandHeader =
     sheets.find((s) => s.moodboard?.exportHeader)?.moodboard?.exportHeader ??
     useSheetStore.getState().sheet.moodboard?.exportHeader;
+  const openCoverEditor = () => {
+    setCoverClientDraft(brandHeader?.clientName ?? "");
+    setCoverSubDraft(brandHeader?.subtitle ?? "");
+    setCoverLogoDraft(brandHeader?.logoDataUrl ?? "");
+    setCustomizerOpen(false);
+    setCoverEditorOpen((v) => !v);
+  };
+  const saveCoverHeader = () => {
+    setCoverEditorOpen(false);
+    void conductor.dispatch("moodboard.setExportHeader", {
+      clientName: coverClientDraft,
+      subtitle: coverSubDraft,
+      logoDataUrl: coverLogoDraft || null,
+    });
+  };
   const schedSummarySheet = sheets.find((s) => s.scheduleEnabled) ?? useSheetStore.getState().sheet;
   const coverTaskCount = schedSummarySheet.rows.length;
   const coverDateSpan = derived ? `${derived.projectStart} → ${derived.projectFinish}` : null;
@@ -323,6 +344,83 @@ export function PresentationDeckBar() {
                 style={{ padding: "8px 18px", fontSize: 13, fontWeight: 600 }}
               >
                 {tr("Begin Walkthrough →")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-deck-cover-edit-inline
+                onClick={openCoverEditor}
+                style={{ padding: "8px 14px", fontSize: 12 }}
+              >
+                {tr("Edit Cover")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {coverEditorOpen && (
+        <div className="presentation-deck-popover" data-deck-cover-editor role="dialog" aria-label={tr("Edit Cover")}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <strong style={{ fontSize: 12 }}>{tr("Edit Cover")}</strong>
+            <button type="button" className="tool" onClick={() => setCoverEditorOpen(false)}>
+              ×
+            </button>
+          </div>
+          <div style={{ display: "grid", gap: 8, fontSize: 12 }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{tr("Client or studio name")}</span>
+              <input
+                type="text"
+                data-deck-cover-client-input
+                value={coverClientDraft}
+                onChange={(e) => setCoverClientDraft(e.target.value)}
+                placeholder={tr("e.g. Canal Branch Library · 60% DD")}
+                style={{ padding: "5px 8px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+              />
+            </label>
+            <label style={{ display: "grid", gap: 4 }}>
+              <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{tr("Issue subtitle / revision note")}</span>
+              <input
+                type="text"
+                data-deck-cover-subtitle-input
+                value={coverSubDraft}
+                onChange={(e) => setCoverSubDraft(e.target.value)}
+                placeholder={tr("e.g. 60% Design Development Presentation")}
+                style={{ padding: "5px 8px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+              />
+            </label>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input
+                  ref={coverLogoInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") setCoverLogoDraft(reader.result);
+                    };
+                    reader.readAsDataURL(f);
+                  }}
+                />
+                <button type="button" className="tool" onClick={() => coverLogoInputRef.current?.click()}>
+                  {tr("Upload logo…")}
+                </button>
+                {coverLogoDraft && (
+                  <>
+                    <img src={coverLogoDraft} alt="Logo" style={{ height: 22, borderRadius: 4, border: "1px solid var(--border)" }} />
+                    <button type="button" className="tool" onClick={() => setCoverLogoDraft("")}>
+                      {tr("Clear")}
+                    </button>
+                  </>
+                )}
+              </div>
+              <button type="button" className="btn" data-deck-cover-save onClick={saveCoverHeader}>
+                {tr("Save header")}
               </button>
             </div>
           </div>
@@ -470,10 +568,23 @@ export function PresentationDeckBar() {
         </button>
         <button
           type="button"
+          className={coverEditorOpen ? "btn" : "tool"}
+          data-deck-cover-editor-toggle
+          aria-expanded={coverEditorOpen}
+          onClick={openCoverEditor}
+          style={{ fontSize: 11, padding: "2px 8px" }}
+        >
+          {tr("Edit Cover")}
+        </button>
+        <button
+          type="button"
           className="tool"
           data-deck-customize-toggle
           aria-expanded={customizerOpen}
-          onClick={() => setCustomizerOpen(!customizerOpen)}
+          onClick={() => {
+            setCoverEditorOpen(false);
+            setCustomizerOpen(!customizerOpen);
+          }}
           style={customizerOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
         >
           {tr("Customize")}

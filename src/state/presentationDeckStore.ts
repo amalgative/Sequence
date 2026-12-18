@@ -10,7 +10,7 @@ export interface PresentationSlide {
 }
 
 export const DEFAULT_PRESENTATION_SLIDES: readonly PresentationSlide[] = [
-  { id: "moodboard", label: "Mood Board", enabled: true, note: "" },
+  { id: "moodboard", label: "Design Board", enabled: true, note: "" },
   { id: "schedule", label: "Design Schedule", enabled: true, note: "" },
   { id: "board", label: "Workstreams", enabled: true, note: "" },
   { id: "milestoneMap", label: "Milestone Map", enabled: true, note: "" },
