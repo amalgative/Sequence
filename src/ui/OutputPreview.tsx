@@ -25,6 +25,7 @@ import { projectCalendarForPlot } from "../output/plotTypes";
 import { revisedBudgetTitleNote } from "../engine/changeControl";
 import { plotCalendarsFor } from "../output/plotCalendars";
 import { pagesToSvg, pageToSvg } from "../output/svg";
+import { applyArchitecturalTitleBlock } from "../output/titleBlock";
 import { zipFiles } from "../output/zip";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
@@ -95,6 +96,7 @@ export function OutputPreview() {
   const selectionRowId = useSheetStore((s) => s.selection.rowId);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [archTitleBlock, setArchTitleBlock] = useState(false);
   /**
    * ⚠ Renamed from `pngError`: all three exports report here now, because all
    * three can fail at the same place — the write. A label saying "PNG:" in
@@ -163,7 +165,18 @@ export function OutputPreview() {
    * ⚠ `frame` is `null` on §12.6's index sheet, which is a page and is not a
    * sheet: nothing on it can be selected, dragged or resized.
    */
-  const pages = result?.pages ?? [];
+  const rawPages = result?.pages ?? [];
+  const pages = useMemo(
+    () =>
+      archTitleBlock
+        ? applyArchitecturalTitleBlock(rawPages, {
+            clientName: sheet.moodboard?.exportHeader?.clientName,
+            title: sheet.name || template.name,
+            sheetLabel: template.page.sizeId.toUpperCase(),
+          })
+        : rawPages,
+    [archTitleBlock, rawPages, sheet.moodboard?.exportHeader?.clientName, sheet.name, template.name, template.page.sizeId],
+  );
   const clampedPage = Math.min(page, Math.max(0, pages.length - 1));
   const current = pages[clampedPage];
   const frame = result?.anchors[clampedPage] ?? null;
@@ -1303,6 +1316,66 @@ export function OutputPreview() {
               }}
             >
               {tr("Snap guides")}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Switch page to 11×17 ANSI B landscape architectural sheet with submittal title block">
+            <button
+              type="button"
+              data-testid="output-preset-11x17"
+              aria-pressed={archTitleBlock && template.page.sizeId === "ansi-b"}
+              onClick={() => {
+                const targetId = ensureEditableTemplate();
+                updateTemplate(targetId, {
+                  page: { ...template.page, sizeId: "ansi-b", orientation: "landscape" },
+                });
+                setArchTitleBlock(true);
+              }}
+              style={{
+                ...navStyle,
+                borderColor: archTitleBlock && template.page.sizeId === "ansi-b" ? "var(--accent)" : undefined,
+                color: archTitleBlock && template.page.sizeId === "ansi-b" ? "var(--accent)" : undefined,
+              }}
+            >
+              11×17
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Switch page to ARCH D landscape architectural sheet with submittal title block">
+            <button
+              type="button"
+              data-testid="output-preset-arch-d"
+              aria-pressed={archTitleBlock && template.page.sizeId === "arch-d"}
+              onClick={() => {
+                const targetId = ensureEditableTemplate();
+                updateTemplate(targetId, {
+                  page: { ...template.page, sizeId: "arch-d", orientation: "landscape" },
+                });
+                setArchTitleBlock(true);
+              }}
+              style={{
+                ...navStyle,
+                borderColor: archTitleBlock && template.page.sizeId === "arch-d" ? "var(--accent)" : undefined,
+                color: archTitleBlock && template.page.sizeId === "arch-d" ? "var(--accent)" : undefined,
+              }}
+            >
+              ARCH D
+            </button>
+          </Tooltip>
+
+          <Tooltip content="Toggle architectural sheet border & bottom-right submittal title block">
+            <button
+              type="button"
+              data-testid="output-arch-titleblock"
+              aria-pressed={archTitleBlock}
+              onClick={() => setArchTitleBlock((v) => !v)}
+              style={{
+                ...navStyle,
+                borderColor: archTitleBlock ? "var(--accent)" : undefined,
+                color: archTitleBlock ? "var(--accent)" : undefined,
+              }}
+            >
+              {tr("Title Block")}
             </button>
           </Tooltip>
 

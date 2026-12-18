@@ -82,6 +82,8 @@ export interface GridRowView {
   readonly attachmentCount: number;
   readonly commentCount: number;
   readonly pendingRequestCount: number;
+  readonly studioBoardLabel: string | null;
+  readonly submittalBadge: string | null;
   readonly manualConflict: string | null;
   readonly cycle: boolean;
   readonly locked: boolean;

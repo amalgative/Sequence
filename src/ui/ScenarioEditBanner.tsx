@@ -3,7 +3,6 @@ import { conductor } from "../conductor/actions";
 import { roomScenarioOf, useSheetStore, type RoomScenario } from "../store/sheetStore";
 import { useScenarioCompareStore } from "../state/scenarioCompareStore";
 import { useNoticeStore } from "../state/noticeStore";
-import { describe } from "./resultSentence";
 import { rescueFocusSoon } from "./focusRescue";
 import { watchScenarioUnshared } from "./scenarioUnshared";
 
@@ -16,6 +15,7 @@ export async function returnToLive(): Promise<void> {
   // ⚠ The banner's button and the status bar's go with the scenario, and focus with them: on to the
   // grid, so the next key works (0.6.5 accessibility re-walk). The panel's stays — it turns into Edit.
   rescueFocusSoon();
+  const { describe } = await import("./resultSentence");
   const said = describe("schedule.scenario.stopEditing", r.ok ? r.result : { error: String(r.error) });
   if (said && (said.kind === "notice" || said.kind === "error")) {
     useNoticeStore.getState().show(said.text, { tone: said.kind === "error" ? "refusal" : "info" });

@@ -268,6 +268,44 @@ export function DocumentsPanel() {
     setMessage({ text: `Exported ${res.count ?? 0} sheets to Draft publish list.` });
   };
 
+  const exportSubmittalIndex = async (format: "pdf" | "csv") => {
+    const r = await conductor.dispatch("interop.exportSubmittalIndex", { format });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      filename?: string;
+      mime?: string;
+      count?: number;
+      base64?: string;
+      csv?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    if (format === "csv") {
+      const bytes = new TextEncoder().encode(res.csv ?? "");
+      await saveArtifact({
+        defaultName: res.filename ?? "submittal-index.csv",
+        data: bytes,
+        mime: res.mime ?? "text/csv",
+        format: ARTIFACT_FORMATS.csv,
+        title: "Export Submittal Package Index (CSV)",
+      });
+    } else if (res.base64) {
+      const raw = atob(res.base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      await saveArtifact({
+        defaultName: res.filename ?? "submittal-index.pdf",
+        data: bytes,
+        mime: res.mime ?? "application/pdf",
+        format: ARTIFACT_FORMATS.pdf,
+        title: "Export Submittal Package Index (PDF)",
+      });
+    }
+    setMessage({ text: `Exported Submittal Package Index (${res.count ?? 0} deliverable${(res.count ?? 0) === 1 ? "" : "s"}).` });
+  };
+
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: "2px 7px",
     borderRadius: 999,
@@ -406,6 +444,22 @@ export function DocumentsPanel() {
             onClick={() => void exportDraftList()}
           >
             {tr("Export Draft .amdpub")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="export-submittal-index-pdf"
+            onClick={() => void exportSubmittalIndex("pdf")}
+          >
+            {tr("Submittal Index (PDF)")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="export-submittal-index-csv"
+            onClick={() => void exportSubmittalIndex("csv")}
+          >
+            {tr("Submittal Index (CSV)")}
           </button>
         </div>
         <input

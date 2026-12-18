@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { Column, ColumnId, RowId } from "../../model";
 import { specRef } from "../../specRef";
+import { tr } from "../../i18n";
 import { stickyStyleFor } from "./GroupHeaderRow";
 import { indentGuideOffsets, INDENT_PX, NAME_PAD_PX } from "./rowChrome";
 import { sameGridRowProps, type GridRowView } from "./gridRowView";
@@ -54,6 +55,8 @@ export interface GridRowHandlers {
   openAttachments: (rowId: RowId) => void;
   openComments: (rowId: RowId) => void;
   openWorkflowRequests: (rowId: RowId) => void;
+  openStudioBoard: (rowId: RowId) => void;
+  openSubmittals: (rowId: RowId) => void;
   toggleCollapsed: (e: React.MouseEvent, rowId: RowId) => void;
   fillMouseDown: (e: React.MouseEvent, ri: number, ci: number) => void;
   externalDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
@@ -652,32 +655,100 @@ export const GridRow = memo(function GridRow({
                     {text}
                   </span>
                 )}
-                {isName && view.selected && (
-                  <button
-                    type="button"
-                    data-open-detail
-                    aria-label="Open row details"
-                    title="Open row details panel"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      on().openAttachments(view.rowId);
-                    }}
+                {isName && (view.studioBoardLabel || view.submittalBadge || view.selected) && (
+                  <span
                     style={{
                       marginLeft: "auto",
-                      padding: "0 4px",
-                      border: "1px solid var(--border)",
-                      borderRadius: 3,
-                      background: "var(--bg-panel)",
-                      color: "var(--text-dim)",
-                      fontSize: 10,
-                      lineHeight: "15px",
-                      cursor: "pointer",
+                      paddingLeft: 4,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
                       flexShrink: 0,
                     }}
                   >
-                    ↗
-                  </button>
+                    {view.studioBoardLabel && (
+                      <button
+                        type="button"
+                        data-grid-studio-link={view.rowId}
+                        title={tr("Open in Design Board")}
+                        aria-label={tr("Open in Design Board")}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          on().openStudioBoard(view.rowId);
+                        }}
+                        style={{
+                          padding: "0 4px",
+                          border: "1px solid color-mix(in srgb, var(--accent) 38%, var(--border))",
+                          borderRadius: 4,
+                          background: "color-mix(in srgb, var(--accent) 12%, var(--bg-panel))",
+                          color: "var(--accent)",
+                          fontSize: 9,
+                          fontWeight: 600,
+                          lineHeight: "14px",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {view.studioBoardLabel}
+                      </button>
+                    )}
+                    {view.submittalBadge && (
+                      <button
+                        type="button"
+                        data-grid-submittal-link={view.rowId}
+                        title={tr("Open submittals")}
+                        aria-label={tr("Open submittals")}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          on().openSubmittals(view.rowId);
+                        }}
+                        style={{
+                          padding: "0 4px",
+                          border: "1px solid color-mix(in srgb, var(--brand, #0f766e) 38%, var(--border))",
+                          borderRadius: 4,
+                          background: "color-mix(in srgb, var(--brand, #0f766e) 12%, var(--bg-panel))",
+                          color: "var(--brand, #0f766e)",
+                          fontSize: 9,
+                          fontWeight: 600,
+                          lineHeight: "14px",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {view.submittalBadge}
+                      </button>
+                    )}
+                    {view.selected && (
+                      <button
+                        type="button"
+                        data-open-detail
+                        aria-label="Open row details"
+                        title="Open row details panel"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          on().openAttachments(view.rowId);
+                        }}
+                        style={{
+                          padding: "0 4px",
+                          border: "1px solid var(--border)",
+                          borderRadius: 3,
+                          background: "var(--bg-panel)",
+                          color: "var(--text-dim)",
+                          fontSize: 10,
+                          lineHeight: "15px",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        ↗
+                      </button>
+                    )}
+                  </span>
                 )}
                 {col.type === "dropdown" && !engine && (
                   <button

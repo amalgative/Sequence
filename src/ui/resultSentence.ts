@@ -173,6 +173,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Checked links: ${plural(num(r.buildBindingsTotal) ?? 0, "quantity binding")} (${num(r.buildBindingsStale) ?? 0} out of date), ${plural(num(r.documentLinksTotal) ?? 0, "document link")} (${num(r.documentAtRiskCount) ?? 0} at risk, ${num(r.documentLateCount) ?? 0} late).`,
   }),
+  "interop.exportSubmittalIndex": (r) => ({
+    kind: "message",
+    text: `Exported Submittal Package Index (${plural(num(r.count) ?? 0, "deliverable")}${str(r.filename) ? ` · ${str(r.filename)}` : ""}).`,
+  }),
   "schedule.publishCalendarFeed": (r) =>
     r.mode === "feed"
       ? {
@@ -311,6 +315,90 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: "Updated Design Board export cover header.",
   }),
+  "moodboard.alignSwatches": (r) => ({
+    kind: "message",
+    text: `Aligned ${plural(num(r.count) ?? 0, "swatch")} (${str(r.mode) ?? "align"}).`,
+  }),
+  "moodboard.importClientFeedback": (r) => ({
+    kind: "message",
+    text: `Imported client feedback: ${plural(num(r.updated) ?? 0, "card stamp")}, ${plural(num(r.commented) ?? 0, "review note")}.`,
+  }),
+  "moodboard.setPresentationSlides": (r) => ({
+    kind: "message",
+    text: `Saved ${plural(num(r.saved) ?? 0, "presentation slide")} to project.`,
+  }),
+  "moodboard.autoKeySpecs": (r) => ({
+    kind: "message",
+    text: `Keyed ${plural(num(r.keyedCards) ?? 0, "card")} and ${plural(num(r.keyedSwatches) ?? 0, "swatch")}.`,
+  }),
+  "moodboard.addPin": (r) => ({
+    kind: "message",
+    text: `Placed callout pin ${str(r.code) ?? ""}.`.trim(),
+  }),
+  "moodboard.updatePin": () => ({
+    kind: "message",
+    text: "Updated callout pin.",
+  }),
+  "moodboard.removePin": () => ({
+    kind: "message",
+    text: "Removed callout pin.",
+  }),
+  "moodboard.createScheduleMilestones": (r) => ({
+    kind: "message",
+    text: `Synced to ${str(r.targetSheet) ?? "Schedule"}: ${plural(num(r.created) ?? 0, "task")} added (${num(r.skipped) ?? 0} already linked).`,
+  }),
+  "moodboard.groupItems": (r) => ({
+    kind: "message",
+    text:
+      (num(r.count) ?? 0) >= 2
+        ? `Grouped ${plural(num(r.count) ?? 0, "Design Board item")}.`
+        : "Select at least 2 Design Board items to group.",
+  }),
+  "moodboard.ungroupItems": (r) => ({
+    kind: "message",
+    text: `Ungrouped ${plural(num(r.ungrouped) ?? 0, "Design Board item")}.`,
+  }),
+  "moodboard.fitFrame": (r) => ({
+    kind: "message",
+    text:
+      r.fitted === true
+        ? `Fitted section frame around ${plural(num(r.count) ?? 0, "item")}.`
+        : "Section frame is empty — place items inside it first.",
+  }),
+  "moodboard.batchStyleCards": (r) => ({
+    kind: "message",
+    text: `Updated styling on ${plural(num(r.updated) ?? 0, "card")}.`,
+  }),
+  "moodboard.duplicateItems": (r) => ({
+    kind: "message",
+    text: `Duplicated ${plural(num(r.duplicated) ?? 0, "Design Board item")}.`,
+  }),
+  "moodboard.exportFinishSchedule": (r) => {
+    const filename = str(r.filename) ?? "finish-schedule.csv";
+    if (r.format === "xlsx" && str(r.xlsxBase64)) {
+      return {
+        kind: "files",
+        files: [
+          {
+            filename,
+            mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            artifact: "xlsx",
+            base64: str(r.xlsxBase64),
+          },
+        ],
+      };
+    }
+    if (typeof r.csv === "string") {
+      return {
+        kind: "files",
+        files: [{ filename, mime: "text/csv", artifact: "csv", text: r.csv }],
+      };
+    }
+    return {
+      kind: "message",
+      text: `Exported ${plural(num(r.count) ?? 0, "finish schedule item")}.`,
+    };
+  },
   "file.forgetRecent": (r) => ({
     kind: "message",
     text: `Removed from recent files${num(r.remaining) !== undefined ? ` — ${num(r.remaining)} left` : ""}.`,

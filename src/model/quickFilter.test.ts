@@ -18,6 +18,10 @@ test("isQuickFilterActive detects empty vs active filter states", () => {
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, thisWeekOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, inProgressOnly: true }), true);
   assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, unassignedOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, boardLinkedOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, approvedOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, reviseOnly: true }), true);
+  assert.equal(isQuickFilterActive({ ...EMPTY_QUICK_FILTER, submittalsOnly: true }), true);
 });
 
 test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and overdue combinations", () => {
@@ -179,6 +183,36 @@ test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and ov
   );
   assert.equal(
     matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, slippedOnly: true }, slipped: false }),
+    false,
+  );
+
+  // Studio link chips: boardLinkedOnly, approvedOnly, reviseOnly, submittalsOnly
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, boardLinkedOnly: true }, hasStudioBoard: true }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, boardLinkedOnly: true }, hasStudioBoard: false }),
+    false,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, approvedOnly: true }, studioBoardApproval: "approved" }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, approvedOnly: true }, studioBoardApproval: "revise" }),
+    false,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, reviseOnly: true }, studioBoardApproval: "revise" }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, submittalsOnly: true }, hasSubmittals: true }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, submittalsOnly: true }, hasSubmittals: false }),
     false,
   );
 });

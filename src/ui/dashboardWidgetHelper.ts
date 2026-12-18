@@ -7,6 +7,7 @@ import {
   portfolioMultiSheetStarterDraft,
   riskFloatStarterDraft,
   scheduleHealthStarterDraft,
+  studioExecutiveStarterDraft,
   trackerBoardStarterDraft,
   weeklyLookaheadStarterDraft,
   type DashboardDraftSpec,
@@ -31,6 +32,8 @@ export const WIDGET_KIND_CATALOG: readonly WidgetKindMeta[] = [
   { kind: "report", label: "Report Table", summary: "Embed any saved report table live inside this dashboard." },
   { kind: "shortcuts", label: "Quick Links", summary: "One-click buttons to open views, reports, or project URLs." },
   { kind: "text", label: "Notes / Image", summary: "Rich project note, status narrative, or site photo." },
+  { kind: "designApprovals", label: "Design Approvals", summary: "Live rollup of Approved, Revise, Hold, and Pending cards across Design Boards." },
+  { kind: "submittalReadiness", label: "Submittal Readiness", summary: "Readiness breakdown across linked Draft, Redline, and PDF project submittals." },
 ];
 
 export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Record<string, unknown> {
@@ -56,6 +59,8 @@ export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Rec
       return { kind, title: "", span: 1, links: [] };
     case "text":
       return { kind, title: "", span: 1, text: "", image: null };
+    case "submittalReadiness":
+      return { kind, title: "", span: 2 };
     default:
       return { kind, title: "", span: 1 };
   }
@@ -72,13 +77,20 @@ export interface StarterOption {
     | "portfolio"
     | "lookahead"
     | "riskFloat"
-    | "kanbanWip";
+    | "kanbanWip"
+    | "studioExecutive";
   title: string;
   description: string;
   build: (sheet: StarterSheetHint, existingNames: readonly string[]) => DashboardDraftSpec;
 }
 
 export const DASHBOARD_STARTERS: readonly StarterOption[] = [
+  {
+    id: "studioExecutive",
+    title: "Design Studio & Submittals",
+    description: "Design Board client sign-off KPI, Submittal Readiness breakdown, workstreams, and timeline.",
+    build: (sheet, names) => studioExecutiveStarterDraft(sheet, names),
+  },
   {
     id: "executive",
     title: "Executive Summary",

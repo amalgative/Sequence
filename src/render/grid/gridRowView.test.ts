@@ -81,6 +81,8 @@ const row = (over: Partial<GridRowView> = {}): GridRowView => ({
   attachmentCount: 0,
   commentCount: 0,
   pendingRequestCount: 0,
+  studioBoardLabel: null,
+  submittalBadge: null,
   manualConflict: null,
   cycle: false,
   locked: false,

@@ -69,6 +69,7 @@ export function Toolbar({
   onOpenBulkEdit?: () => void;
 }) {
   const view = useSheetStore((s) => s.view);
+  const sheet = useSheetStore((s) => s.sheet);
   const ganttLook = useSettingsStore((s) => s.settings.gantt);
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const toggleCompactToolbar = useStudioModeStore((s) => s.toggleCompactToolbar);
@@ -458,6 +459,58 @@ export function Toolbar({
           );
         })}
       </div>
+      {!compactToolbar && (
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }} role="group" aria-label={tr("Look-ahead presets")} data-toolbar-lookahead-group>
+          {([3, 6] as const).map((weeks) => {
+            const laShowing = Boolean(view.lookAhead?.showing);
+            const curLen = sheet.lookAhead?.length ?? 3;
+            const curUnit = sheet.lookAhead?.unit ?? "weeks";
+            const isOn = laShowing && curUnit === "weeks" && curLen === weeks;
+            return (
+              <Tooltip key={weeks} content={tr(weeks === 3 ? "Show 3-week look-ahead window in Gantt" : "Show 6-week look-ahead window in Gantt")}>
+                <button
+                  type="button"
+                  data-toolbar-lookahead={weeks}
+                  aria-pressed={isOn}
+                  onClick={() => {
+                    if (isOn) {
+                      void conductor.dispatch("view.lookAhead", { show: false });
+                      return;
+                    }
+                    void (async () => {
+                      await conductor.dispatch("schedule.setLookAhead", { length: weeks, unit: "weeks" });
+                      await conductor.dispatch("view.lookAhead", { target: "gantt", show: true });
+                    })();
+                  }}
+                  style={{
+                    ...btn,
+                    minWidth: 26,
+                    padding: "2px 6px",
+                    fontWeight: isOn ? 600 : 400,
+                    borderColor: isOn ? "var(--accent)" : "var(--border)",
+                    backgroundColor: isOn ? "color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
+                  }}
+                >
+                  {weeks}W
+                </button>
+              </Tooltip>
+            );
+          })}
+          {view.lookAhead?.showing && (
+            <Tooltip content={tr("Exit look-ahead view")}>
+              <button
+                type="button"
+                data-toolbar-lookahead-clear
+                onClick={() => void conductor.dispatch("view.lookAhead", { show: false })}
+                style={btn}
+                aria-label={tr("Exit look-ahead view")}
+              >
+                ✕
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      )}
       {/*
         §6.2's timescale columns.
         ⚠ This was a read-only LABEL of whatever the zoom had chosen. It is a

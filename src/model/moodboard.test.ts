@@ -4,25 +4,39 @@ import { serialize, deserialize } from "../io/amsq";
 import { createKanbanSheet } from "./factory";
 import {
   alignMoodboardCards,
+  alignMoodboardSwatches,
   applyMoodboardDragStep,
+  autoKeyMoodboardSpecs,
+  batchUpdateMoodboardCards,
+  collectMoodboardMaterialLegend,
+  collectMoodboardSnapPeers,
   computeMoodboardArrange,
+  computeMoodboardCardHeightForRatio,
   computeMoodboardSnapGuides,
   defaultMoodboardLayout,
   distributeMoodboardCards,
+  duplicateMoodboardNonCardItems,
   fileExtensionBadge,
   filterVisibleMoodboardCards,
   findCardsInMarquee,
+  fitMoodboardFrameToContents,
+  groupMoodboardItems,
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
+  listMoodboardCompareTargets,
+  matchesMoodboardCardFilter,
+  matchesMoodboardMetaFilter,
   matchMoodboardCardSizes,
   MoodboardLayoutSchema,
   MoodboardShapeSchema,
   MoodboardStrokeSchema,
+  nudgeMoodboardSelection,
   nudgeMoodboardShape,
   parseMoodboardTemplate,
   serializeMoodboardTemplate,
   snapMoodboardCoord,
+  ungroupMoodboardItems,
 } from "./moodboard";
 import { BoardViewSettingsSchema } from "./view";
 import { useSheetStore } from "../store/sheetStore";
@@ -355,6 +369,22 @@ test("applyMoodboardDragStep previews moves & resizes without pushing undo steps
   assert.equal(movedMixed.layout.cards.row_pinned?.x, 64);
   assert.equal(movedMixed.layout.cards.row_outside?.x, 600);
 
+  // Aspect ratio helpers & swatch alignment
+  assert.equal(computeMoodboardCardHeightForRatio(240, "16:9", 220), 191);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "4:3", 220), 236);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "1:1", 220), 296);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "free", 220), 220);
+
+  const twoSwatches = MoodboardLayoutSchema.parse({
+    swatches: [
+      { id: "mbs_a", label: "A", hex: "#111111", x: 100, y: 80 },
+      { id: "mbs_b", label: "B", hex: "#222222", x: 260, y: 200 },
+    ],
+  });
+  const colSw = alignMoodboardSwatches(twoSwatches.swatches, "column", true);
+  assert.equal(colSw[0]?.x, colSw[1]?.x);
+  assert.ok(colSw[1]!.y > colSw[0]!.y);
+
   const movedSwatch = applyMoodboardDragStep(base, { kind: "swatchMove", swatchId: "mbs_1", origX: 64, origY: 80 }, 32, 16);
   assert.equal(movedSwatch.changed, true);
   assert.equal(movedSwatch.layout.swatches[0]?.x, 96);
@@ -363,4 +393,234 @@ test("applyMoodboardDragStep previews moves & resizes without pushing undo steps
   assert.equal(resizedShape.changed, true);
   assert.equal(resizedShape.layout.shapes[0]?.w, 205);
   assert.equal(resizedShape.layout.shapes[0]?.h, 32);
+
+  // Swatch drag snap-guides
+  const snappedSwatch = applyMoodboardDragStep(twoSwatches, { kind: "swatchMove", swatchId: "mbs_b", origX: 260, origY: 200 }, -157, 0);
+  assert.ok(snappedSwatch.guides.some((g) => g.axis === "x" && g.pos === 100));
+
+  // Auto-keying spec bubbles and legend collection
+  const keyed = autoKeyMoodboardSpecs(mixed, ["row_1", "row_pinned", "row_outside"]);
+  assert.equal(keyed.keyedCards, 3);
+  assert.equal(keyed.layout.cards.row_1?.specKey, "01");
+  assert.equal(keyed.layout.cards.row_pinned?.specKey, "02");
+  assert.equal(keyed.layout.cards.row_outside?.specKey, "03");
+
+  const legendSheet = {
+    moodboard: MoodboardLayoutSchema.parse({
+      ...keyed.layout,
+      swatches: [{ id: "mbs_1", label: "Perforated Aluminum", hex: "#9aa5b1", spec: "RAL 9006 Anodized", specKey: "M-01", x: 40, y: 40 }],
+    }),
+    columns: [{ id: "c1", type: "text" }],
+    rows: [
+      { id: "row_1", cells: { c1: "Sun Screen Panel" } },
+      { id: "row_pinned", cells: { c1: "Acoustical Baffle" } },
+    ],
+  };
+  const legend = collectMoodboardMaterialLegend(legendSheet);
+  assert.equal(legend.length, 3);
+  assert.equal(legend[0]?.code, "01");
+  assert.equal(legend.some((l) => l.code === "M-01" && l.spec.includes("RAL 9006")), true);
+
+  // Leader-line callout pins drag & legend integration
+  const withPin = MoodboardLayoutSchema.parse({
+    pins: [{ id: "pin_1", x: 120, y: 80, targetX: 220, targetY: 160, code: "D-01", label: "Perforated louver edge" }],
+  });
+  const movedPin = applyMoodboardDragStep(withPin, { kind: "pinMove", pinId: "pin_1", origX: 120, origY: 80 }, 32, 16);
+  assert.equal(movedPin.changed, true);
+  assert.equal(movedPin.layout.pins?.[0]?.x, 160);
+  const movedTarget = applyMoodboardDragStep(withPin, { kind: "pinTargetMove", pinId: "pin_1", origX: 220, origY: 160 }, 32, 32);
+  assert.equal(movedTarget.changed, true);
+  assert.equal(movedTarget.layout.pins?.[0]?.targetX, 256);
+  const pinLegend = collectMoodboardMaterialLegend({
+    moodboard: withPin,
+    columns: [{ id: "c1", type: "text" }],
+    rows: [],
+  });
+  assert.ok(pinLegend.some((l) => l.code === "D-01" && l.kind === "pin" && l.name.includes("louver")));
+
+  // Grouping, grouped drag, nudging (1px / 16px), and ungrouping
+  const assemblyBase = MoodboardLayoutSchema.parse({
+    snapToGrid: true,
+    cards: {
+      row_a: { x: 48, y: 64, w: 220, h: 180, z: 1, frame: "card" },
+      row_b: { x: 300, y: 64, w: 220, h: 180, z: 2, frame: "card", pinned: true },
+    },
+    shapes: [{ id: "mbp_1", kind: "callout", x: 64, y: 272, w: 160, h: 64, text: "Note", locked: false }],
+    swatches: [{ id: "mbs_1", label: "Bronze", hex: "#8B5E3C", x: 300, y: 272 }],
+    pins: [{ id: "pin_g1", x: 100, y: 100, targetX: 180, targetY: 160, code: "01", label: "Mullion" }],
+  });
+  const grouped = groupMoodboardItems(
+    assemblyBase,
+    { rowIds: ["row_a", "row_b"], shapeIds: ["mbp_1"], swatchIds: ["mbs_1"], pinIds: ["pin_g1"] },
+    "mbg_test1",
+  );
+  assert.equal(grouped.count, 5);
+  assert.equal(grouped.layout.cards.row_a?.groupId, "mbg_test1");
+  assert.equal(grouped.layout.shapes[0]?.groupId, "mbg_test1");
+  assert.equal(grouped.layout.swatches[0]?.groupId, "mbg_test1");
+  assert.equal(grouped.layout.pins?.[0]?.groupId, "mbg_test1");
+
+  // Dragging row_a moves shape, swatch, and pin (x + targetX) together while respecting pinned row_b
+  const draggedGroup = applyMoodboardDragStep(
+    grouped.layout,
+    { kind: "cardMove", origins: { row_a: { x: 48, y: 64, box: grouped.layout.cards.row_a! } } },
+    32,
+    16,
+  );
+  assert.equal(draggedGroup.changed, true);
+  const appliedDx = draggedGroup.layout.cards.row_a!.x - 48;
+  const appliedDy = draggedGroup.layout.cards.row_a!.y - 64;
+  assert.ok(appliedDx !== 0 || appliedDy !== 0);
+  assert.equal(draggedGroup.layout.cards.row_b?.x, 300, "pinned member stays anchored");
+  assert.equal(draggedGroup.layout.shapes[0]?.x, 64 + appliedDx);
+  assert.equal(draggedGroup.layout.swatches[0]?.x, 300 + appliedDx);
+  assert.equal(draggedGroup.layout.pins?.[0]?.x, 100 + appliedDx);
+  assert.equal(draggedGroup.layout.pins?.[0]?.targetX, 180 + appliedDx);
+
+  // Fine 1px keyboard nudge on pin moves entire group even when snapToGrid is true
+  const nudged1 = nudgeMoodboardSelection(grouped.layout, { pinIds: ["pin_g1"] }, 1, -1, { snap: false });
+  assert.equal(nudged1.changed, true);
+  assert.equal(nudged1.layout.pins?.[0]?.x, 101);
+  assert.equal(nudged1.layout.pins?.[0]?.targetX, 181);
+  assert.equal(nudged1.layout.cards.row_a?.x, 49);
+  assert.equal(nudged1.layout.swatches[0]?.x, 301);
+  assert.equal(nudged1.layout.shapes[0]?.y, 271);
+
+  const ungrouped = ungroupMoodboardItems(nudged1.layout, { pinIds: ["pin_g1"] });
+  assert.equal(ungrouped.ungrouped, 5);
+  assert.equal(ungrouped.layout.cards.row_a?.groupId, undefined);
+  assert.equal(ungrouped.layout.swatches[0]?.groupId, undefined);
+
+  // Fit section frame around contained items, batch-style cards, and duplicate non-card items
+  const fitBase = MoodboardLayoutSchema.parse({
+    snapToGrid: true,
+    frames: [{ id: "mbf_fit", title: "Room A", x: 16, y: 16, w: 960, h: 800, color: "#3b82f6" }],
+    cards: {
+      row_a: { x: 80, y: 120, w: 200, h: 160, z: 1, frame: "card", groupId: "mbg_orig" },
+      row_b: { x: 320, y: 120, w: 200, h: 160, z: 2, frame: "card" },
+    },
+    swatches: [{ id: "mbs_fit", label: "Oak", hex: "#B5895A", x: 120, y: 320, groupId: "mbg_orig" }],
+    shapes: [{ id: "mbp_fit", kind: "rect", x: 340, y: 320, w: 120, h: 64, text: "Spec", groupId: "mbg_orig" }],
+    pins: [{ id: "pin_fit", x: 160, y: 180, targetX: 210, targetY: 220, code: "01", label: "Mullion", groupId: "mbg_orig" }],
+  });
+  const fitted = fitMoodboardFrameToContents(fitBase, "mbf_fit");
+  assert.equal(fitted.fitted, true);
+  assert.equal(fitted.count, 5);
+  assert.ok(fitted.layout.frames[0]!.w < 960 && fitted.layout.frames[0]!.h < 800);
+
+  const styled = batchUpdateMoodboardCards(fitted.layout, ["row_a", "row_b"], {
+    frame: "polaroid",
+    bgColor: "#f7f3eb",
+    approval: "approved",
+  });
+  assert.equal(styled.updated, 2);
+  assert.equal(styled.layout.cards.row_a?.frame, "polaroid");
+  assert.equal(styled.layout.cards.row_b?.bgColor, "#f7f3eb");
+  assert.equal(styled.layout.cards.row_b?.approval, "approved");
+
+  const duped = duplicateMoodboardNonCardItems(
+    styled.layout,
+    { shapeIds: ["mbp_fit"], swatchIds: ["mbs_fit"], pinIds: ["pin_fit"] },
+    { shape: () => "mbp_copy1", swatch: () => "mbs_copy1", pin: () => "pin_copy1" },
+    32,
+  );
+  assert.equal(duped.duplicated, 3);
+  assert.equal(duped.layout.shapes.length, 2);
+  assert.equal(duped.layout.shapes[1]?.groupId, undefined, "copies detach from source groupId");
+  assert.equal(duped.layout.swatches[1]?.x, 160);
+  assert.equal(duped.layout.pins?.[1]?.x, 192);
+});
+
+test("smart snap guides V2: peer collection, equal-spacing hints, bypassSnap, and compare targets", () => {
+  const layout = MoodboardLayoutSchema.parse({
+    snapToGrid: true,
+    frames: [{ id: "mbf_a", title: "Scheme A", x: 20, y: 20, w: 640, h: 420, color: "#2563eb" }],
+    cards: {
+      row_a: { x: 40, y: 80, w: 180, h: 140, z: 1, frame: "card", specKey: "A-01" },
+      row_b: { x: 260, y: 80, w: 180, h: 140, z: 2, frame: "card" },
+      row_c: { x: 486, y: 80, w: 180, h: 140, z: 3, frame: "card" },
+      row_hid: { x: 100, y: 100, w: 140, h: 120, z: 4, frame: "card", hidden: true },
+    },
+    swatches: [{ id: "mbs_a", label: "Perf Metal", hex: "#94a3b8", x: 60, y: 280 }],
+    shapes: [{ id: "mbp_a", kind: "rect", x: 400, y: 300, w: 160, h: 80, text: "Note" }],
+    pins: [{ id: "pin_a", x: 100, y: 120, targetX: 140, targetY: 160, code: "D-01", label: "Screen" }],
+  });
+
+  // collectMoodboardSnapPeers includes visible cards, frames, shapes, swatches — excludes hidden + excluded id.
+  const peers = collectMoodboardSnapPeers(layout, { rowIds: new Set(["row_c"]) });
+  assert.equal(peers.length, 2 + 1 + 1 + 1); // row_a, row_b + frame + swatch + shape
+
+  // Equal-gap spacing on X: row_a [40..220], row_b [260..440] -> gap = 40px -> target = 480px.
+  const eqX = computeMoodboardSnapGuides(
+    { x: 484, y: 88, w: 180, h: 140 },
+    [
+      { x: 40, y: 80, w: 180, h: 140 },
+      { x: 260, y: 80, w: 180, h: 140 },
+    ],
+    8,
+  );
+  assert.equal(eqX.x, 480);
+  const xSpacingGuides = eqX.guides.filter((g) => g.kind === "spacing");
+  assert.equal(xSpacingGuides.length, 2);
+  assert.equal(xSpacingGuides[0]?.label, "40px");
+
+  // Equal-gap spacing on Y (center-between): [0..100] and [260..360] with moving h=100 -> center y=130 (gap 30px).
+  const eqY = computeMoodboardSnapGuides(
+    { x: 0, y: 136, w: 180, h: 100 },
+    [
+      { x: 0, y: 0, w: 180, h: 100 },
+      { x: 0, y: 260, w: 180, h: 100 },
+    ],
+    8,
+  );
+  assert.equal(eqY.y, 130);
+  const ySpacingGuides = eqY.guides.filter((g) => g.kind === "spacing");
+  assert.equal(ySpacingGuides.length, 2);
+  assert.equal(ySpacingGuides[0]?.label, "30px");
+
+  // bypassSnap disables both alignment guide snapping and 16px grid snapping.
+  const bypassed = applyMoodboardDragStep(
+    layout,
+    {
+      kind: "cardMove",
+      origins: { row_c: { x: 486, y: 80, box: layout.cards.row_c! } },
+    },
+    -3,
+    3,
+    { bypassSnap: true },
+  );
+  assert.equal(bypassed.guides.length, 0);
+  assert.equal(bypassed.layout.cards.row_c?.x, 483);
+  assert.equal(bypassed.layout.cards.row_c?.y, 83);
+
+  // Compare targets capture enclosed frame items + visible individual cards.
+  const targets = listMoodboardCompareTargets(
+    [
+      { id: "row_a", cells: { col_t: "Aluminum Screen" } },
+      { id: "row_b", cells: { col_t: "Basalt Plinth" } },
+      { id: "row_hid", cells: { col_t: "Hidden" } },
+    ],
+    [{ id: "col_t" }],
+    layout,
+  );
+  assert.equal(targets.length, 3); // 1 frame + 2 visible cards
+  assert.equal(targets[0]?.kind, "frame");
+  assert.equal(targets[0]?.title, "Scheme A");
+  assert.deepEqual([...(targets[0]?.rowIds ?? [])].sort(), ["row_a", "row_b"]);
+  assert.equal(targets[0]?.swatches.length, 1);
+  assert.equal(targets[0]?.pins.length, 1);
+  assert.equal(targets[1]?.kind, "card");
+  assert.equal(targets[1]?.title, "[A-01] Aluminum Screen");
+
+  // Quick search & approval filter helpers
+  const cardA = layout.cards.row_a!;
+  const cardB = layout.cards.row_b!;
+  assert.equal(matchesMoodboardCardFilter({ title: "Aluminum Screen", box: cardA, query: "", filter: "specKeyed" }), true);
+  assert.equal(matchesMoodboardCardFilter({ title: "Basalt Plinth", box: cardB, query: "", filter: "specKeyed" }), false);
+  assert.equal(matchesMoodboardCardFilter({ title: "Basalt Plinth", box: cardB, query: "", filter: "unstamped" }), true);
+  assert.equal(matchesMoodboardCardFilter({ title: "Aluminum Screen", box: { ...cardA, approval: "approved" }, query: "a-01", filter: "approved" }), true);
+  assert.equal(matchesMoodboardCardFilter({ title: "Aluminum Screen", box: { ...cardA, approval: "revise" }, query: "screen", filter: "approved" }), false);
+  assert.equal(matchesMoodboardMetaFilter({ title: "Perf Metal", detail: "Anodized", code: "M-01", query: "anod", filter: "specKeyed" }), true);
+  assert.equal(matchesMoodboardMetaFilter({ title: "Perf Metal", detail: "Anodized", code: "M-01", query: "", filter: "approved" }), false);
+  assert.equal(matchesMoodboardMetaFilter({ title: "Perf Metal", detail: "Anodized", code: "", query: "metal", filter: "all" }), true);
 });

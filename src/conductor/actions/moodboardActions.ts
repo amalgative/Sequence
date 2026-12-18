@@ -4,15 +4,23 @@ import { valuesFor } from "../../model/dropdownValues";
 import { NO_ARGS, register, store } from "./context";
 import {
   alignMoodboardCards,
+  alignMoodboardSwatches,
+  autoKeyMoodboardSpecs,
+  batchUpdateMoodboardCards,
   computeMoodboardArrange,
+  computeMoodboardCardHeightForRatio,
   defaultMoodboardLayout,
   distributeMoodboardCards,
+  duplicateMoodboardNonCardItems,
+  fitMoodboardFrameToContents,
+  groupMoodboardItems,
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
   matchMoodboardCardSizes,
   MOODBOARD_ALIGN_EDGES,
   MOODBOARD_APPROVALS,
+  MOODBOARD_ASPECT_RATIOS,
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
@@ -21,14 +29,18 @@ import {
   MOODBOARD_IMAGE_FITS,
   MOODBOARD_IMAGE_POSITIONS,
   MOODBOARD_SHAPE_KINDS,
+  MOODBOARD_SLIDE_IDS,
   MOODBOARD_STROKE_MODES,
   MOODBOARD_SWATCH_LAYOUTS,
   MoodboardConnectorSchema,
+  MoodboardPinSchema,
   MoodboardShapeSchema,
   MoodboardStrokeSchema,
+  parseClientHandoutFeedback,
   parseMoodboardTemplate,
   serializeMoodboardTemplate,
   snapMoodboardCoord,
+  ungroupMoodboardItems,
   type MoodboardCardLayout,
   type MoodboardLayout,
 } from "../../model/moodboard";
@@ -37,9 +49,9 @@ import { newId } from "../../model/ids";
 import { estimateDataUrlBytes, RowAttachmentSchema, validateAttachmentSize } from "../../model/attachment";
 import { MediaSchema } from "../../model/milestoneMap";
 import { PACK_PAGE_SIZES } from "../../model/pack";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
-import { moodboardPage } from "../../output/moodboard";
 import { useBoardViewStore } from "../../state/boardViewStore";
+import { useCommentsStore } from "../../state/commentsStore";
+import { usePresentationDeckStore } from "../../state/presentationDeckStore";
 import { bytesToBase64 } from "../../sync/publish";
 
 function currentMoodboard(): MoodboardLayout {
@@ -97,11 +109,14 @@ register({
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
     imagePosition: z.enum(MOODBOARD_IMAGE_POSITIONS).optional(),
+    aspectRatio: z.enum(MOODBOARD_ASPECT_RATIOS).optional(),
+    caption: z.string().nullable().optional(),
+    specKey: z.string().max(16).nullable().optional(),
     approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, imagePosition, approval, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, imagePosition, aspectRatio, caption, specKey, approval, bringToFront, sendToBack }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
@@ -123,12 +138,20 @@ register({
         : sendToBack
           ? 0
           : z ?? existing.z;
+      const nextW = w ?? existing.w;
+      const nextRatio = aspectRatio ?? existing.aspectRatio;
+      const computedH =
+        h !== undefined
+          ? h
+          : aspectRatio !== undefined && aspectRatio !== "free"
+            ? computeMoodboardCardHeightForRatio(nextW, aspectRatio, existing.h)
+            : existing.h;
       const nextCard: MoodboardCardLayout = {
         ...existing,
         x: snappedX,
         y: snappedY,
-        w: w ?? existing.w,
-        h: h ?? existing.h,
+        w: nextW,
+        h: computedH,
         z: nextZ,
         frame: frame ?? existing.frame,
       };
@@ -144,6 +167,19 @@ register({
       }
       if (imageFit !== undefined) nextCard.imageFit = imageFit;
       if (imagePosition !== undefined) nextCard.imagePosition = imagePosition;
+      if (nextRatio !== undefined) nextCard.aspectRatio = nextRatio;
+      if (caption === null) delete nextCard.caption;
+      else if (caption !== undefined) {
+        const cleanCap = caption.trim();
+        if (cleanCap) nextCard.caption = cleanCap;
+        else delete nextCard.caption;
+      }
+      if (specKey === null) delete nextCard.specKey;
+      else if (specKey !== undefined) {
+        const cleanKey = specKey.trim().slice(0, 16);
+        if (cleanKey) nextCard.specKey = cleanKey;
+        else delete nextCard.specKey;
+      }
       if (approval === null) delete nextCard.approval;
       else if (approval !== undefined) nextCard.approval = approval;
       resultCard = nextCard;
@@ -329,19 +365,21 @@ register({
     label: z.string().optional(),
     hex: z.string().optional(),
     spec: z.string().optional(),
+    specKey: z.string().max(16).nullable().optional(),
     textureUrl: z.string().nullable().optional(),
     width: z.number().min(160).max(360).optional(),
     layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
   }),
-  handler: ({ swatchId, label, hex, spec, textureUrl, width, layout, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, specKey, textureUrl, width, layout, x, y }) => {
     store().setMoodboardLayout((prev) => {
       const sw = prev.swatches.find((item) => item.id === swatchId);
       if (!sw) return prev;
       const nextLabel = label !== undefined ? label.trim() || sw.label : sw.label;
       const nextHex = hex ?? sw.hex;
       const nextSpec = spec !== undefined ? spec.trim() || undefined : sw.spec;
+      const nextSpecKey = specKey === null ? undefined : specKey !== undefined ? specKey.trim().slice(0, 16) || undefined : sw.specKey;
       const nextTexture = textureUrl !== undefined ? (textureUrl?.trim() ? textureUrl.trim() : undefined) : sw.textureUrl;
       const nextWidth = width !== undefined ? Math.max(160, Math.min(360, Math.round(width))) : sw.width;
       const nextLayout = layout ?? sw.layout;
@@ -351,6 +389,7 @@ register({
         nextLabel === sw.label &&
         nextHex === sw.hex &&
         nextSpec === sw.spec &&
+        nextSpecKey === sw.specKey &&
         nextTexture === sw.textureUrl &&
         nextWidth === sw.width &&
         nextLayout === sw.layout &&
@@ -368,6 +407,7 @@ register({
                 label: nextLabel,
                 hex: nextHex,
                 ...(spec !== undefined ? { spec: nextSpec } : {}),
+                ...(specKey !== undefined ? { specKey: nextSpecKey } : {}),
                 ...(textureUrl !== undefined ? { textureUrl: nextTexture } : {}),
                 ...(width !== undefined ? { width: nextWidth } : {}),
                 ...(layout !== undefined ? { layout: nextLayout } : {}),
@@ -668,31 +708,38 @@ register({
 register({
   name: "moodboard.exportPdf",
   title: "Export Design Board as PDF…",
-  summary: "Print the active Design Board canvas to a vector PDF page",
+  summary: "Print the active Design Board canvas (or multi-sheet ID-01… set) to vector PDF",
   description:
-    "Render cards, section frames, color swatches, and embedded images from the active Design Board into a scaled vector PDF document (base64-encoded).",
+    "Render cards, section frames, color swatches, and embedded images from the active Design Board into a scaled vector PDF document (base64-encoded). Pass `perSection: true` to emit one architectural sheet (`ID-01`, `ID-02`, …) per section frame.",
   kind: "read",
   params: z.object({
     size: z.enum(PACK_PAGE_SIZES).default("A3 landscape"),
     title: z.string().optional(),
     titleBlock: z.boolean().optional(),
+    perSection: z.boolean().optional(),
   }),
-  handler: async ({ size, title, titleBlock }) => {
+  handler: async ({ size, title, titleBlock, perSection }) => {
     const { sheet } = store();
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage, moodboardSectionPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/moodboard"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const page = moodboardPage({
+    const input = {
       sheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title,
       embedSvg: false,
       titleBlock,
-    });
-    const { pagesToPdf } = await import("../../output/pdf");
-    const bytes = pagesToPdf([page], { library: faceLibrary() });
+    };
+    const pages = perSection ? moodboardSectionPages(input) : [moodboardPage(input)];
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
     return {
       board: title?.trim() || sheet.name || "Design Board",
       size,
-      pages: 1,
+      pages: pages.length,
       bytes: bytes.length,
       base64: bytesToBase64(bytes),
     };
@@ -714,6 +761,11 @@ register({
   }),
   handler: async ({ size, title, layered, titleBlock }) => {
     const { sheet } = store();
+    const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pagesToSvg }] = await Promise.all([
+      import("../../output/faceStore"),
+      import("../../output/moodboard"),
+      import("../../output/svg"),
+    ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
@@ -723,7 +775,6 @@ register({
       embedSvg: true,
       titleBlock,
     });
-    const { pagesToSvg } = await import("../../output/svg");
     const document = pagesToSvg([page], layered ? { layered: true, title: boardName } : undefined)[0] ?? "";
     return {
       board: boardName,
@@ -751,6 +802,11 @@ register({
       return { error: "PNG needs a canvas to rasterise into, so this one only works with the app running. Use moodboard.exportSvg headless." };
     }
     const { sheet } = store();
+    const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pageToPng }] = await Promise.all([
+      import("../../output/faceStore"),
+      import("../../output/moodboard"),
+      import("../../output/png"),
+    ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
@@ -760,7 +816,6 @@ register({
       embedSvg: true,
       titleBlock,
     });
-    const { pageToPng } = await import("../../output/png");
     const blob = await pageToPng(page, { scale });
     const bytes = new Uint8Array(await blob.arrayBuffer());
     return {
@@ -785,6 +840,11 @@ register({
   }),
   handler: async ({ size, title }) => {
     const { sheet } = store();
+    const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pagesToPptx }] = await Promise.all([
+      import("../../output/faceStore"),
+      import("../../output/moodboard"),
+      import("../../output/pptx"),
+    ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
@@ -793,7 +853,6 @@ register({
       title: boardName,
       embedSvg: false,
     });
-    const { pagesToPptx } = await import("../../output/pptx");
     const bytes = pagesToPptx([page], { title: boardName });
     return {
       board: boardName,
@@ -1213,5 +1272,673 @@ register({
       };
     });
     return { updated: true };
+  },
+});
+
+register({
+  name: "moodboard.alignSwatches",
+  title: "Align design board swatches",
+  summary: "Arrange material & color swatches into a tidy column strip, horizontal row, or shared edge",
+  description: "Re-aligns Design Board swatches along the requested axis/edge in a single undo step.",
+  kind: "mutate",
+  params: z.object({
+    mode: z.enum(["column", "row", "align-left", "align-top"]).default("column"),
+  }),
+  handler: ({ mode }) => {
+    let count = 0;
+    store().setMoodboardLayout((prev) => {
+      count = prev.swatches.length;
+      if (count < 2) return prev;
+      return {
+        ...prev,
+        swatches: alignMoodboardSwatches(prev.swatches, mode, prev.snapToGrid),
+      };
+    });
+    return { mode, count };
+  },
+});
+
+register({
+  name: "moodboard.importClientFeedback",
+  title: "Import client review feedback (.json)",
+  summary: "Apply client approval stamps and review notes exported from an interactive HTML handout",
+  description:
+    "Parses client review feedback JSON, updates card approval stamps (and matching Status dropdown cells), and posts any client review notes as row comments in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    payload: z.string().min(1),
+    reviewer: z.string().optional(),
+  }),
+  handler: ({ payload, reviewer }) => {
+    const parsed = parseClientHandoutFeedback(payload);
+    if (!parsed.ok) return { error: parsed.error };
+    const st = store();
+    const countMatches = (candidate: typeof st.sheet) => {
+      const col0 = candidate.columns[0];
+      const titles = new Set(
+        col0
+          ? candidate.rows.map((r) => String(r.cells[col0.id] ?? "").trim().toLowerCase()).filter(Boolean)
+          : [],
+      );
+      const ids = new Set(candidate.rows.map((r) => String(r.id)));
+      let hits = 0;
+      for (const item of parsed.data.items) {
+        if ((item.rowId && ids.has(item.rowId)) || (item.title && titles.has(item.title.trim().toLowerCase()))) {
+          hits++;
+        }
+      }
+      return hits;
+    };
+    if (countMatches(st.sheet) === 0 && st.sheets.length > 1) {
+      let bestSheet = st.sheet;
+      let bestHits = 0;
+      for (const cand of st.sheets) {
+        const hits = countMatches(cand);
+        if (hits > bestHits) {
+          bestHits = hits;
+          bestSheet = cand;
+        }
+      }
+      if (bestHits > 0 && bestSheet.id !== st.sheet.id) {
+        st.switchSheet(bestSheet.id);
+      }
+    }
+    const sheet = store().sheet;
+    const titleCol = sheet.columns[0];
+    const statusCol = sheet.columns.find((c) => c.type === "dropdown" && /^status$/i.test(c.name.trim()));
+    const statusValues = statusCol ? valuesFor(statusCol) : [];
+    const author = (reviewer?.trim() || parsed.data.reviewer?.trim() || "Client Review").slice(0, 80);
+
+    let updated = 0;
+    let commented = 0;
+    let unmatched = 0;
+
+    st.runAsOneStep(() => {
+      const s = store();
+      const titleMap = new Map<string, string>();
+      if (titleCol) {
+        for (const r of s.sheet.rows) {
+          const t = String(r.cells[titleCol.id] ?? "").trim().toLowerCase();
+          if (t && !titleMap.has(t)) titleMap.set(t, String(r.id));
+        }
+      }
+
+      const patchCards: Record<string, MoodboardCardLayout> = { ...(s.sheet.moodboard?.cards ?? {}) };
+      let layoutDirty = false;
+      const now = Date.now();
+
+      for (const item of parsed.data.items) {
+        const directRow = item.rowId && s.sheet.rows.some((r) => String(r.id) === item.rowId) ? item.rowId : null;
+        const matchedRowId =
+          directRow ?? (item.title ? titleMap.get(item.title.trim().toLowerCase()) ?? null : null);
+        if (!matchedRowId) {
+          unmatched++;
+          continue;
+        }
+        if (item.approval !== undefined) {
+          const existing = patchCards[matchedRowId] ?? {
+            x: 64,
+            y: 64,
+            w: 248,
+            h: 232,
+            z: Object.keys(patchCards).length + 1,
+            frame: "card" as const,
+          };
+          const nextCard = { ...existing };
+          if (item.approval === null) delete nextCard.approval;
+          else nextCard.approval = item.approval;
+          patchCards[matchedRowId] = nextCard;
+          layoutDirty = true;
+          updated++;
+
+          if (item.approval && statusCol && statusValues.length > 0) {
+            const candidates =
+              item.approval === "approved"
+                ? ["Approved", "Done", "Complete"]
+                : item.approval === "revise"
+                  ? ["In Review", "Revise", "In Progress"]
+                  : ["To Do", "Hold", "On Hold"];
+            const matchedStatus = candidates.find((c) => statusValues.includes(c));
+            if (matchedStatus) s.setCell(matchedRowId as never, statusCol.id, matchedStatus);
+          }
+        }
+        const noteText = item.note?.trim();
+        if (noteText) {
+          useCommentsStore.getState().add({
+            rowId: matchedRowId,
+            parentId: null,
+            author,
+            body: noteText,
+            at: now,
+            sheetId: s.sheet.id,
+          });
+          commented++;
+        }
+      }
+
+      if (layoutDirty) {
+        s.setMoodboardLayout((prev) => ({
+          ...prev,
+          cards: patchCards,
+        }));
+      }
+    });
+
+    return { updated, commented, unmatched, reviewer: author };
+  },
+});
+
+register({
+  name: "moodboard.setPresentationSlides",
+  title: "Save presentation deck slides to project",
+  summary: "Persist presentation slide order, labels, enabled toggles, and presenter notes in the project file",
+  description: "Stores custom presentation deck slide configuration inside the active Design Board sheet so `.amseq` files keep their own deck structure.",
+  kind: "mutate",
+  params: z.object({
+    slides: z.array(
+      z.object({
+        id: z.enum(MOODBOARD_SLIDE_IDS),
+        label: z.string().min(1),
+        enabled: z.boolean().default(true),
+        note: z.string().default(""),
+      }),
+    ),
+  }),
+  handler: ({ slides }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      presentationSlides: slides,
+    }));
+    usePresentationDeckStore.getState().hydrateFromSlides(slides);
+    return { saved: slides.length };
+  },
+});
+
+register({
+  name: "moodboard.autoKeySpecs",
+  title: "Auto-key design board spec bubbles",
+  summary: "Number visible Design Board cards (01, 02…) and swatches (M-01, M-02…) for legends",
+  description: "Assigns sequential architectural specification key bubbles to visible cards and material swatches in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    overwrite: z.boolean().default(false),
+  }),
+  handler: ({ overwrite }) => {
+    const s = store();
+    const rowIds = s.sheet.rows.map((r) => String(r.id));
+    let keyedCards = 0;
+    let keyedSwatches = 0;
+    s.setMoodboardLayout((prev) => {
+      const res = autoKeyMoodboardSpecs(prev, rowIds, { overwrite });
+      keyedCards = res.keyedCards;
+      keyedSwatches = res.keyedSwatches;
+      return res.layout;
+    });
+    return { keyedCards, keyedSwatches };
+  },
+});
+
+register({
+  name: "moodboard.addPin",
+  title: "Add design board callout pin",
+  summary: "Place a numbered leader-line callout pin on the Design Board canvas",
+  description: "Adds a callout pin with a draggable key bubble and target pointer dot in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    x: z.number().finite().default(180),
+    y: z.number().finite().default(120),
+    targetX: z.number().finite().optional(),
+    targetY: z.number().finite().optional(),
+    code: z.string().max(16).optional(),
+    label: z.string().default(""),
+    color: z.string().default("#2e7d32"),
+  }),
+  handler: ({ x, y, targetX, targetY, code, label, color }) => {
+    const id = newId("mbPin");
+    let assignedCode = "";
+    store().setMoodboardLayout((prev) => {
+      const pins = prev.pins ?? [];
+      assignedCode = code?.trim().slice(0, 16) || `D-${String(pins.length + 1).padStart(2, "0")}`;
+      const pin = MoodboardPinSchema.parse({
+        id,
+        x: snapMoodboardCoord(x, prev.snapToGrid),
+        y: snapMoodboardCoord(y, prev.snapToGrid),
+        targetX: snapMoodboardCoord(targetX ?? x + 64, prev.snapToGrid),
+        targetY: snapMoodboardCoord(targetY ?? y + 48, prev.snapToGrid),
+        code: assignedCode,
+        label: label.trim(),
+        color,
+      });
+      return {
+        ...prev,
+        pins: [...pins, pin],
+      };
+    });
+    return { id, code: assignedCode };
+  },
+});
+
+register({
+  name: "moodboard.updatePin",
+  title: "Update design board callout pin",
+  summary: "Edit a Design Board callout pin key, label, or endpoint coordinates",
+  description: "Updates the bubble code, label, color, or coordinates of an existing callout pin.",
+  kind: "mutate",
+  params: z.object({
+    pinId: z.string().min(1),
+    x: z.number().finite().optional(),
+    y: z.number().finite().optional(),
+    targetX: z.number().finite().optional(),
+    targetY: z.number().finite().optional(),
+    code: z.string().max(16).optional(),
+    label: z.string().optional(),
+    color: z.string().optional(),
+  }),
+  handler: ({ pinId, x, y, targetX, targetY, code, label, color }) => {
+    store().setMoodboardLayout((prev) => {
+      const pins = prev.pins ?? [];
+      if (!pins.some((p) => p.id === pinId)) return prev;
+      return {
+        ...prev,
+        pins: pins.map((p) =>
+          p.id === pinId
+            ? {
+                ...p,
+                ...(x !== undefined ? { x: snapMoodboardCoord(x, prev.snapToGrid) } : {}),
+                ...(y !== undefined ? { y: snapMoodboardCoord(y, prev.snapToGrid) } : {}),
+                ...(targetX !== undefined ? { targetX: snapMoodboardCoord(targetX, prev.snapToGrid) } : {}),
+                ...(targetY !== undefined ? { targetY: snapMoodboardCoord(targetY, prev.snapToGrid) } : {}),
+                ...(code !== undefined ? { code: code.trim().slice(0, 16) || p.code } : {}),
+                ...(label !== undefined ? { label: label.trim() } : {}),
+                ...(color !== undefined ? { color } : {}),
+              }
+            : p,
+        ),
+      };
+    });
+    return { updated: pinId };
+  },
+});
+
+register({
+  name: "moodboard.removePin",
+  title: "Remove design board callout pin",
+  summary: "Delete a leader-line callout pin from the Design Board",
+  description: "Removes a callout leader-line pin from the Design Board in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    pinId: z.string().min(1),
+  }),
+  handler: ({ pinId }) => {
+    store().setMoodboardLayout((prev) => {
+      const pins = prev.pins ?? [];
+      if (!pins.some((p) => p.id === pinId)) return prev;
+      return {
+        ...prev,
+        pins: pins.filter((p) => p.id !== pinId),
+      };
+    });
+    return { removed: pinId };
+  },
+});
+
+register({
+  name: "moodboard.createScheduleMilestones",
+  title: "Sync design board items to schedule",
+  summary: "Create submittal or milestone tasks on the Schedule sheet from Design Board cards",
+  description:
+    "Generates linked submittal/procurement rows on the project Schedule sheet for selected (or all visible) Design Board cards without duplicating existing items.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string()).optional(),
+    durationDays: z.number().int().min(0).max(365).default(5),
+  }),
+  handler: ({ rowIds, durationDays }) => {
+    const st = store();
+    const boardSheet = st.sheet;
+    const targetSheet =
+      st.sheets.find((sh) => sh.scheduleEnabled && sh.id !== boardSheet.id) ??
+      (boardSheet.scheduleEnabled ? boardSheet : null);
+    if (!targetSheet) {
+      return { error: "Add a schedule-enabled sheet first to sync Design Board deliverables." };
+    }
+
+    const bTitleCol = boardSheet.columns[0];
+    const layout = boardSheet.moodboard ?? defaultMoodboardLayout();
+    const filterSet = rowIds && rowIds.length > 0 ? new Set(rowIds) : null;
+
+    const candidates = boardSheet.rows
+      .filter((r) => {
+        const id = String(r.id);
+        const box = layout.cards[id];
+        if (box?.hidden) return false;
+        if (filterSet && !filterSet.has(id)) return false;
+        return true;
+      })
+      .map((r) => {
+        const id = String(r.id);
+        const box = layout.cards[id];
+        const rawTitle = bTitleCol ? String(r.cells[bTitleCol.id] ?? "").trim() : "";
+        const baseTitle = rawTitle || "Design Submittal";
+        const keyPrefix = box?.specKey?.trim() ? `[${box.specKey.trim()}] ` : "";
+        return {
+          title: `${keyPrefix}${baseTitle} — Submittal`,
+          baseTitle,
+          approval: box?.approval,
+          caption: box?.caption ?? "",
+        };
+      });
+
+    if (candidates.length === 0) {
+      return { created: 0, skipped: 0, targetSheet: targetSheet.name };
+    }
+
+    let created = 0;
+    let skipped = 0;
+    const origSheetId = boardSheet.id;
+
+    st.runAsOneStep(() => {
+      if (store().sheet.id !== targetSheet.id) {
+        store().switchSheet(targetSheet.id);
+      }
+      const tgt = store().sheet;
+      const tTitleCol = tgt.columns[0];
+      const tDurCol = tgt.columns.find((c) => c.type === "duration");
+      const tNotesCol = tgt.columns.find((c) => c !== tTitleCol && c.type === "text");
+      const tStatusCol = tgt.columns.find((c) => c.type === "dropdown" && /^status$/i.test(c.name.trim()));
+      const tStatusVals = tStatusCol ? valuesFor(tStatusCol) : [];
+
+      const existingTitles = new Set<string>();
+      if (tTitleCol) {
+        for (const r of tgt.rows) {
+          const v = String(r.cells[tTitleCol.id] ?? "").trim().toLowerCase();
+          if (v) existingTitles.add(v);
+        }
+      }
+
+      let afterId = tgt.rows[tgt.rows.length - 1]?.id;
+      for (const c of candidates) {
+        const norm = c.title.toLowerCase();
+        const plainAlt = `${c.baseTitle.toLowerCase()} — submittal`;
+        if (existingTitles.has(norm) || existingTitles.has(plainAlt)) {
+          skipped++;
+          continue;
+        }
+        const newRowId = store().addRow(afterId, "below");
+        afterId = newRowId;
+        existingTitles.add(norm);
+        if (tTitleCol) store().setCell(newRowId, tTitleCol.id, c.title);
+        if (tDurCol) store().setCell(newRowId, tDurCol.id, `${durationDays}d`);
+        if (tNotesCol) {
+          store().setCell(
+            newRowId,
+            tNotesCol.id,
+            `From Design Board (${boardSheet.name})${c.caption ? ` · ${c.caption}` : ""}`,
+          );
+        }
+        if (tStatusCol && tStatusVals.length > 0 && c.approval) {
+          const matches =
+            c.approval === "approved"
+              ? ["Approved", "Done", "Complete"]
+              : c.approval === "revise"
+                ? ["In Review", "Revise", "In Progress"]
+                : ["To Do", "Hold", "On Hold"];
+          const chosen = matches.find((m) => tStatusVals.includes(m));
+          if (chosen) store().setCell(newRowId, tStatusCol.id, chosen);
+        }
+        created++;
+      }
+
+      if (store().sheet.id !== origSheetId) {
+        store().switchSheet(origSheetId);
+      }
+    });
+
+    return { created, skipped, targetSheet: targetSheet.name };
+  },
+});
+
+register({
+  name: "moodboard.groupItems",
+  title: "Group selected design board items",
+  summary: "Lock selected Design Board items into a shared group",
+  description:
+    "Assigns a shared groupId across 2+ Design Board cards, shapes, swatches, or pins so they drag and nudge together in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string()).optional(),
+    shapeIds: z.array(z.string()).optional(),
+    swatchIds: z.array(z.string()).optional(),
+    pinIds: z.array(z.string()).optional(),
+  }),
+  handler: ({ rowIds, shapeIds, swatchIds, pinIds }) => {
+    const groupId = newId("mbGroup");
+    let count = 0;
+    store().setMoodboardLayout((prev) => {
+      const res = groupMoodboardItems(prev, { rowIds, shapeIds, swatchIds, pinIds }, groupId);
+      count = res.count;
+      return res.layout;
+    });
+    return count >= 2 ? { groupId, count } : { groupId: null, count: 0 };
+  },
+});
+
+register({
+  name: "moodboard.ungroupItems",
+  title: "Ungroup design board items",
+  summary: "Separate grouped Design Board items back into individual pieces",
+  description: "Removes groupId links from the targeted group(s) or selected Design Board items.",
+  kind: "mutate",
+  params: z.object({
+    groupIds: z.array(z.string()).optional(),
+    rowIds: z.array(z.string()).optional(),
+    shapeIds: z.array(z.string()).optional(),
+    swatchIds: z.array(z.string()).optional(),
+    pinIds: z.array(z.string()).optional(),
+  }),
+  handler: ({ groupIds, rowIds, shapeIds, swatchIds, pinIds }) => {
+    let ungrouped = 0;
+    store().setMoodboardLayout((prev) => {
+      const res = ungroupMoodboardItems(prev, { groupIds, rowIds, shapeIds, swatchIds, pinIds });
+      ungrouped = res.ungrouped;
+      return res.layout;
+    });
+    return { ungrouped };
+  },
+});
+
+register({
+  name: "moodboard.fitFrame",
+  title: "Fit design board section to contents",
+  summary: "Resize a Design Board section frame tightly around contained items",
+  description: "Computes a compact bounding box around cards, shapes, swatches, and pins inside the section frame.",
+  kind: "mutate",
+  params: z.object({
+    frameId: z.string().min(1),
+  }),
+  handler: ({ frameId }) => {
+    let fitted = false;
+    let count = 0;
+    store().setMoodboardLayout((prev) => {
+      const res = fitMoodboardFrameToContents(prev, frameId);
+      fitted = res.fitted;
+      count = res.count;
+      return res.layout;
+    });
+    return { frameId, fitted, count };
+  },
+});
+
+register({
+  name: "moodboard.batchStyleCards",
+  title: "Batch style design board cards",
+  summary: "Apply frame style, tint, or approval stamp across selected cards",
+  description:
+    "Updates frame style, tint color, or client approval stamp across multiple Design Board cards in a single undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).min(1),
+    frame: z.enum(MOODBOARD_FRAMES).optional(),
+    bgColor: z.string().nullable().optional(),
+    approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
+  }),
+  handler: ({ rowIds, frame, bgColor, approval }) => {
+    const s = store();
+    let updated = 0;
+    s.runAsOneStep(() => {
+      s.setMoodboardLayout((prev) => {
+        const res = batchUpdateMoodboardCards(prev, rowIds, { frame, bgColor, approval });
+        updated = res.updated;
+        return res.layout;
+      });
+      if (approval !== undefined) {
+        const latest = store();
+        const statusCol = latest.sheet.columns.find((c) => c.type === "dropdown" && /^status$/i.test(c.name.trim()));
+        const values = statusCol ? valuesFor(statusCol) : [];
+        if (statusCol && values.length > 0) {
+          const candidates =
+            approval === "approved"
+              ? ["Approved", "Done", "Complete"]
+              : approval === "revise"
+                ? ["In Review", "Revise", "In Progress"]
+                : approval === "hold"
+                  ? ["To Do", "Hold", "On Hold"]
+                  : [];
+          const matched = candidates.find((c) => values.includes(c));
+          if (matched) {
+            for (const rid of rowIds) {
+              if (latest.sheet.rows.some((r) => String(r.id) === rid)) {
+                latest.setCell(rid as never, statusCol.id, matched);
+              }
+            }
+          }
+        }
+      }
+    });
+    return { updated };
+  },
+});
+
+register({
+  name: "moodboard.duplicateItems",
+  title: "Duplicate selected design board items",
+  summary: "Clone selected Design Board cards, shapes, swatches, or pins in one step",
+  description:
+    "Duplicates selected Design Board rows/cards, shapes, swatches, and callout pins with a crisp canvas offset in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string()).optional(),
+    shapeIds: z.array(z.string()).optional(),
+    swatchIds: z.array(z.string()).optional(),
+    pinIds: z.array(z.string()).optional(),
+    offset: z.number().int().min(4).max(200).default(24),
+  }),
+  handler: ({ rowIds, shapeIds, swatchIds, pinIds, offset }) => {
+    const s = store();
+    const newRowIds: string[] = [];
+    let newShapeIds: string[] = [];
+    let newSwatchIds: string[] = [];
+    let newPinIds: string[] = [];
+    let nonCardCount = 0;
+
+    s.runAsOneStep(() => {
+      const validRowIds = (rowIds ?? []).filter((id: string) => s.sheet.rows.some((r) => String(r.id) === id));
+      if (validRowIds.length > 0) {
+        const beforeLayout = store().sheet.moodboard ?? defaultMoodboardLayout();
+        const plan = store().duplicateRows(validRowIds as never[]);
+        if (plan) {
+          const clonedCards: Record<string, MoodboardCardLayout> = {};
+          let maxZ = nextCardZ(beforeLayout);
+          for (const origId of validRowIds) {
+            const copyId = plan.copyOf.get(origId);
+            if (!copyId) continue;
+            newRowIds.push(copyId);
+            const origBox = beforeLayout.cards[origId];
+            if (origBox) {
+              const { groupId: _drop, ...rest } = origBox;
+              clonedCards[copyId] = {
+                ...rest,
+                x: snapMoodboardCoord(origBox.x + offset, beforeLayout.snapToGrid),
+                y: snapMoodboardCoord(origBox.y + offset, beforeLayout.snapToGrid),
+                z: maxZ++,
+              };
+            }
+          }
+          if (Object.keys(clonedCards).length > 0) {
+            store().setMoodboardLayout((prev) => ({
+              ...prev,
+              cards: { ...prev.cards, ...clonedCards },
+            }));
+          }
+        }
+      }
+
+      if ((shapeIds?.length ?? 0) > 0 || (swatchIds?.length ?? 0) > 0 || (pinIds?.length ?? 0) > 0) {
+        store().setMoodboardLayout((prev) => {
+          const res = duplicateMoodboardNonCardItems(
+            prev,
+            { shapeIds, swatchIds, pinIds },
+            {
+              shape: () => newId("mbShape"),
+              swatch: () => newId("mbSwatch"),
+              pin: () => newId("mbPin"),
+            },
+            offset,
+          );
+          nonCardCount = res.duplicated;
+          newShapeIds = res.newShapeIds;
+          newSwatchIds = res.newSwatchIds;
+          newPinIds = res.newPinIds;
+          return res.layout;
+        });
+      }
+    });
+
+    return {
+      duplicated: newRowIds.length + nonCardCount,
+      rowIds: newRowIds,
+      shapeIds: newShapeIds,
+      swatchIds: newSwatchIds,
+      pinIds: newPinIds,
+    };
+  },
+});
+
+register({
+  name: "moodboard.exportFinishSchedule",
+  title: "Export Finish / FF&E schedule…",
+  summary: "Export Design Board cards, swatches, and callout pins as a Finish / FF&E specification schedule (CSV or XLSX)",
+  description:
+    "Compiles visible Design Board cards, material swatches, callout pins, spec keys, section frames, hex colors, approval stamps, and linked schedule dates into CSV or styled XLSX.",
+  kind: "read",
+  params: z.object({
+    format: z.enum(["csv", "xlsx"]).default("csv"),
+  }),
+  handler: async ({ format }) => {
+    const { sheet, derived } = store();
+    const { collectFinishSchedule, finishScheduleToCsv, finishScheduleToXlsx } = await import(
+      "../../io/export/finishSchedule"
+    );
+    const board = sheet.name || "Design Board";
+    const stem = board.replace(/[^\w-]+/g, "_") || "design-board";
+    const entries = collectFinishSchedule(sheet, derived);
+    if (format === "xlsx") {
+      const bytes = finishScheduleToXlsx(entries, board, Date.now());
+      return {
+        board,
+        format: "xlsx" as const,
+        count: entries.length,
+        filename: `${stem}-finish-schedule.xlsx`,
+        xlsxBase64: bytesToBase64(bytes),
+      };
+    }
+    const csv = finishScheduleToCsv(entries, board);
+    return {
+      board,
+      format: "csv" as const,
+      count: entries.length,
+      filename: `${stem}-finish-schedule.csv`,
+      csv,
+    };
   },
 });

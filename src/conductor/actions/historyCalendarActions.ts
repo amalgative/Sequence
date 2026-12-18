@@ -13,9 +13,7 @@ import { clearDiagnostics, getDiagnostics } from "../../state/diagnosticsStore";
 import { CALENDAR_APPLY_TARGETS, type ProjectCalendar } from "../../model/scheduleSettings";
 import { useCalendarLibraryStore } from "../../state/calendarLibraryStore";
 import { fromDayIndex } from "../../model/dates";
-import { calendarToPdfPages, type CalendarExportRow } from "../../output/calendarPage";
-import { pagesToPdf } from "../../output/pdf";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+import type { CalendarExportRow } from "../../output/calendarPage";
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -475,6 +473,12 @@ register({
         milestone: t.role === "milestone",
       });
     }
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { calendarToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/calendarPage"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const effectiveAnchor = anchor ?? sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "2026-01-05";
     const pages = calendarToPdfPages({
@@ -487,5 +491,65 @@ register({
     });
     const bytes = pagesToPdf(pages, { library: faceLibrary() });
     return { name: sheet.name, pages: pages.length, bytes: bytes.length, base64: toBase64(bytes) };
+  },
+});
+
+register({
+  name: "calendar.exportPng",
+  title: "Export calendar as PNG…",
+  summary: "Rasterise the active Calendar view page to a high-DPI PNG image for client decks",
+  description:
+    "Renders the first page of the active schedule's Calendar PDF layout to a PNG data URL. Needs the app running in a browser or webview; use calendar.exportPdf headless.",
+  kind: "read",
+  params: z.object({
+    mode: z.enum(["month", "week", "agenda"]).optional(),
+    anchor: z.string().optional(),
+    scale: z.number().min(0.5).max(4).default(2),
+  }),
+  handler: async ({ mode = "month", anchor, scale }) => {
+    if (typeof document === "undefined") {
+      return { error: "PNG needs a canvas to rasterise into, so this one only works with the app running. Use calendar.exportPdf headless." };
+    }
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const titleColId = sheet.columns[0]?.id;
+    const rows: CalendarExportRow[] = [];
+    for (const r of sheet.rows) {
+      const t = derived.tasks.get(r.id);
+      if (!t || t.role === "summary") continue;
+      rows.push({
+        date: fromDayIndex(t.startDay),
+        endDate: fromDayIndex(t.finishDay),
+        name: String((titleColId ? r.cells[titleColId] : "") ?? "").trim() || "(Untitled)",
+        critical: t.critical,
+        milestone: t.role === "milestone",
+      });
+    }
+    const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { calendarToPdfPages }, { pageToPng }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/calendarPage"),
+        import("../../output/png"),
+      ]);
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const effectiveAnchor = anchor ?? sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "2026-01-05";
+    const pages = calendarToPdfPages({
+      title: sheet.name || "Schedule",
+      mode,
+      anchor: effectiveAnchor,
+      rows,
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const firstPage = pages[0];
+    if (!firstPage) return { error: "Calendar produced no pages to export." };
+    const blob = await pageToPng(firstPage, { scale });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return {
+      name: sheet.name,
+      pages: pages.length,
+      bytes: bytes.byteLength,
+      dataUrl: `data:image/png;base64,${toBase64(bytes)}`,
+    };
   },
 });

@@ -135,3 +135,52 @@ test("printOff renders a wrapped line landing at exact bottom edge (y + 12 === b
   printOff(msg, { x: 10, y: 20, w: 300, h: 25 }, clippedSecond, ctx);
   assert.equal(clippedSecond.length, 1);
 });
+
+test("designApprovals and submittalReadiness widgets draw vector bars and counts", () => {
+  const page = dashboardPage({
+    data: data([
+      {
+        title: "Design Approvals",
+        span: 1,
+        data: {
+          kind: "designApprovals",
+          total: 4,
+          approved: 2,
+          revise: 1,
+          hold: 0,
+          pending: 1,
+          approvalRate: 0.5,
+          boardCount: 1,
+          notes: [],
+        },
+      },
+      {
+        title: "Submittal Readiness",
+        span: 2,
+        data: {
+          kind: "submittalReadiness",
+          total: 4,
+          ready: 2,
+          inReview: 1,
+          needsAction: 1,
+          draft: 0,
+          readyRate: 0.5,
+          buckets: [
+            { label: "Ready / Issued", count: 2, tone: "good" },
+            { label: "In Review", count: 1, tone: "warn" },
+            { label: "Needs Action", count: 1, tone: "bad" },
+            { label: "Draft", count: 0, tone: "neutral" },
+          ],
+          byKind: [{ kind: "Draft", count: 2 }],
+          notes: [],
+        },
+      },
+    ]),
+    family: "F",
+  });
+  const labelTexts = texts(page);
+  assert.ok(labelTexts.some((t) => t.includes("50%")));
+  assert.ok(labelTexts.some((t) => t.includes("2/4 approved")));
+  assert.ok(labelTexts.some((t) => t.includes("2/4 submittals")));
+  assert.ok(page.ops.some((o) => o.op === "rect" && o.fill === "#2f855a"));
+});

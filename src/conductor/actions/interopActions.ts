@@ -10,11 +10,13 @@ import {
 } from "../../model/interop";
 import {
   buildDraftPublishList,
+  buildSubmittalPackageIndex,
   normalizeMarkupStatusToLane,
   parseDraftPublishList,
   parseDrawingRevisionBadge,
   parseRedlineMarkupsInput,
   parseRedlineTakeoffInput,
+  submittalPackageIndexToCsv,
 } from "../../model/suiteInterop";
 import { showBoard } from "../../model/viewSurfaces";
 import { useBoardViewStore } from "../../state/boardViewStore";
@@ -1021,6 +1023,58 @@ register({
       name: sheet.name || "documents",
       count,
       csv: lines.join("\r\n"),
+    };
+  },
+});
+
+register({
+  name: "interop.exportSubmittalIndex",
+  title: "Export cross-sheet Submittal Package Index…",
+  summary: "Export multi-sheet Submittal Package Index (11×17 PDF cover sheet or CSV)",
+  description:
+    "Aggregates linked Draft drawings (.amdr/.amdpub), Redline PDFs, revision tags, Design Board approval stamps, and deliverable dates across all sheets into an architectural 11×17 PDF cover index or CSV.",
+  kind: "read",
+  params: z.object({
+    format: z.enum(["pdf", "csv"]).default("pdf"),
+  }),
+  handler: async ({ format }) => {
+    const s = store();
+    const projectName = s.sheets[0]?.name || s.sheet.name || "Submittal Package";
+    const entries = buildSubmittalPackageIndex(s.sheets.length > 0 ? s.sheets : [s.sheet], s.derived);
+    const stem = `${projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project"}-submittal-index`;
+    if (format === "csv") {
+      return {
+        filename: `${stem}.csv`,
+        mime: "text/csv;charset=utf-8",
+        artifact: "csv" as const,
+        count: entries.length,
+        csv: submittalPackageIndexToCsv(entries, projectName),
+      };
+    }
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { submittalPackageIndexToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/submittalIndex"),
+        import("../../output/pdf"),
+      ]);
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const pages = submittalPackageIndexToPdfPages(entries, {
+      projectName,
+      clientName: s.sheets.find((sh) => sh.moodboard?.exportHeader?.clientName)?.moodboard?.exportHeader?.clientName,
+      generatedDate: new Date().toISOString().slice(0, 10),
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    return {
+      filename: `${stem}.pdf`,
+      mime: "application/pdf",
+      artifact: "pdf" as const,
+      count: entries.length,
+      pageCount: pages.length,
+      base64: btoa(bin),
     };
   },
 });

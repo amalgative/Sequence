@@ -40,11 +40,7 @@ import { useResourceLoadStore } from "../../state/resourceLoadStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useWorkflowRequestDialogStore } from "../../state/workflowRequestDialogStore";
-import {
-  resourceLoadToCsv,
-  resourceLoadToXlsx,
-  type ResourceLoadExportRow,
-} from "../../io/export/analyticsExport";
+import type { ResourceLoadExportRow } from "../../io/export/analyticsExport";
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -341,7 +337,8 @@ register({
     "Formats the resource pool and active schedule load metrics (assignments, total person-days, peak load, peak date, over-allocated days) into RFC-4180 CSV.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => {
+  handler: async () => {
+    const { resourceLoadToCsv } = await import("../../io/export/analyticsExport");
     const { sheet } = store();
     const rows = collectResourceLoadRows();
     const csv = resourceLoadToCsv(rows, sheet.name);
@@ -358,7 +355,8 @@ register({
     "Builds a styled .xlsx workbook (base64-encoded) summarizing the resource pool, assignments, total person-days, peak load, and over-allocated days.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => {
+  handler: async () => {
+    const { resourceLoadToXlsx } = await import("../../io/export/analyticsExport");
     const { sheet } = store();
     const rows = collectResourceLoadRows();
     const bytes = resourceLoadToXlsx(rows, sheet.name, Date.now());

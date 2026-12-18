@@ -8,7 +8,6 @@ import { COLUMN_TYPES, CONSTRAINT_TYPES, RELATIONSHIP_TYPES, VIEW_TYPES } from "
 import { KEPT, LEFT_OUT, instantiateTemplate, isDateStr, nextMonday } from "../../model/scheduleTemplate";
 import { STARTER_TEMPLATES } from "../../model/starterTemplates";
 import { useTemplatesStore } from "../../state/templatesStore";
-import { BLANK_TEMPLATE, resolveTemplate, templateChoices } from "../templates";
 import { activateInitialView } from "./projectActions";
 import { hasTauri } from "../../ipc/commands";
 import { UNWIRED, formatChord, parseChord, keys } from "../../keys";
@@ -478,13 +477,14 @@ register({
       .describe("Optional surface to open after creating from template"),
     replaceUnsaved: z.boolean().optional().describe("Discard unsaved changes on the open schedule"),
   }),
-  handler: ({ template, start, name, initialView, replaceUnsaved }) => {
+  handler: async ({ template, start, name, initialView, replaceUnsaved }) => {
     const s = store();
     if (s.documentOpen && hasUnsavedWork(s) && !replaceUnsaved) {
       return { error: "The open schedule has unsaved changes. Save it first, or start the new one anyway to discard them." };
     }
     const when = start ?? nextMonday(localToday());
     if (!isDateStr(when)) return { error: `${when} is not a date. Use YYYY-MM-DD.` };
+    const { resolveTemplate } = await import("../templates");
     const found = resolveTemplate(template);
     if ("error" in found) return found;
     if (found.kind === "blank") {
@@ -516,7 +516,7 @@ register({
     "Every template File > New offers, in its order: Blank, the three shipped starters, then the templates saved in this workspace. Shipped starters cannot be renamed or deleted. Saved templates are kept with the workspace (the app's settings folder on desktop, the browser's storage on the web), not in any schedule file.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => ({ templates: templateChoices() }),
+  handler: async () => ({ templates: (await import("../templates")).templateChoices() }),
 });
 
 register({
@@ -539,6 +539,7 @@ register({
     const s = store();
     if (!s.documentOpen) return { error: "Open a schedule to save it as a template." };
     if (s.sheet.rows.length === 0) return { error: "This schedule has no rows to save as a template." };
+    const { BLANK_TEMPLATE } = await import("../templates");
     if (STARTER_TEMPLATES.some((t) => t.name.toLowerCase() === name.trim().toLowerCase()) || name.trim().toLowerCase() === BLANK_TEMPLATE) {
       return { error: `"${name.trim()}" is the name of a shipped template. Choose another name.` };
     }
@@ -556,7 +557,8 @@ register({
 });
 
 /** A saved template by id or name, or the reason it cannot be changed. */
-function savedTemplateFor(ref: string): { id: string; name: string } | { error: string } {
+async function savedTemplateFor(ref: string): Promise<{ id: string; name: string } | { error: string }> {
+  const { resolveTemplate } = await import("../templates");
   const found = resolveTemplate(ref);
   if ("error" in found) return found;
   if (found.kind !== "saved") return { error: `${found.kind === "blank" ? "Blank" : found.name} ships with the app and cannot be changed.` };
@@ -570,10 +572,11 @@ register({
   description: "Rename a saved template, found by name or id. The shipped starters cannot be renamed. An empty name is refused.",
   kind: "mutate",
   params: z.object({ template: z.string(), name: z.string() }),
-  handler: ({ template, name }) => {
-    const found = savedTemplateFor(template);
+  handler: async ({ template, name }) => {
+    const found = await savedTemplateFor(template);
     if ("error" in found) return found;
     if (!name.trim()) return { error: "A template needs a name." };
+    const { templateChoices } = await import("../templates");
     const clash = templateChoices().find((c) => c.id !== found.id && c.name.toLowerCase() === name.trim().toLowerCase());
     if (clash) return { error: `There is already a template called "${clash.name}".` };
     useTemplatesStore.getState().rename(found.id, name);
@@ -589,8 +592,8 @@ register({
     "Delete a saved template, found by name or id. Schedules already made from it are separate files and are not touched. The shipped starters cannot be deleted.",
   kind: "mutate",
   params: z.object({ template: z.string() }),
-  handler: ({ template }) => {
-    const found = savedTemplateFor(template);
+  handler: async ({ template }) => {
+    const found = await savedTemplateFor(template);
     if ("error" in found) return found;
     useTemplatesStore.getState().remove(found.id);
     return { deleted: found.name, remaining: useTemplatesStore.getState().templates.length };

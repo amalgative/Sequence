@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { Column, Row } from "../../model";
+import type { Column, Row, RowId, SheetId } from "../../model";
 import { activeBaseline } from "../../model/baseline";
 import { formatCell } from "../../model/coerce";
 import { isDerivedColumn } from "../../model/column";
@@ -32,7 +32,9 @@ import { sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
 import {
   clampBoardCardHeight,
   clampBoardCardWidth,
+  loadBoardCardLayout,
   PEOPLE_SWIMLANES,
+  saveBoardCardLayout,
   useBoardViewStore,
 } from "../../state/boardViewStore";
 import { boardAxes } from "../../state/savedViewSettings";
@@ -77,7 +79,7 @@ import { scenarioThreadId } from "../../model/scenarioShare";
 import { cellKey } from "../../model/boardLanes";
 import { validateAttachmentSize } from "../../model/attachment";
 import { contrastColor } from "../../theme/themes";
-import { openPanel } from "../../model/viewSurfaces";
+import { openPanel, showBoard } from "../../model/viewSurfaces";
 import { useTodayIso } from "../../state/useTodayIso";
 import { contactBadgeColor, contactInitials } from "../grid/contactBadge";
 import { useT } from "../../i18n";
@@ -118,7 +120,9 @@ export function BoardView() {
   const setCardWidth = useBoardViewStore((s) => s.setCardWidth);
   const cardHeights = useBoardViewStore((s) => s.cardHeights);
   const setCardHeight = useBoardViewStore((s) => s.setCardHeight);
+  const setAllCardHeights = useBoardViewStore((s) => s.setAllCardHeights);
   const resetCardSizes = useBoardViewStore((s) => s.resetCardSizes);
+  const hydratedSheetRef = useRef<string | null>(null);
   const mode = useBoardViewStore((s) => s.mode);
   const setMode = useBoardViewStore((s) => s.setMode);
   const deckActive = usePresentationDeckStore((s) => s.active);
@@ -175,6 +179,10 @@ export function BoardView() {
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [assignedOnly, setAssignedOnly] = useState(false);
+  const [boardLinkedOnly, setBoardLinkedOnly] = useState(false);
+  const [approvedOnly, setApprovedOnly] = useState(false);
+  const [reviseOnly, setReviseOnly] = useState(false);
+  const [submittalsOnly, setSubmittalsOnly] = useState(false);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [bulkOwnerDraft, setBulkOwnerDraft] = useState<string>("");
   const shiftAnchorRef = useRef<string | null>(null);
@@ -227,6 +235,38 @@ export function BoardView() {
   const effectiveCardWidth = resizingCard?.movedX ? resizingCard.previewWidth : cardWidth;
   const hasCustomCardSizes = cardWidth !== null || Object.keys(cardHeights).length > 0;
   const resizeMeasureKey = `${Object.entries(cardHeights).map(([k, v]) => `${k}:${v}`).join(",")}|${resizingCard?.rowId ?? ""}:${resizingCard?.previewHeight ?? ""}`;
+
+  useEffect(() => {
+    const sid = String(sheet.id);
+    if (hydratedSheetRef.current === sid) return;
+    hydratedSheetRef.current = sid;
+    const st = useSheetStore.getState();
+    const activeView = st.view.activeViewId
+      ? st.sheet.views.find((v) => v.id === st.view.activeViewId)
+      : undefined;
+    if (
+      activeView?.board &&
+      (activeView.board.cardWidth !== undefined ||
+        activeView.board.cardHeights !== undefined ||
+        activeView.board.showCovers !== undefined)
+    ) {
+      return;
+    }
+    const saved = loadBoardCardLayout(sid);
+    if (saved) {
+      useBoardViewStore.setState({
+        cardWidth: saved.cardWidth,
+        cardHeights: saved.cardHeights,
+        showCovers: saved.showCovers,
+      });
+    }
+  }, [sheet.id]);
+
+  useEffect(() => {
+    const sid = String(sheet.id);
+    if (hydratedSheetRef.current !== sid) return;
+    saveBoardCardLayout(sid, { cardWidth, cardHeights, showCovers });
+  }, [sheet.id, cardWidth, cardHeights, showCovers]);
 
   const tagCol = useMemo(
     () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,
@@ -355,8 +395,9 @@ export function BoardView() {
       assigneeNameOf,
       commentCountOf,
       hideDates: effectiveHideDates,
+      allSheets: sheets,
     });
-  }, [sheet, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, assigneeNameOf, commentCountOf, effectiveFieldColumnIds, boardWipLimits, cellText, todayIso, effectiveHideDates]);
+  }, [sheet, sheets, derived, effectiveGroupById, effectiveSwimlaneId, byPeople, assigneeNameOf, commentCountOf, effectiveFieldColumnIds, boardWipLimits, cellText, todayIso, effectiveHideDates]);
 
   useEffect(() => {
     const want = refocus.current;
@@ -401,6 +442,16 @@ export function BoardView() {
       setLanesBy(colId);
       useNoticeStore.getState().show("Created Design Phase lanes (Pre-Design · 30% SD · 60% DD · 90% CD · 100% IFC · CA).");
     }
+  };
+
+  const openStudioBoardLink = (targetSheetId: string, targetRowId: string) => {
+    const live = useSheetStore.getState();
+    if (targetSheetId !== live.sheet.id) {
+      live.switchSheet(targetSheetId as SheetId);
+    }
+    setMode("moodboard");
+    showBoard();
+    useSheetStore.getState().select(targetRowId as RowId, null);
   };
 
   if (mode === "moodboard") {
@@ -879,6 +930,10 @@ export function BoardView() {
             ["critical", tr("Critical"), criticalOnly, () => setCriticalOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
             ["overdue", tr("Overdue"), overdueOnly, () => setOverdueOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
             ["assigned", tr("Assigned"), assignedOnly, () => setAssignedOnly((v) => !v), false],
+            ["boardLinked", tr("Board-linked"), boardLinkedOnly, () => setBoardLinkedOnly((v) => !v), false],
+            ["approved", tr("Approved"), approvedOnly, () => setApprovedOnly((v) => !v), false],
+            ["revise", tr("Revise"), reviseOnly, () => setReviseOnly((v) => !v), false],
+            ["submittals", tr("Submittals"), submittalsOnly, () => setSubmittalsOnly((v) => !v), false],
           ] as const
         ).map(([key, label, active, toggle, disabled]) => (
           <button
@@ -903,7 +958,7 @@ export function BoardView() {
             {label}
           </button>
         ))}
-        {(criticalOnly || overdueOnly || assignedOnly || activeTagFilter || search.trim()) && (
+        {(criticalOnly || overdueOnly || assignedOnly || boardLinkedOnly || approvedOnly || reviseOnly || submittalsOnly || activeTagFilter || search.trim()) && (
           <button
             type="button"
             data-board-filter-clear
@@ -911,6 +966,10 @@ export function BoardView() {
               setCriticalOnly(false);
               setOverdueOnly(false);
               setAssignedOnly(false);
+              setBoardLinkedOnly(false);
+              setApprovedOnly(false);
+              setReviseOnly(false);
+              setSubmittalsOnly(false);
               setActiveTagFilter(null);
               setSearch("");
             }}
@@ -1377,6 +1436,10 @@ export function BoardView() {
                   if (criticalOnly && !effectiveHideDates && !c.isCritical) return false;
                   if (overdueOnly && !effectiveHideDates && !c.isOverdue) return false;
                   if (assignedOnly && !(c.assignees && c.assignees.length > 0) && !ownerCellByRow.has(c.rowId)) return false;
+                  if (boardLinkedOnly && !c.studioLinks?.board) return false;
+                  if (approvedOnly && c.studioLinks?.board?.approval !== "approved") return false;
+                  if (reviseOnly && c.studioLinks?.board?.approval !== "revise") return false;
+                  if (submittalsOnly && !c.studioLinks?.submittal) return false;
                   return true;
                 });
                 const visibleCards = sortBoardCards(filterBoardCards(chipFiltered, search), sortBy);
@@ -1831,9 +1894,11 @@ export function BoardView() {
                           boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : "0 1px 2px rgba(0,0,0,0.08)",
                         }}
                       >
-                        {showCovers && density !== "compact" && card.coverSrc && (
+                        {showCovers && card.coverSrc && (
                           <button
                             type="button"
+                            data-board-card-cover
+                            title={tr("Click to preview cover image")}
                             onClick={(e) => {
                               e.stopPropagation();
                               setPreviewCover({ title: card.title, src: card.coverSrc! });
@@ -1842,7 +1907,7 @@ export function BoardView() {
                               display: "block",
                               width: "100%",
                               padding: 0,
-                              marginBottom: 6,
+                              marginBottom: density === "compact" ? 4 : 6,
                               border: "1px solid var(--border)",
                               borderRadius: 4,
                               overflow: "hidden",
@@ -1857,10 +1922,12 @@ export function BoardView() {
                                 display: "block",
                                 width: "100%",
                                 height: activeCardHeight
-                                  ? Math.min(260, Math.max(68, Math.round(activeCardHeight * 0.45)))
-                                  : density === "detailed"
-                                    ? 96
-                                    : 68,
+                                  ? Math.min(260, Math.max(44, Math.round(activeCardHeight * 0.45)))
+                                  : density === "compact"
+                                    ? 44
+                                    : density === "detailed"
+                                      ? 96
+                                      : 68,
                                 objectFit: "cover",
                               }}
                             />
@@ -2087,6 +2154,56 @@ export function BoardView() {
                                 }}
                               >
                                 📎{card.attachmentCount}
+                              </button>
+                            )}
+                            {card.studioLinks?.board && (
+                              <button
+                                type="button"
+                                data-board-studio-link={card.studioLinks.board.rowId}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openStudioBoardLink(
+                                    card.studioLinks!.board!.sheetId,
+                                    card.studioLinks!.board!.rowId,
+                                  );
+                                }}
+                                title={`${tr("Open in Design Board")}: ${card.studioLinks.board.sheetName}`}
+                                style={{
+                                  background: "color-mix(in srgb, var(--accent) 12%, var(--bg-panel))",
+                                  border: "1px solid color-mix(in srgb, var(--accent) 36%, var(--border))",
+                                  borderRadius: 4,
+                                  color: "var(--accent)",
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  padding: "0 4px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {card.studioLinks.board.label}
+                              </button>
+                            )}
+                            {card.studioLinks?.submittal && (
+                              <button
+                                type="button"
+                                data-board-submittal-link={card.studioLinks.submittal.primaryApp}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  select(card.rowId as never, selection.columnId);
+                                  openPanel("detail");
+                                }}
+                                title={tr("Open submittals")}
+                                style={{
+                                  background: "color-mix(in srgb, var(--brand, #0f766e) 12%, var(--bg-panel))",
+                                  border: "1px solid color-mix(in srgb, var(--brand, #0f766e) 36%, var(--border))",
+                                  borderRadius: 4,
+                                  color: "var(--brand, #0f766e)",
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  padding: "0 4px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {card.studioLinks.submittal.label}
                               </button>
                             )}
                             <button
@@ -2546,11 +2663,28 @@ export function BoardView() {
               onClick: () =>
                 void conductor.dispatch("rows.duplicate", { rows: [cardMenu.card.rowId] }),
             },
+            {
+              label: `${cardHeights[cardMenu.card.rowId] == null ? "✓ " : ""}${tr("Card height: Auto")}`,
+              separatorBefore: true,
+              onClick: () => setCardHeight(cardMenu.card.rowId, null),
+            },
+            {
+              label: `${cardHeights[cardMenu.card.rowId] === 96 ? "✓ " : ""}${tr("Compact (96px)")}`,
+              onClick: () => setCardHeight(cardMenu.card.rowId, 96),
+            },
+            {
+              label: `${cardHeights[cardMenu.card.rowId] === 140 ? "✓ " : ""}${tr("Standard (140px)")}`,
+              onClick: () => setCardHeight(cardMenu.card.rowId, 140),
+            },
+            {
+              label: `${cardHeights[cardMenu.card.rowId] === 220 ? "✓ " : ""}${tr("Tall (220px)")}`,
+              onClick: () => setCardHeight(cardMenu.card.rowId, 220),
+            },
             ...(cardHeights[cardMenu.card.rowId] != null
               ? [
                   {
-                    label: tr("Reset card height"),
-                    onClick: () => setCardHeight(cardMenu.card.rowId, null),
+                    label: tr("Apply height to all cards"),
+                    onClick: () => setAllCardHeights(rowIds.map(String), cardHeights[cardMenu.card.rowId] ?? null),
                   },
                 ]
               : []),

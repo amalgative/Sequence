@@ -27,13 +27,14 @@
  * rail and in the menus. Only the stranger's build is narrowed.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { HelpDialog, type HelpDialogKind } from "../licensing/ui/HelpDialogs";
-import { CalendarDialog } from "./CalendarDialog";
+import type { HelpDialogKind } from "../licensing/ui/HelpDialogs";
+const HelpDialog = lazy(() => import("../licensing/ui/HelpDialogs").then((m) => ({ default: m.HelpDialog })));
+const CalendarDialog = lazy(() => import("./CalendarDialog").then((m) => ({ default: m.CalendarDialog })));
+import { BaselinePickerDialog } from "./BaselinePickerDialog";
 import { useColumnDialogStore } from "../state/columnDialogStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
-import { BaselinePickerDialog } from "./BaselinePickerDialog";
 import { useGanttImageDialogStore } from "./ganttImageForm";
 import { useRecurrenceDialogStore } from "./recurrenceForm";
 import { recurringTaskOf } from "../model/recurrence";
@@ -1831,17 +1832,24 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
           the root, and the notices at 70–80 (a drag's notice with Undo, Copy formatting's armed
           notice, the automation question) were drawn OVER the About box. Driven:
           `tools/probes/a11y-help-over-dialog.steps.mjs`; held by `theme/popupStacking.test.ts`. */}
-      {helpDialog &&
-        createPortal(
-          <HelpDialog
-            kind={helpDialog}
-            host={sequenceHost}
-            onClose={() => setHelpDialog(null)}
-            returnFocus={() => document.querySelector<HTMLElement>(".grid-root")}
-          />,
-          document.body,
-        )}
-      {calendarOpen && <CalendarDialog onClose={() => setCalendarOpen(false)} />}
+      {helpDialog && (
+        <Suspense fallback={null}>
+          {createPortal(
+            <HelpDialog
+              kind={helpDialog}
+              host={sequenceHost}
+              onClose={() => setHelpDialog(null)}
+              returnFocus={() => document.querySelector<HTMLElement>(".grid-root")}
+            />,
+            document.body,
+          )}
+        </Suspense>
+      )}
+      {calendarOpen && (
+        <Suspense fallback={null}>
+          <CalendarDialog onClose={() => setCalendarOpen(false)} />
+        </Suspense>
+      )}
       {baselinePick && (
         <BaselinePickerDialog action={baselinePick.action} label={baselinePick.label} onClose={() => setBaselinePick(null)} onResult={onResult} />
       )}

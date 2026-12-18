@@ -60,6 +60,8 @@ import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
 import { PICTURE_ACCEPT, usePictureChooser } from "../milestoneMap/usePictureChooser";
 import { longMonths, useT } from "../../i18n";
 import { saveAttachedFile } from "../../state/fileExplorerStore";
+import { useStudioModeStore } from "../../state/studioModeStore";
+import { extractExecutiveMilestoneGates } from "../../engine/milestoneGates";
 
 const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
   diamond: "◆",
@@ -123,11 +125,19 @@ export function CalendarView() {
   const [showShading, setShowShading] = useState(true);
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [milestonesOnly, setMilestonesOnly] = useState(false);
+  const [clientView, setClientView] = useState(false);
+  const studioMode = useStudioModeStore((s) => s.clientTimeline);
+  const presentationMode = clientView || studioMode;
   const [search, setSearch] = useState("");
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState("");
   const chooser = usePictureChooser((msg, error) =>
     useNoticeStore.getState().show(msg, error ? { tone: "refusal", undoAfter: null } : {}),
+  );
+
+  const milestoneGates = useMemo(
+    () => extractExecutiveMilestoneGates(sheet, derived, 6),
+    [sheet, derived],
   );
 
   const rowImages = useMemo(() => {
@@ -548,23 +558,41 @@ export function CalendarView() {
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <input
-          type="search"
-          aria-label="Filter calendar tasks"
-          data-cal-search
-          placeholder={tr("Filter tasks…")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+        <button
+          type="button"
+          data-cal-client-view
+          aria-pressed={clientView}
+          onClick={() => setClientView((v) => !v)}
+          title={tr("Switch to clean client presentation calendar")}
           style={{
-            background: "var(--bg-input, var(--bg-app))",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-            color: "var(--text)",
-            fontSize: 11,
-            padding: "2px 7px",
-            width: 135,
+            ...btn,
+            borderColor: presentationMode ? "var(--accent)" : undefined,
+            background: presentationMode ? "color-mix(in srgb, var(--accent) 14%, var(--bg-panel))" : btn.background,
+            color: presentationMode ? "var(--accent)" : undefined,
+            fontWeight: presentationMode ? 600 : undefined,
           }}
-        />
+        >
+          {tr("Client View")}
+        </button>
+        {!presentationMode && (
+          <input
+            type="search"
+            aria-label="Filter calendar tasks"
+            data-cal-search
+            placeholder={tr("Filter tasks…")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{
+              background: "var(--bg-input, var(--bg-app))",
+              border: "1px solid var(--border)",
+              borderRadius: 4,
+              color: "var(--text)",
+              fontSize: 11,
+              padding: "2px 7px",
+              width: 135,
+            }}
+          />
+        )}
         {people.length > 0 && (
           <Select
             ariaLabel="Show the tasks of"
@@ -596,21 +624,23 @@ export function CalendarView() {
         >
           {tr("Weekends")}
         </button>
-        <button
-          type="button"
-          data-cal-overdue-toggle
-          aria-pressed={overdueOnly}
-          onClick={() => setOverdueOnly((v) => !v)}
-          title={tr("Show only overdue unfinished tasks")}
-          style={{
-            ...btn,
-            opacity: overdueOnly || overdueRowIds.size > 0 ? 1 : 0.6,
-            borderColor: overdueOnly ? "var(--danger, #c0392b)" : undefined,
-            color: overdueOnly ? "var(--danger, #c0392b)" : undefined,
-          }}
-        >
-          {tr("Overdue")} ({overdueRowIds.size})
-        </button>
+        {!presentationMode && (
+          <button
+            type="button"
+            data-cal-overdue-toggle
+            aria-pressed={overdueOnly}
+            onClick={() => setOverdueOnly((v) => !v)}
+            title={tr("Show only overdue unfinished tasks")}
+            style={{
+              ...btn,
+              opacity: overdueOnly || overdueRowIds.size > 0 ? 1 : 0.6,
+              borderColor: overdueOnly ? "var(--danger, #c0392b)" : undefined,
+              color: overdueOnly ? "var(--danger, #c0392b)" : undefined,
+            }}
+          >
+            {tr("Overdue")} ({overdueRowIds.size})
+          </button>
+        )}
         <button
           type="button"
           data-cal-milestones-toggle
@@ -627,14 +657,16 @@ export function CalendarView() {
           {tr("Milestones")}
         </button>
         {!lens && (<>
-        <button
-          type="button"
-          aria-pressed={criticalOnly}
-          onClick={() => setCriticalOnly(!criticalOnly)}
-          style={{ ...btn, opacity: criticalOnly ? 1 : 0.6 }}
-        >
-          Critical only
-        </button>
+        {!presentationMode && (
+          <button
+            type="button"
+            aria-pressed={criticalOnly}
+            onClick={() => setCriticalOnly(!criticalOnly)}
+            style={{ ...btn, opacity: criticalOnly ? 1 : 0.6 }}
+          >
+            Critical only
+          </button>
+        )}
         <button
           aria-pressed={mode === "month"}
           onClick={() => setMode("month")}
@@ -657,8 +689,30 @@ export function CalendarView() {
           {t("calendar.agenda")}
         </button>
         </>)}
-        <button type="button" onClick={() => openPanel("rules")} style={btn}>
-          Style…
+        {!presentationMode && (
+          <button type="button" onClick={() => openPanel("rules")} style={btn}>
+            Style…
+          </button>
+        )}
+        <button
+          type="button"
+          data-cal-export-png
+          onClick={async () => {
+            const r = await conductor.dispatch("calendar.exportPng", { mode, anchor, scale: 2 });
+            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; dataUrl?: string; error?: string };
+            if (!res.dataUrl) {
+              useNoticeStore.getState().show(res.error ?? "Calendar PNG export failed.", { tone: "refusal", undoAfter: null });
+              return;
+            }
+            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
+            const fileName = `${stem}-calendar.png`;
+            await saveAttachedFile(fileName, res.dataUrl, "image/png");
+            useNoticeStore.getState().show(`Saved ${fileName}`);
+          }}
+          style={btn}
+          title={tr("Export Calendar as high-DPI PNG image")}
+        >
+          PNG…
         </button>
         <button
           type="button"
@@ -702,6 +756,91 @@ export function CalendarView() {
           ICS…
         </button>
       </div>
+      {presentationMode && (
+        <div
+          data-cal-studio-banner
+          style={{
+            padding: "8px 14px",
+            borderBottom: "1px solid var(--border)",
+            background: "color-mix(in srgb, var(--bg-elev) 82%, var(--accent) 6%)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 12.5 }}>{sheet.name || tr("Schedule")}</strong>
+            <span style={{ color: "var(--text-dim)" }}>
+              {mode === "month"
+                ? `${months[Number(anchor.slice(5, 7)) - 1] ?? ""} ${anchor.slice(0, 4)}`
+                : `${mode.toUpperCase()} · ${anchor}`}
+            </span>
+            {(sheet.periodBands ?? []).length > 0 && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {(sheet.periodBands ?? []).slice(0, 6).map((b, i) => (
+                  <span
+                    key={`${b.from}-${b.to}-${i}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      fontSize: 10,
+                    }}
+                  >
+                    <span style={{ width: 8, height: 8, borderRadius: 2, background: b.color || "var(--accent)" }} />
+                    <span>{b.label || `${b.from} – ${b.to}`}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {milestoneGates.length > 0 && (
+            <div
+              data-cal-milestone-strip
+              style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+            >
+              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.06em", color: "var(--text-dim)", textTransform: "uppercase" }}>
+                {tr("Key milestones")}
+              </span>
+              {milestoneGates.map((gate) => (
+                <button
+                  key={gate.rowId}
+                  type="button"
+                  onClick={() => {
+                    setAnchor(gate.date);
+                    select(gate.rowId as never, null);
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    border: "1px solid color-mix(in srgb, var(--accent) 42%, var(--border))",
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    fontSize: 10,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                  title={`${gate.title} · ${gate.date}`}
+                >
+                  <span style={{ color: gate.critical ? "var(--danger, #c0392b)" : "var(--accent)" }}>◆</span>
+                  <span>{gate.title}</span>
+                  <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>{gate.date.slice(5)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {(preview || ownOff.size > 0) && mode !== "agenda" && (
         <div
           data-calendar-status

@@ -5,7 +5,6 @@ import { ColumnValidationSchema } from "../../model/column";
 import { parseWorkspaceStandards, serializeWorkspaceStandards } from "../../model/workspaceStandards";
 import { defaultWorkspace, parseWorkspace } from "../../model/workspace";
 import { parseSettings } from "../../engine/settings/schema";
-import { OutputTemplateSchema, migrateTemplate, shippedTemplates } from "../../output/template";
 import { useColumnSetsStore } from "../../state/columnSetsStore";
 import { useNamedStylesStore } from "../../state/namedStylesStore";
 import { useProfilesStore, type Profile } from "../../state/profilesStore";
@@ -137,10 +136,11 @@ register({
   params: z.object({
     name: z.string().optional().describe("Optional bundle label"),
   }),
-  handler: ({ name }) => {
+  handler: async ({ name }) => {
     const columnSets = useColumnSetsStore.getState().sets;
     const namedStyles = useNamedStylesStore.getState().custom;
     const profiles = useProfilesStore.getState().profiles as unknown as Record<string, unknown>[];
+    const { shippedTemplates } = await import("../../output/template");
     const shippedIds = new Set(shippedTemplates().map((t) => t.id));
     const outputTemplates = useOutputStore
       .getState()
@@ -246,6 +246,7 @@ register({
       profStore.hydrate({ profiles: existingProfiles, activeProfileId: profStore.activeProfileId });
     }
 
+    const { OutputTemplateSchema, migrateTemplate } = await import("../../output/template");
     const outStore = useOutputStore.getState();
     for (const rawTpl of bundle.outputTemplates) {
       const check = OutputTemplateSchema.safeParse(migrateTemplate(rawTpl));

@@ -57,6 +57,21 @@ function widgetDataToCsv(title: string, data: WidgetData): string | null {
         ...sc.periods.map((p, i) => [dashCsvCell(p.label), dashCsvCell(p.end), dashCsvCell(sc.planned[i] ?? ""), dashCsvCell(sc.baseline[i] ?? "")].join(",")),
       ].join("\n");
     }
+    case "designApprovals":
+      return [
+        "Status,Count",
+        ["Approved", dashCsvCell(data.approved)].join(","),
+        ["Revise", dashCsvCell(data.revise)].join(","),
+        ["Hold", dashCsvCell(data.hold)].join(","),
+        ["Pending", dashCsvCell(data.pending)].join(","),
+        ["Total", dashCsvCell(data.total)].join(","),
+      ].join("\n");
+    case "submittalReadiness":
+      return [
+        "Bucket,Count",
+        ...data.buckets.map((b) => [dashCsvCell(b.label), dashCsvCell(b.count)].join(",")),
+        ["Total", dashCsvCell(data.total)].join(","),
+      ].join("\n");
     default:
       return null;
   }
@@ -869,6 +884,10 @@ export function WidgetBody({
           {data.text}
         </div>
       );
+    case "designApprovals":
+      return <DesignApprovalsWidget data={data} />;
+    case "submittalReadiness":
+      return <SubmittalReadinessWidget data={data} />;
   }
 }
 
@@ -1062,6 +1081,113 @@ function CostingOff({ text }: { text: string }) {
     <p data-costing-off style={{ margin: 0, fontSize: 12, lineHeight: 1.5 }}>
       {text}
     </p>
+  );
+}
+
+function DesignApprovalsWidget({ data }: { data: Extract<WidgetData, { kind: "designApprovals" }> }) {
+  const { tr } = useT();
+  const pct = data.approvalRate === null ? "—" : `${Math.round(data.approvalRate * 100)}%`;
+  const chips: { key: string; label: string; count: number; color: string }[] = [
+    { key: "approved", label: tr("Approved"), count: data.approved, color: "#16a34a" },
+    { key: "revise", label: tr("Revise"), count: data.revise, color: "#d97706" },
+    { key: "hold", label: tr("Hold"), count: data.hold, color: "#dc2626" },
+    { key: "pending", label: tr("Pending"), count: data.pending, color: "var(--text-dim)" },
+  ];
+  return (
+    <div data-widget-design-approvals style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.02em", color: data.approved > 0 ? "var(--success, #3a9c5a)" : "var(--text)" }}>
+          {pct}
+        </span>
+        <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          {data.approved}/{data.total} {tr("approved")}
+        </span>
+      </div>
+      {data.total > 0 && (
+        <div style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", background: "var(--bg-app)" }}>
+          {chips
+            .filter((c) => c.count > 0)
+            .map((c) => (
+              <div
+                key={c.key}
+                title={`${c.label}: ${c.count}`}
+                style={{ width: `${(c.count / data.total) * 100}%`, background: c.color }}
+              />
+            ))}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+        {chips.map((c) => (
+          <div
+            key={c.key}
+            style={{
+              padding: "4px 6px",
+              borderRadius: 6,
+              background: "var(--bg-app)",
+              border: "1px solid var(--border)",
+              fontSize: 10,
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 13, color: c.color, fontVariantNumeric: "tabular-nums" }}>{c.count}</div>
+            <div style={{ color: "var(--text-dim)" }}>{c.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SubmittalReadinessWidget({ data }: { data: Extract<WidgetData, { kind: "submittalReadiness" }> }) {
+  const { tr } = useT();
+  const pct = data.readyRate === null ? "—" : `${Math.round(data.readyRate * 100)}%`;
+  const toneColor = (tone: "good" | "warn" | "bad" | "neutral") =>
+    tone === "good" ? "#16a34a" : tone === "warn" ? "#d97706" : tone === "bad" ? "#dc2626" : "var(--text-dim)";
+  return (
+    <div data-widget-submittal-readiness style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-0.02em", color: data.ready > 0 ? "var(--success, #3a9c5a)" : "var(--text)" }}>
+          {pct}
+        </span>
+        <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          {data.ready}/{data.total} {tr("ready for issue")}
+        </span>
+      </div>
+      <div style={{ display: "grid", gap: 5 }}>
+        {data.buckets.map((b) => {
+          const w = data.total > 0 ? Math.round((b.count / data.total) * 100) : 0;
+          return (
+            <div key={b.label} style={{ display: "grid", gridTemplateColumns: "92px 1fr 28px", alignItems: "center", gap: 8, fontSize: 11 }}>
+              <span style={{ color: "var(--text-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {tr(b.label)}
+              </span>
+              <div style={{ height: 7, borderRadius: 999, background: "var(--bg-app)", overflow: "hidden" }}>
+                <div style={{ width: `${w}%`, height: "100%", background: toneColor(b.tone) }} />
+              </div>
+              <span style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{b.count}</span>
+            </div>
+          );
+        })}
+      </div>
+      {data.byKind.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
+          {data.byKind.map((k) => (
+            <span
+              key={k.kind}
+              style={{
+                fontSize: 10,
+                padding: "2px 7px",
+                borderRadius: 999,
+                border: "1px solid var(--border)",
+                background: "var(--bg-app)",
+                color: "var(--text-dim)",
+              }}
+            >
+              {k.kind}: <strong style={{ color: "var(--text)" }}>{k.count}</strong>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

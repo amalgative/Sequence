@@ -9,8 +9,8 @@ import { REPORT_PRESETS } from "./reportPresets";
 import { PACK_PRESETS } from "./packPresets";
 import { newId } from "./ids";
 
-test("all 10 DASHBOARD_STARTERS produce valid DashboardSchema objects for scheduled and Kanban sheets", () => {
-  assert.equal(DASHBOARD_STARTERS.length, 10);
+test("all 11 DASHBOARD_STARTERS produce valid DashboardSchema objects for scheduled and Kanban sheets", () => {
+  assert.equal(DASHBOARD_STARTERS.length, 11);
   const sheets = [demoSheet(), createKanbanSheet("Kanban")];
   for (const sh of sheets) {
     const names: string[] = [];
@@ -45,8 +45,8 @@ test("all 8 REPORT_PRESETS produce valid ReportSchema specs on scheduled and Kan
   }
 });
 
-test("all 5 PACK_PRESETS produce valid PackSchema specs with and without reports/dashboards", () => {
-  assert.equal(PACK_PRESETS.length, 5);
+test("all 6 PACK_PRESETS produce valid PackSchema specs with and without reports/dashboards", () => {
+  assert.equal(PACK_PRESETS.length, 6);
   const hints = [
     { name: "Empty Project", scheduleEnabled: true, reports: [], dashboards: [] },
     {

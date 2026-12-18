@@ -3,7 +3,6 @@ import { localToday, NO_ARGS, register, store } from "./context";
 import type { RowId } from "../../model";
 import { buildMyWorkUpdateCells, evaluateMyWork, MY_WORK_ROLES } from "../../engine/myWork";
 import { computePortfolioSummary } from "../../engine/portfolioSummary";
-import { myWorkToCsv, myWorkToXlsx, portfolioRollupToCsv, portfolioRollupToXlsx } from "../../io/export/workExport";
 import { bytesToBase64 } from "../../sync/publish";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useMyWorkViewStore } from "../../state/myWorkViewStore";
@@ -149,8 +148,9 @@ register({
   description: "Evaluates owned and assigned tasks across project sheets and exports them as RFC 4180 CSV.",
   kind: "read",
   params: workExportParams,
-  handler: (p) => {
+  handler: async (p) => {
     const { name, data, items } = buildWorkExportData(p);
+    const { myWorkToCsv } = await import("../../io/export/workExport");
     return { name, count: items.length, csv: myWorkToCsv(data, items) };
   },
 });
@@ -162,8 +162,9 @@ register({
   description: "Evaluates owned and assigned tasks across project sheets and exports them as an `.xlsx` spreadsheet workbook (base64-encoded).",
   kind: "read",
   params: workExportParams,
-  handler: (p) => {
+  handler: async (p) => {
     const { name, data, items } = buildWorkExportData(p);
+    const { myWorkToXlsx } = await import("../../io/export/workExport");
     const bytes = myWorkToXlsx(data, items, Date.now());
     return { name, count: items.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },
@@ -176,7 +177,7 @@ register({
   description: "Computes cross-sheet portfolio metrics (tasks, milestones, completion, overdue, critical, span) and exports them as RFC 4180 CSV.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => {
+  handler: async () => {
     const s = store();
     const rollup = computePortfolioSummary(
       s.sheets.length > 0 ? s.sheets : [s.sheet],
@@ -184,6 +185,7 @@ register({
       s.derived,
       localToday(),
     );
+    const { portfolioRollupToCsv } = await import("../../io/export/workExport");
     return { name: s.sheet.name || "portfolio", sheets: rollup.sheetCount, csv: portfolioRollupToCsv(rollup) };
   },
 });
@@ -195,7 +197,7 @@ register({
   description: "Computes cross-sheet portfolio metrics and exports them as an `.xlsx` spreadsheet workbook (base64-encoded).",
   kind: "read",
   params: NO_ARGS,
-  handler: () => {
+  handler: async () => {
     const s = store();
     const rollup = computePortfolioSummary(
       s.sheets.length > 0 ? s.sheets : [s.sheet],
@@ -203,6 +205,7 @@ register({
       s.derived,
       localToday(),
     );
+    const { portfolioRollupToXlsx } = await import("../../io/export/workExport");
     const bytes = portfolioRollupToXlsx(rollup, Date.now());
     return { name: s.sheet.name || "portfolio", sheets: rollup.sheetCount, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },

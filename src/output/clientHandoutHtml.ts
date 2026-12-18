@@ -1,5 +1,5 @@
 import type { Sheet } from "../model/sheet";
-import { defaultMoodboardLayout } from "../model/moodboard";
+import { collectMoodboardMaterialLegend, defaultMoodboardLayout } from "../model/moodboard";
 import type { DashboardData } from "../engine/dashboard";
 
 export interface ClientHandoutInput {
@@ -94,7 +94,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
 
     if (kpiHtml || chartHtml) {
       sections.push(`
-      <section class="section">
+      <section class="section" data-section-kind="overview">
         <div class="section-head">
           <h2>Executive Overview</h2>
           <span>${escapeHtml(input.dashboard.scope || "")}</span>
@@ -129,6 +129,11 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
         return `<div class="swatch-card${tallClass}">
           <div class="swatch-chip" style="${sampleStyle}"></div>
           <div class="swatch-meta">
+            ${
+              sw.specKey
+                ? `<span class="spec-key-dark">${escapeHtml(sw.specKey)}</span>`
+                : ""
+            }
             <div class="swatch-name">${escapeHtml(sw.label)}</div>
             <div class="swatch-hex">${escapeHtml(sw.hex.toUpperCase())}</div>
             ${sw.spec ? `<div class="swatch-spec">${escapeHtml(sw.spec)}</div>` : ""}
@@ -146,35 +151,84 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
         const notes = notesCol ? String(r.cells[notesCol.id] ?? "").trim() : "";
         const cat = catCol ? String(r.cells[catCol.id] ?? "").trim() : "";
         const imgSrc = mediaByRow.get(id);
-        return `<article class="board-card">
+        const curStamp = box?.approval ?? "";
+        return `<article class="board-card" data-row-id="${escapeHtml(id)}" data-card-title="${escapeHtml(title)}">
           ${
             imgSrc
-              ? `<button type="button" class="board-thumb" data-lightbox-src="${escapeHtml(imgSrc)}" data-lightbox-title="${escapeHtml(title)}">
+              ? `<button type="button" class="board-thumb" data-lightbox-src="${escapeHtml(imgSrc)}" data-lightbox-title="${escapeHtml(title)}" data-lightbox-caption="${escapeHtml(box?.caption || notes || "")}">
                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" style="object-fit:${escapeHtml(box?.imageFit ?? "cover")};object-position:${escapeHtml(box?.imagePosition ?? "center")};" />
                  </button>`
               : ""
           }
           <div class="board-body">
             <div class="board-top">
-              <h3>${escapeHtml(title)}</h3>
-              ${approvalBadgeHtml(box?.approval)}
+              <h3>${box?.specKey ? `<span class="spec-key">${escapeHtml(box.specKey)}</span>` : ""}${escapeHtml(title)}</h3>
+              <span class="card-stamp-slot">${approvalBadgeHtml(box?.approval)}</span>
             </div>
+            ${box?.caption ? `<p class="card-caption">${escapeHtml(box.caption)}</p>` : ""}
             ${notes ? `<p>${escapeHtml(notes)}</p>` : ""}
             ${cat ? `<span class="tag">${escapeHtml(cat)}</span>` : ""}
+            <div class="review-controls" data-review-card="${escapeHtml(id)}">
+              <div class="review-pills">
+                <button type="button" class="rv-btn${curStamp === "approved" ? " active" : ""}" data-rv="approved">Approved</button>
+                <button type="button" class="rv-btn${curStamp === "revise" ? " active" : ""}" data-rv="revise">Revise</button>
+                <button type="button" class="rv-btn${curStamp === "hold" ? " active" : ""}" data-rv="hold">Hold</button>
+              </div>
+              <input type="text" class="rv-note" data-rv-note placeholder="Add client note…" />
+            </div>
           </div>
         </article>`;
       })
       .join("\n");
 
-    if (swatchesHtml || cardsHtml) {
+    const pinsList = mb.pins ?? [];
+    const pinsHtml = pinsList.length
+      ? `<div class="pin-strip" data-handout-pins>${pinsList
+          .map((pin) => {
+            const c = escapeHtml(pin.color || "#2e7d32");
+            const code = escapeHtml(pin.code || "01");
+            const label = pin.label ? `<span class="pin-text">${escapeHtml(pin.label)}</span>` : "";
+            return `<span class="pin-badge"><span class="pin-pill" style="background:${c}">${code}</span>${label}</span>`;
+          })
+          .join("")}</div>`
+      : "";
+
+    if (swatchesHtml || cardsHtml || pinsHtml) {
       sections.push(`
-      <section class="section">
+      <section class="section" data-section-kind="moodboard">
         <div class="section-head">
           <h2>${escapeHtml(input.moodboardSheet.name || "Material & Concept Board")}</h2>
-          <span>${mb.swatches.length} swatches · ${input.moodboardSheet.rows.length} cards</span>
+          <span>${mb.swatches.length} swatches · ${input.moodboardSheet.rows.length} cards${pinsList.length > 0 ? ` · ${pinsList.length} pin${pinsList.length === 1 ? "" : "s"}` : ""}</span>
         </div>
         ${swatchesHtml ? `<div class="swatch-grid">${swatchesHtml}</div>` : ""}
+        ${pinsHtml}
         ${cardsHtml ? `<div class="card-grid">${cardsHtml}</div>` : ""}
+      </section>`);
+    }
+
+    const legendItems = collectMoodboardMaterialLegend(input.moodboardSheet);
+    if (legendItems.length > 0) {
+      const legendRows = legendItems
+        .map(
+          (item) => `<tr>
+            <td><span class="spec-key${item.kind === "swatch" ? " dark" : ""}">${escapeHtml(item.code)}</span></td>
+            <td><strong>${escapeHtml(item.name)}</strong></td>
+            <td>${escapeHtml(item.spec || "—")}</td>
+            <td>${item.hex ? `<span class="hex-dot" style="background:${escapeHtml(item.hex)}"></span>${escapeHtml(item.hex.toUpperCase())}` : "—"}</td>
+            <td>${item.approval ? approvalBadgeHtml(item.approval) : "—"}</td>
+          </tr>`,
+        )
+        .join("\n");
+      sections.push(`
+      <section class="section" data-section-kind="legend">
+        <div class="section-head">
+          <h2>Material & Finish Schedule Legend</h2>
+          <span>${legendItems.length} keyed item${legendItems.length === 1 ? "" : "s"}</span>
+        </div>
+        <table class="legend-table">
+          <thead><tr><th>Key</th><th>Item / Finish</th><th>Specification</th><th>Color</th><th>Status</th></tr></thead>
+          <tbody>${legendRows}</tbody>
+        </table>
       </section>`);
     }
   }
@@ -182,7 +236,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
   // 3. Vector Schedule SVG
   if (input.scheduleSvg) {
     sections.push(`
-    <section class="section">
+    <section class="section" data-section-kind="schedule">
       <div class="section-head">
         <h2>${escapeHtml(input.scheduleSheet?.name || "Project Schedule")}</h2>
         <span>${input.scheduleSheet ? `${input.scheduleSheet.rows.length} rows` : ""}</span>
@@ -253,20 +307,48 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
   .board-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
   .board-top h3 { margin: 0; font-size: 13px; }
   .board-body p { margin: 0; font-size: 12px; color: #615b52; }
+  .card-caption { font-size: 11px; color: #3d5245; font-weight: 600; }
   .stamp { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
   .tag { align-self: flex-start; font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid #e2dcd2; color: #615b52; }
+  .feedback-bar { margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2dcd2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .feedback-bar input { padding: 6px 10px; border-radius: 7px; border: 1px solid #d5cec2; font-size: 12px; background: #faf8f4; color: #1f1d1a; }
+  .feedback-dl { border: 1px solid #3d5245; background: #3d5245; color: #ffffff; border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .feedback-copy { border: 1px solid #d5cec2; background: #ffffff; color: #1f1d1a; border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .rv-summary { font-size: 12px; font-weight: 600; color: #3d5245; margin-left: auto; }
+  .filter-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+  .filter-pill { font-size: 12px; padding: 5px 12px; border-radius: 999px; border: 1px solid #d5cec2; background: #ffffff; color: #524d46; cursor: pointer; font-weight: 600; }
+  .filter-pill.active { background: #3d5245; color: #ffffff; border-color: #3d5245; }
+  .spec-key, .spec-key-dark { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #3d5245; color: #ffffff; margin-right: 6px; vertical-align: middle; }
+  .spec-key.dark, .spec-key-dark { background: #1f1d1a; }
+  .pin-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .pin-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #ffffff; border: 1px solid #e2dcd2; font-size: 11px; color: #1f1d1a; }
+  .pin-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; color: #ffffff; font-weight: 700; font-size: 10px; }
+  .pin-text { font-weight: 500; color: #433e37; }
+  .legend-table { width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e2dcd2; border-radius: 10px; overflow: hidden; font-size: 12px; }
+  .legend-table th, .legend-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ede8df; }
+  .legend-table th { background: #faf8f4; font-size: 11px; color: #615b52; text-transform: uppercase; letter-spacing: 0.05em; }
+  .hex-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #d5cec2; margin-right: 6px; vertical-align: middle; }
+  .review-controls { margin-top: auto; padding-top: 8px; border-top: 1px solid #f0ebe2; display: flex; flex-direction: column; gap: 6px; }
+  .review-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+  .rv-btn { font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid #dcd5c9; background: #faf8f4; color: #524d46; cursor: pointer; font-weight: 600; }
+  .rv-btn.active { background: #3d5245; color: #ffffff; border-color: #3d5245; }
+  .rv-note { width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid #e2dcd2; font-size: 11px; background: #faf8f4; color: #1f1d1a; }
   .timeline-frame { background: #ffffff; border: 1px solid #e2dcd2; border-radius: 10px; padding: 12px; overflow: auto; }
   .timeline-frame svg { width: 100%; height: auto; display: block; }
   .lb { position: fixed; inset: 0; background: rgba(15, 14, 12, 0.78); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
   .lb.open { display: flex; }
-  .lb-inner { background: #ffffff; padding: 14px; border-radius: 12px; max-width: 90vw; max-height: 90vh; display: flex; flex-direction: column; gap: 8px; }
-  .lb-inner img { max-width: 84vw; max-height: 76vh; object-fit: contain; border-radius: 6px; }
-  .lb-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; }
-  .lb-close { border: 1px solid #e2dcd2; background: #f7f4ee; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .lb-inner { background: #ffffff; padding: 14px; border-radius: 12px; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+  .lb-inner img { max-width: 84vw; max-height: 72vh; object-fit: contain; border-radius: 6px; transition: transform 0.15s ease; }
+  .lb-inner img.zoomed { max-width: none; max-height: none; cursor: zoom-out; }
+  .lb-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
+  .lb-actions { display: inline-flex; align-items: center; gap: 6px; }
+  .lb-cap { font-size: 12px; color: #615b52; margin: 0; }
+  .lb-close { border: 1px solid #e2dcd2; background: #f7f4ee; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; color: #1f1d1a; }
   @media print {
     body { background: #fff; }
-    .cover, .board-card, .kpi-card, .panel, .timeline-frame { box-shadow: none; break-inside: avoid; }
-    .lb { display: none !important; }
+    .cover { page-break-after: always; }
+    .cover, .board-card, .kpi-card, .panel, .timeline-frame, .legend-table { box-shadow: none; break-inside: avoid; }
+    .lb, .feedback-bar, .review-controls, .filter-bar { display: none !important; }
   }
 </style>
 </head>
@@ -278,16 +360,41 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
       <h1>${escapeHtml(input.title)}</h1>
       <p class="cover-sub">${escapeHtml(subtitle)}</p>
       <div class="cover-meta">
-        <span>Generated ${escapeHtml(input.generatedDate)}</span>
+        <span>Issued ${escapeHtml(input.generatedDate)}</span>
+        ${input.moodboardSheet ? `<span>${input.moodboardSheet.rows.length} deliverables</span>` : ""}
+        ${input.scheduleSheet ? `<span>${input.scheduleSheet.rows.length} schedule items</span>` : ""}
         <span>Amalgative Sequence</span>
       </div>
+      <div class="feedback-bar">
+        <input type="text" id="rv-reviewer" placeholder="Your name (optional)" aria-label="Reviewer name" />
+        <button type="button" id="rv-download" class="feedback-dl">Download Review Feedback (.json)</button>
+        <button type="button" id="rv-copy-md" class="feedback-copy">Copy Review Summary</button>
+        <span id="rv-summary" class="rv-summary">0 Approved · 0 Revise · 0 Hold</span>
+      </div>
     </header>
+    <nav class="filter-bar" aria-label="Section filter">
+      <button type="button" class="filter-pill active" data-section-filter="all">All Sections</button>
+      <button type="button" class="filter-pill" data-section-filter="overview">Overview</button>
+      <button type="button" class="filter-pill" data-section-filter="moodboard">Design Board</button>
+      <button type="button" class="filter-pill" data-section-filter="legend">Material Legend</button>
+      <button type="button" class="filter-pill" data-section-filter="schedule">Schedule</button>
+    </nav>
     ${sections.join("\n")}
   </main>
   <div id="lb" class="lb" role="dialog" aria-modal="true" aria-label="Image preview">
     <div class="lb-inner">
-      <div class="lb-bar"><span id="lb-title"></span><button type="button" id="lb-close" class="lb-close">Close</button></div>
+      <div class="lb-bar">
+        <span id="lb-title"></span>
+        <div class="lb-actions">
+          <span id="lb-count" style="font-size:11px;color:#615b52;"></span>
+          <button type="button" id="lb-prev" class="lb-close" aria-label="Previous image">← Prev</button>
+          <button type="button" id="lb-next" class="lb-close" aria-label="Next image">Next →</button>
+          <button type="button" id="lb-zoom" class="lb-close">Zoom 100%</button>
+          <button type="button" id="lb-close" class="lb-close">Close</button>
+        </div>
+      </div>
       <img id="lb-img" alt="" />
+      <p id="lb-caption" class="lb-cap"></p>
     </div>
   </div>
   <script>
@@ -295,18 +402,168 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
       var lb = document.getElementById("lb");
       var img = document.getElementById("lb-img");
       var ttl = document.getElementById("lb-title");
-      function close(){ lb.classList.remove("open"); img.removeAttribute("src"); }
+      var capEl = document.getElementById("lb-caption");
+      var cntEl = document.getElementById("lb-count");
+      var zoomBtn = document.getElementById("lb-zoom");
+      var lbItems = Array.prototype.slice.call(document.querySelectorAll("[data-lightbox-src]"));
+      var lbIdx = -1;
+      var zoomed = false;
+      var state = {};
+      function setZoom(on){
+        zoomed = !!on;
+        if (zoomed) img.classList.add("zoomed");
+        else img.classList.remove("zoomed");
+        if (zoomBtn) zoomBtn.textContent = zoomed ? "Fit Screen" : "Zoom 100%";
+      }
+      function openAt(idx){
+        if (!lbItems.length) return;
+        lbIdx = (idx + lbItems.length) % lbItems.length;
+        var el = lbItems[lbIdx];
+        img.src = el.getAttribute("data-lightbox-src") || "";
+        ttl.textContent = el.getAttribute("data-lightbox-title") || "";
+        if (capEl) capEl.textContent = el.getAttribute("data-lightbox-caption") || "";
+        if (cntEl) cntEl.textContent = (lbIdx + 1) + " / " + lbItems.length;
+        setZoom(false);
+        lb.classList.add("open");
+      }
+      function close(){ lb.classList.remove("open"); img.removeAttribute("src"); setZoom(false); }
+      function collectFeedbackItems(){
+        var items = [];
+        document.querySelectorAll("[data-row-id]").forEach(function(card){
+          var rowId = card.getAttribute("data-row-id");
+          var title = card.getAttribute("data-card-title") || "";
+          var noteEl = card.querySelector("[data-rv-note]");
+          var note = noteEl ? noteEl.value.trim() : "";
+          var activeBtn = card.querySelector("[data-rv].active");
+          var approval = Object.prototype.hasOwnProperty.call(state, rowId)
+            ? state[rowId]
+            : (activeBtn ? activeBtn.getAttribute("data-rv") : undefined);
+          if (approval !== undefined || note) {
+            var entry = { rowId: rowId, title: title };
+            if (approval !== undefined) entry.approval = approval;
+            if (note) entry.note = note;
+            items.push(entry);
+          }
+        });
+        return items;
+      }
+      function renderBadge(card, val) {
+        var slot = card.querySelector(".card-stamp-slot");
+        if (!slot) return;
+        if (!val) { slot.innerHTML = ""; return; }
+        var map = { approved: ["Approved", "#15803d", "#dcfce7"], revise: ["Revise", "#b45309", "#fef3c7"], hold: ["Hold", "#b91c1c", "#fee2e2"] };
+        var m = map[val];
+        slot.innerHTML = m ? '<span class="stamp" style="color:' + m[1] + ';background:' + m[2] + ';border-color:' + m[1] + ';">' + m[0] + '</span>' : "";
+      }
+      function updateSummary() {
+        var app = 0, rev = 0, hold = 0;
+        document.querySelectorAll("[data-row-id]").forEach(function(card){
+          var activeBtn = card.querySelector("[data-rv].active");
+          var v = activeBtn ? activeBtn.getAttribute("data-rv") : "";
+          if (v === "approved") app++;
+          else if (v === "revise") rev++;
+          else if (v === "hold") hold++;
+        });
+        var sumEl = document.getElementById("rv-summary");
+        if (sumEl) sumEl.textContent = app + " Approved · " + rev + " Revise · " + hold + " Hold";
+      }
+      updateSummary();
       document.addEventListener("click", function(e){
-        var btn = e.target.closest("[data-lightbox-src]");
-        if (btn) {
-          img.src = btn.getAttribute("data-lightbox-src") || "";
-          ttl.textContent = btn.getAttribute("data-lightbox-title") || "";
-          lb.classList.add("open");
+        var fp = e.target.closest("[data-section-filter]");
+        if (fp) {
+          var kind = fp.getAttribute("data-section-filter");
+          document.querySelectorAll("[data-section-filter]").forEach(function(b){ b.classList.remove("active"); });
+          fp.classList.add("active");
+          document.querySelectorAll("[data-section-kind]").forEach(function(sec){
+            sec.style.display = (kind === "all" || sec.getAttribute("data-section-kind") === kind) ? "" : "none";
+          });
           return;
         }
-        if (e.target === lb || e.target.id === "lb-close") close();
+        var rv = e.target.closest("[data-rv]");
+        if (rv) {
+          var card = rv.closest("[data-row-id]");
+          if (!card) return;
+          var rowId = card.getAttribute("data-row-id");
+          var val = rv.getAttribute("data-rv");
+          var same = rv.classList.contains("active");
+          card.querySelectorAll("[data-rv]").forEach(function(b){ b.classList.remove("active"); });
+          if (same) {
+            state[rowId] = null;
+            renderBadge(card, null);
+          } else {
+            rv.classList.add("active");
+            state[rowId] = val;
+            renderBadge(card, val);
+          }
+          updateSummary();
+          return;
+        }
+        if (e.target && e.target.id === "rv-download") {
+          var items = collectFeedbackItems();
+          var reviewerEl = document.getElementById("rv-reviewer");
+          var payload = {
+            format: "amalgative-client-feedback",
+            version: 1,
+            project: ${JSON.stringify(input.title)},
+            reviewer: reviewerEl ? reviewerEl.value.trim() : "",
+            exportedAt: new Date().toISOString(),
+            items: items
+          };
+          var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.setAttribute("download", ${JSON.stringify((input.title || "client-review").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-feedback.json")});
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+          return;
+        }
+        if (e.target && e.target.id === "rv-copy-md") {
+          var cpBtn = e.target;
+          var revEl = document.getElementById("rv-reviewer");
+          var reviewer = revEl && revEl.value.trim() ? revEl.value.trim() : "Client Reviewer";
+          var sumText = (document.getElementById("rv-summary") || {}).textContent || "";
+          var lines = ["# " + ${JSON.stringify(input.title)} + " — Client Review", "Reviewer: " + reviewer, "Summary: " + sumText, ""];
+          collectFeedbackItems().forEach(function(it){
+            var badge = it.approval ? "[" + String(it.approval).toUpperCase() + "] " : "";
+            var note = it.note ? " — " + it.note : "";
+            lines.push("- " + badge + it.title + note);
+          });
+          var mdText = lines.join("\n");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(mdText).catch(function(){});
+          } else {
+            var ta = document.createElement("textarea");
+            ta.value = mdText;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); } catch(_err) {}
+            ta.remove();
+          }
+          var orig = cpBtn.textContent;
+          cpBtn.textContent = "Copied!";
+          setTimeout(function(){ cpBtn.textContent = orig; }, 1600);
+          return;
+        }
+        var btn = e.target.closest("[data-lightbox-src]");
+        if (btn) {
+          openAt(lbItems.indexOf(btn));
+          return;
+        }
+        if (e.target && e.target.id === "lb-prev") { openAt(lbIdx - 1); return; }
+        if (e.target && e.target.id === "lb-next") { openAt(lbIdx + 1); return; }
+        if (e.target && e.target.id === "lb-zoom") { setZoom(!zoomed); return; }
+        if (e.target === img) { setZoom(!zoomed); return; }
+        if (e.target === lb || (e.target && e.target.id === "lb-close")) close();
       });
-      document.addEventListener("keydown", function(e){ if (e.key === "Escape") close(); });
+      document.addEventListener("keydown", function(e){
+        if (!lb.classList.contains("open")) return;
+        if (e.key === "Escape") close();
+        else if (e.key === "ArrowLeft") openAt(lbIdx - 1);
+        else if (e.key === "ArrowRight") openAt(lbIdx + 1);
+      });
     })();
   </script>
 </body>

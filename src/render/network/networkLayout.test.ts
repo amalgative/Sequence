@@ -191,4 +191,26 @@ test("Network Diagram V4 separates bidirectional loop edges and renders foregrou
   const page = networkLayoutToPlottedPage(layout, { theme: "light" });
   const pillRects = page.ops.filter((op) => op.op === "rect" && op.radius === 8 && op.layer === "bars");
   assert.equal(pillRects.length, 2);
+
+  const archPage = networkLayoutToPlottedPage(layout, {
+    theme: "light",
+    size: "11x17 landscape",
+    titleBlock: true,
+    clientName: "Canal Branch Library",
+    subtitle: "60% DD Logic Diagram",
+  });
+  assert.equal(archPage.widthMm, 431.8);
+  assert.equal(archPage.heightMm, 279.4);
+  assert.ok(archPage.ops.some((op) => op.op === "rect" && op.from === "titleblock"));
+  assert.ok(archPage.ops.some((op) => op.op === "text" && op.from === "titleblock" && op.text.includes("CANAL BRANCH LIBRARY")));
+
+  const phasedPage = networkLayoutToPlottedPage(
+    {
+      ...layout,
+      phaseBands: [{ label: "60% Design Development", y: 0, height: 180 }],
+    },
+    { theme: "light" },
+  );
+  assert.ok(phasedPage.ops.some((op) => op.from === "phase-band" && op.op === "rect"));
+  assert.ok(phasedPage.ops.some((op) => op.from === "phase-band" && op.op === "text" && op.text.includes("60% Design Development")));
 });

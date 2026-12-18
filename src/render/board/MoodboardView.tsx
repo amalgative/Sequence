@@ -18,6 +18,11 @@ import {
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
+  listMoodboardCompareTargets,
+  matchesMoodboardCardFilter,
+  matchesMoodboardMetaFilter,
+  MOODBOARD_QUICK_FILTERS,
+  parseClientHandoutFeedback,
   MOODBOARD_APPROVALS,
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
@@ -26,7 +31,7 @@ import {
   MOODBOARD_FRAMES,
   MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
-  nudgeMoodboardShape,
+  nudgeMoodboardSelection,
   snapMoodboardCoord,
   type MoodboardAlignEdge,
   type MoodboardApproval,
@@ -37,6 +42,7 @@ import {
   type MoodboardDragOp,
   type MoodboardFrameStyle,
   type MoodboardLayout,
+  type MoodboardQuickFilter,
   type MoodboardShapeKind,
   type MoodboardSnapGuide,
   type MoodboardStrokeMode,
@@ -60,7 +66,7 @@ import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import { Dialog, DialogField } from "../../common/Dialog";
 import { ImageLightbox } from "../../common/ImageLightbox";
 import { Select } from "../../common/Select";
-import { openPanel } from "../../model/viewSurfaces";
+import { openPanel, showGrid } from "../../model/viewSurfaces";
 import { isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
 import { isDesktopSurface } from "../../state/surface";
 import { usePresentationDeckStore } from "../../state/presentationDeckStore";
@@ -200,15 +206,31 @@ export function MoodboardView({
   const [snapGuides, setSnapGuides] = useState<MoodboardSnapGuide[]>([]);
   const [editingTitleRowId, setEditingTitleRowId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
+  const [editingCaptionRowId, setEditingCaptionRowId] = useState<string | null>(null);
+  const [captionDraft, setCaptionDraft] = useState("");
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
   const [frameTitleDraft, setFrameTitleDraft] = useState("");
   const [editingSwatchId, setEditingSwatchId] = useState<string | null>(null);
   const [swatchLabelDraft, setSwatchLabelDraft] = useState("");
   const [editingSwatchSpecId, setEditingSwatchSpecId] = useState<string | null>(null);
   const [swatchSpecDraft, setSwatchSpecDraft] = useState("");
+  const [editingCardKeyRowId, setEditingCardKeyRowId] = useState<string | null>(null);
+  const [cardKeyDraft, setCardKeyDraft] = useState("");
+  const [editingSwatchKeyId, setEditingSwatchKeyId] = useState<string | null>(null);
+  const [swatchKeyDraft, setSwatchKeyDraft] = useState("");
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [editingPinId, setEditingPinId] = useState<string | null>(null);
+  const [pinCodeDraft, setPinCodeDraft] = useState("");
+  const [pinLabelDraft, setPinLabelDraft] = useState("");
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
+  const [selectedSwatchId, setSelectedSwatchId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareLeftKey, setCompareLeftKey] = useState("");
+  const [compareRightKey, setCompareRightKey] = useState("");
+  const [boardSearch, setBoardSearch] = useState("");
+  const [boardFilter, setBoardFilter] = useState<MoodboardQuickFilter>("all");
   const [presenting, setPresenting] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
@@ -252,6 +274,7 @@ export function MoodboardView({
   const pendingWheelScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const ammbInputRef = useRef<HTMLInputElement>(null);
+  const feedbackInputRef = useRef<HTMLInputElement>(null);
   const paletteInputRef = useRef<HTMLInputElement>(null);
   const swatchTextureInputRef = useRef<HTMLInputElement>(null);
   const swatchTextureTargetRef = useRef<string | null>(null);
@@ -283,6 +306,8 @@ export function MoodboardView({
     });
     if (editingTitleRowId && !rowSet.has(editingTitleRowId)) setEditingTitleRowId(null);
     if (selectedShapeId && !(layout.shapes ?? []).some((s) => s.id === selectedShapeId)) setSelectedShapeId(null);
+    if (selectedSwatchId && !layout.swatches.some((s) => s.id === selectedSwatchId)) setSelectedSwatchId(null);
+    if (selectedPinId && !(layout.pins ?? []).some((p) => p.id === selectedPinId)) setSelectedPinId(null);
     if (editingShapeId && !(layout.shapes ?? []).some((s) => s.id === editingShapeId)) setEditingShapeId(null);
     if (editingFrameId && !layout.frames.some((f) => f.id === editingFrameId)) setEditingFrameId(null);
     if (editingSwatchId && !layout.swatches.some((s) => s.id === editingSwatchId)) setEditingSwatchId(null);
@@ -292,8 +317,11 @@ export function MoodboardView({
     layout.shapes,
     layout.frames,
     layout.swatches,
+    layout.pins,
     editingTitleRowId,
     selectedShapeId,
+    selectedSwatchId,
+    selectedPinId,
     editingShapeId,
     editingFrameId,
     editingSwatchId,
@@ -442,6 +470,81 @@ export function MoodboardView({
     [cardPlacements, mediaByRow, titleCol, tr],
   );
 
+  const compareTargets = useMemo(
+    () => listMoodboardCompareTargets(sheet.rows, sheet.columns, layout),
+    [sheet.rows, sheet.columns, layout],
+  );
+
+  const isFilteringBoard = boardSearch.trim() !== "" || boardFilter !== "all";
+  const matchedCardIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!isFilteringBoard) {
+      for (const c of cardPlacements) if (!c.box.hidden) set.add(String(c.row.id));
+      return set;
+    }
+    for (const c of cardPlacements) {
+      if (c.box.hidden) continue;
+      const title = (titleCol ? String(c.row.cells[titleCol.id] ?? "").trim() : "") || tr("Untitled Card");
+      if (matchesMoodboardCardFilter({ title, box: c.box, query: boardSearch, filter: boardFilter })) {
+        set.add(String(c.row.id));
+      }
+    }
+    return set;
+  }, [isFilteringBoard, cardPlacements, titleCol, tr, boardSearch, boardFilter]);
+
+  const focusMatches = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el || matchedCardIds.size === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const c of cardPlacements) {
+      if (!matchedCardIds.has(String(c.row.id))) continue;
+      minX = Math.min(minX, c.box.x);
+      minY = Math.min(minY, c.box.y);
+      maxX = Math.max(maxX, c.box.x + c.box.w);
+      maxY = Math.max(maxY, c.box.y + c.box.h);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = 64;
+    const bw = Math.max(120, maxX - minX + pad * 2);
+    const bh = Math.max(120, maxY - minY + pad * 2);
+    const vw = Math.max(240, el.clientWidth);
+    const vh = Math.max(180, el.clientHeight);
+    const nextZoom = Math.max(0.35, Math.min(1.35, Math.round(Math.min(vw / bw, vh / bh) * 100) / 100));
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+    el.scrollTo({
+      left: Math.max(0, (minX - pad) * nextZoom),
+      top: Math.max(0, (minY - pad) * nextZoom),
+      behavior: "smooth",
+    });
+  }, [matchedCardIds, cardPlacements]);
+
+  const openCompareMode = useCallback(() => {
+    if (compareTargets.length < 2) return;
+    if (selectedIds.length === 2) {
+      const a = `card:${selectedIds[0]}`;
+      const b = `card:${selectedIds[1]}`;
+      if (compareTargets.some((t) => t.key === a) && compareTargets.some((t) => t.key === b)) {
+        setCompareLeftKey(a);
+        setCompareRightKey(b);
+        setCompareOpen(true);
+        return;
+      }
+    }
+    const frames = compareTargets.filter((t) => t.kind === "frame");
+    if (frames.length >= 2) {
+      setCompareLeftKey(frames[0]!.key);
+      setCompareRightKey(frames[1]!.key);
+    } else {
+      setCompareLeftKey(compareTargets[0]!.key);
+      setCompareRightKey(compareTargets[1]!.key);
+    }
+    setCompareOpen(true);
+  }, [compareTargets, selectedIds]);
+
   const visibleCards = useMemo(() => {
     const shownCards = cardItemsForCull.filter((c) => !c.box.hidden);
     const left = (viewportMetrics.scrollLeft - pan.x) / zoom;
@@ -539,6 +642,7 @@ export function MoodboardView({
       const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy, {
         preserveAspect: e.shiftKey,
         moveChildren: !e.altKey,
+        bypassSnap: op.stepOp.kind !== "frameMove" && e.altKey,
       });
       dragPreviewRef.current = { layout: step.layout, changed: step.changed };
       setDragPreview(step.layout);
@@ -633,9 +737,34 @@ export function MoodboardView({
   const pinFilesAt = useCallback(
     async (files: File[], dropX: number, dropY: number, existingRowId?: string) => {
       if (files.length === 0) return;
-      useNoticeStore.getState().show(`Pinning ${files.length} file${files.length === 1 ? "" : "s"} to Design Board…`);
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i]!;
+      const regularFiles: File[] = [];
+      for (const file of files) {
+        if (file.name.toLowerCase().endsWith(".json") || file.type === "application/json") {
+          try {
+            const raw = await file.text();
+            const parsed = parseClientHandoutFeedback(raw);
+            if (parsed.ok) {
+              const fbRes = await conductor.dispatch("moodboard.importClientFeedback", { payload: raw });
+              if (fbRes.ok) {
+                const r = fbRes.result as { updated?: number; commented?: number };
+                useNoticeStore
+                  .getState()
+                  .show(`Imported client feedback: ${r.updated ?? 0} stamp(s), ${r.commented ?? 0} note(s).`);
+              } else {
+                useNoticeStore.getState().show(fbRes.error ?? "Failed to import feedback.", { tone: "refusal", undoAfter: null });
+              }
+              continue;
+            }
+          } catch {
+            // Fall through and attach normally if file cannot be read as feedback JSON
+          }
+        }
+        regularFiles.push(file);
+      }
+      if (regularFiles.length === 0) return;
+      useNoticeStore.getState().show(`Pinning ${regularFiles.length} file${regularFiles.length === 1 ? "" : "s"} to Design Board…`);
+      for (let i = 0; i < regularFiles.length; i++) {
+        const file = regularFiles[i]!;
         const dataUrl = await fileToDataUrl(file);
         await pinResolvedFile(
           { name: file.name, mime: file.type || undefined, bytes: file.size, dataUrl },
@@ -686,7 +815,7 @@ export function MoodboardView({
 
   const exportMoodboard = useCallback(async (
     format: "pdf" | "svg" | "png" | "pptx",
-    opts?: { size?: "A3 landscape" | "11x17 landscape" | "ARCH D landscape"; titleBlock?: boolean },
+    opts?: { size?: "A3 landscape" | "11x17 landscape" | "ARCH D landscape"; titleBlock?: boolean; perSection?: boolean },
   ) => {
     setExportingFormat(format);
     const pageSize = opts?.size ?? "A3 landscape";
@@ -696,15 +825,23 @@ export function MoodboardView({
         const res = await conductor.dispatch("moodboard.exportPdf", {
           size: pageSize,
           ...(opts?.titleBlock ? { titleBlock: true } : {}),
+          ...(opts?.perSection ? { perSection: true } : {}),
         });
-        const payload = res.ok ? (res.result as { base64?: string; error?: string }) : { error: res.error };
+        const payload = res.ok ? (res.result as { base64?: string; pages?: number; error?: string }) : { error: res.error };
         if (payload.error || !payload.base64) {
           useNoticeStore.getState().show(payload.error ?? "PDF export failed.", { tone: "refusal", undoAfter: null });
           return;
         }
-        const suffix = pageSize === "ARCH D landscape" ? "-arch-d" : pageSize === "11x17 landscape" ? "-11x17" : "";
+        const suffix = opts?.perSection
+          ? "-sheet-set"
+          : pageSize === "ARCH D landscape"
+            ? "-arch-d"
+            : pageSize === "11x17 landscape"
+              ? "-11x17"
+              : "";
         await saveAttachedFile(`${stem}${suffix}.pdf`, `data:application/pdf;base64,${payload.base64}`, "application/pdf");
-        useNoticeStore.getState().show(`Exported Design Board PDF (${stem}${suffix}.pdf).`);
+        const countNote = payload.pages && payload.pages > 1 ? ` (${payload.pages} sheets)` : "";
+        useNoticeStore.getState().show(`Exported Design Board PDF (${stem}${suffix}.pdf)${countNote}.`);
       } else if (format === "pptx") {
         const res = await conductor.dispatch("moodboard.exportPptx", { size: "A3 landscape" });
         const payload = res.ok ? (res.result as { base64?: string; error?: string }) : { error: res.error };
@@ -856,8 +993,12 @@ export function MoodboardView({
       maxX = Math.max(maxX, sh.x + sh.w + 120);
       maxY = Math.max(maxY, sh.y + sh.h + 120);
     }
+    for (const pin of layout.pins ?? []) {
+      maxX = Math.max(maxX, Math.max(pin.x, pin.targetX) + 140);
+      maxY = Math.max(maxY, Math.max(pin.y, pin.targetY) + 140);
+    }
     return { w: maxX, h: maxY };
-  }, [cardPlacements, layout.frames, layout.swatches, layout.shapes]);
+  }, [cardPlacements, layout.frames, layout.swatches, layout.shapes, layout.pins]);
 
   const cardBoxById = useMemo(() => {
     const map = new Map<string, MoodboardCardLayout>();
@@ -894,6 +1035,22 @@ export function MoodboardView({
             useNoticeStore.getState().show(tr("Select destination card to connect…"));
           },
         },
+        ...(selectedIds.length >= 2
+          ? [
+              {
+                label: tr("Group selected items"),
+                onClick: () => void conductor.dispatch("moodboard.groupItems", { rowIds: selectedIds }),
+              },
+            ]
+          : []),
+        ...(curBox.groupId
+          ? [
+              {
+                label: tr("Ungroup"),
+                onClick: () => void conductor.dispatch("moodboard.ungroupItems", { groupIds: [curBox.groupId!] }),
+              },
+            ]
+          : []),
         ...(companion
           ? [
               {
@@ -946,6 +1103,34 @@ export function MoodboardView({
               },
             ]
           : []),
+        ...(rowMedia
+          ? (
+              [
+                ["16:9", "Ratio: 16:9"],
+                ["4:3", "Ratio: 4:3"],
+                ["1:1", "Ratio: 1:1"],
+                ["free", "Ratio: Free"],
+              ] as const
+            ).map(([ratio, label], idx) => ({
+              ...(idx === 0 ? { separatorBefore: true } : {}),
+              label: `${(curBox.aspectRatio ?? "free") === ratio ? "✓ " : ""}${tr(label)}`,
+              onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, aspectRatio: ratio }),
+            }))
+          : []),
+        {
+          label: tr("Jump to Row"),
+          onClick: () => {
+            useSheetStore.getState().select(rowId as never, titleCol?.id ?? null);
+            showGrid();
+          },
+        },
+        {
+          label: tr("Edit caption…"),
+          onClick: () => {
+            setEditingCaptionRowId(rowId);
+            setCaptionDraft(curBox.caption ?? "");
+          },
+        },
         {
           separatorBefore: true,
           label: curBox.pinned ? tr("Unlock card") : tr("Lock card"),
@@ -1006,6 +1191,10 @@ export function MoodboardView({
           },
         },
         {
+          label: tr("Fit frame to contents"),
+          onClick: () => void conductor.dispatch("moodboard.fitFrame", { frameId: fid }),
+        },
+        {
           label: tr("Remove frame"),
           onClick: () => void conductor.dispatch("moodboard.removeFrame", { frameId: fid }),
         },
@@ -1018,11 +1207,23 @@ export function MoodboardView({
       { label: tr("+ Sticky Note"), onClick: () => addStickyCard(cx, cy) },
       { label: tr("+ Color Swatch"), onClick: () => addSwatch(cx, cy) },
       { label: tr("+ Section Frame"), onClick: () => addFrame(cx, cy) },
+      {
+        label: tr("+ Callout Pin"),
+        onClick: () => void conductor.dispatch("moodboard.addPin", { x: cx, y: cy, targetX: cx + 64, targetY: cy + 48 }),
+      },
       { label: tr("+ Add Files…"), onClick: () => ((replaceFileRowRef.current = null), fileInputRef.current?.click()) },
       {
         separatorBefore: true,
         label: tr("Auto-Arrange (Masonry)"),
         onClick: () => void conductor.dispatch("moodboard.autoArrange", { style: "masonry" }),
+      },
+      {
+        label: tr("Align Swatches"),
+        onClick: () => void conductor.dispatch("moodboard.alignSwatches", { mode: "column" }),
+      },
+      {
+        label: tr("Auto-Key Spec Bubbles (01, 02…)"),
+        onClick: () => void conductor.dispatch("moodboard.autoKeySpecs", { overwrite: false }),
       },
       { label: tr("Reset zoom"), onClick: fitAll },
     ];
@@ -1044,6 +1245,14 @@ export function MoodboardView({
           setSnapGuides([]);
           setMarquee(null);
           setStrokeDraft(null);
+          return;
+        }
+        if (compareOpen) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setCompareOpen(false);
+          }
           return;
         }
         if (previewMedia) {
@@ -1093,24 +1302,71 @@ export function MoodboardView({
           return;
         }
         if (
-          selectedShapeId &&
           !e.metaKey &&
           !e.ctrlKey &&
           !e.altKey &&
           (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight")
         ) {
-          const sh = (layout.shapes ?? []).find((s) => s.id === selectedShapeId);
-          if (sh && !sh.locked) {
-            e.preventDefault();
-            const step = e.shiftKey ? 32 : 8;
+          const rowIdsToNudge =
+            selectedIds.length > 0
+              ? selectedIds
+              : selection.rowId && layout.cards[String(selection.rowId)]
+                ? [String(selection.rowId)]
+                : [];
+          const hasTarget =
+            selectedShapeId || selectedSwatchId || selectedPinId || rowIdsToNudge.length > 0;
+          if (hasTarget) {
+            const step = e.shiftKey ? 16 : 1;
             const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
             const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-            const nudged = nudgeMoodboardShape(sh, dx, dy, layout.snapToGrid);
-            void conductor.dispatch("moodboard.updateShape", {
-              shapeId: sh.id,
-              x: nudged.x,
-              y: nudged.y,
-            });
+            const res = nudgeMoodboardSelection(
+              layout,
+              {
+                ...(rowIdsToNudge.length > 0 ? { rowIds: rowIdsToNudge } : {}),
+                ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+              },
+              dx,
+              dy,
+              { snap: false },
+            );
+            if (res.changed) {
+              e.preventDefault();
+              void conductor.dispatch("moodboard.setLayout", { layout: res.layout });
+            }
+            return;
+          }
+        }
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "d") {
+          const rowIdsToDup =
+            selectedIds.length > 0
+              ? selectedIds
+              : selection.rowId && layout.cards[String(selection.rowId)]
+                ? [String(selection.rowId)]
+                : [];
+          if (rowIdsToDup.length > 0 || selectedShapeId || selectedSwatchId || selectedPinId) {
+            e.preventDefault();
+            void conductor
+              .dispatch("moodboard.duplicateItems", {
+                ...(rowIdsToDup.length > 0 ? { rowIds: rowIdsToDup } : {}),
+                ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+              })
+              .then((res) => {
+                if (!res.ok) return;
+                const out = res.result as {
+                  rowIds?: string[];
+                  shapeIds?: string[];
+                  swatchIds?: string[];
+                  pinIds?: string[];
+                };
+                if (out.rowIds?.length) setSelectedIds(out.rowIds);
+                if (out.shapeIds?.[0]) setSelectedShapeId(out.shapeIds[0]);
+                if (out.swatchIds?.[0]) setSelectedSwatchId(out.swatchIds[0]);
+                if (out.pinIds?.[0]) setSelectedPinId(out.pinIds[0]);
+              });
           }
           return;
         }
@@ -1498,6 +1754,28 @@ export function MoodboardView({
           }}
         />
         <input
+          ref={feedbackInputRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            void f.text().then(async (txt) => {
+              const r = await conductor.dispatch("moodboard.importClientFeedback", { payload: txt });
+              const payload = r.ok ? (r.result as { updated?: number; commented?: number; error?: string }) : { error: r.error };
+              if (payload.error) {
+                useNoticeStore.getState().show(payload.error, { tone: "refusal", undoAfter: null });
+              } else {
+                useNoticeStore.getState().show(
+                  `Applied client review (${payload.updated ?? 0} stamps, ${payload.commented ?? 0} notes).`,
+                );
+              }
+            });
+          }}
+        />
+        <input
           ref={paletteInputRef}
           type="file"
           accept=".json,application/json"
@@ -1578,6 +1856,16 @@ export function MoodboardView({
               <button
                 type="button"
                 className="tool"
+                data-moodboard-export="pdf-sheet-set"
+                disabled={exportingFormat !== null || layout.frames.length === 0}
+                onClick={() => void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true, perSection: true })}
+                title={tr("Export one numbered architectural PDF sheet (ID-01, ID-02…) per section frame")}
+              >
+                {tr("PDF Sheet Set (ID-01…)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
                 data-moodboard-export="png"
                 disabled={exportingFormat !== null}
                 onClick={() => void exportMoodboard("png")}
@@ -1604,6 +1892,55 @@ export function MoodboardView({
                 title={tr("Export Design Board as PPTX")}
               >
                 PPTX
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-ffe="csv"
+                onClick={() => {
+                  void (async () => {
+                    const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "csv" });
+                    if (!res.ok) {
+                      useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                      return;
+                    }
+                    const payload = res.result as { filename: string; csv?: string; count: number };
+                    if (typeof payload.csv !== "string") return;
+                    const bytes = new TextEncoder().encode(payload.csv);
+                    let bin = "";
+                    for (const b of bytes) bin += String.fromCharCode(b);
+                    await saveAttachedFile(payload.filename, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv");
+                    useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                  })();
+                }}
+                title={tr("Export Finish / FF&E Schedule as CSV")}
+              >
+                {tr("Finish CSV")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-ffe="xlsx"
+                onClick={() => {
+                  void (async () => {
+                    const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "xlsx" });
+                    if (!res.ok) {
+                      useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                      return;
+                    }
+                    const payload = res.result as { filename: string; xlsxBase64?: string; count: number };
+                    if (!payload.xlsxBase64) return;
+                    await saveAttachedFile(
+                      payload.filename,
+                      `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${payload.xlsxBase64}`,
+                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    );
+                    useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                  })();
+                }}
+                title={tr("Export Finish / FF&E Schedule as XLSX")}
+              >
+                {tr("Finish XLSX")}
               </button>
               <button
                 type="button"
@@ -1737,6 +2074,46 @@ export function MoodboardView({
               >
                 {tr("Handout (.html)")}
               </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-auto-key
+                onClick={() => void conductor.dispatch("moodboard.autoKeySpecs", { overwrite: false })}
+                title={tr("Number Design Board cards (01, 02…) and swatches for legends")}
+              >
+                {tr("Spec Keys (01…)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-sync-schedule
+                onClick={() => {
+                  void conductor
+                    .dispatch("moodboard.createScheduleMilestones", selectedIds.length > 0 ? { rowIds: selectedIds } : {})
+                    .then((res) => {
+                      const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
+                      if (out.error) {
+                        useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+                      } else {
+                        useNoticeStore.getState().show(
+                          `Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added, ${out.skipped ?? 0} already linked.`,
+                        );
+                      }
+                    });
+                }}
+                title={tr("Create linked submittal tasks on the project Schedule")}
+              >
+                {tr("Sync to Schedule")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-import-feedback
+                onClick={() => feedbackInputRef.current?.click()}
+                title={tr("Import client approval stamps & notes from a handout feedback .json file")}
+              >
+                {tr("Import Feedback…")}
+              </button>
             </>
           );
           return compactToolbar ? (
@@ -1840,6 +2217,113 @@ export function MoodboardView({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="tool"
+              data-mb-group
+              onClick={() =>
+                void conductor.dispatch("moodboard.groupItems", {
+                  rowIds: selectedIds,
+                  ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                  ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                  ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+                })
+              }
+              title={tr("Group selected items so they move together")}
+            >
+              {tr("Group")}
+            </button>
+            <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
+              {(
+                [
+                  ["approved", "✓", "Approved"],
+                  ["revise", "↻", "Revise"],
+                  ["hold", "⏸", "Hold"],
+                ] as const
+              ).map(([stamp, icon, label]) => (
+                <button
+                  key={stamp}
+                  type="button"
+                  className="tool"
+                  data-mb-batch-stamp={stamp}
+                  title={`${tr("Batch stamp")}: ${tr(label)}`}
+                  onClick={() =>
+                    void conductor.dispatch("moodboard.batchStyleCards", {
+                      rowIds: selectedIds,
+                      approval: stamp,
+                    })
+                  }
+                >
+                  {icon}
+                </button>
+              ))}
+            </span>
+            <select
+              aria-label={tr("Batch frame style")}
+              data-mb-batch-frame
+              value=""
+              onChange={(e) => {
+                const val = e.target.value as MoodboardFrameStyle;
+                if (!val) return;
+                void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
+              }}
+              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+            >
+              <option value="">{tr("Frame…")}</option>
+              {MOODBOARD_FRAMES.map((fs) => (
+                <option key={fs} value={fs}>
+                  {tr(`Frame: ${fs}`)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={tr("Batch card tint")}
+              data-mb-batch-tint
+              value=""
+              onChange={(e) => {
+                const idx = Number(e.target.value);
+                if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
+                void conductor.dispatch("moodboard.batchStyleCards", {
+                  rowIds: selectedIds,
+                  bgColor: CARD_TINTS[idx]!.value,
+                });
+              }}
+              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+            >
+              <option value="">{tr("Tint…")}</option>
+              {CARD_TINTS.map((t, idx) => (
+                <option key={t.label} value={String(idx)}>
+                  {tr(`Tint: ${t.label}`)}
+                </option>
+              ))}
+            </select>
+            {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
+              <button
+                type="button"
+                className="tool"
+                data-mb-ungroup
+                onClick={() => void conductor.dispatch("moodboard.ungroupItems", { rowIds: selectedIds })}
+                title={tr("Ungroup selected items")}
+              >
+                {tr("Ungroup")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="tool"
+              onClick={() => {
+                void conductor
+                  .dispatch("moodboard.createScheduleMilestones", { rowIds: selectedIds })
+                  .then((res) => {
+                    const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
+                    if (out.error) useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+                    else useNoticeStore.getState().show(`Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added.`);
+                  });
+              }}
+              title={tr("Create linked submittal tasks for selected cards")}
+            >
+              {tr("Sync Selected")}
+            </button>
             <button type="button" className="tool" onClick={() => setSelectedIds([])}>
               {tr("Clear")}
             </button>
@@ -1885,6 +2369,22 @@ export function MoodboardView({
 
         <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
 
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-compare-toggle
+          disabled={compareTargets.length < 2}
+          aria-pressed={compareOpen}
+          onClick={openCompareMode}
+          style={
+            compareOpen
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Compare two options side-by-side")}
+        >
+          {tr("Compare")}
+        </button>
         <button
           type="button"
           className="tool"
@@ -2100,6 +2600,107 @@ export function MoodboardView({
         );
       })()}
 
+      {/* Quick search & approval filter bar */}
+      {!presenting && !deckActive && (
+        <div
+          data-moodboard-filter-bar
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 6,
+            padding: "4px 10px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            fontSize: 11,
+          }}
+        >
+          <input
+            type="search"
+            data-moodboard-search
+            aria-label={tr("Search Design Board")}
+            placeholder={tr("Search board…")}
+            value={boardSearch}
+            onChange={(e) => setBoardSearch(e.target.value)}
+            style={{
+              width: 155,
+              padding: "2px 7px",
+              fontSize: 11,
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg-app)",
+              color: "var(--text)",
+            }}
+          />
+          {MOODBOARD_QUICK_FILTERS.map((f) => {
+            const active = boardFilter === f;
+            const label =
+              f === "all"
+                ? tr("All")
+                : f === "approved"
+                  ? tr("Approved")
+                  : f === "revise"
+                    ? tr("Revise")
+                    : f === "hold"
+                      ? tr("Hold")
+                      : f === "unstamped"
+                        ? tr("Unstamped")
+                        : tr("Spec Keyed");
+            return (
+              <button
+                key={f}
+                type="button"
+                data-moodboard-filter={f}
+                aria-pressed={active}
+                onClick={() => setBoardFilter(f)}
+                style={{
+                  padding: "1px 8px",
+                  fontSize: 10.5,
+                  borderRadius: 999,
+                  border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
+                  background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg-app)",
+                  color: active ? "var(--accent)" : "var(--text)",
+                  fontWeight: active ? 600 : 400,
+                  cursor: "pointer",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+          {isFilteringBoard && (
+            <>
+              <span data-moodboard-filter-count style={{ color: "var(--text-dim)", fontSize: 10.5 }}>
+                {matchedCardIds.size} {tr("matched")}
+              </span>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-focus-matches
+                disabled={matchedCardIds.size === 0}
+                onClick={focusMatches}
+                style={{ fontSize: 10.5, padding: "1px 8px" }}
+                title={tr("Pan and zoom to matching cards")}
+              >
+                {tr("Focus")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                onClick={() => {
+                  setBoardSearch("");
+                  setBoardFilter("all");
+                }}
+                style={{ fontSize: 10.5, padding: "1px 6px" }}
+                title={tr("Clear board filter")}
+              >
+                ×
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Freeform drop-capable canvas (+ optional Layers drawer) */}
       <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>
       <div
@@ -2140,6 +2741,8 @@ export function MoodboardView({
             const pt = clientToCanvas(e.clientX, e.clientY);
             if (!e.shiftKey) setSelectedIds([]);
             setSelectedShapeId(null);
+            setSelectedSwatchId(null);
+            setSelectedPinId(null);
             setConnectFromRowId(null);
             dragOpRef.current = {
               kind: "marquee",
@@ -2558,11 +3161,13 @@ export function MoodboardView({
                 data-moodboard-shape={sh.id}
                 data-moodboard-shape-kind={sh.kind}
                 data-moodboard-shape-selected={isShapeSelected ? "true" : undefined}
-                onMouseDown={(e) => {
+                  onMouseDown={(e) => {
                   if (e.button !== 0) return;
                   if ((e.target as HTMLElement).closest("button, input")) return;
                   e.stopPropagation();
                   setSelectedShapeId(sh.id);
+                  setSelectedSwatchId(null);
+                  setSelectedPinId(null);
                   if (sh.locked) return;
                   dragOpRef.current = {
                     kind: "layoutDrag",
@@ -2726,23 +3331,259 @@ export function MoodboardView({
             );
           })}
 
-          {/* Magnetic Snap Alignment Guides */}
-          {snapGuides.map((g, idx) => (
-            <div
-              key={`${g.axis}-${g.pos}-${idx}`}
-              data-moodboard-snap-guide={g.axis}
-              style={{
-                position: "absolute",
-                left: g.axis === "x" ? g.pos : g.from,
-                top: g.axis === "y" ? g.pos : g.from,
-                width: g.axis === "x" ? 1 : Math.max(1, g.to - g.from),
-                height: g.axis === "y" ? 1 : Math.max(1, g.to - g.from),
-                borderLeft: g.axis === "x" ? "1.5px dashed var(--accent)" : undefined,
-                borderTop: g.axis === "y" ? "1.5px dashed var(--accent)" : undefined,
-                pointerEvents: "none",
-              }}
-            />
-          ))}
+          {/* Callout Leader-Line Pins */}
+          {(layout.pins?.length ?? 0) > 0 && (
+            <>
+              <svg
+                data-moodboard-pins-lines
+                width={canvasExtent.w}
+                height={canvasExtent.h}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: canvasExtent.w,
+                  height: canvasExtent.h,
+                  pointerEvents: "none",
+                  overflow: "visible",
+                }}
+              >
+                {(layout.pins ?? []).map((pin) => (
+                  <line
+                    key={pin.id}
+                    x1={pin.x}
+                    y1={pin.y}
+                    x2={pin.targetX}
+                    y2={pin.targetY}
+                    stroke={pin.color || "var(--accent)"}
+                    strokeWidth={selectedPinId === pin.id ? 2.5 : 1.75}
+                  />
+                ))}
+              </svg>
+              {(layout.pins ?? []).map((pin) => {
+                const isSelectedPin = selectedPinId === pin.id;
+                const isEditingPin = editingPinId === pin.id;
+                const pinCol = pin.color || "var(--accent)";
+                const pinDimmed =
+                  isFilteringBoard &&
+                  !matchesMoodboardMetaFilter({
+                    title: pin.label,
+                    code: pin.code,
+                    query: boardSearch,
+                    filter: boardFilter,
+                  });
+                return (
+                  <div
+                    key={pin.id}
+                    data-moodboard-pin={pin.id}
+                    style={{ opacity: pinDimmed ? 0.22 : 1, transition: "opacity 140ms ease" }}
+                  >
+                    <div
+                      data-moodboard-pin-target={pin.id}
+                      title={tr("Drag callout target point")}
+                      onMouseDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.stopPropagation();
+                        setSelectedPinId(pin.id);
+                        dragOpRef.current = {
+                          kind: "layoutDrag",
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                          stepOp: { kind: "pinTargetMove", pinId: pin.id, origX: pin.targetX, origY: pin.targetY },
+                        };
+                      }}
+                      style={{
+                        position: "absolute",
+                        left: pin.targetX - 6,
+                        top: pin.targetY - 6,
+                        width: 12,
+                        height: 12,
+                        borderRadius: "50%",
+                        background: pinCol,
+                        border: "2px solid #ffffff",
+                        boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
+                        cursor: "crosshair",
+                      }}
+                    />
+                    <div
+                      data-moodboard-pin-bubble={pin.id}
+                      onMouseDown={(e) => {
+                        if (e.button !== 0) return;
+                        if ((e.target as HTMLElement).closest("input, button")) return;
+                        e.stopPropagation();
+                        setSelectedPinId(pin.id);
+                        setSelectedShapeId(null);
+                        setSelectedSwatchId(null);
+                        dragOpRef.current = {
+                          kind: "layoutDrag",
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                          stepOp: { kind: "pinMove", pinId: pin.id, origX: pin.x, origY: pin.y },
+                        };
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedPinId(pin.id);
+                        setEditingPinId(pin.id);
+                        setPinCodeDraft(pin.code);
+                        setPinLabelDraft(pin.label);
+                      }}
+                      style={{
+                        position: "absolute",
+                        left: pin.x - 14,
+                        top: pin.y - 12,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background: pinCol,
+                        color: "#ffffff",
+                        border: isSelectedPin ? "2px solid var(--text)" : "1.5px solid #ffffff",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        boxShadow: "0 2px 6px rgba(0,0,0,0.24)",
+                        cursor: "grab",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={tr("Drag callout bubble or double-click to edit")}
+                    >
+                      {isEditingPin ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <input
+                            type="text"
+                            autoFocus
+                            aria-label={tr("Spec key")}
+                            value={pinCodeDraft}
+                            onChange={(e) => setPinCodeDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                void conductor.dispatch("moodboard.updatePin", {
+                                  pinId: pin.id,
+                                  code: pinCodeDraft.trim() || pin.code,
+                                  label: pinLabelDraft.trim(),
+                                });
+                                setEditingPinId(null);
+                              } else if (e.key === "Escape") {
+                                setEditingPinId(null);
+                              }
+                            }}
+                            style={{ width: 42, fontSize: 10, borderRadius: 3, border: "none", padding: "0 3px" }}
+                          />
+                          <input
+                            type="text"
+                            aria-label={tr("Card caption")}
+                            placeholder={tr("Pin note…")}
+                            value={pinLabelDraft}
+                            onChange={(e) => setPinLabelDraft(e.target.value)}
+                            onBlur={() => {
+                              void conductor.dispatch("moodboard.updatePin", {
+                                pinId: pin.id,
+                                code: pinCodeDraft.trim() || pin.code,
+                                label: pinLabelDraft.trim(),
+                              });
+                              setEditingPinId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              } else if (e.key === "Escape") {
+                                setEditingPinId(null);
+                              }
+                            }}
+                            style={{ width: 110, fontSize: 10, borderRadius: 3, border: "none", padding: "0 4px" }}
+                          />
+                        </span>
+                      ) : (
+                        <>
+                          <span>{pin.code}</span>
+                          {pin.label && <span style={{ fontWeight: 500, opacity: 0.94 }}>· {pin.label}</span>}
+                          {pin.groupId && (
+                            <span data-mb-group-badge="pin" title={tr("Grouped item")} style={{ fontSize: 9, opacity: 0.9 }}>
+                              ⛓
+                            </span>
+                          )}
+                          {isSelectedPin && (
+                            <button
+                              type="button"
+                              aria-label={tr("Remove pin")}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void conductor.dispatch("moodboard.removePin", { pinId: pin.id });
+                              }}
+                              style={{ border: "none", background: "transparent", color: "#ffffff", cursor: "pointer", padding: "0 2px", fontSize: 10 }}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {/* Magnetic Snap Alignment & Equal-Spacing Guides */}
+          {snapGuides.map((g, idx) =>
+            g.kind === "spacing" ? (
+              <div
+                key={`sp-${g.axis}-${g.pos}-${g.from}-${idx}`}
+                data-moodboard-spacing-guide={g.axis}
+                style={{
+                  position: "absolute",
+                  left: g.axis === "x" ? g.pos : g.from,
+                  top: g.axis === "y" ? g.pos : g.from,
+                  width: g.axis === "x" ? 1 : Math.max(1, g.to - g.from),
+                  height: g.axis === "y" ? 1 : Math.max(1, g.to - g.from),
+                  borderLeft: g.axis === "x" ? "1.5px dashed #e11d48" : undefined,
+                  borderTop: g.axis === "y" ? "1.5px dashed #e11d48" : undefined,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  pointerEvents: "none",
+                  zIndex: 900,
+                }}
+              >
+                {g.label && (
+                  <span
+                    style={{
+                      background: "#e11d48",
+                      color: "#fff",
+                      fontSize: 9,
+                      fontWeight: 700,
+                      lineHeight: "13px",
+                      padding: "0 4px",
+                      borderRadius: 999,
+                      whiteSpace: "nowrap",
+                      boxShadow: "0 1px 4px rgba(0,0,0,0.22)",
+                    }}
+                  >
+                    {g.label}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div
+                key={`${g.axis}-${g.pos}-${idx}`}
+                data-moodboard-snap-guide={g.axis}
+                style={{
+                  position: "absolute",
+                  left: g.axis === "x" ? g.pos : g.from,
+                  top: g.axis === "y" ? g.pos : g.from,
+                  width: g.axis === "x" ? 1 : Math.max(1, g.to - g.from),
+                  height: g.axis === "y" ? 1 : Math.max(1, g.to - g.from),
+                  borderLeft: g.axis === "x" ? "1.5px dashed var(--accent)" : undefined,
+                  borderTop: g.axis === "y" ? "1.5px dashed var(--accent)" : undefined,
+                  pointerEvents: "none",
+                  zIndex: 899,
+                }}
+              />
+            ),
+          )}
 
           {/* Marquee rubberband box */}
           {marquee && (
@@ -2874,6 +3715,8 @@ export function MoodboardView({
                   width: box.w,
                   height: box.h,
                   zIndex: Math.max(1, box.z),
+                  opacity: isFilteringBoard && !matchedCardIds.has(rowId) ? 0.22 : 1,
+                  transition: "opacity 140ms ease",
                   display: "flex",
                   flexDirection: "column",
                   background: isFrameless ? "transparent" : cardBg,
@@ -2906,6 +3749,23 @@ export function MoodboardView({
                   boxSizing: "border-box",
                 }}
               >
+                {box.groupId && (
+                  <span
+                    data-mb-group-badge="card"
+                    title={tr("Grouped item")}
+                    style={{
+                      position: "absolute",
+                      bottom: 5,
+                      right: 8,
+                      fontSize: 9,
+                      fontWeight: 700,
+                      color: "var(--accent)",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    ⛓
+                  </span>
+                )}
                 {cardPeers.length > 0 && (
                   <div
                     data-moodboard-peer-badge
@@ -2932,6 +3792,67 @@ export function MoodboardView({
                       </span>
                     ))}
                   </div>
+                )}
+                {editingCardKeyRowId === rowId ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label={tr("Spec key")}
+                    value={cardKeyDraft}
+                    onChange={(e) => setCardKeyDraft(e.target.value)}
+                    onBlur={() => {
+                      setEditingCardKeyRowId(null);
+                      void conductor.dispatch("moodboard.placeCard", {
+                        rowId,
+                        specKey: cardKeyDraft.trim() || null,
+                      });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      else if (e.key === "Escape") setEditingCardKeyRowId(null);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      position: "absolute",
+                      top: 6,
+                      left: 6,
+                      width: 48,
+                      padding: "1px 5px",
+                      borderRadius: 999,
+                      border: "1px solid var(--accent)",
+                      background: "var(--bg-app)",
+                      color: "var(--text)",
+                      fontSize: 10,
+                      fontWeight: 700,
+                    }}
+                  />
+                ) : (
+                  box.specKey && (
+                    <span
+                      data-moodboard-spec-key={rowId}
+                      title={`${tr("Spec key")}: ${box.specKey} (${tr("double-click to edit")})`}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingCardKeyRowId(rowId);
+                        setCardKeyDraft(box.specKey ?? "");
+                      }}
+                      style={{
+                        position: "absolute",
+                        top: 6,
+                        left: 6,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: "var(--accent)",
+                        color: "var(--accent-fg)",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        boxShadow: "0 1px 4px rgba(0,0,0,0.22)",
+                        cursor: "text",
+                      }}
+                    >
+                      {box.specKey}
+                    </span>
+                  )
                 )}
                 {(() => {
                   const nextStamp = (cur?: MoodboardApproval): MoodboardApproval | null =>
@@ -3168,6 +4089,62 @@ export function MoodboardView({
                     >
                       {displayTitle}
                     </div>
+                  )}
+
+                  {editingCaptionRowId === rowId ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      aria-label={tr("Card caption")}
+                      value={captionDraft}
+                      placeholder={tr("Material or sheet caption…")}
+                      onChange={(e) => setCaptionDraft(e.target.value)}
+                      onBlur={() => {
+                        setEditingCaptionRowId(null);
+                        void conductor.dispatch("moodboard.placeCard", {
+                          rowId,
+                          caption: captionDraft.trim() || null,
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        } else if (e.key === "Escape") {
+                          setEditingCaptionRowId(null);
+                        }
+                      }}
+                      style={{
+                        fontSize: 10,
+                        padding: "1px 4px",
+                        background: "var(--bg-app)",
+                        color: "var(--text)",
+                        border: "1px solid var(--accent)",
+                        borderRadius: 3,
+                      }}
+                    />
+                  ) : (
+                    box.caption && (
+                      <div
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setEditingCaptionRowId(rowId);
+                          setCaptionDraft(box.caption ?? "");
+                        }}
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 600,
+                          color: isBlueprint ? "#7dd3fc" : "var(--accent)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          cursor: "text",
+                        }}
+                        title={box.caption}
+                      >
+                        {box.caption}
+                      </div>
+                    )
                   )}
 
                   {(primaryMedia && notes) && (
@@ -3426,10 +4403,13 @@ export function MoodboardView({
                 };
                 reader.readAsDataURL(file);
               }}
-              onMouseDown={(e) => {
+                onMouseDown={(e) => {
                   if (e.button !== 0) return;
                   if ((e.target as HTMLElement).closest("input, button")) return;
                   e.stopPropagation();
+                  setSelectedSwatchId(sw.id);
+                  setSelectedShapeId(null);
+                  setSelectedPinId(null);
                   dragOpRef.current = {
                     kind: "layoutDrag",
                     startX: e.clientX,
@@ -3444,6 +4424,18 @@ export function MoodboardView({
                 top: sw.y,
                 width: sw.width ?? (isTall ? 184 : 224),
                 zIndex: 5,
+                opacity:
+                  isFilteringBoard &&
+                  !matchesMoodboardMetaFilter({
+                    title: sw.label,
+                    detail: sw.spec,
+                    code: sw.specKey,
+                    query: boardSearch,
+                    filter: boardFilter,
+                  })
+                    ? 0.22
+                    : 1,
+                transition: "opacity 140ms ease",
                 display: "flex",
                 flexDirection: isTall ? "column" : "row",
                 alignItems: isTall ? "stretch" : "center",
@@ -3453,13 +4445,73 @@ export function MoodboardView({
                 borderRadius: 10,
                 background: swatchBg,
                 color: swatchText,
-                border: `1px solid ${swatchBorder}`,
+                border: selectedSwatchId === sw.id ? "2px solid var(--accent)" : `1px solid ${swatchBorder}`,
                 boxShadow: isLightBackdrop
                   ? "0 8px 22px rgba(28, 24, 20, 0.08)"
                   : "0 4px 12px rgba(0, 0, 0, 0.22)",
                 cursor: "grab",
               }}
             >
+              {editingSwatchKeyId === sw.id ? (
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label={tr("Spec key")}
+                  value={swatchKeyDraft}
+                  onChange={(e) => setSwatchKeyDraft(e.target.value)}
+                  onBlur={() => {
+                    setEditingSwatchKeyId(null);
+                    void conductor.dispatch("moodboard.updateSwatch", {
+                      swatchId: sw.id,
+                      specKey: swatchKeyDraft.trim() || null,
+                    });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    else if (e.key === "Escape") setEditingSwatchKeyId(null);
+                  }}
+                  style={{
+                    position: "absolute",
+                    top: -7,
+                    left: 8,
+                    width: 48,
+                    padding: "1px 5px",
+                    borderRadius: 999,
+                    border: "1px solid var(--accent)",
+                    background: "var(--bg-app)",
+                    color: "var(--text)",
+                    fontSize: 9,
+                    fontWeight: 700,
+                  }}
+                />
+              ) : (
+                sw.specKey && (
+                  <span
+                    data-moodboard-swatch-key={sw.id}
+                    title={tr("Double-click to edit swatch spec key")}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setEditingSwatchKeyId(sw.id);
+                      setSwatchKeyDraft(sw.specKey ?? "");
+                    }}
+                    style={{
+                      position: "absolute",
+                      top: -7,
+                      left: 8,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "#111827",
+                      color: "#ffffff",
+                      fontSize: 9,
+                      fontWeight: 700,
+                      boxShadow: "0 1px 4px rgba(0,0,0,0.22)",
+                      cursor: "text",
+                    }}
+                  >
+                    {sw.specKey}
+                  </span>
+                )
+              )}
               <label
                 title={tr("Pick swatch color")}
                 style={{
@@ -4046,6 +5098,44 @@ export function MoodboardView({
               );
             })}
           </div>
+          {(layout.pins?.length ?? 0) > 0 && (
+            <div style={{ display: "grid", gap: 3 }}>
+              <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Callout Pins")}</div>
+              {(layout.pins ?? []).map((pin) => (
+                <div
+                  key={pin.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 4px",
+                    border: selectedPinId === pin.id ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    borderRadius: 4,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      setSelectedPinId(pin.id);
+                      viewportRef.current?.scrollTo({ left: Math.max(0, pin.x - 40), top: Math.max(0, pin.y - 40), behavior: "smooth" });
+                    }}
+                  >
+                    {pin.code}{pin.label ? ` · ${pin.label}` : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    title={tr("Remove pin")}
+                    onClick={() => void conductor.dispatch("moodboard.removePin", { pinId: pin.id })}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </aside>
       )}
       </div>
@@ -4107,6 +5197,97 @@ export function MoodboardView({
             />
           </DialogField>
           <div style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="tool"
+              data-mb-group
+              onClick={() =>
+                void conductor.dispatch("moodboard.groupItems", {
+                  rowIds: selectedIds,
+                  ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                  ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                  ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+                })
+              }
+              title={tr("Group selected items so they move together")}
+            >
+              {tr("Group")}
+            </button>
+            <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
+              {(
+                [
+                  ["approved", "✓", "Approved"],
+                  ["revise", "↻", "Revise"],
+                  ["hold", "⏸", "Hold"],
+                ] as const
+              ).map(([stamp, icon, label]) => (
+                <button
+                  key={stamp}
+                  type="button"
+                  className="tool"
+                  data-mb-batch-stamp={stamp}
+                  title={`${tr("Batch stamp")}: ${tr(label)}`}
+                  onClick={() =>
+                    void conductor.dispatch("moodboard.batchStyleCards", {
+                      rowIds: selectedIds,
+                      approval: stamp,
+                    })
+                  }
+                >
+                  {icon}
+                </button>
+              ))}
+            </span>
+            <select
+              aria-label={tr("Batch frame style")}
+              data-mb-batch-frame
+              value=""
+              onChange={(e) => {
+                const val = e.target.value as MoodboardFrameStyle;
+                if (!val) return;
+                void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
+              }}
+              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+            >
+              <option value="">{tr("Frame…")}</option>
+              {MOODBOARD_FRAMES.map((fs) => (
+                <option key={fs} value={fs}>
+                  {tr(`Frame: ${fs}`)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={tr("Batch card tint")}
+              data-mb-batch-tint
+              value=""
+              onChange={(e) => {
+                const idx = Number(e.target.value);
+                if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
+                void conductor.dispatch("moodboard.batchStyleCards", {
+                  rowIds: selectedIds,
+                  bgColor: CARD_TINTS[idx]!.value,
+                });
+              }}
+              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+            >
+              <option value="">{tr("Tint…")}</option>
+              {CARD_TINTS.map((t, idx) => (
+                <option key={t.label} value={String(idx)}>
+                  {tr(`Tint: ${t.label}`)}
+                </option>
+              ))}
+            </select>
+            {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
+              <button
+                type="button"
+                className="tool"
+                data-mb-ungroup
+                onClick={() => void conductor.dispatch("moodboard.ungroupItems", { rowIds: selectedIds })}
+                title={tr("Ungroup selected items")}
+              >
+                {tr("Ungroup")}
+              </button>
+            )}
             <button
               type="button"
               className="tool"
@@ -4198,6 +5379,298 @@ export function MoodboardView({
           </div>
         </Dialog>
       )}
+
+      {compareOpen && (() => {
+        const leftTarget = compareTargets.find((t) => t.key === compareLeftKey) ?? compareTargets[0] ?? null;
+        const rightTarget = compareTargets.find((t) => t.key === compareRightKey) ?? compareTargets[1] ?? compareTargets[0] ?? null;
+        const renderPane = (side: "left" | "right", label: string, target: typeof leftTarget) => {
+          if (!target) return null;
+          return (
+            <div
+              data-compare-pane={side}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
+                borderRadius: 10,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  padding: "10px 14px",
+                  borderBottom: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  background: "var(--bg-elev)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: "50%",
+                      background: target.color || "var(--accent)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <strong style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {label}: {target.title}
+                  </strong>
+                  <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0 }}>
+                    ({target.rowIds.length})
+                  </span>
+                </div>
+                {target.rowIds.length > 0 && (
+                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                    {(["approved", "revise", "hold"] as const).map((stamp) => {
+                      const stampColor =
+                        stamp === "approved" ? "#15803d" : stamp === "revise" ? "#b45309" : "#475569";
+                      const stampText =
+                        stamp === "approved" ? tr("Approved") : stamp === "revise" ? tr("Revise") : tr("Hold");
+                      return (
+                        <button
+                          key={stamp}
+                          type="button"
+                          className="tool"
+                          data-compare-stamp={`${side}:${stamp}`}
+                          onClick={() => {
+                            void conductor.dispatch("moodboard.batchStyleCards", {
+                              rowIds: [...target.rowIds],
+                              approval: stamp,
+                            });
+                          }}
+                          style={{
+                            fontSize: 10,
+                            padding: "2px 7px",
+                            borderColor: stampColor,
+                            color: stampColor,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {stampText}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div style={{ flex: 1, overflow: "auto", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+                {target.rowIds.length > 0 ? (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: target.rowIds.length === 1 ? "1fr" : "repeat(auto-fill, minmax(190px, 1fr))",
+                      gap: 12,
+                    }}
+                  >
+                    {target.rowIds.map((rid) => {
+                      const row = sheet.rows.find((r) => String(r.id) === rid);
+                      const box = layout.cards[rid];
+                      if (!row || !box) return null;
+                      const m = mediaByRow.get(rid)?.[0];
+                      const imgAtt = !m
+                        ? (attachmentsByRow.get(rid) ?? []).find((a) => isPreviewableImageName(a.name, a.mime) && (a.dataUrl || a.blobRef?.url))
+                        : undefined;
+                      const coverSrc = m?.src ?? imgAtt?.dataUrl ?? imgAtt?.blobRef?.url ?? null;
+                      const title = (titleCol ? String(row.cells[titleCol.id] ?? "").trim() : "") || tr("Untitled Card");
+                      return (
+                        <div
+                          key={rid}
+                          style={{
+                            background: box.bgColor || "var(--bg-app)",
+                            border: "1px solid var(--border)",
+                            borderRadius: 8,
+                            overflow: "hidden",
+                            display: "flex",
+                            flexDirection: "column",
+                          }}
+                        >
+                          {coverSrc && (
+                            <div style={{ background: "var(--bg-elev)", height: target.rowIds.length === 1 ? 300 : 140, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                              <img
+                                src={coverSrc}
+                                alt={title}
+                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              />
+                            </div>
+                          )}
+                          <div style={{ padding: "8px 10px", display: "flex", flexDirection: "column", gap: 4 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              {box.specKey && (
+                                <span style={{ fontSize: 10, fontWeight: 700, padding: "1px 5px", borderRadius: 4, background: "var(--accent)", color: "var(--accent-fg)" }}>
+                                  {box.specKey}
+                                </span>
+                              )}
+                              <span style={{ fontSize: 12, fontWeight: 600 }}>{title}</span>
+                              {box.approval && (
+                                <span style={{ marginLeft: "auto", fontSize: 10, fontWeight: 600, color: box.approval === "approved" ? "#15803d" : box.approval === "revise" ? "#b45309" : "#475569" }}>
+                                  {box.approval === "approved" ? tr("Approved") : box.approval === "revise" ? tr("Revise") : tr("Hold")}
+                                </span>
+                              )}
+                            </div>
+                            {box.caption && (
+                              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{box.caption}</div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: "var(--text-dim)" }}>{tr("No cards in this option.")}</div>
+                )}
+                {target.swatches.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {target.swatches.map((sw) => (
+                      <div
+                        key={sw.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "5px 9px",
+                          border: "1px solid var(--border)",
+                          borderRadius: 6,
+                          background: "var(--bg-elev)",
+                        }}
+                      >
+                        <span style={{ width: 18, height: 18, borderRadius: 4, background: sw.hex, border: "1px solid rgba(0,0,0,0.15)", flexShrink: 0 }} />
+                        <div style={{ fontSize: 11, lineHeight: 1.25 }}>
+                          <div style={{ fontWeight: 600 }}>
+                            {sw.specKey ? `[${sw.specKey}] ` : ""}
+                            {sw.label}
+                          </div>
+                          {sw.spec && <div style={{ color: "var(--text-dim)", fontSize: 10 }}>{sw.spec}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {target.pins.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {target.pins.map((p) => (
+                      <span
+                        key={p.id}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          fontSize: 10,
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                          background: "var(--bg-elev)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <strong style={{ color: p.color }}>{p.code}</strong>
+                        <span>{p.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        };
+        return (
+          <div
+            data-moodboard-compare-modal
+            role="dialog"
+            aria-label={tr("Compare Options")}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 100,
+              background: "rgba(15, 23, 42, 0.72)",
+              backdropFilter: "blur(6px)",
+              display: "flex",
+              flexDirection: "column",
+              padding: 20,
+              gap: 12,
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCompareOpen(false);
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
+                borderRadius: 10,
+                padding: "8px 14px",
+              }}
+            >
+              <strong style={{ fontSize: 13, marginRight: 6 }}>{tr("Pin-Up Compare")}</strong>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <span style={{ color: "var(--text-dim)" }}>{tr("Option A")}</span>
+                <select
+                  data-compare-select="left"
+                  value={leftTarget?.key ?? ""}
+                  onChange={(e) => setCompareLeftKey(e.target.value)}
+                  style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+                >
+                  {compareTargets.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.kind === "frame" ? `▭ ${t.title}` : t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="tool"
+                data-compare-swap
+                title={tr("Swap options")}
+                onClick={() => {
+                  const prevL = leftTarget?.key ?? "";
+                  const prevR = rightTarget?.key ?? "";
+                  setCompareLeftKey(prevR);
+                  setCompareRightKey(prevL);
+                }}
+              >
+                ⇄
+              </button>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <span style={{ color: "var(--text-dim)" }}>{tr("Option B")}</span>
+                <select
+                  data-compare-select="right"
+                  value={rightTarget?.key ?? ""}
+                  onChange={(e) => setCompareRightKey(e.target.value)}
+                  style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+                >
+                  {compareTargets.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.kind === "frame" ? `▭ ${t.title}` : t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="tool"
+                style={{ marginLeft: "auto" }}
+                onClick={() => setCompareOpen(false)}
+              >
+                {tr("Close")}
+              </button>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 14 }}>
+              {renderPane("left", tr("Option A"), leftTarget)}
+              {renderPane("right", tr("Option B"), rightTarget)}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

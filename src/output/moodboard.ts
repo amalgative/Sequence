@@ -9,6 +9,7 @@
 import type { Sheet } from "../model";
 import { rowLabel } from "../model/rowLabel";
 import {
+  collectMoodboardMaterialLegend,
   defaultMoodboardLayout,
   fileExtensionBadge,
   type MoodboardBackground,
@@ -29,6 +30,10 @@ export interface MoodboardPlotInput {
   embedSvg?: boolean;
   /** Draw an architectural border & bottom-right submittal title-block stamp (ideal for 11x17 and ARCH D sheets). */
   titleBlock?: boolean;
+  /** Optional sheet number code (e.g. `"ID-01"`) shown in architectural sheet set title blocks. */
+  sheetCode?: string;
+  /** Optional sheet index ledger (e.g. `"SHEET ID-01 OF 03"`). */
+  sheetIndexLabel?: string;
 }
 
 const C = {
@@ -185,7 +190,8 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
   });
 
   const cards = resolveCardBoxes(sheet);
-  const metaRight = `${cards.length} cards · ${layout.frames.length} sections · ${layout.swatches.length} swatches`;
+  const pinCount = layout.pins?.length ?? 0;
+  const metaRight = `${cards.length} cards · ${layout.frames.length} sections · ${layout.swatches.length} swatches${pinCount > 0 ? ` · ${pinCount} pin${pinCount === 1 ? "" : "s"}` : ""}`;
   ops.push({
     op: "text",
     x: g.widthPx - margin,
@@ -239,6 +245,62 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
     const today = new Date().toISOString().slice(0, 10);
     const clientLine = hdr?.clientName?.trim() || "Amalgative Sequence Studio";
     const subLine = hdr?.subtitle?.trim() || "Architectural Design Board";
+
+    const legendItems = collectMoodboardMaterialLegend(sheet);
+    const legendMaxW = Math.max(120, tbX - margin - 24);
+    const leftLegendOps: DrawOp[] =
+      legendItems.length > 0
+        ? (() => {
+            const shown = legendItems.slice(0, 10);
+            const twoCols = shown.length > 5 && legendMaxW >= 320;
+            const colW = twoCols ? (legendMaxW - 14) / 2 : legendMaxW;
+            const out: DrawOp[] = [
+              {
+                op: "text",
+                x: margin + 12,
+                y: tbY + 15,
+                text: `MATERIAL & SPEC LEGEND (${legendItems.length})`,
+                size: 7.5,
+                family: style.family,
+                weight: 700,
+                fill: accent,
+                layer: "chrome",
+                from: "legend",
+              },
+            ];
+            shown.forEach((item, idx) => {
+              const col = twoCols ? Math.floor(idx / 5) : 0;
+              const row = twoCols ? idx % 5 : idx;
+              const lx = margin + 12 + col * (colW + 14);
+              const ly = tbY + 28 + row * 11;
+              const detail = item.spec ? ` — ${item.spec}` : "";
+              out.push({
+                op: "text",
+                x: lx,
+                y: ly,
+                text: fitText(`${item.code}  ${item.name}${detail}`, 7.5, colW, measure),
+                size: 7.5,
+                family: style.family,
+                fill: C.text,
+                layer: "chrome",
+                from: "legend",
+              });
+            });
+            return out;
+          })()
+        : [
+            {
+              op: "text",
+              x: margin + 12,
+              y: tbY + 46,
+              text: `${input.sheetCode ? `${input.sheetCode} · ` : ""}${input.snapshotName ?? "DESIGN BOARD"}  ·  ${cards.length} CARDS  ·  ${layout.swatches.length} FINISHES`,
+              size: 8.5,
+              family: style.family,
+              fill: C.dim,
+              layer: "chrome",
+              from: "titleblock",
+            },
+          ];
 
     ops.push(
       {
@@ -325,24 +387,14 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         op: "text",
         x: tbX + 12,
         y: tbY + 75,
-        text: `${style.size.toUpperCase()}  ·  DATE ${today}`,
+        text: `${input.sheetIndexLabel ?? (input.sheetCode ? `SHEET ${input.sheetCode} · ` : "") + style.size.toUpperCase()}  ·  DATE ${today}`,
         size: 8,
         family: style.family,
         fill: C.dim,
         layer: "chrome",
         from: "titleblock",
       },
-      {
-        op: "text",
-        x: margin + 12,
-        y: tbY + 46,
-        text: `${input.snapshotName ?? "DESIGN BOARD"}  ·  ${cards.length} CARDS  ·  ${layout.swatches.length} FINISHES`,
-        size: 8.5,
-        family: style.family,
-        fill: C.dim,
-        layer: "chrome",
-        from: "titleblock",
-      },
+      ...leftLegendOps,
     );
   }
 
@@ -380,6 +432,10 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
     expand(sw.x, sw.y, swW, swH);
   }
   for (const sh of layout.shapes ?? []) expand(sh.x, sh.y, sh.w, sh.h);
+  for (const pin of layout.pins ?? []) {
+    expand(pin.x - 16, pin.y - 16, 120, 32);
+    expand(pin.targetX - 8, pin.targetY - 8, 16, 16);
+  }
   for (const sk of layout.strokes ?? []) {
     for (const [px, py] of sk.points) expand(px, py, 2, 2);
   }
@@ -490,7 +546,8 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
       const h = ts(box.h);
       const pal = cardPalette(box.frame ?? "card", box.bgColor);
       const title = rowLabel(sheet.rows, sheet.columns, rowId) || "Card";
-      const notesRaw = notesCol ? String(row.cells?.[notesCol.id] ?? "").trim() : "";
+      const cellNotes = notesCol ? String(row.cells?.[notesCol.id] ?? "").trim() : "";
+      const notesRaw = [box.caption?.trim() || "", cellNotes].filter(Boolean).join(" · ");
       const media = mediaByRow.get(rowId);
       const att = attByRow.get(rowId);
 
@@ -663,6 +720,37 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         }
       }
 
+      if (box.specKey?.trim()) {
+        const sk = box.specKey.trim();
+        const kSize = Math.max(6, 7 * scale);
+        const kw = Math.max(16 * scale, measure(sk, kSize, true) + 10 * scale);
+        const kh = Math.max(11, 14 * scale);
+        ops.push({
+          op: "rect",
+          x: x + padCard,
+          y: y + padCard,
+          w: kw,
+          h: kh,
+          fill: accent,
+          radius: kh / 2,
+          layer: "bars",
+          from: `card-key:${rowId}`,
+        });
+        ops.push({
+          op: "text",
+          x: x + padCard + kw / 2,
+          y: y + padCard + kh * 0.72,
+          text: sk,
+          size: kSize,
+          family: style.family,
+          fill: "#ffffff",
+          weight: 700,
+          anchor: "middle",
+          layer: "bars",
+          from: `card-key:${rowId}`,
+        });
+      }
+
       if (box.approval) {
         const badgeLabel =
           box.approval === "approved" ? "APPROVED" : box.approval === "revise" ? "REVISE" : "HOLD";
@@ -763,6 +851,36 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         fill: C.dim,
         layer: "bars",
       });
+      if (sw.specKey?.trim()) {
+        const sk = sw.specKey.trim();
+        const kSize = Math.max(5.5, 6.5 * scale);
+        const kw = Math.max(18 * scale, measure(sk, kSize, true) + 8 * scale);
+        const kh = Math.max(10, 13 * scale);
+        ops.push({
+          op: "rect",
+          x: x + w - kw - 4,
+          y: y + 4,
+          w: kw,
+          h: kh,
+          fill: "#111827",
+          radius: kh / 2,
+          layer: "bars",
+          from: `swatch-key:${sw.id}`,
+        });
+        ops.push({
+          op: "text",
+          x: x + w - kw / 2 - 4,
+          y: y + 4 + kh * 0.72,
+          text: sk,
+          size: kSize,
+          family: style.family,
+          fill: "#ffffff",
+          weight: 700,
+          anchor: "middle",
+          layer: "bars",
+          from: `swatch-key:${sw.id}`,
+        });
+      }
     }
 
     // 4. Card-to-card connectors
@@ -897,6 +1015,81 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
       }
     }
 
+    // 7. Callout leader-line pins
+    for (const pin of layout.pins ?? []) {
+      const px = tx(pin.x);
+      const py = ty(pin.y);
+      const kx = tx(pin.targetX);
+      const ky = ty(pin.targetY);
+      const col = pin.color || accent;
+      ops.push({
+        op: "line",
+        x1: px,
+        y1: py,
+        x2: kx,
+        y2: ky,
+        stroke: col,
+        strokeWidth: 1.4,
+        layer: "annotations",
+        from: `pin:${pin.id}`,
+      });
+      ops.push({
+        op: "circle",
+        cx: kx,
+        cy: ky,
+        r: Math.max(2.5, 3.5 * scale),
+        fill: col,
+        stroke: "#ffffff",
+        strokeWidth: 0.8,
+        layer: "annotations",
+        from: `pin:${pin.id}`,
+      });
+      const kSize = Math.max(6.5, 7.5 * scale);
+      const code = pin.code.trim() || "•";
+      const kw = Math.max(18 * scale, measure(code, kSize, true) + 10 * scale);
+      const kh = Math.max(12, 16 * scale);
+      ops.push({
+        op: "rect",
+        x: px - kw / 2,
+        y: py - kh / 2,
+        w: kw,
+        h: kh,
+        fill: col,
+        stroke: "#ffffff",
+        strokeWidth: 1,
+        radius: kh / 2,
+        layer: "annotations",
+        from: `pin:${pin.id}`,
+      });
+      ops.push({
+        op: "text",
+        x: px,
+        y: py + kSize * 0.36,
+        text: code,
+        size: kSize,
+        family: style.family,
+        fill: "#ffffff",
+        weight: 700,
+        anchor: "middle",
+        layer: "annotations",
+        from: `pin:${pin.id}`,
+      });
+      if (pin.label.trim()) {
+        ops.push({
+          op: "text",
+          x: px + kw / 2 + 5 * scale,
+          y: py + kSize * 0.35,
+          text: fitText(pin.label.trim(), kSize, 120 * scale, measure),
+          size: kSize,
+          family: style.family,
+          fill: C.text,
+          weight: 600,
+          layer: "annotations",
+          from: `pin:${pin.id}`,
+        });
+      }
+    }
+
     // 6. Freehand ink & highlighter strokes
     for (const sk of layout.strokes ?? []) {
       if (sk.points.length < 2) continue;
@@ -922,4 +1115,72 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
     bleedPx: 0,
     ops,
   };
+}
+
+/**
+ * Plot a multi-sheet architectural package (`ID-01`, `ID-02`, …) with one scaled
+ * Design Board page per section frame, each carrying a sheet title block.
+ */
+export function moodboardSectionPages(input: MoodboardPlotInput): PlottedPage[] {
+  const layout = input.sheet.moodboard ?? defaultMoodboardLayout();
+  if (layout.frames.length === 0) {
+    const single = moodboardPage({
+      ...input,
+      titleBlock: input.titleBlock ?? true,
+      sheetCode: "ID-01",
+      sheetIndexLabel: "SHEET ID-01 OF 01",
+    });
+    return [{ ...single, index: 1, total: 1 }];
+  }
+
+  const total = layout.frames.length;
+  const padTotal = String(total).padStart(2, "0");
+  const allResolved = resolveCardBoxes(input.sheet);
+
+  return layout.frames.map((frame, i) => {
+    const code = `ID-${String(i + 1).padStart(2, "0")}`;
+    const inBounds = (cx: number, cy: number) =>
+      cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+
+    const scopedCards: Record<string, MoodboardCardLayout> = {};
+    const keepRowIds = new Set<string>();
+    for (const { rowId, box } of allResolved) {
+      if (inBounds(box.x + box.w / 2, box.y + box.h / 2)) {
+        scopedCards[rowId] = box;
+        keepRowIds.add(rowId);
+      }
+    }
+    const scopedSwatches = layout.swatches.filter((sw) => {
+      const swW = sw.width ?? (sw.layout === "tall" ? 184 : 224);
+      const swH = sw.layout === "tall" ? 186 : 76;
+      return inBounds(sw.x + swW / 2, sw.y + swH / 2);
+    });
+    const scopedShapes = (layout.shapes ?? []).filter((sh) => inBounds(sh.x + sh.w / 2, sh.y + sh.h / 2));
+    const scopedPins = (layout.pins ?? []).filter(
+      (pin) => inBounds(pin.x, pin.y) || inBounds(pin.targetX, pin.targetY),
+    );
+
+    const scopedSheet: Sheet = {
+      ...input.sheet,
+      rows: input.sheet.rows.filter((r) => keepRowIds.has(String(r.id))),
+      moodboard: {
+        ...layout,
+        frames: [frame],
+        cards: scopedCards,
+        swatches: scopedSwatches,
+        shapes: scopedShapes,
+        ...(layout.pins ? { pins: scopedPins } : {}),
+      },
+    };
+
+    const plotted = moodboardPage({
+      ...input,
+      sheet: scopedSheet,
+      title: frame.title || `${input.sheet.name || "Design Board"} · ${code}`,
+      titleBlock: true,
+      sheetCode: code,
+      sheetIndexLabel: `SHEET ${code} OF ID-${padTotal}`,
+    });
+    return { ...plotted, index: i + 1, total };
+  });
 }

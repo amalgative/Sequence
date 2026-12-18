@@ -19,9 +19,7 @@ import { activeBaseline } from "../../model/baseline";
 import { LINK_MODES, isFiltering } from "../../model/view";
 import { drivenForward, drivingPathBack } from "../../engine/schedule/drivingPath";
 import { criticalFilterMatch } from "../../engine/schedule/critical";
-import { boardToCsv, boardToPdfPages, type BoardExportFilter } from "../../output/boardExport";
-import { pagesToPdf } from "../../output/pdf";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
+import type { BoardExportFilter } from "../../output/boardExport";
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -972,8 +970,9 @@ register({
     "Formats Kanban board lanes, swimlanes, WIP counts, dates, owners, and flags as RFC-4180 CSV, honoring active board filters.",
   kind: "read",
   params: boardExportFilterParams,
-  handler: (params) => {
+  handler: async (params) => {
     const ctx = buildBoardExportContext(params);
+    const { boardToCsv } = await import("../../output/boardExport");
     const out = boardToCsv(ctx);
     return { name: ctx.sheet.name, ...out };
   },
@@ -1010,6 +1009,12 @@ register({
   params: boardExportFilterParams,
   handler: async (params) => {
     const ctx = buildBoardExportContext(params);
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { boardToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/boardExport"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const out = boardToPdfPages(ctx, {
       family: SHIPPED_FAMILY,

@@ -138,6 +138,8 @@ export const WidgetSchema = z.discriminatedUnion("kind", [
       image: z.string().nullable().default(null),
     })
     .strict(),
+  z.object({ ...base, kind: z.literal("designApprovals") }).strict(),
+  z.object({ ...base, kind: z.literal("submittalReadiness") }).strict(),
 ]);
 export type Widget = z.infer<typeof WidgetSchema>;
 export type WidgetKind = Widget["kind"];
@@ -462,5 +464,28 @@ export function kanbanThroughputStarterDraft(
       { kind: "chart", title: `Cards by ${laneCol}`, span: 2, chart: splitCol ? "stacked" : "column", category: laneCol, value: titleCol, fn: "count", source: { reportId: null }, series: splitCol },
       { kind: "chart", title: `Tags / Labels (${tagCol})`, span: 1, chart: "donut", category: tagCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
     ],
+  };
+}
+
+/** Build a Design Studio & Submittals executive dashboard highlighting Design Board sign-offs and linked submittal readiness. */
+export function studioExecutiveStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Task Name";
+  const catCol = pickCategoryCol(sheet);
+  const widgets: Record<string, unknown>[] = [
+    { kind: "designApprovals", title: "Design Approvals", span: 1 },
+    { kind: "submittalReadiness", title: "Submittal Readiness", span: 2 },
+    { kind: "metric", title: "Deliverables & Tasks", span: 1, column: titleCol, fn: "count", source: { reportId: null }, good: null, bad: null },
+    { kind: "chart", title: `Workstreams by ${catCol}`, span: 2, chart: "column", category: catCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
+  ];
+  if (sheet.scheduleEnabled) {
+    widgets.push({ kind: "gantt", title: "Programme Schedule Overview", span: 3, templateId: null });
+  }
+  return {
+    name: uniqueDashboardName("Design Studio & Submittals", existingNames),
+    columns: 3,
+    widgets,
   };
 }

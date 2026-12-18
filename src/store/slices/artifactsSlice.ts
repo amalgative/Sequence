@@ -335,6 +335,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
         mode: board.mode,
         cardWidth: board.cardWidth,
         cardHeights: board.cardHeights,
+        showCovers: board.showCovers,
       });
       useBoardViewStore.setState({
         lanesBy: nextBoard.lanesBy,
@@ -343,6 +344,7 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
         ...(nextBoard.mode !== undefined ? { mode: nextBoard.mode } : {}),
         ...(nextBoard.cardWidth !== undefined ? { cardWidth: nextBoard.cardWidth } : {}),
         ...(nextBoard.cardHeights !== undefined ? { cardHeights: nextBoard.cardHeights } : {}),
+        ...(nextBoard.showCovers !== undefined ? { showCovers: nextBoard.showCovers } : {}),
       });
       const calendar = useCalendarViewStore.getState();
       calendar.setPerson(calendarPersonFromView(sheetNow, useResourcePoolStore.getState().pool, v.calendar, calendar.person));

@@ -279,6 +279,48 @@ function drawWidget(id: string, d: WidgetData, b: Box, ops: DrawOp[], ctx: Ctx):
       }
       return;
     }
+    case "designApprovals": {
+      const pct = d.approvalRate === null ? "—" : `${Math.round(d.approvalRate * 100)}%`;
+      text(b.x, b.y + 26, pct, 26, d.approved > 0 ? c.good : c.text, { weight: 700 });
+      text(b.x + b.w, b.y + 24, `${d.approved}/${d.total} approved`, 10, c.dim, { anchor: "end" });
+      if (d.total > 0) {
+        const segs = [
+          { n: d.approved, fill: c.good },
+          { n: d.revise, fill: c.series[1] ?? c.text },
+          { n: d.hold, fill: c.bad },
+          { n: d.pending, fill: c.line },
+        ];
+        let sx = b.x;
+        for (const seg of segs) {
+          if (seg.n <= 0) continue;
+          const sw = (seg.n / d.total) * b.w;
+          ops.push({ op: "rect", x: sx, y: b.y + 36, w: sw, h: 8, fill: seg.fill });
+          sx += sw;
+        }
+      }
+      const counts = `Approved ${d.approved} · Revise ${d.revise} · Hold ${d.hold} · Pending ${d.pending}`;
+      text(b.x, b.y + 58, fitText(counts, 9, b.w, measure), 9, c.dim);
+      return;
+    }
+    case "submittalReadiness": {
+      const pct = d.readyRate === null ? "—" : `${Math.round(d.readyRate * 100)}%`;
+      text(b.x, b.y + 20, `${pct} ready`, 16, d.ready > 0 ? c.good : c.text, { weight: 700 });
+      text(b.x + b.w, b.y + 18, `${d.ready}/${d.total} submittals`, 9, c.dim, { anchor: "end" });
+      const labelW = Math.min(82, b.w * 0.34);
+      const barMaxW = Math.max(20, b.w - labelW - 28);
+      d.buckets.forEach((bk, i) => {
+        const ry = b.y + 30 + i * 16;
+        if (ry + 12 > b.y + b.h) return;
+        text(b.x, ry + 9, fitText(bk.label, 9, labelW - 4, measure), 9, c.dim);
+        ops.push({ op: "rect", x: b.x + labelW, y: ry + 2, w: barMaxW, h: 7, fill: c.line });
+        const fill =
+          bk.tone === "good" ? c.good : bk.tone === "bad" ? c.bad : bk.tone === "warn" ? c.series[1] : c.dim;
+        const bw = d.total > 0 ? (bk.count / d.total) * barMaxW : 0;
+        if (bw > 0) ops.push({ op: "rect", x: b.x + labelW, y: ry + 2, w: bw, h: 7, fill });
+        text(b.x + b.w, ry + 9, String(bk.count), 9, c.text, { anchor: "end", weight: 600 });
+      });
+      return;
+    }
   }
 }
 

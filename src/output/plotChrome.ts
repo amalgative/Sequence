@@ -7,6 +7,7 @@ import { pageCaption } from "./layout";
 import type { OutputScale } from "./scale";
 import { fitText, estimateTextWidth, type DrawOp } from "./draw";
 import { EAC_FORMULA_NAMES } from "../engine/earnedValue";
+import { extractExecutiveMilestoneGates } from "../engine/milestoneGates";
 
 export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
   const { input, page, palette, m } = ctx;
@@ -21,11 +22,12 @@ export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
   const topY = y ?? page.bleedPx + page.marginPx;
 
   const title = template.title || input.sheet.name || "Schedule";
+  const fittedTitle = fitText(title, m.title, width, ctx.measure, true);
   ops.push({
     op: "text",
     x,
     y: topY + m.title,
-    text: fitText(title, m.title, width, ctx.measure, true),
+    text: fittedTitle,
     size: m.title,
     family,
     fill: palette.text,
@@ -33,6 +35,27 @@ export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
     baseline: "alphabetic",
     maxWidth: width,
   });
+
+  const gates = extractExecutiveMilestoneGates(input.sheet, input.result, 4);
+  if (gates.length > 0) {
+    const titleW = ctx.measure(fittedTitle, m.title, true);
+    const avail = width - titleW - 24;
+    if (avail >= 120) {
+      const gateLine = `KEY GATES: ${gates.map((g) => `◆ ${g.title} (${g.date})`).join("  ·  ")}`;
+      ops.push({
+        op: "text",
+        x: x + width,
+        y: topY + m.title,
+        text: fitText(gateLine, Math.max(7.5, m.subtitle), avail, ctx.measure),
+        size: Math.max(7.5, m.subtitle),
+        family,
+        fill: palette.dim,
+        baseline: "alphabetic",
+        anchor: "end",
+        maxWidth: avail,
+      });
+    }
+  }
 
   // §12.11 — "every plotted output records its data date, snapshot, template
   // name and version, and who produced it — in the title block, not in a file

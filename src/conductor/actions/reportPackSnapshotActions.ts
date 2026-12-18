@@ -19,7 +19,6 @@ import type { PlottedPage } from "../../output/draw";
 import { z } from "zod";
 import { newId } from "../../model/ids";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
 
 // ---------------------------------------------------------------------------
@@ -218,11 +217,13 @@ register({
   handler: async ({ reportId }) => {
     const ran = runReportForExport(reportId);
     if ("error" in ran) return { error: ran.error };
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { reportToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/reportTable"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const [{ reportToPdfPages }, { pagesToPdf }] = await Promise.all([
-      import("../../output/reportTable"),
-      import("../../output/pdf"),
-    ]);
     const pages = reportToPdfPages(ran.report.name, ran.result, {
       family: SHIPPED_FAMILY,
       measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
@@ -385,10 +386,11 @@ async function buildDashboardPages(dashboardId: string) {
   // ⚠ A text widget's web-address picture is FETCHED here and drawn as bytes: the PDF/PPTX writer
   // embeds only a data URL and silently dropped the address. When it cannot be fetched, the
   // widget's printed note says why (`widgetImages.ts`). The screen's data is not touched.
-  const [{ withPrintableImages }, { plot }, { dashboardPages }] = await Promise.all([
+  const [{ withPrintableImages }, { plot }, { dashboardPages }, { faceMeasurer, SHIPPED_FAMILY }] = await Promise.all([
     import("../widgetImages"),
     import("../../output/plot"),
     import("../../output/dashboardPage"),
+    import("../../output/faceStore"),
   ]);
   const data = await withPrintableImages(dashboardData(dashboard, dashboardInputsFor(sheet, derived, dashboard.id, sheets)));
   const gantt = new Map<string, PlottedPage>();
@@ -420,7 +422,10 @@ register({
   handler: async ({ dashboardId }) => {
     const built = await buildDashboardPages(dashboardId);
     if ("error" in built) return { error: built.error };
-    const { pagesToPdf } = await import("../../output/pdf");
+    const [{ pagesToPdf }, { faceLibrary }] = await Promise.all([
+      import("../../output/pdf"),
+      import("../../output/faceStore"),
+    ]);
     const bytes = pagesToPdf(built.pages, { library: faceLibrary() });
     return {
       template: built.dashboard.name,
@@ -573,7 +578,10 @@ interface PackContent {
 }
 
 async function pdfOf(pages: PlottedPage[]): Promise<{ pages: number; bytes: number; base64: string }> {
-  const { pagesToPdf } = await import("../../output/pdf");
+  const [{ pagesToPdf }, { faceLibrary }] = await Promise.all([
+    import("../../output/pdf"),
+    import("../../output/faceStore"),
+  ]);
   const bytes = pagesToPdf(pages, { library: faceLibrary() });
   return { pages: pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
 }
@@ -598,8 +606,11 @@ async function takePackSnapshot(packId: string, name?: string): Promise<Record<s
   const dataDate = sheet.schedule.dataDate ?? null;
   const number = nextNumber(sheet.snapshots ?? [], pack.id);
   const snapshotName = name?.trim() || defaultName(pack.name, number, dataDate);
+  const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { producePack }] = await Promise.all([
+    import("../../output/faceStore"),
+    import("../pack"),
+  ]);
   await ensureFamilyLoaded(SHIPPED_FAMILY);
-  const { producePack } = await import("../pack");
   const produced = await producePack(pack, snapshotName, { sheet, sheets, costCodes: useCostCodeStore.getState().codes, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
   const content: PackContent = { pages: produced.assembled.pages, sections: produced.assembled.sections, rows: produced.rows, problems: produced.problems };
   const snapshot: Snapshot = SnapshotSchema.parse({
@@ -721,9 +732,10 @@ register({
     if (!s) return { error: `No snapshot ${snapshotId} on this schedule.` };
     if (s.kind !== "pack") return { error: `"${s.name}" is a ${s.kind} snapshot; only a produced pack exports one file per part.` };
     const c = s.content as PackContent;
-    const [{ pagesToPdf }, { zipFiles }] = await Promise.all([
+    const [{ pagesToPdf }, { zipFiles }, { faceLibrary }] = await Promise.all([
       import("../../output/pdf"),
       import("../../output/zip"),
+      import("../../output/faceStore"),
     ]);
     const safe = (t: string) => t.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Section";
     const files = c.sections.map((sec, i) => ({
@@ -1164,9 +1176,10 @@ register({
       return { name: s.name, csv: reportCsv((s.content as { result: Extract<ReportResult, { ok: true }> }).result) };
     }
     const content = s.content as { data: DashboardData; gantt?: Record<string, PlottedPage> };
-    const [{ dashboardPages }, { pagesToPdf }] = await Promise.all([
+    const [{ dashboardPages }, { pagesToPdf }, { faceLibrary, faceMeasurer, SHIPPED_FAMILY }] = await Promise.all([
       import("../../output/dashboardPage"),
       import("../../output/pdf"),
+      import("../../output/faceStore"),
     ]);
     const pages = dashboardPages({
       data: { ...content.data, scope: `${content.data.scope} Snapshot: ${s.name}, taken ${s.takenAt.slice(0, 10)}.` },
@@ -1240,13 +1253,8 @@ register({
         ? schedSheet
         : sheets.find((sh) => (sh.dashboards?.length ?? 0) > 0) ?? sheet;
 
-    await ensureFamilyLoaded(SHIPPED_FAMILY);
-    const measurer = faceMeasurer(SHIPPED_FAMILY) ?? undefined;
-    const style = { size: "A3 landscape" as const, family: SHIPPED_FAMILY, measure: measurer };
-    const chosenSlides = slides && slides.length > 0 ? slides : ["moodboard", "schedule", "milestoneMap", "dashboard"];
-    const deckTitle = title?.trim() || schedSheet.name || sheet.name || "Client Presentation";
-
     const [
+      { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY },
       { moodboardPage },
       { coverPage },
       { dashboardPages },
@@ -1254,6 +1262,7 @@ register({
       { plot },
       { boardToPdfPages },
     ] = await Promise.all([
+      import("../../output/faceStore"),
       import("../../output/moodboard"),
       import("../../output/packPages"),
       import("../../output/dashboardPage"),
@@ -1261,6 +1270,11 @@ register({
       import("../../output/plot"),
       import("../../output/boardExport"),
     ]);
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const measurer = faceMeasurer(SHIPPED_FAMILY) ?? undefined;
+    const style = { size: "A3 landscape" as const, family: SHIPPED_FAMILY, measure: measurer };
+    const chosenSlides = slides && slides.length > 0 ? slides : ["moodboard", "schedule", "milestoneMap", "dashboard"];
+    const deckTitle = title?.trim() || schedSheet.name || sheet.name || "Client Presentation";
 
     const exportHeader = moodboardSheet.moodboard?.exportHeader ?? sheet.moodboard?.exportHeader;
     const pages: PlottedPage[] = [];

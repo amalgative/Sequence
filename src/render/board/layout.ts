@@ -23,6 +23,7 @@
 
 import type { Column, Row, Sheet } from "../../model";
 import { formatCell } from "../../model/coerce";
+import { resolveRowStudioLinks, type RowStudioLinks } from "../../model/studioLinks";
 import { assignmentsFor, type AssignmentsByRow } from "../../model/assignment";
 import { attachmentCountForRow, isImageAttachment } from "../../model/attachment";
 import { checklistProgress } from "../../model/checklist";
@@ -75,6 +76,7 @@ export interface BoardCard {
   commentCount?: number;
   tags?: { label: string; color?: string }[];
   checklist?: { done: number; total: number } | null;
+  studioLinks?: RowStudioLinks;
 }
 
 export interface BoardLane {
@@ -122,6 +124,8 @@ export interface BoardInput {
   commentCountOf?: (rowId: string) => number;
   /** Hide dates, overdue/critical badges, and milestone flags ("Simple Kanban"). */
   hideDates?: boolean;
+  /** Optional workbook sheets list for resolving cross-sheet Design Board links. */
+  allSheets?: readonly Sheet[];
 }
 
 export interface Board {
@@ -148,6 +152,8 @@ interface CardEnricher {
   tagCol?: Column;
   hideDates?: boolean;
   checklists?: Sheet["checklists"];
+  sheet: Sheet;
+  allSheets: readonly Sheet[];
 }
 
 function buildCoverIndex(sheet: Sheet): {
@@ -213,6 +219,9 @@ function cardFor(
       }))
     : undefined;
   const chk = checklistProgress(enrich?.checklists?.[rid]);
+  const studioLinks = enrich
+    ? resolveRowStudioLinks(row, enrich.sheet, enrich.allSheets)
+    : null;
   return {
     rowId: row.id,
     title: nameCol ? (cellText ? cellText(row, nameCol) : formatCell(row.cells[nameCol.id] ?? null, nameCol)) : row.id,
@@ -231,6 +240,7 @@ function cardFor(
     ...(cmtCount > 0 ? { commentCount: cmtCount } : {}),
     ...(tags && tags.length > 0 ? { tags } : {}),
     ...(chk ? { checklist: { done: chk.done, total: chk.total } } : {}),
+    ...(studioLinks && (studioLinks.board || studioLinks.submittal) ? { studioLinks } : {}),
   };
 }
 
@@ -320,6 +330,8 @@ export function buildBoard(input: BoardInput): Board | null {
     tagCol: sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)),
     hideDates,
     checklists: sheet.checklists,
+    sheet,
+    allSheets: input.allSheets ?? [sheet],
   };
 
   const makeLanes = (subset: Row[], alsoWith?: (row: Row) => string[]): BoardLane[] => {

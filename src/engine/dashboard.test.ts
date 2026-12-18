@@ -424,3 +424,92 @@ test("globalFilter narrows metric and chart widgets by text, owner, date range, 
     assert.equal(emptyWindow.raw, 0);
   }
 });
+
+test("designApprovals and submittalReadiness summarize multi-sheet studio boards and linked submittals", () => {
+  const inp = inputs();
+  const emptyApprovals = widgetData(widget({ kind: "designApprovals" }), inp);
+  assert.equal(emptyApprovals.kind, "designApprovals");
+  if (emptyApprovals.kind === "designApprovals") {
+    assert.equal(emptyApprovals.total, 0);
+    assert.equal(emptyApprovals.approvalRate, null);
+  }
+
+  const baseDemo = demoSheet();
+  const r1 = String(baseDemo.rows[1]!.id);
+  const r2 = String(baseDemo.rows[2]!.id);
+  const r3 = String(baseDemo.rows[3]!.id);
+  const r4 = String(baseDemo.rows[4]!.id);
+  let statusCol = baseDemo.columns.find((c) => /^status$/i.test(c.name.trim()));
+  if (!statusCol) {
+    statusCol = createColumn("Status", "dropdown", { options: { choices: ["Approved", "In Review", "Revise", "To Do"] } } as never);
+    baseDemo.columns.push(statusCol);
+  }
+  baseDemo.rows[1]!.cells[statusCol.id] = "Approved";
+  baseDemo.rows[2]!.cells[statusCol.id] = "In Review";
+  baseDemo.rows[3]!.cells[statusCol.id] = "Revise";
+  baseDemo.rows[4]!.cells[statusCol.id] = "To Do";
+
+  const boardSheet = {
+    ...baseDemo,
+    id: newId("sheet"),
+    moodboard: {
+      background: "dots" as const,
+      snapToGrid: true,
+      frames: [],
+      swatches: [],
+      connectors: [],
+      strokes: [],
+      shapes: [],
+      cards: {
+        [r1]: { x: 20, y: 20, w: 200, h: 180, z: 1, frame: "card" as const, approval: "approved" as const },
+        [r2]: { x: 240, y: 20, w: 200, h: 180, z: 2, frame: "card" as const },
+        [r3]: { x: 460, y: 20, w: 200, h: 180, z: 3, frame: "card" as const, approval: "revise" as const },
+        [r4]: { x: 20, y: 220, w: 200, h: 180, z: 4, frame: "card" as const, approval: "hold" as const },
+        r_extra: { x: 240, y: 220, w: 200, h: 180, z: 5, frame: "card" as const, approval: "approved" as const },
+      },
+    },
+    documentLinks: {
+      [r1]: [{ id: "doc_1", url: "https://draft.amalgative.com/s/1", title: "A-101 Plan.amdr", issuedDate: null, revision: "01" }],
+      [r2]: [{ id: "doc_2", url: "https://redline.amalgative.com/s/2", title: "A-201 Elev.amdpub", issuedDate: null, revision: "01" }],
+      [r3]: [{ id: "doc_3", url: "https://redline.amalgative.com/s/3", title: "A-301 Spec.amdpub", issuedDate: null, revision: "01" }],
+      r_unlinked_draft: [{ id: "doc_4", url: "https://example.com/Detail.pdf", title: "Detail Sheet.pdf", issuedDate: null, revision: "01" }],
+    },
+  };
+
+  const dash = dashboardData(
+    DashboardSchema.parse({
+      id: newId("dashboard"),
+      name: "Studio Exec",
+      columns: 3,
+      widgets: [
+        { id: newId("widget"), kind: "designApprovals", title: "Design Approvals", span: 1 },
+        { id: newId("widget"), kind: "submittalReadiness", title: "Submittal Readiness", span: 2 },
+      ],
+    }),
+    { ...inp, sheets: [inp.sheet, boardSheet] },
+  );
+
+  assert.match(dash.scope, /All project sheets/);
+  const approvals = dash.widgets[0]?.data;
+  assert.equal(approvals?.kind, "designApprovals");
+  if (approvals?.kind === "designApprovals") {
+    assert.equal(approvals.total, 5);
+    assert.equal(approvals.approved, 2);
+    assert.equal(approvals.revise, 1);
+    assert.equal(approvals.hold, 1);
+    assert.equal(approvals.pending, 1);
+    assert.equal(approvals.approvalRate, 0.4);
+    assert.equal(approvals.boardCount, 1);
+  }
+
+  const submittals = dash.widgets[1]?.data;
+  assert.equal(submittals?.kind, "submittalReadiness");
+  if (submittals?.kind === "submittalReadiness") {
+    assert.equal(submittals.total, 4);
+    assert.equal(submittals.ready, 1);
+    assert.equal(submittals.inReview, 1);
+    assert.equal(submittals.needsAction, 1);
+    assert.equal(submittals.draft, 1);
+    assert.equal(submittals.readyRate, 0.25);
+  }
+});

@@ -136,8 +136,53 @@ async function partPages(part: PackPart, title: string, ctx: PartContext): Promi
       return [layoutMap(sheet, derived, map, ctx.family, ctx.measure, ctx.snapshotName).page];
     }
 
-    case "moodboard":
-      return [moodboardPage({ sheet, style, title, snapshotName: ctx.snapshotName })];
+    case "moodboard": {
+      const hasBoard = (s: Sheet) =>
+        Boolean(s.moodboard && (Object.keys(s.moodboard.cards).length > 0 || s.moodboard.swatches.length > 0 || (s.moodboard.pins?.length ?? 0) > 0));
+      const boardSheet = hasBoard(sheet) ? sheet : (ctx.sheets?.find(hasBoard) ?? sheet);
+      return [moodboardPage({ sheet: boardSheet, style, title, snapshotName: ctx.snapshotName })];
+    }
+
+    case "finishSchedule": {
+      const hasBoard = (s: Sheet) =>
+        Boolean(s.moodboard && (Object.keys(s.moodboard.cards).length > 0 || s.moodboard.swatches.length > 0 || (s.moodboard.pins?.length ?? 0) > 0));
+      const boardSheet = hasBoard(sheet) ? sheet : (ctx.sheets?.find(hasBoard) ?? sheet);
+      const { collectFinishSchedule } = await import("../io/export/finishSchedule");
+      const entries = collectFinishSchedule(boardSheet, boardSheet.id === sheet.id ? derived : null);
+      if (entries.length === 0) {
+        return said("No Design Board cards, swatches, or callout pins on this project to list.");
+      }
+      return tablePages({
+        table: {
+          title,
+          notes: [`${entries.length} item${entries.length === 1 ? "" : "s"} from ${boardSheet.name || "Design Board"}`],
+          columns: [
+            { name: "Spec", align: "left", width: 0.65 },
+            { name: "Type", align: "left", width: 0.55 },
+            { name: "Item", align: "left", width: 1.5 },
+            { name: "Section", align: "left", width: 1.1 },
+            { name: "Specification", align: "left", width: 1.6 },
+            { name: "Color", align: "left", width: 0.7 },
+            { name: "Approval", align: "left", width: 0.75 },
+            { name: "Date", align: "left", width: 0.75 },
+          ],
+          rows: entries.map((e) => ({
+            cells: [
+              e.specKey || "—",
+              e.itemType,
+              e.title,
+              e.section || "—",
+              e.specification || "—",
+              e.colorHex || "—",
+              e.approval || "—",
+              e.scheduleDate || "—",
+            ],
+          })),
+          empty: "No Design Board cards, swatches, or callout pins on this project to list.",
+        },
+        style,
+      });
+    }
 
     case "network": {
       const nl = sheet.networkLayout;

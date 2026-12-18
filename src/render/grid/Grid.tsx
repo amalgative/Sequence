@@ -39,7 +39,7 @@ import { encodeLink, formatPredecessorCell, parsePredecessorCell, readLinks, typ
 import { formatHammockRaw, isHammockRow, parseHammockCell } from "../../model/hammockCell";
 import { planSetHammock } from "../../engine/hammockEdit";
 import { HAMMOCK_DRIVING_REFUSAL, HAMMOCK_TARGET_REFUSAL } from "../../model/linkEdit";
-import { descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId } from "../../model";
+import { descendantsOf, wbsCodes, type Column, type ColumnId, type Row, type RowId, type SheetId } from "../../model";
 import { ContextMenu } from "../../common/ContextMenu";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useT } from "../../i18n";
@@ -71,7 +71,9 @@ import {
   SUMMARY_AGG_LABELS,
   type SummaryAgg,
 } from "../../model/gridSummary";
-import { openPanel } from "../../model/viewSurfaces";
+import { openPanel, showBoard } from "../../model/viewSurfaces";
+import { resolveRowStudioLinks, type RowStudioLinks } from "../../model/studioLinks";
+import { useBoardViewStore } from "../../state/boardViewStore";
 import { CellPicker, choiceDomId } from "./CellPicker";
 import { DateCellPicker } from "./DateCellPicker";
 import { FormulaAutocomplete } from "./FormulaAutocomplete";
@@ -366,6 +368,14 @@ export function Grid({
     () => sheets.filter((s) => s.id !== sheet.id).map((s) => ({ id: s.id, name: s.name, rowIds: s.rows.map((r) => r.id) })),
     [sheets, sheet.id],
   );
+  const studioLinksMap = useMemo(() => {
+    const map = new Map<string, RowStudioLinks>();
+    for (const r of sheet.rows) {
+      const links = resolveRowStudioLinks(r, sheet, sheets);
+      if (links.board || links.submittal) map.set(String(r.id), links);
+    }
+    return map;
+  }, [sheet, sheets]);
 
   const virtualizer = useVirtualizer({
     // ⚠ LINES, not rows. Grouped, the two differ by the number of group headers,
@@ -1657,6 +1667,21 @@ export function Grid({
         store.select(rowId, columns[0]?.id ?? null);
         openPanel("automation");
       },
+      openStudioBoard: (rowId) => {
+        const board = studioLinksMap.get(String(rowId))?.board;
+        if (!board) return;
+        const live = useSheetStore.getState();
+        if (board.sheetId !== live.sheet.id) {
+          live.switchSheet(board.sheetId as SheetId);
+        }
+        useBoardViewStore.getState().setMode("moodboard");
+        showBoard();
+        useSheetStore.getState().select(board.rowId as RowId, null);
+      },
+      openSubmittals: (rowId) => {
+        store.select(rowId, columns[0]?.id ?? null);
+        openPanel("detail");
+      },
       toggleCollapsed: (e, rowId) => {
         e.stopPropagation();
         const next = new Set(collapsed);
@@ -2669,6 +2694,8 @@ export function Grid({
               pendingRequestCount: (sheet.workflowRequests ?? []).filter(
                 (r) => r.status === "pending" && r.rowId === String(row.id),
               ).length,
+              studioBoardLabel: studioLinksMap.get(String(row.id))?.board?.label ?? null,
+              submittalBadge: studioLinksMap.get(String(row.id))?.submittal?.label ?? null,
               manualConflict:
                 result?.explanation.manualConflict ||
                 (result?.explanation.hammock?.broken

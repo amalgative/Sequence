@@ -292,6 +292,8 @@ export const BoardViewSettingsSchema = z.object({
   cardWidth: z.number().int().min(180).max(520).nullable().optional().catch(undefined),
   /** Optional per-card minimum heights in px keyed by row id, saved per view. */
   cardHeights: z.record(z.number().int().min(64).max(600)).optional().catch(undefined),
+  /** Whether Kanban card image cover thumbnails are shown. */
+  showCovers: z.boolean().optional().catch(undefined),
 });
 export type BoardViewSettings = z.infer<typeof BoardViewSettingsSchema>;
 

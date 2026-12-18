@@ -26,6 +26,50 @@ export const BOARD_CARD_WIDTH_MAX = 520;
 export const BOARD_CARD_HEIGHT_MIN = 64;
 export const BOARD_CARD_HEIGHT_MAX = 600;
 
+const BOARD_LAYOUT_STORAGE_PREFIX = "sequence.boardCardLayout.v1:";
+
+export interface PersistedBoardCardLayout {
+  cardWidth: number | null;
+  cardHeights: Record<string, number>;
+  showCovers: boolean;
+}
+
+export function loadBoardCardLayout(sheetId: string): PersistedBoardCardLayout | null {
+  try {
+    if (!sheetId || typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(`${BOARD_LAYOUT_STORAGE_PREFIX}${sheetId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedBoardCardLayout>;
+    const cardWidth =
+      parsed.cardWidth === null
+        ? null
+        : typeof parsed.cardWidth === "number" && Number.isFinite(parsed.cardWidth)
+          ? clampBoardCardWidth(parsed.cardWidth)
+          : null;
+    const cardHeights: Record<string, number> = {};
+    if (parsed.cardHeights && typeof parsed.cardHeights === "object") {
+      for (const [k, v] of Object.entries(parsed.cardHeights)) {
+        if (typeof v === "number" && Number.isFinite(v)) {
+          cardHeights[k] = clampBoardCardHeight(v);
+        }
+      }
+    }
+    const showCovers = typeof parsed.showCovers === "boolean" ? parsed.showCovers : true;
+    return { cardWidth, cardHeights, showCovers };
+  } catch {
+    return null;
+  }
+}
+
+export function saveBoardCardLayout(sheetId: string, layout: PersistedBoardCardLayout): void {
+  try {
+    if (!sheetId || typeof localStorage === "undefined") return;
+    localStorage.setItem(`${BOARD_LAYOUT_STORAGE_PREFIX}${sheetId}`, JSON.stringify(layout));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function clampBoardCardWidth(w: number): number {
   if (!Number.isFinite(w)) return BOARD_CARD_WIDTH_MIN;
   return Math.max(BOARD_CARD_WIDTH_MIN, Math.min(BOARD_CARD_WIDTH_MAX, Math.round(w)));
@@ -65,6 +109,7 @@ interface BoardViewState {
   setShowCovers: (show: boolean) => void;
   setCardWidth: (width: number | null) => void;
   setCardHeight: (rowId: string, height: number | null) => void;
+  setAllCardHeights: (rowIds: readonly string[], height: number | null) => void;
   resetCardSizes: () => void;
   toggleCollapsedLane: (laneKey: string) => void;
   toggleCollapsedSwimlane: (swimKey: string) => void;
@@ -107,6 +152,17 @@ export const useBoardViewStore = create<BoardViewState>((set) => ({
       const clamped = clampBoardCardHeight(height);
       if (s.cardHeights[rowId] === clamped) return s;
       return { cardHeights: { ...s.cardHeights, [rowId]: clamped } };
+    }),
+  setAllCardHeights: (rowIds, height) =>
+    set((s) => {
+      if (height === null) {
+        if (Object.keys(s.cardHeights).length === 0) return s;
+        return { cardHeights: {} };
+      }
+      const clamped = clampBoardCardHeight(height);
+      const next = { ...s.cardHeights };
+      for (const id of rowIds) next[id] = clamped;
+      return { cardHeights: next };
     }),
   resetCardSizes: () => set({ cardWidth: null, cardHeights: {} }),
   toggleCollapsedLane: (laneKey) =>

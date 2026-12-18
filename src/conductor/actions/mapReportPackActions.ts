@@ -5,7 +5,6 @@ import { newId } from "../../model/ids";
 import { openBoard, openCalendar, openMilestoneMap, openNetwork, toggleDetail } from "../../model/viewSurfaces";
 import type { PlottedPage } from "../../output/draw";
 import { bytesToBase64 } from "../../sync/publish";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { MediaSchema, MilestoneMapSchema, MAP_LOGIC, MAP_PAGE_SIZES, MAP_PHASES, MAX_MEDIA_BYTES, UnderlaySchema, mediaSizeText, type MilestoneMap, type Underlay } from "../../model/milestoneMap";
 import { BlobRefSchema, RowAttachmentSchema, attachmentsForRow, decodeDataUrlBytes, estimateDataUrlBytes, formatAttachmentBytes, validateAttachmentSize } from "../../model/attachment";
 import { parseBlobOffloadCapability, shouldOffloadAttachment, uploadAttachmentBlob } from "../../sync/blobOffload";
@@ -195,7 +194,10 @@ register({
   params: z.object({ mapId: MAP_ID }),
   handler: async ({ mapId }) => {
     const { sheet, derived } = store();
-    const { layoutMap, newMap, resolveMap } = await import("../milestoneMap");
+    const [{ layoutMap, newMap, resolveMap }, { faceMeasurer, SHIPPED_FAMILY }] = await Promise.all([
+      import("../milestoneMap"),
+      import("../../output/faceStore"),
+    ]);
     const map = mapId ? (sheet.milestoneMaps ?? []).find((m) => m.id === mapId) : (resolveMap(sheet, undefined, mapView().openMapId) ?? newMap());
     if (!map) return { error: `No milestone map ${mapId} on this schedule.` };
     const out = layoutMap(sheet, derived, map, SHIPPED_FAMILY, faceMeasurer(SHIPPED_FAMILY) ?? undefined);
@@ -469,7 +471,10 @@ async function buildUnderlay(
 /** The page as printed — the shipped face loaded first, so the measure and the drawing agree. */
 async function printedMap(mapId: string | undefined): Promise<{ page: PlottedPage; name: string } | { error: string }> {
   const { sheet, derived } = store();
-  const { layoutMap, newMap, resolveMap } = await import("../milestoneMap");
+  const [{ layoutMap, newMap, resolveMap }, { ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }] = await Promise.all([
+    import("../milestoneMap"),
+    import("../../output/faceStore"),
+  ]);
   const map = mapId ? (sheet.milestoneMaps ?? []).find((m) => m.id === mapId) : (resolveMap(sheet, undefined, mapView().openMapId) ?? newMap());
   if (!map) return { error: `No milestone map ${mapId} on this schedule.` };
   await ensureFamilyLoaded(SHIPPED_FAMILY);
@@ -487,7 +492,10 @@ register({
   handler: async ({ mapId }) => {
     const printed = await printedMap(mapId);
     if ("error" in printed) return printed;
-    const { pagesToPdf } = await import("../../output/pdf");
+    const [{ pagesToPdf }, { faceLibrary }] = await Promise.all([
+      import("../../output/pdf"),
+      import("../../output/faceStore"),
+    ]);
     const bytes = pagesToPdf([printed.page], { library: faceLibrary() });
     return { map: printed.name, pages: 1, bytes: bytes.length, base64: bytesToBase64(bytes) };
   },

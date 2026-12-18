@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.27 — 2026-12-18
+### Added
+- **Design Board Studio Suite (`moodboard`, `moodboardActions`, `MoodboardView`, `clientHandoutHtml`, `finishSchedule`)**:
+  - Added **Smart Alignment Guides V2** with peer bounding-box snapping across visible cards, frames, shapes, and swatches, live equal-spacing gap hints with distance pills, a zero-delta click guard, and `Alt`-drag snap bypass.
+  - Added **Side-by-Side Pin-Up Compare** (`Option A` vs. `Option B`) comparing Section Frames or individual cards with swap controls, cover galleries, swatches, callout pins, and one-click batch approval stamps.
+  - Added **Quick Search & Approval Filter Bar** (`All · Approved · Revise · Hold · Unstamped · Spec Keyed`) with dimming, match count, and one-click **Focus**.
+  - Added **Finish / FF&E Specification Schedule** export (`CSV` and styled `XLSX` via `moodboard.exportFinishSchedule`), **Design Board V6** actions (`Fit frame to contents`, `Mod+D` quick duplicate, and multi-select batch stamp/frame/tint controls), **grouping/nudging** (`moodboard.groupItems`, `moodboard.ungroupItems`), and **callout pin export parity** across PDF/SVG section pages, PPTX, and HTML Handouts.
+- **Client Review Handout V3 & Client Design Review Pack (`clientHandoutHtml`, `pack`, `packPresets`, `PacksPanel`)**:
+  - Enhanced the standalone HTML review handout with a gallery lightbox (`Prev`/`Next`, counter, `100%` zoom toggle), printable studio cover metadata, and **Copy Review Summary** Markdown export.
+  - Added the `finishSchedule` pack part (with automatic sibling Design Board lookup on multi-sheet projects) and the **Client Design Review Package** pack preset combining Narrative, Design Board, Finish / FF&E Schedule, Executive Milestones, and Project Schedule appendix.
+- **Executive Presentation Modes & Cross-View Studio Links (`Gantt`, `CalendarView`, `NetworkView`, `Grid`, `BoardView`, `QuickFilterBar`, `studioLinks`, `milestoneGates`)**:
+  - Added **Client View** presentation modes with clean executive headers, phase/period legend chips, and clickable milestone gate strips across **Gantt** (`KEY GATES` in PDF/SVG title chrome too), **Calendar** (plus high-DPI `calendar.exportPng`), and **Network** (auto-pan/focus on selected milestone gates).
+  - Added cross-view **Studio Link Badges** on Grid rows and Kanban cards for direct jumps to Design Board cards and Draft/Redline/PDF submittals, plus **Board-linked · Approved · Revise · Submittals** quick filter chips in both Grid/Gantt and Kanban.
+- **Full 19-Language Localization**: Added native translations across all 19 non-English locale bundles for every new Design Board, Calendar, Network, Pack, and Cross-View Studio control.
+
+### Changed
+- **Faster Cold Startup (`vite.config.ts`, `resourceAutomationActions`)**: Split acyclic `store-core`, `state-core`, `updater-core`, `platform-core`, and `common-ui` chunks and dynamically imported `analyticsExport`, reducing the main startup bundle from `991.05 kB` to **`811.12 kB`** (`245.79 kB` gzip) with zero circular chunk warnings.
+
+---
+
 ## 0.9.26 — 2026-12-18
 ### Added
 - **Canal Branch Library Showcase Preset (`projectPresets`, `StartScreen`)**: Replaced the studio interior starter with the architectural **Canal Branch Library** showcase (`preset-studio-interior`), featuring a 3-sheet workspace (Paper Design Board with 3 section frames and 5 tall desert-modern material swatches, 60% DD Delivery Schedule, and Phase Kanban Board).

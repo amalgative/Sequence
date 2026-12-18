@@ -16,7 +16,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { plotContext } from "./actions";
+import { readyPlotContext } from "./actions";
 import { planGanttImage } from "./ganttImage";
 import { useSheetStore } from "../store/sheetStore";
 import { scheduleSheet } from "../engine/bridge";
@@ -121,10 +121,10 @@ const weekday = (d: string) => dayOfWeek(toDayIndex(d));
 const inSpan = (shaded: string[], from: string, to: string) => shaded.filter((d) => d >= from && d <= to);
 
 /** The two callers, each handing the plotter what it would hand it in the app. */
-const CALLERS: Record<string, (sheet: Sheet) => { page: (shade: boolean) => DrawOp[]; result: ScheduleResult; input: PlotInput }> = {
-  "print (plotContext)": (sheet) => {
+const CALLERS: Record<string, (sheet: Sheet) => Promise<{ page: (shade: boolean) => DrawOp[]; result: ScheduleResult; input: PlotInput }>> = {
+  "print (plotContext)": async (sheet) => {
     useSheetStore.getState().setSheet(sheet);
-    const ctx = plotContext();
+    const ctx = await readyPlotContext();
     if ("error" in ctx) throw new Error(ctx.error);
     const input = ctx.input as PlotInput;
     return {
@@ -133,7 +133,7 @@ const CALLERS: Record<string, (sheet: Sheet) => { page: (shade: boolean) => Draw
       page: (shade) => plot({ ...input, template: template(shade) }).pages.flatMap((p) => p.ops),
     };
   },
-  "Gantt image (planGanttImage)": (sheet) => {
+  "Gantt image (planGanttImage)": async (sheet) => {
     const result = scheduleSheet(sheet)!;
     const make = (shade: boolean) => {
       const p = planGanttImage(
@@ -148,26 +148,26 @@ const CALLERS: Record<string, (sheet: Sheet) => { page: (shade: boolean) => Draw
 };
 
 for (const [caller, build] of Object.entries(CALLERS)) {
-  test(`control (${caller}): on the built-in week the page shades Saturday and Sunday only`, () => {
+  test(`control (${caller}): on the built-in week the page shades Saturday and Sunday only`, async () => {
     const sheet = programme(null);
-    const { page } = build(sheet);
+    const { page } = await build(sheet);
     const { shaded } = readPage(page(true), page(false));
     const span = inSpan(shaded, "2026-11-02", "2026-11-22");
     assert.deepEqual(span, ["2026-11-07", "2026-11-08", "2026-11-14", "2026-11-15", "2026-11-21", "2026-11-22"]);
   });
 
-  test(`⛔ (${caller}) a four-day project week: Fridays and the holiday are shaded, Monday to Thursday are not`, () => {
+  test(`⛔ (${caller}) a four-day project week: Fridays and the holiday are shaded, Monday to Thursday are not`, async () => {
     const sheet = programme(FOUR_DAY);
-    const { page, input } = build(sheet);
+    const { page, input } = await build(sheet);
     const { shaded } = readPage(page(true), page(false));
     const span = inSpan(shaded, "2026-11-02", "2026-11-22");
     assert.deepEqual(span, ["2026-11-06", "2026-11-07", "2026-11-08", "2026-11-13", "2026-11-14", "2026-11-15", HOLIDAY, "2026-11-20", "2026-11-21", "2026-11-22"]);
     assert.equal(input.calendar?.id, FOUR_DAY.id, "the plotter is handed the project calendar for its shading");
   });
 
-  test(`⛔ (${caller}) the progress line is measured on each row's working days — as the screen draws it`, () => {
+  test(`⛔ (${caller}) the progress line is measured on each row's working days — as the screen draws it`, async () => {
     const sheet = programme(FOUR_DAY);
-    const { page, result } = build(sheet);
+    const { page, result } = await build(sheet);
     const { points } = readPage(page(true), page(false));
     assert.deepEqual(points, screenPoints(sheet, result), "the page's progress points are the screen's");
     // The screen's own answer, pinned: a quarter of the row's Monday-to-Thursday days is Mon 2 – Thu 5,
@@ -176,15 +176,15 @@ for (const [caller, build] of Object.entries(CALLERS)) {
     for (const d of points) assert.notEqual(weekday(d), 5, `a progress point on Friday ${d}, a day nobody works`);
   });
 
-  test(`⛔ (${caller}) control: on the built-in week too the line counts working days, not calendar days`, () => {
+  test(`⛔ (${caller}) control: on the built-in week too the line counts working days, not calendar days`, async () => {
     const sheet = programme(null);
-    const { page, result } = build(sheet);
+    const { page, result } = await build(sheet);
     const { points } = readPage(page(true), page(false));
     assert.deepEqual(points, screenPoints(sheet, result));
     assert.deepEqual(points, ["2026-11-06", "2026-11-06"], "the screen's Monday-to-Friday answer — plain days put it on Sunday the 8th");
   });
 
-  test(`⛔ (${caller}) a ROW's own calendar: that row's point is on its week, its neighbour's on the project's`, () => {
+  test(`⛔ (${caller}) a ROW's own calendar: that row's point is on its week, its neighbour's on the project's`, async () => {
     /**
      * Not one calendar for the whole line: the row naming the four-day week is measured on it.
      * ⚠ HALF done, not a quarter: at a quarter the four-day and Monday-to-Friday walks happen to
@@ -193,7 +193,7 @@ for (const [caller, build] of Object.entries(CALLERS)) {
      * the front is Wednesday the 11th. Walked on Monday-to-Friday, 16 days, half 8: Thursday the 12th.
      */
     const sheet = programme(null, FOUR_DAY, 0.5);
-    const { page, result } = build(sheet);
+    const { page, result } = await build(sheet);
     const { points, shaded } = readPage(page(true), page(false));
     assert.deepEqual(points, screenPoints(sheet, result));
     assert.deepEqual(points, ["2026-11-11", "2026-11-11"], "Build on its four-day week, Other on the project's");
@@ -228,7 +228,7 @@ test("⛔ the Gantt image's calendar covers its RANGE as well as the programme �
   }
 });
 
-test("the printed key names the active project calendar rather than falling back to \"Sat/Sun\"", () => {
+test("the printed key names the active project calendar rather than falling back to \"Sat/Sun\"", async () => {
   /**
    * ⚠ `plotChrome.ts` names the active calendar (`Non-working (${input.calendar.name})`) so a
    * custom site calendar reads cleanly instead of claiming Saturday/Sunday.
@@ -238,7 +238,7 @@ test("the printed key names the active project calendar rather than falling back
     [programme(FOUR_DAY), "Non-working (Four-day week)"],
   ] as const) {
     useSheetStore.getState().setSheet(sheet);
-    const ctx = plotContext();
+    const ctx = await readyPlotContext();
     if ("error" in ctx) throw new Error(ctx.error);
     const t = template(true);
     t.showLegend = true;

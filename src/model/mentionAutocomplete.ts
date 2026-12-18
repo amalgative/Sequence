@@ -97,8 +97,9 @@ export function collectSheetContactTokens(
     for (const col of contactColumns) {
       const val = row.cells[col.id];
       if (typeof val !== "string" || !val.trim()) continue;
-      for (const part of val.split(/[,;]+/)) {
-        const token = formatMentionToken(part);
+      for (const rawPart of val.split(/[,;]+/)) {
+        const bracketEmail = /<([^<>@\s]+@[^<>@\s]+)>/.exec(rawPart);
+        const token = formatMentionToken(bracketEmail ? bracketEmail[1]! : rawPart);
         if (!token) continue;
         const key = token.toLowerCase();
         if (excludeKey && key === excludeKey) continue;

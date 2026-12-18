@@ -293,10 +293,10 @@ test("mention autocomplete detects active @query, filters prefix-first, applies 
       ],
       rows: [
         { cells: { c1: "Excavation", c2: "alice@example.com, @bob", c3: "me@x" } },
-        { cells: { c1: "Footing", c2: "Bob", c3: "carol" } },
+        { cells: { c1: "Footing", c2: "Bob, Dana <dana@example.org>", c3: "carol" } },
       ],
     },
     "me@x",
   );
-  assert.deepEqual(collected, ["@alice@example.com", "@bob", "@carol"]);
+  assert.deepEqual(collected, ["@alice@example.com", "@bob", "@dana@example.org", "@carol"]);
 });

@@ -26,7 +26,6 @@ import { liveSheet, useSheetStore } from "../store/sheetStore";
 import { changeLine, describeChange, refusalWords, sameIdShareRefusals, showValue, whoWrote } from "../state/offlineChanges";
 import { conductor } from "../conductor/actions";
 import { useNoticeStore } from "../state/noticeStore";
-import { describe } from "./resultSentence";
 import { rescueFocusSoon } from "./focusRescue";
 import type { Conflict, OfflineOverwrite } from "../sync/client";
 import type { ColumnId } from "../model";
@@ -87,7 +86,10 @@ function RefusedChanges() {
    */
   const sameId = sameIdShareRefusals(refusals, sheet.scenarios).filter((s) => !copiedIds.includes(s.id));
   const shareCopy = async (id: string) => {
-    const r = await conductor.dispatch("schedule.scenario.share", { scenarioId: id, asCopy: true });
+    const [r, { describe }] = await Promise.all([
+      conductor.dispatch("schedule.scenario.share", { scenarioId: id, asCopy: true }),
+      import("./resultSentence"),
+    ]);
     const said = describe("schedule.scenario.share", r.ok ? r.result : { error: String(r.error) });
     if (said && (said.kind === "notice" || said.kind === "error")) useNoticeStore.getState().show(said.text, { tone: said.kind === "error" ? "refusal" : "info" });
     if (r.ok && (r.result as { shared?: boolean }).shared) {

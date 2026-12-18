@@ -22,6 +22,7 @@
 
 import { activeBaseline } from "../../model/baseline";
 import { comparisonBars } from "../../engine/scenarioCompare";
+import { extractExecutiveMilestoneGates } from "../../engine/milestoneGates";
 import { reviewGhostFor, useLevellingReviewStore } from "../../state/levellingReviewStore";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sharedScenarioList, useSheetStore } from "../../store/sheetStore";
@@ -580,7 +581,7 @@ export function Gantt({
    * `settingsReaders.test.ts` now fails the gate on a setting nothing reads.
    */
   const weekStart = useSettingsStore((s) => s.settings.grid.firstDayOfWeek);
-  const { bcp47 } = useT();
+  const { bcp47, tr } = useT();
   // ⚠ The LIVE row height, the same field the grid reads. See ViewState.rowHeight.
   const rowHeight = useSheetStore((s) => s.view.rowHeight);
   // ⚠ `comparisonBars` — the same choice the timeline's sentence reads (`ScheduleView`), so it
@@ -752,6 +753,10 @@ export function Gantt({
   const highlightCritical = useSheetStore((s) => s.view.highlightCritical);
   const trace = useSheetStore((s) => s.view.trace);
   const clientTimeline = useStudioModeStore((s) => s.clientTimeline);
+  const milestoneGates = useMemo(
+    () => (clientTimeline ? extractExecutiveMilestoneGates(sheet, derived, 8) : []),
+    [clientTimeline, sheet, derived],
+  );
   const emphasis = useMemo(
     () => (derived ? ganttEmphasis({ result: derived, highlightCritical, trace }) : null),
     [derived, highlightCritical, trace],
@@ -1152,21 +1157,40 @@ export function Gantt({
       );
     });
 
-    // ---- soft alternating phase bands in Client View ----
+    // ---- soft alternating phase bands & phase pills in Client View ----
     if (clientTimeline) {
       let bandParity = -1;
+      const titleColId = sheet.columns[0]?.id;
       rows.forEach((a, i) => {
         const dt = derived.tasks.get(a.row.id);
-        if (dt?.role === "summary" && !a.row.parentId) bandParity += 1;
+        const isPhase = dt?.role === "summary" && !a.row.parentId;
+        if (isPhase) bandParity += 1;
         else if (bandParity < 0) bandParity = 0;
-        if (bandParity % 2 === 1) {
-          const ly = lineTop(lineOfRow[i] ?? i);
-          const lh = lineH(lineOfRow[i] ?? i);
-          if (seenY(ly, ly + lh)) {
+        const ly = lineTop(lineOfRow[i] ?? i);
+        const lh = lineH(lineOfRow[i] ?? i);
+        if (bandParity % 2 === 1 && seenY(ly, ly + lh)) {
+          c.save();
+          c.fillStyle = p.panel;
+          c.globalAlpha = 0.28;
+          c.fillRect(0, ly, w, lh);
+          c.restore();
+        }
+        if (isPhase && dt && titleColId && seenY(ly, ly + lh)) {
+          const phaseTitle = String(a.row.cells[titleColId] ?? "").trim();
+          if (phaseTitle) {
             c.save();
+            c.font = "600 9.5px system-ui, -apple-system, sans-serif";
+            const px = Math.max(wrap.scrollLeft + 8, barRect(ts, dt.startDay, dt.finishDay).x);
+            const label = phaseTitle.toUpperCase().slice(0, 32);
+            const tw = c.measureText(label).width + 10;
             c.fillStyle = p.panel;
-            c.globalAlpha = 0.28;
-            c.fillRect(0, ly, w, lh);
+            c.globalAlpha = 0.85;
+            roundedRectPath(c, px, ly + 2, tw, 13, 3);
+            c.fill();
+            c.globalAlpha = 0.9;
+            c.fillStyle = p.accent;
+            c.textBaseline = "middle";
+            c.fillText(label, px + 5, ly + 8.5);
             c.restore();
           }
         }
@@ -1353,6 +1377,18 @@ export function Gantt({
         const cy = y + hOf(i) / 2;
         const s = Math.max(4, Math.round(6 * (fmt.barHeight ? Math.min(1.5, Math.max(0.6, fmt.barHeight / 0.55)) : 1)));
         const mFill: BarFill = fmt.barFill ?? (r.critical && ganttLook.criticalHighlight ? p.danger : p.text);
+        if (clientTimeline) {
+          c.save();
+          c.beginPath();
+          c.arc(cx, cy, s + 4, 0, Math.PI * 2);
+          c.fillStyle = p.panel;
+          c.globalAlpha = 0.9;
+          c.fill();
+          c.lineWidth = 1.5;
+          c.strokeStyle = p.accent;
+          c.stroke();
+          c.restore();
+        }
         drawMilestoneGlyph(c, fmt.barMilestoneShape ?? "diamond", cx, cy, s, mFill, {
           opacity: rowAlpha * (fmt.barOpacity ?? 1),
           stroke: fmt.barStroke,
@@ -1747,6 +1783,28 @@ export function Gantt({
           c.fillText(label.text, label.x, label.y);
         }
         c.textAlign = "left";
+      }
+
+      if (clientTimeline && r.role === "milestone") {
+        const titleColId = sheet.columns[0]?.id;
+        const mTitle = titleColId ? String(a.row.cells[titleColId] ?? "").trim() : "";
+        const mLabel = `◆ ${mTitle ? `${mTitle} · ` : ""}${r.finish}`;
+        const mx = Math.round(x + ts.pxPerDay / 2 + 13);
+        const my = Math.round(y + hOf(i) / 2);
+        c.save();
+        c.font = "600 10px system-ui, -apple-system, sans-serif";
+        const tw = c.measureText(mLabel).width + 10;
+        c.fillStyle = p.panel;
+        c.strokeStyle = p.accent;
+        c.lineWidth = 1;
+        roundedRectPath(c, mx, my - 8, tw, 16, 4);
+        c.fill();
+        c.stroke();
+        c.fillStyle = p.text;
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+        c.fillText(mLabel, mx + 5, my + 0.5);
+        c.restore();
       }
 
       if (showGanttBadges && r.role !== "summary" && typeof r.totalFloat === "number") {
@@ -2997,6 +3055,60 @@ export function Gantt({
 
   return (
     <div ref={rootRef} style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      {clientTimeline && milestoneGates.length > 0 && (
+        <div
+          data-gantt-milestone-strip
+          role="region"
+          aria-label={tr("Key milestones")}
+          style={{
+            flex: "0 0 auto",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "4px 10px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            overflowX: "auto",
+            fontSize: 10,
+          }}
+        >
+          <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--accent)", whiteSpace: "nowrap" }}>
+            {tr("Key milestones")}
+          </span>
+          {milestoneGates.map((g) => (
+            <button
+              key={g.rowId}
+              type="button"
+              className="tool"
+              data-gantt-milestone-pill={g.rowId}
+              onClick={() => {
+                select(g.rowId as never, null);
+                const el = wrapEl;
+                if (el && ts) {
+                  const targetX = xOf(ts, g.dayIndex) - el.clientWidth / 2;
+                  el.scrollTo({ left: Math.max(0, targetX), behavior: "smooth" });
+                }
+              }}
+              style={{
+                padding: "1px 7px",
+                borderRadius: 999,
+                fontSize: 10,
+                whiteSpace: "nowrap",
+                border: g.critical
+                  ? "1px solid var(--danger, #dc2626)"
+                  : g.complete
+                    ? "1px solid var(--success, #16a34a)"
+                    : "1px solid var(--border)",
+                color: g.critical ? "var(--danger, #dc2626)" : "var(--text)",
+                background: "var(--bg-app)",
+              }}
+              title={`${g.title} · ${g.date}`}
+            >
+              ◆ {g.title} · {g.date}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={hScrollRef}
         style={{

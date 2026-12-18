@@ -416,6 +416,15 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
           files: [{ filename: `${fileStem(str(r.name) ?? "calendar")}-calendar.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }],
         }
       : null,
+  "calendar.exportPng": (r) => {
+    const dataUrl = str(r.dataUrl);
+    if (!dataUrl) return null;
+    const base64 = dataUrl.includes(",") ? dataUrl.slice(dataUrl.indexOf(",") + 1) : dataUrl;
+    return {
+      kind: "files",
+      files: [{ filename: `${fileStem(str(r.name) ?? "calendar")}-calendar.png`, mime: "image/png", artifact: "png", base64 }],
+    };
+  },
   "work.exportCsv": (r) =>
     typeof r.csv === "string"
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "my-work")}-my-work.csv`, mime: "text/csv", artifact: "csv", text: r.csv }] }

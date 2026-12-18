@@ -9,6 +9,7 @@ import { columnByName, numericSummaryValues, runReport, summarise, type ReportRe
 import type { CostCode } from "../model/costCode";
 import type { ReportSummaryFn } from "../model/report";
 import { activeBaseline } from "../model/baseline";
+import { buildSubmittalPackageIndex } from "../model/suiteInterop";
 import { projectEarnedValue } from "./earnedValue";
 import { scheduleSheet } from "./bridge";
 import { qualityScore } from "./schedule/quality";
@@ -196,7 +197,30 @@ export type WidgetData =
   | { kind: "gantt"; templateId: string | null; notes: string[] }
   | { kind: "quality"; summary: QualitySummary | null; notes: string[] }
   | { kind: "shortcuts"; links: { label: string; target: Extract<Widget, { kind: "shortcuts" }>["links"][number]["target"]; broken: string | null }[]; notes: string[] }
-  | { kind: "text"; text: string; image: string | null; notes: string[] };
+  | { kind: "text"; text: string; image: string | null; notes: string[] }
+  | {
+      kind: "designApprovals";
+      total: number;
+      approved: number;
+      revise: number;
+      hold: number;
+      pending: number;
+      approvalRate: number | null;
+      boardCount: number;
+      notes: string[];
+    }
+  | {
+      kind: "submittalReadiness";
+      total: number;
+      ready: number;
+      inReview: number;
+      needsAction: number;
+      draft: number;
+      readyRate: number | null;
+      buckets: { label: string; count: number; tone: "good" | "warn" | "bad" | "neutral" }[];
+      byKind: { kind: string; count: number }[];
+      notes: string[];
+    };
 
 export interface DashboardData {
   name: string;
@@ -212,7 +236,9 @@ export function dashboardData(dashboard: Dashboard, inputs: DashboardInputs): Da
     (w) =>
       ((w.kind === "metric" || w.kind === "chart") && w.source.allProjectSheets === true) ||
       ((w.kind === "resourceLoad" || w.kind === "costSummary" || w.kind === "earnedValue" || w.kind === "quality") &&
-        w.scope === "allProjectSheets"),
+        w.scope === "allProjectSheets") ||
+      w.kind === "designApprovals" ||
+      w.kind === "submittalReadiness",
   );
   const sheetCount = inputs.sheets?.length ?? 1;
   return {
@@ -249,6 +275,10 @@ function defaultTitle(w: Widget): string {
       return "Shortcuts";
     case "text":
       return "";
+    case "designApprovals":
+      return "Design Approvals";
+    case "submittalReadiness":
+      return "Submittal Readiness";
   }
 }
 
@@ -504,7 +534,112 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
       };
     case "text":
       return { kind: "text", text: w.text, image: w.image, notes };
+    case "designApprovals":
+      return designApprovalsData(inputs);
+    case "submittalReadiness":
+      return submittalReadinessData(inputs);
   }
+}
+
+function designApprovalsData(inputs: DashboardInputs): WidgetData {
+  const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [inputs.sheet];
+  let total = 0;
+  let approved = 0;
+  let revise = 0;
+  let hold = 0;
+  let pending = 0;
+  let boardCount = 0;
+
+  for (const sh of projectSheets) {
+    const cards = sh.moodboard?.cards;
+    if (!cards) continue;
+    const entries = Object.values(cards).filter((box) => !box.hidden);
+    if (entries.length > 0) boardCount += 1;
+    for (const box of entries) {
+      total += 1;
+      if (box.approval === "approved") approved += 1;
+      else if (box.approval === "revise") revise += 1;
+      else if (box.approval === "hold") hold += 1;
+      else pending += 1;
+    }
+  }
+
+  const approvalRate = total > 0 ? Math.round((approved / total) * 1000) / 1000 : null;
+  const notes =
+    total === 0
+      ? ["No placed Design Board cards yet. Pin concepts or finish boards to track client sign-off."]
+      : [`Tracking ${total} placed card${total === 1 ? "" : "s"} across ${boardCount} Design Board${boardCount === 1 ? "" : "s"}.`];
+
+  return {
+    kind: "designApprovals",
+    total,
+    approved,
+    revise,
+    hold,
+    pending,
+    approvalRate,
+    boardCount,
+    notes,
+  };
+}
+
+function submittalReadinessData(inputs: DashboardInputs): WidgetData {
+  const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [inputs.sheet];
+  const rows = buildSubmittalPackageIndex(projectSheets);
+  let ready = 0;
+  let inReview = 0;
+  let needsAction = 0;
+  let draft = 0;
+  const kindCounts = new Map<string, number>();
+
+  for (const r of rows) {
+    const state = r.approval.trim() || r.status.trim();
+    if (/(revise|reject|hold|overdue|stale|action|blocked)/i.test(state)) needsAction += 1;
+    else if (/(approved|issued|final|signed|complete|current|done)/i.test(state)) ready += 1;
+    else if (/(review|submitted|pending|waiting|in progress)/i.test(state)) inReview += 1;
+    else draft += 1;
+
+    const kind =
+      r.companionApp === "draft"
+        ? "Draft"
+        : r.companionApp === "redline"
+          ? "Redline"
+          : /\.pdf$/i.test(r.documentName)
+            ? "PDF"
+            : /\.(dwg|dxf|ifc|rvt)$/i.test(r.documentName)
+              ? "CAD / BIM"
+              : "Document";
+    kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+  }
+
+  const total = rows.length;
+  const readyRate = total > 0 ? Math.round((ready / total) * 1000) / 1000 : null;
+  const byKind = [...kindCounts.entries()]
+    .map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+
+  const notes =
+    total === 0
+      ? ["No linked submittals yet. Attach PDFs or link Draft/Redline documents from the Documents panel."]
+      : [`Aggregated from ${total} linked project submittal${total === 1 ? "" : "s"}.`];
+
+  return {
+    kind: "submittalReadiness",
+    total,
+    ready,
+    inReview,
+    needsAction,
+    draft,
+    readyRate,
+    buckets: [
+      { label: "Ready / Issued", count: ready, tone: "good" },
+      { label: "In Review", count: inReview, tone: "warn" },
+      { label: "Needs Action", count: needsAction, tone: "bad" },
+      { label: "Draft", count: draft, tone: "neutral" },
+    ],
+    byKind,
+    notes,
+  };
 }
 
 function qualityWidgetData(

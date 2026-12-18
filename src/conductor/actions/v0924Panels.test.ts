@@ -8,6 +8,7 @@ import {
   type MoodboardShape,
 } from "../../model/moodboard";
 import { boardChoiceFromView, boardSettingsToSave } from "../../state/savedViewSettings";
+import { loadBoardCardLayout, saveBoardCardLayout, useBoardViewStore } from "../../state/boardViewStore";
 import { resourceLoadToCsv, type ResourceLoadSeries } from "../../engine/resourceLoad";
 import { formatDocumentsSummaryMarkdown, formatPermissionsAuditMarkdown } from "../../model/panelSummaries";
 import type { Id } from "../../model/ids";
@@ -82,9 +83,11 @@ describe("v0.9.24 Items 2–7 helpers & polish", () => {
       swimlanesBy: "",
       cardWidth: 360,
       cardHeights: { [rowId]: 188, deletedRow_999: 210 },
+      showCovers: false,
     });
     assert.equal(saved.cardWidth, 360);
     assert.deepEqual(saved.cardHeights, { [rowId]: 188 });
+    assert.equal(saved.showCovers, false);
 
     const restored = boardChoiceFromView(
       sheet,
@@ -95,10 +98,20 @@ describe("v0.9.24 Items 2–7 helpers & polish", () => {
       {
         lanesBy: null,
         swimlanesBy: "",
+        showCovers: true,
       },
     );
     assert.equal(restored.cardWidth, 360);
     assert.deepEqual(restored.cardHeights, { [rowId]: 188 });
+    assert.equal(restored.showCovers, false);
+
+    useBoardViewStore.getState().setAllCardHeights([rowId], 140);
+    assert.equal(useBoardViewStore.getState().cardHeights[rowId], 140);
+    useBoardViewStore.getState().resetCardSizes();
+    assert.equal(useBoardViewStore.getState().cardHeights[rowId], undefined);
+    // load/save guards safely even when localStorage is absent (Node test runtime)
+    saveBoardCardLayout(String(sheet.id), { cardWidth: 300, cardHeights: {}, showCovers: true });
+    assert.equal(loadBoardCardLayout(String(sheet.id)), null);
   });
 
   it("resourceLoadToCsv serializes load buckets cleanly and neutralizes spreadsheet formula prefixes", () => {

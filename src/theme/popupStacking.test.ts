@@ -262,8 +262,8 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "card-fields and lane-options popovers anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context",
   },
   "render/board/MoodboardView.tsx": {
-    values: [20, 0, 5],
-    why: "sticky file-drop banner above cards (20), section frames behind cards (0), and color palette swatches above cards (5) inside the Mood Board canvas",
+    values: [20, 0, 900, 899, 5, 100],
+    why: "sticky file-drop banner above cards (20), section frames behind cards (0), equal-spacing and alignment snap guides above cards (900/899) inside the canvas transform context, color palette swatches above cards (5), and Pin-Up Compare overlay modal (100, matching .modal-backdrop above .menubar 50 and below .tooltip 9000 / CommandPalette 200)",
   },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.

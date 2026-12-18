@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDraftPublishList,
+  buildSubmittalPackageIndex,
   companionAppFor,
   normalizeMarkupStatusToLane,
   parseCsvRows,
@@ -9,6 +10,7 @@ import {
   parseDrawingRevisionBadge,
   parseRedlineMarkupsInput,
   parseRedlineTakeoffInput,
+  submittalPackageIndexToCsv,
 } from "./suiteInterop";
 
 test("parseCsvRows handles quoted commas, escaped quotes, and CRLF", () => {
@@ -160,4 +162,30 @@ test("parseDrawingRevisionBadge extracts sheet numbers and revisions without fal
   assert.deepEqual(parseDrawingRevisionBadge("S-301_Section_v12A.pdf"), { sheetNo: "S-301", rev: "Rev 12A" });
   assert.deepEqual(parseDrawingRevisionBadge("plans/A-201.amdr"), { sheetNo: "A-201", rev: null });
   assert.deepEqual(parseDrawingRevisionBadge("plans/A-101_RevB.amdr"), { sheetNo: "A-101", rev: "Rev B" });
+});
+
+test("buildSubmittalPackageIndex aggregates Draft/Redline docs and approvals across sheets", () => {
+  const entries = buildSubmittalPackageIndex([
+    {
+      name: "DD Drawings",
+      columns: [
+        { id: "c1", name: "Item", type: "text" },
+        { id: "c2", name: "Status", type: "dropdown" },
+      ],
+      rows: [{ id: "r1", cells: { c1: "North Canopy Detail", c2: "Approved" } }],
+      attachments: [{ rowId: "r1", name: "A-301_Canopy_Rev3.amdr" }],
+      documentLinks: {
+        r1: [{ url: "https://redline.amalgative.com/?doc=ID-102.pdf", title: "ID-102 Finish Package", requiredByDate: "2026-09-01" }],
+      },
+      moodboard: { cards: { r1: { approval: "approved" } } },
+    },
+  ]);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0]?.sheetNo, "A-301");
+  assert.equal(entries[0]?.companionApp, "draft");
+  assert.equal(entries[0]?.revision, "Rev 3");
+  assert.equal(entries[0]?.approval, "Approved");
+  const csv = submittalPackageIndexToCsv(entries, "Canal Branch Library");
+  assert.ok(csv.includes("A-301"));
+  assert.ok(csv.includes("ID-102 Finish Package"));
 });

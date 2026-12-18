@@ -29,6 +29,8 @@ import { openPanel } from "../../model/viewSurfaces";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
+import { useStudioModeStore } from "../../state/studioModeStore";
+import { extractExecutiveMilestoneGates } from "../../engine/milestoneGates";
 import { useSheetStore } from "../../store/sheetStore";
 import { deleteSelectedRowsWithNotice } from "../deleteSelectedItem";
 import { useT } from "../../i18n";
@@ -218,6 +220,9 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     color: string;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [clientView, setClientView] = useState(false);
+  const studioMode = useStudioModeStore((s) => s.clientTimeline);
+  const presentationMode = clientView || studioMode;
   const [scrollViewport, setScrollViewport] = useState({ left: 0, top: 0, width: 640, height: 420 });
   const [schedDraft, setSchedDraft] = useState<{
     type: RelationshipType;
@@ -427,6 +432,26 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     setZoom(Math.max(0.35, Math.min(1.5, Math.round(ratio * 100) / 100)));
   };
 
+  const milestoneGates = useMemo(
+    () => extractExecutiveMilestoneGates(sheet, derived, 6),
+    [sheet, derived],
+  );
+
+  const focusNode = (rowId: string) => {
+    const node = layout.nodes.find((n) => n.rowId === rowId);
+    select(rowId as never, null);
+    setSelectedIds([rowId]);
+    const el = scrollRef.current;
+    if (!el || !node) return;
+    const cx = (node.x + NODE_WIDTH / 2) * zoom;
+    const cy = (node.y + NODE_HEIGHT / 2) * zoom;
+    el.scrollTo({
+      left: Math.max(0, cx - el.clientWidth / 2),
+      top: Math.max(0, cy - el.clientHeight / 2),
+      behavior: "smooth",
+    });
+  };
+
   const didInitialFitRef = useRef(false);
   useEffect(() => {
     if (didInitialFitRef.current || layout.nodes.length === 0) return;
@@ -483,14 +508,21 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     img.src = svgUrl;
   };
 
-  const exportPdf = () => {
+  const exportPdf = (opts?: { size?: "11x17 landscape" | "ARCH D landscape"; titleBlock?: boolean }) => {
+    const hdr = sheet.moodboard?.exportHeader;
     const page = networkLayoutToPlottedPage(layout, {
       theme: themeKind(),
       title: `${sheet.name || "Schedule"} — Network Diagram`,
       routing,
+      ...(opts?.size ? { size: opts.size } : {}),
+      ...(opts?.titleBlock ? { titleBlock: true } : {}),
+      ...(hdr?.clientName ? { clientName: hdr.clientName } : {}),
+      ...(hdr?.subtitle ? { subtitle: hdr.subtitle } : {}),
     });
     const bytes = pagesToPdf([page]);
-    void save?.("pdf", "network-diagram.pdf", bytes, "application/pdf");
+    const suffix =
+      opts?.size === "ARCH D landscape" ? "-arch-d" : opts?.size === "11x17 landscape" ? "-11x17" : "";
+    void save?.("pdf", `network-diagram${suffix}.pdf`, bytes, "application/pdf");
   };
 
   const exportPptx = () => {
@@ -840,8 +872,26 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         }}
       >
         <strong style={{ marginRight: 2 }}>{t("app.tab.network")}</strong>
-        <Select
-          ariaLabel={t("network.mode")}
+        <button
+          type="button"
+          className="tool"
+          data-network-client-view
+          aria-pressed={clientView}
+          onClick={() => setClientView((v) => !v)}
+          title={tr("Switch to clean client presentation network")}
+          style={{
+            borderColor: presentationMode ? "var(--accent)" : undefined,
+            background: presentationMode ? "color-mix(in srgb, var(--accent) 14%, var(--bg-panel))" : undefined,
+            color: presentationMode ? "var(--accent)" : undefined,
+            fontWeight: presentationMode ? 600 : undefined,
+          }}
+        >
+          {tr("Client View")}
+        </button>
+        {!presentationMode && (
+          <>
+            <Select
+              ariaLabel={t("network.mode")}
           value={mode}
           options={NETWORK_MODES.map((m) => ({ value: m, label: t(`network.mode.${m}` as const) }))}
           onChange={(nextMode: NetworkMode) => void conductor.dispatch("network.setMode", { mode: nextMode })}
@@ -985,6 +1035,19 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         >
           {t("network.statusLanes")}
         </button>
+        <button
+          type="button"
+          className="tool"
+          data-network-phase-bands-toggle
+          aria-pressed={layoutStyle === "phase"}
+          onClick={() => setLayoutStyle((prev) => (prev === "phase" ? "standard" : "phase"))}
+          style={{
+            borderColor: layoutStyle === "phase" ? "var(--accent)" : undefined,
+            color: layoutStyle === "phase" ? "var(--accent)" : undefined,
+          }}
+        >
+          {tr("Phase Bands")}
+        </button>
         {sheet.scheduleEnabled && (
           <button
             type="button"
@@ -1045,8 +1108,10 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
             </div>
           </>
         )}
+          </>
+        )}
 
-        {activeSelection.size >= 2 && (
+        {!presentationMode && activeSelection.size >= 2 && (
           <div data-network-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
             <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Align:</span>
             {(
@@ -1105,13 +1170,120 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         <button type="button" className="tool" aria-label="Export network as PNG" disabled={layout.nodes.length === 0} onClick={exportPng}>
           PNG
         </button>
-        <button type="button" className="tool" data-network-export-pdf aria-label="Export network as PDF" disabled={layout.nodes.length === 0} onClick={exportPdf}>
+        <button type="button" className="tool" data-network-export-pdf aria-label="Export network as PDF" disabled={layout.nodes.length === 0} onClick={() => exportPdf()}>
           PDF
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-network-export-pdf-11x17
+          aria-label="Export network 11×17 PDF with title block"
+          disabled={layout.nodes.length === 0}
+          onClick={() => exportPdf({ size: "11x17 landscape", titleBlock: true })}
+        >
+          11×17
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-network-export-pdf-arch-d
+          aria-label="Export network ARCH D PDF with title block"
+          disabled={layout.nodes.length === 0}
+          onClick={() => exportPdf({ size: "ARCH D landscape", titleBlock: true })}
+        >
+          ARCH D
         </button>
         <button type="button" className="tool" data-network-export-pptx aria-label="Export network as PPTX" disabled={layout.nodes.length === 0} onClick={exportPptx}>
           PPTX
         </button>
       </div>
+
+      {presentationMode && (
+        <div
+          data-network-studio-banner
+          style={{
+            padding: "8px 14px",
+            borderBottom: "1px solid var(--border)",
+            background: "color-mix(in srgb, var(--bg-elev) 82%, var(--accent) 6%)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 12.5 }}>{sheet.name || tr("Schedule")}</strong>
+            <span style={{ color: "var(--text-dim)" }}>
+              {layout.nodes.length} {tr("nodes")} · {layout.edges.length} {tr("links")}
+            </span>
+            {((layout.phaseBands ?? []).length > 0
+              ? (layout.phaseBands ?? []).map((b, i) => ({
+                  label: b.label,
+                  color: ["#2563eb", "#7c3aed", "#0d9488", "#d97706", "#16a34a", "#475569"][i % 6]!,
+                }))
+              : (sheet.periodBands ?? []).map((b) => ({
+                  label: b.label || `${b.from} – ${b.to}`,
+                  color: b.color,
+                })))
+              .slice(0, 6)
+              .map((b, i) => (
+                <span
+                  key={`${b.label}-${i}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "1px 6px",
+                    borderRadius: 999,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-panel)",
+                    fontSize: 10,
+                  }}
+                >
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: b.color || "var(--accent)" }} />
+                  <span>{b.label}</span>
+                </span>
+              ))}
+          </div>
+          {milestoneGates.length > 0 && (
+            <div
+              data-network-milestone-strip
+              style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+            >
+              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.06em", color: "var(--text-dim)", textTransform: "uppercase" }}>
+                {tr("Key milestones")}
+              </span>
+              {milestoneGates.map((gate) => (
+                <button
+                  key={gate.rowId}
+                  type="button"
+                  onClick={() => focusNode(gate.rowId)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    border: "1px solid color-mix(in srgb, var(--accent) 42%, var(--border))",
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    fontSize: 10,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                  title={`${gate.title} · ${gate.date}`}
+                >
+                  <span style={{ color: gate.critical ? "var(--danger, #c0392b)" : "var(--accent)" }}>◆</span>
+                  <span>{gate.title}</span>
+                  <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>{gate.date.slice(5)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {notice && (
         <div role="status" style={{ padding: "4px 10px", fontSize: 11, borderBottom: "1px solid var(--border)", color: "var(--danger)", background: "var(--bg-panel)", display: "flex", alignItems: "center", gap: 8 }}>
@@ -2119,6 +2291,24 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                     label: t("network.connectFromHere"),
                     onClick: () => setPendingConnectFrom(contextMenu.node.rowId),
                   },
+                  ...(sheet.scheduleEnabled
+                    ? [
+                        {
+                          label:
+                            viewTrace?.rowId === contextMenu.node.rowId
+                              ? tr("Clear driving path trace")
+                              : tr("Trace driving path"),
+                          onClick: () => {
+                            if (viewTrace?.rowId === contextMenu.node.rowId) {
+                              setTrace(null);
+                            } else {
+                              select(contextMenu.node.rowId as never, null);
+                              setTrace({ rowId: contextMenu.node.rowId as never, direction: "both" });
+                            }
+                          },
+                        },
+                      ]
+                    : []),
                   { label: t("common.shape"), caption: true, separatorBefore: true, onClick: () => {} },
                   ...NODE_SHAPES.map((s) => ({
                     label: `${t("common.shape")}: ${t(`shape.${s}` as const)}${contextMenu.node.shape === s ? " ✓" : ""}`,

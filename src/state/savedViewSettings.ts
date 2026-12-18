@@ -38,6 +38,7 @@ export interface BoardChoice {
   mode?: BoardMode;
   cardWidth?: number | null;
   cardHeights?: Record<string, number>;
+  showCovers?: boolean;
 }
 
 /**
@@ -79,6 +80,7 @@ export function boardSettingsToSave(sheet: Sheet, choice: BoardChoice): BoardVie
     ...(choice.mode && choice.mode !== "kanban" ? { mode: choice.mode } : {}),
     ...(choice.cardWidth !== undefined && choice.cardWidth !== null ? { cardWidth: choice.cardWidth } : {}),
     ...(Object.keys(cleanHeights).length > 0 ? { cardHeights: cleanHeights } : {}),
+    ...(choice.showCovers === false ? { showCovers: false } : {}),
   };
 }
 
@@ -100,6 +102,7 @@ export function boardChoiceFromView(sheet: Sheet, settings: BoardViewSettings | 
   const hideDates = settings.hideDates === undefined ? current.hideDates : Boolean(settings.hideDates);
   const mode = settings.mode === undefined ? current.mode : settings.mode;
   const cardWidth = settings.cardWidth === undefined ? current.cardWidth : settings.cardWidth;
+  const showCovers = settings.showCovers === undefined ? current.showCovers : settings.showCovers;
   const validRows = new Set(sheet.rows.map((r) => String(r.id)));
   const cardHeights =
     settings.cardHeights === undefined
@@ -115,6 +118,7 @@ export function boardChoiceFromView(sheet: Sheet, settings: BoardViewSettings | 
     ...(mode !== undefined ? { mode } : {}),
     ...(cardWidth !== undefined ? { cardWidth } : {}),
     ...(cardHeights !== undefined ? { cardHeights } : {}),
+    ...(showCovers !== undefined ? { showCovers } : {}),
   };
 }
 

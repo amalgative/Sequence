@@ -25,8 +25,6 @@ import {
   proposeSovFromProgress,
   sovProgressCellUpdates,
 } from "../../engine/scheduleOfValues";
-import { exportSovCsv, exportSovJson, exportSovXlsx } from "../../io/export/sovExport";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 
 function localBytesToBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -425,11 +423,13 @@ register({
 
     const stem = `${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sov"}-${layout}`;
     if (format === "pdf") {
+      const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { sovToPdfPages }, { pagesToPdf }] =
+        await Promise.all([
+          import("../../output/faceStore"),
+          import("../../output/sovReport"),
+          import("../../output/pdf"),
+        ]);
       await ensureFamilyLoaded(SHIPPED_FAMILY);
-      const [{ sovToPdfPages }, { pagesToPdf }] = await Promise.all([
-        import("../../output/sovReport"),
-        import("../../output/pdf"),
-      ]);
       const { pages } = sovToPdfPages(ev, {
         layout,
         app,
@@ -447,6 +447,7 @@ register({
         currency: ev.currency,
       };
     }
+    const { exportSovCsv, exportSovJson, exportSovXlsx } = await import("../../io/export/sovExport");
     if (format === "xlsx") {
       const bytes = exportSovXlsx(ev, now ?? 0, layout, app);
       return {

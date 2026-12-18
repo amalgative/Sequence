@@ -20,10 +20,6 @@ import { qualityScore } from "../../engine/schedule/quality";
 import { qualityChecksFor } from "../../engine/schedule/qualityFor";
 import { proposeDataDate } from "../../engine/proposal";
 import { useSettingsStore } from "../../state/settingsStore";
-import { qualityChecksToCsv, qualityChecksToPdfPages } from "../../output/qualityReport";
-import { baselineVarianceToCsv, baselineVarianceToPdfPages } from "../../output/baselineReport";
-import { pagesToPdf } from "../../output/pdf";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
 
 // ---------------------------------------------------------------------------
@@ -330,11 +326,12 @@ register({
   description: "Evaluates schedule health checks with active quality thresholds and formats the full scorecard and flagged row numbers as CSV.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => {
+  handler: async () => {
     const { sheet, derived } = store();
     if (!derived) return { error: "This sheet has no schedule enabled." };
     const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality)!;
     const rowNumberOf = (id: string) => sheet.rows.findIndex((r) => r.id === id) + 1;
+    const { qualityChecksToCsv } = await import("../../output/qualityReport");
     const csv = qualityChecksToCsv(sheet.name, checks, rowNumberOf);
     return { name: sheet.name, csv };
   },
@@ -351,6 +348,12 @@ register({
     const { sheet, derived } = store();
     if (!derived) return { error: "This sheet has no schedule enabled." };
     const checks = qualityChecksFor(sheet, derived, useSettingsStore.getState().settings.quality)!;
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { qualityChecksToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/qualityReport"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const rowNumberOf = (id: string) => sheet.rows.findIndex((r) => r.id === id) + 1;
     const pages = qualityChecksToPdfPages(sheet.name, checks, {
@@ -371,9 +374,10 @@ register({
     "Computes baseline start/finish variance across non-summary tasks against the active primary baseline (or `baselineId`) and formats the scorecard as RFC-4180 CSV.",
   kind: "read",
   params: z.object({ baselineId: z.string().optional() }),
-  handler: ({ baselineId }) => {
+  handler: async ({ baselineId }) => {
     const { sheet, derived } = store();
     if (!sheet.baselines.length) return { error: "Take a baseline first to export variances." };
+    const { baselineVarianceToCsv } = await import("../../output/baselineReport");
     const { csv, summary } = baselineVarianceToCsv(sheet, derived, baselineId);
     if (!summary.baselineId) return { error: "No active baseline selected to compare against." };
     return {
@@ -397,6 +401,12 @@ register({
   handler: async ({ baselineId }) => {
     const { sheet, derived } = store();
     if (!sheet.baselines.length) return { error: "Take a baseline first to export variances." };
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { baselineVarianceToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../output/faceStore"),
+        import("../../output/baselineReport"),
+        import("../../output/pdf"),
+      ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const { pages, summary } = baselineVarianceToPdfPages(sheet, derived, {
       baselineId,

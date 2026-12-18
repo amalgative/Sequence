@@ -10,13 +10,9 @@ import { ReportBuilder, summarize } from "../../io/fidelity";
 import { exportTemplateJson, useOutputStore } from "../../state/outputStore";
 import { applyDock, captureDock, openPanel, showCalendar } from "../../model/viewSurfaces";
 import { useSettingsStore } from "../../state/settingsStore";
-import { OutputTemplateSchema, isTemplateLocked, readTemplatePath, writeTemplatePath } from "../../output/template";
-import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
-import { createAnnotation } from "../../output/annotation";
 import type { GanttImagePlan, GanttImageRequest } from "../ganttImage";
 import { timelineVisible } from "../../model/timelineSurface";
-import { imageSummary, IMAGE_WIDTH_PRESETS } from "../../output/ganttImage";
 import { PAGE_SIZE_IDS } from "../../model/pageSize";
 
 /** The presets in words — "1, 2, 3, 4, 6, 8 and 12". */
@@ -307,12 +303,14 @@ register({
       { pagesToPdf },
       { lookAheadPrintSheet, lookAheadPrintTemplate, wallPrintPages, windowedResult },
       { lookaheadTable },
+      { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY },
     ] = await Promise.all([
       import("../../output/plot"),
       import("../../output/packPages"),
       import("../../output/pdf"),
       import("../lookAheadPrint"),
       import("../pack"),
+      import("../../output/faceStore"),
     ]);
     const out = plot({
       ...ctx.input,
@@ -419,13 +417,15 @@ register({
     path: z.string().describe("Dotted path, e.g. page.orientation"),
     value: z.unknown(),
   }),
-  handler: ({ template, path, value }) => {
+  handler: async ({ template, path, value }) => {
     const out = useOutputStore.getState();
     const t = template
       ? (out.templates.find((x) => x.id === template) ??
         out.templates.find((x) => x.name === template))
       : out.templates.find((x) => x.id === out.activeId);
     if (!t) return { error: `No template: ${template}` };
+    const { OutputTemplateSchema, isTemplateLocked, readTemplatePath, writeTemplatePath } =
+      await import("../../output/template");
     // The panel greys its controls on exactly this test; the action must refuse
     // on the same one or the two disagree about what is editable.
     if (isTemplateLocked(t)) {
@@ -680,7 +680,7 @@ const GANTT_IMAGE_PARAMS = z
     grid: z.boolean().optional().describe("Draw the grid's visible columns beside the bars. Default false: task names, bars and the timescale."),
     theme: z.enum(["light", "app"]).optional().describe("light (the default): the output template's own colours, for slides and print; app: the app's current theme."),
     titleBlock: z.boolean().optional().describe("Draw the title block (schedule name, dates, data date). Default false."),
-    width: z.number().optional().describe(`Image width in pixels — wins over scale. The dialog offers ${IMAGE_WIDTH_PRESETS.join(", ")}.`),
+    width: z.number().optional().describe("Image width in pixels — wins over scale. The dialog offers 1280, 1920, 3840."),
     scale: z.number().optional().describe("Pixels per screen pixel: 2 is a crisp copy for a slide."),
   })
   .strict();
@@ -727,7 +727,10 @@ const NEEDS_CANVAS = "An image needs a canvas to draw into, so this only works w
 
 /** The fields both image actions return — the picture, its size and what it shows. */
 async function ganttImageResult(plan: GanttImagePlan, bytes: Uint8Array, verb: string) {
-  const { ganttImageFilename } = await import("../ganttImage");
+  const [{ ganttImageFilename }, { imageSummary }] = await Promise.all([
+    import("../ganttImage"),
+    import("../../output/ganttImage"),
+  ]);
   return {
     rows: plan.rows,
     from: plan.from,
@@ -803,16 +806,43 @@ register({
   description:
     "Plot to a single vector PDF — every page of the artifact in one file. Returns the document base64-encoded, because a PDF is bytes and JSON is not; decode it to get the file. Fonts are the standard 14 (Helvetica), not the template's.",
   kind: "read",
-  params: z.object({ templateId: z.string().optional() }),
-  handler: async ({ templateId }) => {
+  params: z.object({
+    templateId: z.string().optional(),
+    titleBlock: z.boolean().optional(),
+    sheetPreset: z.enum(["11x17", "arch-d"]).optional(),
+  }),
+  handler: async ({ templateId, titleBlock, sheetPreset }) => {
     const ctx = await readyPlotContext(templateId);
     if ("error" in ctx) return ctx;
-    const [{ plot }, { pagesToPdf }] = await Promise.all([
+    const [{ plot }, { pagesToPdf }, { applyArchitecturalTitleBlock }, { faceLibrary }] = await Promise.all([
       import("../../output/plot"),
       import("../../output/pdf"),
+      import("../../output/titleBlock"),
+      import("../../output/faceStore"),
     ]);
-    const out = plot(ctx.input);
-    const bytes = pagesToPdf(out.pages, { library: faceLibrary() });
+    const input =
+      sheetPreset !== undefined
+        ? {
+            ...ctx.input,
+            template: {
+              ...ctx.input.template,
+              page: {
+                ...ctx.input.template.page,
+                sizeId: sheetPreset === "11x17" ? "ansi-b" : "arch-d",
+                orientation: "landscape" as const,
+              },
+            },
+          }
+        : ctx.input;
+    const out = plot(input);
+    const pages = titleBlock
+      ? applyArchitecturalTitleBlock(out.pages, {
+          clientName: ctx.input.sheet.moodboard?.exportHeader?.clientName,
+          title: ctx.input.sheet.name || ctx.template.name,
+          sheetLabel: input.template.page.sizeId.toUpperCase(),
+        })
+      : out.pages;
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
     let binary = "";
     for (const b of bytes) binary += String.fromCharCode(b);
     return {
@@ -868,15 +898,17 @@ register({
     y: z.number().min(0).max(1).optional().describe("Normalized page Y (0..1)"),
     sizeMm: z.number().positive().max(80).optional().describe("Square size in millimetres (default 18)"),
   }),
-  handler: ({ url, label, templateId, x, y, sizeMm }) => {
+  handler: async ({ url, label, templateId, x, y, sizeMm }) => {
     const out = useOutputStore.getState();
     const t = templateId
       ? (out.templates.find((item) => item.id === templateId) ?? out.templates.find((item) => item.name === templateId))
       : out.templates.find((item) => item.id === out.activeId);
     if (!t) return { error: `No template: ${templateId ?? "active"}` };
+    const { isTemplateLocked } = await import("../../output/template");
     if (isTemplateLocked(t)) {
       return { error: `“${t.name}” is a shipped ${t.family} template and stays as it shipped. Duplicate it first.` };
     }
+    const { createAnnotation } = await import("../../output/annotation");
     const mm = sizeMm ?? 18;
     const ann = createAnnotation({
       kind: "qr",

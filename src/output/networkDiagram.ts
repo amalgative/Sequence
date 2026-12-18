@@ -25,6 +25,7 @@ import type {
 } from "../model/networkCanvas";
 import type { ScheduleResult } from "../engine/schedule/types";
 import type { DrawOp, PlottedPage } from "./draw";
+import { packPageGeometry, type PackPageSize } from "./packPages";
 
 export type NetworkLayoutStyle = "standard" | "compact" | "phase";
 export type NetworkSpacing = "compact" | "balanced" | "wide";
@@ -971,7 +972,15 @@ export function buildNetworkSvg(
  */
 export function networkLayoutToPlottedPage(
   layout: NetworkLayout,
-  opts?: { theme?: "dark" | "light"; title?: string; routing?: NetworkRouting },
+  opts?: {
+    theme?: "dark" | "light";
+    title?: string;
+    routing?: NetworkRouting;
+    size?: PackPageSize;
+    titleBlock?: boolean;
+    clientName?: string;
+    subtitle?: string;
+  },
 ): PlottedPage {
   const palette =
     opts?.theme === "light"
@@ -994,16 +1003,33 @@ export function networkLayoutToPlottedPage(
           danger: "#ef4444",
         };
   const headerH = 44;
-  const pageW = Math.max(960, Math.round(layout.width + 32));
-  const pageH = Math.max(640, Math.round(layout.height + headerH + 24));
-  const ox = 16;
-  const oy = headerH + 8;
+  const geom = opts?.size ? packPageGeometry(opts.size) : null;
+  const pageW = geom ? geom.widthPx : Math.max(960, Math.round(layout.width + 32));
+  const pageH = geom ? geom.heightPx : Math.max(640, Math.round(layout.height + headerH + 24));
+  const widthMm = geom ? geom.widthMm : 420;
+  const heightMm = geom ? geom.heightMm : 297;
+  const margin = opts?.titleBlock ? 36 : 16;
+  const tbH = opts?.titleBlock ? 78 : 0;
+  const availW = Math.max(240, pageW - margin * 2);
+  const availH = Math.max(180, pageH - (headerH + margin) - margin - (opts?.titleBlock ? tbH + 10 : 0));
+  const scale =
+    opts?.size || opts?.titleBlock
+      ? Math.min(availW / Math.max(1, layout.width), availH / Math.max(1, layout.height), 1.35)
+      : 1;
+  const drawnW = layout.width * scale;
+  const drawnH = layout.height * scale;
+  const ox = opts?.size || opts?.titleBlock ? margin + (availW - drawnW) / 2 : 16;
+  const oy = opts?.size || opts?.titleBlock ? headerH + margin * 0.5 + (availH - drawnH) / 2 : headerH + 8;
+  const tx = (x: number) => ox + x * scale;
+  const ty = (y: number) => oy + y * scale;
+  const ts = (v: number) => v * scale;
+
   const ops: DrawOp[] = [
     { op: "rect", x: 0, y: 0, w: pageW, h: pageH, fill: palette.bg, layer: "chrome" },
     {
       op: "text",
-      x: 18,
-      y: 26,
+      x: opts?.titleBlock ? margin : 18,
+      y: opts?.titleBlock ? margin - 8 : 26,
       text: opts?.title || "Network Diagram",
       size: 16,
       family: "sans-serif",
@@ -1013,8 +1039,8 @@ export function networkLayoutToPlottedPage(
     },
     {
       op: "text",
-      x: pageW - 18,
-      y: 26,
+      x: pageW - (opts?.titleBlock ? margin : 18),
+      y: opts?.titleBlock ? margin - 8 : 26,
       text: `${layout.nodes.length} nodes · ${layout.edges.length} links`,
       size: 10,
       family: "sans-serif",
@@ -1024,54 +1050,168 @@ export function networkLayoutToPlottedPage(
     },
   ];
 
-  for (const band of layout.phaseBands ?? []) {
+  if (opts?.titleBlock) {
+    const innerW = pageW - margin * 2;
+    const innerH = pageH - margin * 2;
+    const tbY = pageH - margin - tbH;
+    const tbW = Math.min(460, Math.max(280, Math.round(innerW * 0.36)));
+    const tbX = pageW - margin - tbW;
+    const today = new Date().toISOString().slice(0, 10);
     ops.push(
       {
         op: "rect",
-        x: ox + 8,
-        y: oy + band.y,
-        w: Math.max(120, layout.width - 16),
-        h: band.height,
+        x: margin,
+        y: margin,
+        w: innerW,
+        h: innerH,
+        stroke: palette.text,
+        strokeWidth: 1.4,
+        radius: 0,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "rect",
+        x: tbX,
+        y: tbY,
+        w: tbW,
+        h: tbH,
+        fill: palette.panel,
+        stroke: palette.text,
+        strokeWidth: 1.2,
+        radius: 0,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "line",
+        x1: tbX,
+        y1: tbY + 4,
+        x2: tbX + tbW,
+        y2: tbY + 4,
+        stroke: palette.accent,
+        strokeWidth: 3,
+        layer: "chrome",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 23,
+        text: (opts.clientName?.trim() || "AMALGATIVE SEQUENCE").toUpperCase(),
+        size: 8.5,
+        family: "sans-serif",
+        weight: 700,
+        fill: palette.accent,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 42,
+        text: (opts.title || "Network Diagram").slice(0, 44),
+        size: 12,
+        family: "sans-serif",
+        weight: 700,
+        fill: palette.text,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 58,
+        text: (opts.subtitle?.trim() || "Logic & Phase-Gate Diagram").slice(0, 56),
+        size: 8.5,
+        family: "sans-serif",
+        fill: palette.dim,
+        layer: "chrome",
+        from: "titleblock",
+      },
+      {
+        op: "text",
+        x: tbX + 12,
+        y: tbY + 72,
+        text: `${(opts.size ?? "A3 landscape").toUpperCase()}  ·  DATE ${today}`,
+        size: 8,
+        family: "sans-serif",
+        fill: palette.dim,
+        layer: "chrome",
+        from: "titleblock",
+      },
+    );
+  }
+
+  (layout.phaseBands ?? []).forEach((band, bandIdx) => {
+    const bx = ox + 8 * scale;
+    const by = ty(band.y);
+    const bw = Math.max(120, drawnW - 16 * scale);
+    const bh = ts(band.height);
+    const headerSize = Math.max(8, 10.5 * Math.min(scale, 1));
+    ops.push(
+      {
+        op: "rect",
+        x: bx,
+        y: by,
+        w: bw,
+        h: bh,
         radius: 6,
+        fill: palette.accent,
+        opacity: bandIdx % 2 === 0 ? 0.06 : 0.03,
         stroke: palette.border,
         strokeWidth: 1,
         dash: [4, 3],
         layer: "grid",
+        from: "phase-band",
+      },
+      {
+        op: "rect",
+        x: bx + 8,
+        y: by + 6,
+        w: Math.min(bw - 16, Math.max(64, band.label.length * headerSize * 0.62 + 16)),
+        h: headerSize + 7,
+        radius: 999,
+        fill: palette.panel,
+        stroke: palette.border,
+        strokeWidth: 0.75,
+        layer: "grid",
+        from: "phase-band",
       },
       {
         op: "text",
-        x: ox + 18,
-        y: oy + band.y + 16,
+        x: bx + 16,
+        y: by + 6 + headerSize + 1,
         text: band.label,
-        size: 11,
+        size: headerSize,
         family: "sans-serif",
         weight: 600,
-        fill: palette.dim,
+        fill: palette.accent,
         layer: "grid",
+        from: "phase-band",
       },
     );
-  }
+  });
 
   for (const e of layout.edges) {
     const stroke = e.color ?? (e.critical ? palette.danger : palette.border);
     const sw = e.strokeWidth ?? (e.driving || e.critical || e.kind === "flow" ? 1.8 : 1.2);
     const route = e.routing ?? opts?.routing ?? "curved";
-    const x1 = ox + e.x1;
-    const y1 = oy + e.y1;
-    const x2 = ox + e.x2;
-    const y2 = oy + e.y2;
+    const x1 = tx(e.x1);
+    const y1 = ty(e.y1);
+    const x2 = tx(e.x2);
+    const y2 = ty(e.y2);
     const pts: [number, number][] =
-      route === "orthogonal" && x2 >= x1 + 16
+      route === "orthogonal" && x2 >= x1 + 16 * scale
         ? [
             [x1, y1],
-            [Math.round((x1 + x2) / 2 + (e.curveOffset ?? 0) * 0.65), y1],
-            [Math.round((x1 + x2) / 2 + (e.curveOffset ?? 0) * 0.65), y2],
+            [Math.round((x1 + x2) / 2 + ts(e.curveOffset ?? 0) * 0.65), y1],
+            [Math.round((x1 + x2) / 2 + ts(e.curveOffset ?? 0) * 0.65), y2],
             [x2, y2],
           ]
         : (e.curveOffset ?? 0) !== 0
           ? [
               [x1, y1],
-              [ox + (e.labelX ?? Math.round((e.x1 + e.x2) / 2)), oy + (e.labelY ?? Math.round((e.y1 + e.y2) / 2))],
+              [tx(e.labelX ?? Math.round((e.x1 + e.x2) / 2)), ty(e.labelY ?? Math.round((e.y1 + e.y2) / 2))],
               [x2, y2],
             ]
           : [
@@ -1090,19 +1230,22 @@ export function networkLayoutToPlottedPage(
 
   for (const n of layout.nodes) {
     const stroke = n.nodeColor ?? (n.critical ? palette.danger : palette.border);
-    const nx = ox + n.x;
-    const ny = oy + n.y;
+    const nx = tx(n.x);
+    const ny = ty(n.y);
+    const nw = ts(n.w);
+    const nh = ts(n.h);
     const title = n.name.length > 28 ? `${n.name.slice(0, 27)}…` : n.name;
     const durText = n.role === "milestone" ? "Milestone" : `${n.durationDays}d`;
     const dates = n.start && n.finish ? `${n.start} → ${n.finish}` : "Unscheduled";
+    const fScale = Math.min(1.05, Math.max(0.7, scale));
     ops.push(
       {
         op: "rect",
         x: nx,
         y: ny,
-        w: n.w,
-        h: n.h,
-        radius: n.shape === "pill" ? Math.round(n.h / 2) : 6,
+        w: nw,
+        h: nh,
+        radius: n.shape === "pill" ? Math.round(nh / 2) : 6 * fScale,
         fill: palette.panel,
         stroke,
         strokeWidth: n.nodeColor || n.critical ? 1.8 : 1,
@@ -1110,20 +1253,20 @@ export function networkLayoutToPlottedPage(
       },
       {
         op: "text",
-        x: nx + 10,
-        y: ny + 18,
+        x: nx + 10 * scale,
+        y: ny + 18 * scale,
         text: n.code || n.role,
-        size: 9,
+        size: 9 * fScale,
         family: "sans-serif",
         fill: palette.dim,
         layer: "bars",
       },
       {
         op: "text",
-        x: nx + n.w - 10,
-        y: ny + 18,
+        x: nx + nw - 10 * scale,
+        y: ny + 18 * scale,
         text: `${durText} · ${n.percentComplete}%`,
-        size: 9,
+        size: 9 * fScale,
         family: "sans-serif",
         anchor: "end",
         fill: palette.dim,
@@ -1131,10 +1274,10 @@ export function networkLayoutToPlottedPage(
       },
       {
         op: "text",
-        x: nx + n.w / 2,
-        y: ny + 48,
+        x: nx + nw / 2,
+        y: ny + 48 * scale,
         text: title,
-        size: 11,
+        size: 11 * fScale,
         family: "sans-serif",
         weight: 600,
         anchor: "middle",
@@ -1143,20 +1286,20 @@ export function networkLayoutToPlottedPage(
       },
       {
         op: "text",
-        x: nx + 10,
-        y: ny + n.h - 12,
+        x: nx + 10 * scale,
+        y: ny + nh - 12 * scale,
         text: dates,
-        size: 9,
+        size: 9 * fScale,
         family: "sans-serif",
         fill: palette.dim,
         layer: "bars",
       },
       {
         op: "text",
-        x: nx + n.w - 10,
-        y: ny + n.h - 12,
+        x: nx + nw - 10 * scale,
+        y: ny + nh - 12 * scale,
         text: `TF ${n.totalFloat ?? "—"}d`,
-        size: 9,
+        size: 9 * fScale,
         family: "sans-serif",
         anchor: "end",
         fill: n.critical ? palette.danger : palette.dim,
@@ -1172,10 +1315,11 @@ export function networkLayoutToPlottedPage(
         ? `${e.type}${e.lagDays ? (e.lagDays > 0 ? `+${e.lagDays}d` : `${e.lagDays}d`) : ""}`
         : "");
     if (!edgeText) continue;
-    const lx = ox + (e.labelX ?? Math.round((e.x1 + e.x2) / 2));
-    const ly = oy + (e.labelY ?? Math.round((e.y1 + e.y2) / 2));
-    const pillW = Math.max(42, Math.min(168, Math.round(edgeText.length * 5.8 + 14)));
-    const pillH = 16;
+    const lx = tx(e.labelX ?? Math.round((e.x1 + e.x2) / 2));
+    const ly = ty(e.labelY ?? Math.round((e.y1 + e.y2) / 2));
+    const fScale = Math.min(1.05, Math.max(0.75, scale));
+    const pillW = Math.max(40 * fScale, Math.min(168, Math.round((edgeText.length * 5.8 + 14) * fScale)));
+    const pillH = 16 * fScale;
     ops.push(
       {
         op: "rect",
@@ -1183,7 +1327,7 @@ export function networkLayoutToPlottedPage(
         y: ly - pillH / 2,
         w: pillW,
         h: pillH,
-        radius: 8,
+        radius: 8 * fScale,
         fill: palette.panel,
         stroke: e.color ?? (e.critical ? palette.danger : palette.border),
         strokeWidth: 0.9,
@@ -1192,9 +1336,9 @@ export function networkLayoutToPlottedPage(
       {
         op: "text",
         x: lx,
-        y: ly + 3,
+        y: ly + 3 * fScale,
         text: edgeText,
-        size: 9,
+        size: 9 * fScale,
         family: "sans-serif",
         weight: 600,
         anchor: "middle",
@@ -1209,8 +1353,8 @@ export function networkLayoutToPlottedPage(
     total: 1,
     widthPx: pageW,
     heightPx: pageH,
-    widthMm: 420,
-    heightMm: 297,
+    widthMm,
+    heightMm,
     bleedPx: 0,
     ops,
   };

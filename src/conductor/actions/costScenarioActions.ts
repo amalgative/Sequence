@@ -16,7 +16,6 @@ import {
 } from "../../engine/forensicDelay";
 import { diffScenario } from "../../engine/scenarioDiff";
 import { adoptionSentence, compareScenarios, CURRENT_SCHEDULE, describeTaskDiff, resolveSides } from "../../engine/scenarioCompare";
-import { comparisonCsv, comparisonXlsx } from "../../io/export/scenarioCompareExport";
 import { useScenarioCompareStore } from "../../state/scenarioCompareStore";
 import { adoptionColumns } from "../../model/scenario";
 import { liveSheet, roomScenarioOf, scenariosSheet } from "../../store/sheetStore";
@@ -28,11 +27,7 @@ import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
 import { useCostCodeStore } from "../../state/costCodeStore";
 import { projectEarnedValue, EAC_FORMULA_NAMES } from "../../engine/earnedValue";
 import { sCurve, PERIOD_UNITS } from "../../engine/cashflow";
-import {
-  costSummaryToCsv,
-  costSummaryToXlsx,
-  type CostSummaryExportInput,
-} from "../../io/export/analyticsExport";
+import type { CostSummaryExportInput } from "../../io/export/analyticsExport";
 import { currencySymbol, CURRENCY_CODE_RE, EAC_FORMULAS, exchangeRateAt, type EacFormula } from "../../model/costSettings";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { proposeDataDate } from "../../engine/proposal";
@@ -796,7 +791,7 @@ register({
     format: z.enum(["xlsx", "csv"]).optional().describe("xlsx (the default) or csv."),
     onlyChanged: z.boolean().optional(),
   }),
-  handler: ({ versions, format, onlyChanged }) => {
+  handler: async ({ versions, format, onlyChanged }) => {
     const { sheet } = store();
     if (!sheet.scheduleEnabled) return { error: "This sheet has no schedule enabled, so there is nothing to compare." };
     const cmp = compareNow(versions);
@@ -805,6 +800,7 @@ register({
     const stem = `${sheet.name || "schedule"} scenario comparison`;
     const rows = onlyChanged ? cmp.tasks.filter((t) => t.changed).length : cmp.tasks.length;
     const summary = `${cmp.sides.length} versions, ${rows} task${rows === 1 ? "" : "s"}`;
+    const { comparisonCsv, comparisonXlsx } = await import("../../io/export/scenarioCompareExport");
     if (format === "csv") {
       return { filename: `${stem}.csv`, mime: "text/csv", artifact: "csv" as const, rows, summary, text: comparisonCsv(cmp, { onlyChanged, describe: describeTaskDiff }) };
     }
@@ -1164,8 +1160,9 @@ register({
     "Formats project Earned Value metrics (BAC, PV, EV, AC, CV, SV, CPI, SPI, EAC, VAC), Cost Code totals, and Cash Flow S-curve periods as RFC-4180 CSV.",
   kind: "read",
   params: z.object({ unit: z.enum(PERIOD_UNITS).default("month") }),
-  handler: ({ unit }) => {
+  handler: async ({ unit }) => {
     const summary = buildCostSummaryInput(unit);
+    const { costSummaryToCsv } = await import("../../io/export/analyticsExport");
     const csv = costSummaryToCsv(summary);
     return {
       name: summary.sheetName,
@@ -1184,8 +1181,9 @@ register({
     "Builds a styled .xlsx workbook (base64-encoded) with Earned Value KPIs, Cost Code rollup, and Cash Flow S-curve periods.",
   kind: "read",
   params: z.object({ unit: z.enum(PERIOD_UNITS).default("month") }),
-  handler: ({ unit }) => {
+  handler: async ({ unit }) => {
     const summary = buildCostSummaryInput(unit);
+    const { costSummaryToXlsx } = await import("../../io/export/analyticsExport");
     const bytes = costSummaryToXlsx(summary, Date.now());
     return {
       name: summary.sheetName,

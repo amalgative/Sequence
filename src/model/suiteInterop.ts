@@ -484,3 +484,196 @@ export function parseDrawingRevisionBadge(fileName: string): DrawingRevisionBadg
     rev: revCode ? `Rev ${revCode.toUpperCase()}` : null,
   };
 }
+
+export interface SubmittalIndexEntry {
+  readonly sheetNo: string;
+  readonly revision: string;
+  readonly documentName: string;
+  readonly companionApp: "draft" | "redline" | "other";
+  readonly sheetName: string;
+  readonly rowId: string;
+  readonly rowTitle: string;
+  readonly approval: string;
+  readonly status: string;
+  readonly owner: string;
+  readonly scheduledDate: string;
+}
+
+export interface SubmittalSheetLike {
+  readonly name: string;
+  readonly columns: readonly { id: unknown; name: string; type: string }[];
+  readonly rows: readonly { id: unknown; cells: Record<string, unknown> }[];
+  readonly documentLinks?: Readonly<
+    Record<
+      string,
+      readonly {
+        url: string;
+        title?: string | null;
+        revision?: string | null;
+        requiredByDate?: string | null;
+        issuedDate?: string | null;
+      }[]
+    >
+  >;
+  readonly attachments?: readonly {
+    rowId: unknown;
+    name: string;
+    mime?: string;
+    blobRef?: { url?: string };
+  }[];
+  readonly moodboard?: {
+    cards?: Readonly<Record<string, { approval?: string }>>;
+  };
+}
+
+export interface SubmittalDerivedLike {
+  readonly tasks?: {
+    get(id: never): { start?: string; finish?: string } | undefined;
+  };
+}
+
+function csvCell(v: string): string {
+  return /[,"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+/**
+ * Compile a cross-sheet Submittal Package Index from linked Draft/Redline
+ * documents and attached drawing/PDF deliverables, enriched with Design Board
+ * approval stamps, row statuses, owners, and submittal/scheduled dates.
+ */
+export function buildSubmittalPackageIndex(
+  sheets: readonly SubmittalSheetLike[],
+  activeDerived?: SubmittalDerivedLike | null,
+): SubmittalIndexEntry[] {
+  const entries: SubmittalIndexEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const sheet of sheets) {
+    const titleCol = sheet.columns[0];
+    const numCol = sheet.columns.find((c) => /^sheet\s*no\.?$|^sheet\s*number$/i.test(c.name.trim()));
+    const statusCol = sheet.columns.find((c) => c.type === "dropdown" && /^status$/i.test(c.name.trim()));
+    const ownerCol = sheet.columns.find(
+      (c) =>
+        (c.type === "contact" || /^owner$|^assigned|^architect|^consultant/i.test(c.name.trim())) &&
+        c !== titleCol,
+    );
+    const rowById = new Map(sheet.rows.map((r) => [String(r.id), r]));
+    const cards = sheet.moodboard?.cards ?? {};
+
+    const resolveRowMeta = (rowId: string) => {
+      const row = rowById.get(rowId);
+      const rowTitle = row && titleCol ? String(row.cells[String(titleCol.id)] ?? "").trim() || "Untitled" : "Untitled";
+      const sheetCell = row && numCol ? String(row.cells[String(numCol.id)] ?? "").trim() : "";
+      const status = row && statusCol ? String(row.cells[String(statusCol.id)] ?? "").trim() : "";
+      const rawOwner = row && ownerCol ? String(row.cells[String(ownerCol.id)] ?? "").trim() : "";
+      const owner = rawOwner.replace(/<[^>]+>/g, "").trim();
+      const rawApproval = cards[rowId]?.approval;
+      const approval =
+        rawApproval === "approved"
+          ? "Approved"
+          : rawApproval === "revise"
+            ? "Revise"
+            : rawApproval === "hold"
+              ? "Hold"
+              : "";
+      const derivedTask = activeDerived?.tasks?.get(rowId as never);
+      return { rowTitle, sheetCell, status, owner, approval, finishDate: derivedTask?.finish ?? "" };
+    };
+
+    for (const [rowId, links] of Object.entries(sheet.documentLinks ?? {})) {
+      const meta = resolveRowMeta(rowId);
+      for (const link of links) {
+        const docName = (link.title?.trim() || link.url.trim()).slice(0, 140);
+        if (!docName) continue;
+        const badgeFromTitle = parseDrawingRevisionBadge(docName);
+        const badgeFromUrl = parseDrawingRevisionBadge(link.url);
+        const sheetNo = badgeFromTitle.sheetNo || badgeFromUrl.sheetNo || meta.sheetCell || "";
+        const revision = link.revision?.trim() || badgeFromTitle.rev || badgeFromUrl.rev || "";
+        const comp = companionAppFor({ name: docName, url: link.url });
+        const app: SubmittalIndexEntry["companionApp"] = comp?.app ?? "other";
+        const key = `${sheet.name}::${rowId}::${docName.toLowerCase()}::${link.url.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push({
+          sheetNo,
+          revision,
+          documentName: docName,
+          companionApp: app,
+          sheetName: sheet.name,
+          rowId,
+          rowTitle: meta.rowTitle,
+          approval: meta.approval,
+          status: meta.status,
+          owner: meta.owner,
+          scheduledDate: link.issuedDate || link.requiredByDate || meta.finishDate || "",
+        });
+      }
+    }
+
+    for (const att of sheet.attachments ?? []) {
+      const rowId = String(att.rowId);
+      const badge = parseDrawingRevisionBadge(att.name);
+      const comp = companionAppFor({ name: att.name, url: att.blobRef?.url, mime: att.mime });
+      const isDrawingOrPdf =
+        /\.(amdr|amdpub|pdf|dwg|dxf)(?:$|\?)/i.test(att.name) ||
+        comp !== null ||
+        Boolean(badge.sheetNo);
+      if (!isDrawingOrPdf) continue;
+      const meta = resolveRowMeta(rowId);
+      const sheetNo = badge.sheetNo || meta.sheetCell || "";
+      const revision = badge.rev || "";
+      const key = `${sheet.name}::${rowId}::${att.name.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        sheetNo,
+        revision,
+        documentName: att.name,
+        companionApp: comp?.app ?? "other",
+        sheetName: sheet.name,
+        rowId,
+        rowTitle: meta.rowTitle,
+        approval: meta.approval,
+        status: meta.status,
+        owner: meta.owner,
+        scheduledDate: meta.finishDate || "",
+      });
+    }
+  }
+
+  entries.sort((a, b) => {
+    if (a.sheetNo && b.sheetNo && a.sheetNo !== b.sheetNo) {
+      return a.sheetNo.localeCompare(b.sheetNo, undefined, { numeric: true });
+    }
+    if (a.sheetNo && !b.sheetNo) return -1;
+    if (!a.sheetNo && b.sheetNo) return 1;
+    return a.documentName.localeCompare(b.documentName, undefined, { numeric: true });
+  });
+
+  return entries;
+}
+
+/**
+ * Format a Submittal Package Index as RFC-4180 CSV.
+ */
+export function submittalPackageIndexToCsv(
+  entries: readonly SubmittalIndexEntry[],
+  projectName: string,
+): string {
+  const lines: string[] = [];
+  lines.push(["Submittal Package Index", projectName || "Untitled Project", `${entries.length} document(s)`].map(csvCell).join(","));
+  lines.push(
+    ["Sheet No.", "Revision", "Document / Drawing", "Suite App", "Project Sheet", "Deliverable", "Approval", "Status", "Owner", "Date"]
+      .map(csvCell)
+      .join(","),
+  );
+  for (const e of entries) {
+    const appLabel = e.companionApp === "draft" ? "Draft" : e.companionApp === "redline" ? "Redline" : "Document";
+    lines.push(
+      [e.sheetNo, e.revision, e.documentName, appLabel, e.sheetName, e.rowTitle, e.approval, e.status, e.owner, e.scheduledDate]
+        .map((x) => csvCell(x))
+        .join(","),
+    );
+  }
+  return lines.join("\r\n");
+}

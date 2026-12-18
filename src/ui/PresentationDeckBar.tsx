@@ -115,38 +115,111 @@ export function PresentationDeckNotes() {
   const slideIndex = usePresentationDeckStore((s) => s.slideIndex);
   const allSlides = usePresentationDeckStore((s) => s.slides);
   const notesVisible = usePresentationDeckStore((s) => s.notesVisible);
+  const notesExpanded = usePresentationDeckStore((s) => s.notesExpanded);
   const setSlideNote = usePresentationDeckStore((s) => s.setSlideNote);
   const setNotesVisible = usePresentationDeckStore((s) => s.setNotesVisible);
+  const setNotesExpanded = usePresentationDeckStore((s) => s.setNotesExpanded);
 
   const visibleSlides = enabledSlidesOf(allSlides);
   const safeIndex = Math.min(slideIndex, Math.max(0, visibleSlides.length - 1));
   const curSlide = visibleSlides[safeIndex];
   if (!active || !notesVisible || !curSlide) return null;
 
+  const numPrefix = String(safeIndex + 1).padStart(2, "0");
+  const nextSlide = visibleSlides.length > 1 ? visibleSlides[(safeIndex + 1) % visibleSlides.length] : null;
+
   return (
-    <div className="presentation-deck-notes" data-deck-note-banner role="region" aria-label={tr("Presenter talking points")}>
-      <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--accent)", fontWeight: 700, whiteSpace: "nowrap" }}>
-        {tr("Presenter note")}
-      </span>
-      <input
-        type="text"
-        data-deck-note-input
-        value={curSlide.note ?? ""}
-        onChange={(e) => setSlideNote(curSlide.id, e.target.value)}
-        placeholder={tr("Add client talking point for this slide…")}
-        style={{
-          flex: "1 1 auto",
-          fontSize: 12,
-          background: "transparent",
-          border: "none",
-          borderBottom: "1px solid var(--border)",
-          color: "var(--text)",
-          padding: "2px 4px",
-        }}
-      />
-      <button type="button" className="tool" onClick={() => setNotesVisible(false)} aria-label={tr("Hide presenter note")}>
-        ×
-      </button>
+    <div
+      className={notesExpanded ? "presentation-deck-notes presentation-deck-notes--expanded" : "presentation-deck-notes"}
+      data-deck-note-banner
+      data-deck-notes-expanded={notesExpanded ? "true" : "false"}
+      role="region"
+      aria-label={tr("Presenter talking points")}
+    >
+      {notesExpanded ? (
+        <>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--accent)", fontWeight: 700 }}>
+                {tr("Presenter note")}
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text)" }}>
+                {numPrefix} · {tr(curSlide.label)}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {nextSlide && (
+                <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                  {tr("Next")}: {tr(nextSlide.label)}
+                </span>
+              )}
+              <button
+                type="button"
+                className="tool"
+                data-deck-notes-size
+                onClick={() => setNotesExpanded(false)}
+              >
+                {tr("Compact")}
+              </button>
+              <button type="button" className="tool" onClick={() => setNotesVisible(false)} aria-label={tr("Hide presenter note")}>
+                ×
+              </button>
+            </div>
+          </div>
+          <textarea
+            rows={4}
+            data-deck-note-input
+            value={curSlide.note ?? ""}
+            onChange={(e) => setSlideNote(curSlide.id, e.target.value)}
+            placeholder={tr("Add client talking point for this slide…")}
+            style={{
+              width: "100%",
+              resize: "vertical",
+              fontSize: 14,
+              lineHeight: 1.5,
+              background: "var(--bg-app)",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              color: "var(--text)",
+              padding: "8px 10px",
+              boxSizing: "border-box",
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--accent)", fontWeight: 700, whiteSpace: "nowrap" }}>
+            {tr("Presenter note")}
+          </span>
+          <input
+            type="text"
+            data-deck-note-input
+            value={curSlide.note ?? ""}
+            onChange={(e) => setSlideNote(curSlide.id, e.target.value)}
+            placeholder={tr("Add client talking point for this slide…")}
+            style={{
+              flex: "1 1 auto",
+              fontSize: 12,
+              background: "transparent",
+              border: "none",
+              borderBottom: "1px solid var(--border)",
+              color: "var(--text)",
+              padding: "2px 4px",
+            }}
+          />
+          <button
+            type="button"
+            className="tool"
+            data-deck-notes-size
+            onClick={() => setNotesExpanded(true)}
+          >
+            {tr("Expand")}
+          </button>
+          <button type="button" className="tool" onClick={() => setNotesVisible(false)} aria-label={tr("Hide presenter note")}>
+            ×
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -167,22 +240,48 @@ export function PresentationDeckBar() {
   const moveSlide = usePresentationDeckStore((s) => s.moveSlide);
   const setSlideLabel = usePresentationDeckStore((s) => s.setSlideLabel);
   const setNotesVisible = usePresentationDeckStore((s) => s.setNotesVisible);
+  const autoAdvanceSec = usePresentationDeckStore((s) => s.autoAdvanceSec);
+  const setAutoAdvanceSec = usePresentationDeckStore((s) => s.setAutoAdvanceSec);
   const setCustomizerOpen = usePresentationDeckStore((s) => s.setCustomizerOpen);
   const setCoverActive = usePresentationDeckStore((s) => s.setCoverActive);
   const resetSlides = usePresentationDeckStore((s) => s.resetSlides);
   const sheetName = useSheetStore((s) => s.sheet.name);
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
-  const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | null>(null);
+  const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | "png" | null>(null);
+  const [laserOn, setLaserOn] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
   const [coverClientDraft, setCoverClientDraft] = useState("");
   const [coverSubDraft, setCoverSubDraft] = useState("");
   const [coverLogoDraft, setCoverLogoDraft] = useState("");
+  const [countdownSec, setCountdownSec] = useState<number>(0);
   const coverLogoInputRef = useRef<HTMLInputElement>(null);
+  const hydratedRootRef = useRef<string | null>(null);
 
   const visibleSlides = enabledSlidesOf(allSlides);
   const safeIndex = Math.min(slideIndex, Math.max(0, visibleSlides.length - 1));
   const curSlide = visibleSlides[safeIndex];
+
+  useEffect(() => {
+    const rootId = sheets[0]?.id ?? null;
+    if (!active || !rootId || hydratedRootRef.current === rootId) return;
+    hydratedRootRef.current = rootId;
+    const saved = sheets.find((s) => s.moodboard?.presentationSlides)?.moodboard?.presentationSlides;
+    if (saved && saved.length > 0) {
+      usePresentationDeckStore.getState().hydrateFromSlides(saved);
+    }
+  }, [active, sheets]);
+
+  const syncSlidesToProject = () => {
+    const nextSlides = usePresentationDeckStore.getState().slides.map((s) => ({
+      id: s.id,
+      label: s.label,
+      enabled: s.enabled !== false,
+      note: s.note ?? "",
+    }));
+    void conductor.dispatch("moodboard.setPresentationSlides", { slides: nextSlides });
+  };
 
   useEffect(() => {
     if (!active) return;
@@ -215,11 +314,89 @@ export function PresentationDeckBar() {
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
         prev();
+      } else if (e.key === "l" || e.key === "L") {
+        e.preventDefault();
+        setLaserOn((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
+
+  useEffect(() => {
+    if (!active || autoAdvanceSec <= 0 || coverActive || customizerOpen || coverEditorOpen) {
+      setCountdownSec(0);
+      return;
+    }
+    setCountdownSec(autoAdvanceSec);
+    const id = window.setInterval(() => {
+      setCountdownSec((cur) => {
+        if (cur <= 1) {
+          usePresentationDeckStore.getState().next();
+          return autoAdvanceSec;
+        }
+        return cur - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [active, autoAdvanceSec, slideIndex, coverActive, customizerOpen, coverEditorOpen]);
+
+  useEffect(() => {
+    if (!active || !laserOn) {
+      setLaserPos(null);
+      return;
+    }
+    const onMove = (e: MouseEvent) => setLaserPos({ x: e.clientX, y: e.clientY });
+    window.addEventListener("mousemove", onMove);
+    return () => window.removeEventListener("mousemove", onMove);
+  }, [active, laserOn]);
+
+  const exportCurrentSlidePng = async () => {
+    if (!curSlide) return;
+    setExporting("png");
+    try {
+      const stem = `${(sheetName || "slide").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "slide"}-${curSlide.id}`;
+      if (curSlide.id === "moodboard") {
+        const res = await conductor.dispatch("moodboard.exportPng", { size: "A3 landscape", scale: 2 });
+        const payload = res.ok ? (res.result as { dataUrl?: string; error?: string }) : { error: res.error };
+        if (payload.error || !payload.dataUrl) {
+          useNoticeStore.getState().show(payload.error ?? "Slide PNG export failed.", { tone: "refusal", undoAfter: null });
+          return;
+        }
+        await saveAttachedFile(`${stem}.png`, payload.dataUrl, "image/png");
+        useNoticeStore.getState().show(`Exported slide image (${stem}.png).`);
+        return;
+      }
+      if (curSlide.id === "schedule") {
+        const res = await conductor.dispatch("output.exportImage", { range: "programme", scale: 2, titleBlock: true });
+        const payload = res.ok ? (res.result as { dataUrl?: string; filename?: string; error?: string }) : { error: res.error };
+        if (payload.error || !payload.dataUrl) {
+          useNoticeStore.getState().show(payload.error ?? "Slide PNG export failed.", { tone: "refusal", undoAfter: null });
+          return;
+        }
+        await saveAttachedFile(payload.filename ?? `${stem}.png`, payload.dataUrl, "image/png");
+        useNoticeStore.getState().show(`Exported slide image (${payload.filename ?? `${stem}.png`}).`);
+        return;
+      }
+      if (curSlide.id === "milestoneMap") {
+        const res = await conductor.dispatch("map.exportSvg", { layered: true });
+        const payload = res.ok ? (res.result as { document?: string; error?: string }) : { error: res.error };
+        if (payload.error || !payload.document) {
+          useNoticeStore.getState().show(payload.error ?? "Slide SVG export failed.", { tone: "refusal", undoAfter: null });
+          return;
+        }
+        const bytes = new TextEncoder().encode(payload.document);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+        await saveAttachedFile(`${stem}.svg`, `data:image/svg+xml;base64,${btoa(bin)}`, "image/svg+xml");
+        useNoticeStore.getState().show(`Exported slide SVG (${stem}.svg).`);
+        return;
+      }
+      await exportDeck("pdf");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const exportDeck = async (format: "pdf" | "pptx" | "html") => {
     setExporting(format);
@@ -431,7 +608,7 @@ export function PresentationDeckBar() {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
             <strong style={{ fontSize: 12 }}>{tr("Customize slides")}</strong>
             <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" className="tool" onClick={resetSlides}>
+              <button type="button" className="tool" onClick={() => { resetSlides(); syncSlidesToProject(); }}>
                 {tr("Reset")}
               </button>
               <button type="button" className="tool" onClick={() => setCustomizerOpen(false)}>
@@ -458,13 +635,17 @@ export function PresentationDeckBar() {
                   type="checkbox"
                   aria-label={`${tr("Include slide")} ${s.label}`}
                   checked={s.enabled !== false}
-                  onChange={() => toggleSlide(s.id)}
+                  onChange={() => {
+                    toggleSlide(s.id);
+                    syncSlidesToProject();
+                  }}
                 />
                 <input
                   type="text"
                   aria-label={`${tr("Slide title")} ${s.id}`}
                   value={s.label}
                   onChange={(e) => setSlideLabel(s.id, e.target.value)}
+                  onBlur={syncSlidesToProject}
                   style={{
                     flex: "1 1 auto",
                     fontSize: 11,
@@ -479,7 +660,10 @@ export function PresentationDeckBar() {
                   type="button"
                   className="tool"
                   disabled={idx === 0}
-                  onClick={() => moveSlide(idx, -1)}
+                  onClick={() => {
+                    moveSlide(idx, -1);
+                    syncSlidesToProject();
+                  }}
                   aria-label={tr("Move slide up")}
                 >
                   ↑
@@ -488,7 +672,10 @@ export function PresentationDeckBar() {
                   type="button"
                   className="tool"
                   disabled={idx === allSlides.length - 1}
-                  onClick={() => moveSlide(idx, 1)}
+                  onClick={() => {
+                    moveSlide(idx, 1);
+                    syncSlidesToProject();
+                  }}
                   aria-label={tr("Move slide down")}
                 >
                   ↓
@@ -531,6 +718,7 @@ export function PresentationDeckBar() {
         <div style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
           {visibleSlides.map((s, idx) => {
             const on = !coverActive && idx === safeIndex;
+            const numPrefix = String(idx + 1).padStart(2, "0");
             return (
               <button
                 key={s.id}
@@ -541,7 +729,7 @@ export function PresentationDeckBar() {
                 onClick={() => goTo(idx)}
                 style={{ fontSize: 11, padding: "2px 8px" }}
               >
-                {tr(s.label)}
+                {numPrefix} · {tr(s.label)}
               </button>
             );
           })}
@@ -565,6 +753,30 @@ export function PresentationDeckBar() {
           style={notesVisible ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
         >
           {tr("Notes")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-auto-advance
+          aria-pressed={autoAdvanceSec > 0}
+          onClick={() => setAutoAdvanceSec(autoAdvanceSec === 0 ? 15 : autoAdvanceSec === 15 ? 30 : 0)}
+          style={autoAdvanceSec > 0 ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          title={tr("Cycle kiosk slide auto-advance timer (Off / 15s / 30s)")}
+        >
+          {autoAdvanceSec > 0
+            ? `${tr("Auto")} ${countdownSec > 0 ? countdownSec : autoAdvanceSec}s`
+            : `${tr("Auto")}: ${tr("Off")}`}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-laser-toggle
+          aria-pressed={laserOn}
+          onClick={() => setLaserOn((v) => !v)}
+          style={laserOn ? { borderColor: "#ef4444", color: "#ef4444" } : undefined}
+          title={tr("Toggle presentation laser pointer (L)")}
+        >
+          {tr("Laser")}
         </button>
         <button
           type="button"
@@ -622,6 +834,16 @@ export function PresentationDeckBar() {
         <button
           type="button"
           className="tool"
+          data-deck-export-slide-png
+          disabled={exporting !== null}
+          onClick={() => void exportCurrentSlidePng()}
+          title={tr("Export the active presentation slide as high-res image / vector")}
+        >
+          {tr("Slide PNG")}
+        </button>
+        <button
+          type="button"
+          className="tool"
           data-deck-exit
           onClick={stop}
           title={tr("Exit client presentation mode (Esc)")}
@@ -629,6 +851,14 @@ export function PresentationDeckBar() {
           {tr("Exit presentation")}
         </button>
       </div>
+      {laserOn && laserPos && (
+        <div
+          className="presentation-laser-dot"
+          data-deck-laser
+          aria-hidden="true"
+          style={{ left: laserPos.x, top: laserPos.y }}
+        />
+      )}
     </>
   );
 }

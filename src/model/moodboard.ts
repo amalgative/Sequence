@@ -24,6 +24,9 @@ export type MoodboardImageFit = (typeof MOODBOARD_IMAGE_FITS)[number];
 export const MOODBOARD_IMAGE_POSITIONS = ["center", "top", "bottom", "left", "right"] as const;
 export type MoodboardImagePosition = (typeof MOODBOARD_IMAGE_POSITIONS)[number];
 
+export const MOODBOARD_ASPECT_RATIOS = ["free", "16:9", "4:3", "1:1"] as const;
+export type MoodboardAspectRatio = (typeof MOODBOARD_ASPECT_RATIOS)[number];
+
 export const MOODBOARD_CONNECTOR_STYLES = ["solid", "dashed", "dotted"] as const;
 export type MoodboardConnectorStyle = (typeof MOODBOARD_CONNECTOR_STYLES)[number];
 
@@ -61,6 +64,7 @@ export const MoodboardShapeSchema = z
     letterSpacing: z.number().min(0).max(8).optional(),
     locked: z.boolean().optional(),
     hidden: z.boolean().optional(),
+    groupId: z.string().max(48).optional(),
   })
   .strict();
 export type MoodboardShape = z.infer<typeof MoodboardShapeSchema>;
@@ -102,7 +106,11 @@ export const MoodboardCardLayoutSchema = z
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
     imagePosition: z.enum(MOODBOARD_IMAGE_POSITIONS).optional(),
+    aspectRatio: z.enum(MOODBOARD_ASPECT_RATIOS).optional(),
+    caption: z.string().optional(),
+    specKey: z.string().max(16).optional(),
     approval: z.enum(MOODBOARD_APPROVALS).optional(),
+    groupId: z.string().max(48).optional(),
   })
   .strict();
 export type MoodboardCardLayout = z.infer<typeof MoodboardCardLayoutSchema>;
@@ -126,11 +134,13 @@ export const MoodboardSwatchSchema = z
     label: z.string().default("Swatch"),
     hex: z.string().min(1).default("#2E7D32"),
     spec: z.string().optional(),
+    specKey: z.string().max(16).optional(),
     textureUrl: z.string().optional(),
     width: z.number().min(160).max(360).optional(),
     layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite(),
     y: z.number().finite(),
+    groupId: z.string().max(48).optional(),
   })
   .strict();
 export type MoodboardSwatch = z.infer<typeof MoodboardSwatchSchema>;
@@ -144,6 +154,34 @@ export const MoodboardExportHeaderSchema = z
   .strict();
 export type MoodboardExportHeader = z.infer<typeof MoodboardExportHeaderSchema>;
 
+export const MOODBOARD_SLIDE_IDS = ["moodboard", "schedule", "board", "milestoneMap", "dashboard"] as const;
+export type MoodboardSlideId = (typeof MOODBOARD_SLIDE_IDS)[number];
+
+export const MoodboardPresentationSlideSchema = z
+  .object({
+    id: z.enum(MOODBOARD_SLIDE_IDS),
+    label: z.string().min(1),
+    enabled: z.boolean().default(true),
+    note: z.string().default(""),
+  })
+  .strict();
+export type MoodboardPresentationSlide = z.infer<typeof MoodboardPresentationSlideSchema>;
+
+export const MoodboardPinSchema = z
+  .object({
+    id: idSchema("mbPin"),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    targetX: z.number().finite(),
+    targetY: z.number().finite(),
+    code: z.string().max(16).default("01"),
+    label: z.string().default(""),
+    color: z.string().default("#2e7d32"),
+    groupId: z.string().max(48).optional(),
+  })
+  .strict();
+export type MoodboardPin = z.infer<typeof MoodboardPinSchema>;
+
 export const MoodboardLayoutSchema = z
   .object({
     background: z.enum(MOODBOARD_BACKGROUNDS).default("dots"),
@@ -154,7 +192,9 @@ export const MoodboardLayoutSchema = z
     connectors: z.array(MoodboardConnectorSchema).default([]),
     strokes: z.array(MoodboardStrokeSchema).default([]),
     shapes: z.array(MoodboardShapeSchema).default([]),
+    pins: z.array(MoodboardPinSchema).optional(),
     exportHeader: MoodboardExportHeaderSchema.optional(),
+    presentationSlides: z.array(MoodboardPresentationSlideSchema).optional(),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;
@@ -396,15 +436,65 @@ export interface MoodboardSnapGuide {
   pos: number;
   from: number;
   to: number;
+  kind?: "align" | "spacing";
+  label?: string;
+}
+
+export interface MoodboardRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /**
- * Snap a moving card against peer cards' left/center/right X and top/middle/bottom Y alignments
- * within `threshold` px and emit visual alignment guide segments spanning both boxes.
+ * Collect visible peer bounding boxes across cards, frames, shapes, and swatches for magnetic
+ * alignment and equal-spacing snap guides, excluding the actively dragged item(s) and their group.
+ */
+export function collectMoodboardSnapPeers(
+  layout: MoodboardLayout,
+  exclude?: {
+    rowIds?: ReadonlySet<string>;
+    frameIds?: ReadonlySet<string>;
+    shapeIds?: ReadonlySet<string>;
+    swatchIds?: ReadonlySet<string>;
+    groupIds?: ReadonlySet<string>;
+  },
+): MoodboardRect[] {
+  const peers: MoodboardRect[] = [];
+  const skipGroup = (gid?: string) => Boolean(gid && exclude?.groupIds?.has(gid));
+
+  for (const [id, b] of Object.entries(layout.cards)) {
+    if (b.hidden || exclude?.rowIds?.has(id) || skipGroup(b.groupId)) continue;
+    peers.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+  }
+  for (const f of layout.frames) {
+    if (exclude?.frameIds?.has(f.id)) continue;
+    peers.push({ x: f.x, y: f.y, w: f.w, h: f.h });
+  }
+  for (const sh of layout.shapes ?? []) {
+    if (sh.hidden || exclude?.shapeIds?.has(sh.id) || skipGroup(sh.groupId)) continue;
+    peers.push({ x: sh.x, y: sh.y, w: sh.w, h: sh.h });
+  }
+  for (const sw of layout.swatches) {
+    if (exclude?.swatchIds?.has(sw.id) || skipGroup(sw.groupId)) continue;
+    peers.push({
+      x: sw.x,
+      y: sw.y,
+      w: sw.width ?? (sw.layout === "tall" ? 184 : 224),
+      h: sw.layout === "tall" ? 186 : 68,
+    });
+  }
+  return peers;
+}
+
+/**
+ * Snap a moving item against peers' left/center/right X and top/middle/bottom Y alignments
+ * within `threshold` px, plus equal-spacing gap snapping when no alignment snapped on an axis.
  */
 export function computeMoodboardSnapGuides(
-  moving: { x: number; y: number; w: number; h: number },
-  others: ReadonlyArray<{ x: number; y: number; w: number; h: number }>,
+  moving: MoodboardRect,
+  others: ReadonlyArray<MoodboardRect>,
   threshold = 8,
 ): { x: number; y: number; guides: MoodboardSnapGuide[] } {
   let snappedX = moving.x;
@@ -435,6 +525,7 @@ export function computeMoodboardSnapGuides(
           snappedX = Math.max(0, Math.round(px - ma.offset));
           xGuide = {
             axis: "x",
+            kind: "align",
             pos: Math.round(px),
             from: Math.round(Math.min(moving.y, peer.y) - 12),
             to: Math.round(Math.max(moving.y + moving.h, peer.y + peer.h) + 12),
@@ -452,6 +543,7 @@ export function computeMoodboardSnapGuides(
           snappedY = Math.max(0, Math.round(py - ma.offset));
           yGuide = {
             axis: "y",
+            kind: "align",
             pos: Math.round(py),
             from: Math.round(Math.min(moving.x, peer.x) - 12),
             to: Math.round(Math.max(moving.x + moving.w, peer.x + peer.w) + 12),
@@ -464,6 +556,133 @@ export function computeMoodboardSnapGuides(
   const guides: MoodboardSnapGuide[] = [];
   if (xGuide) guides.push(xGuide);
   if (yGuide) guides.push(yGuide);
+
+  // Equal-gap spacing hints along X (when no X alignment guide already matched).
+  if (!xGuide) {
+    const bandY = others
+      .filter((p) => p.y + p.h >= moving.y - 12 && p.y <= moving.y + moving.h + 12)
+      .sort((a, b) => a.x - b.x);
+    let bestSpacingDx = threshold + 1;
+    let xSpacing: MoodboardSnapGuide[] | null = null;
+    for (let i = 0; i < bandY.length; i++) {
+      for (let j = i + 1; j < bandY.length; j++) {
+        const a = bandY[i]!;
+        const b = bandY[j]!;
+        if (b.x < a.x + a.w) continue;
+        const gap = b.x - (a.x + a.w);
+        const yMid = Math.round(
+          (Math.max(moving.y, Math.min(a.y, b.y)) + Math.min(moving.y + moving.h, Math.max(a.y + a.h, b.y + b.h))) / 2,
+        );
+        // Right continuation: a -> b -> moving
+        if (gap >= 4 && gap <= 400) {
+          const targetX = b.x + b.w + gap;
+          const diff = Math.abs(moving.x - targetX);
+          if (diff <= threshold && diff < bestSpacingDx) {
+            bestSpacingDx = diff;
+            snappedX = Math.max(0, Math.round(targetX));
+            const label = `${Math.round(gap)}px`;
+            xSpacing = [
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(a.x + a.w), to: Math.round(b.x), label },
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(b.x + b.w), to: snappedX, label },
+            ];
+          }
+          // Left continuation: moving -> a -> b
+          const leftTargetX = a.x - gap - moving.w;
+          const leftDiff = Math.abs(moving.x - leftTargetX);
+          if (leftTargetX >= 0 && leftDiff <= threshold && leftDiff < bestSpacingDx) {
+            bestSpacingDx = leftDiff;
+            snappedX = Math.round(leftTargetX);
+            const label = `${Math.round(gap)}px`;
+            xSpacing = [
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(snappedX + moving.w), to: Math.round(a.x), label },
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(a.x + a.w), to: Math.round(b.x), label },
+            ];
+          }
+        }
+        // Center between: a -> moving -> b
+        if (moving.x >= a.x + a.w + 4 && b.x >= moving.x + moving.w + 4) {
+          const leftGap = moving.x - (a.x + a.w);
+          const rightGap = b.x - (moving.x + moving.w);
+          const gapDiff = Math.abs(leftGap - rightGap);
+          if (gapDiff <= threshold * 2 && gapDiff / 2 < bestSpacingDx) {
+            const avgGap = (leftGap + rightGap) / 2;
+            bestSpacingDx = gapDiff / 2;
+            snappedX = Math.max(0, Math.round(a.x + a.w + avgGap));
+            const label = `${Math.round(avgGap)}px`;
+            xSpacing = [
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(a.x + a.w), to: snappedX, label },
+              { axis: "y", kind: "spacing", pos: yMid, from: Math.round(snappedX + moving.w), to: Math.round(b.x), label },
+            ];
+          }
+        }
+      }
+    }
+    if (xSpacing) guides.push(...xSpacing);
+  }
+
+  // Equal-gap spacing hints along Y (when no Y alignment guide already matched).
+  if (!yGuide) {
+    const bandX = others
+      .filter((p) => p.x + p.w >= moving.x - 12 && p.x <= moving.x + moving.w + 12)
+      .sort((a, b) => a.y - b.y);
+    let bestSpacingDy = threshold + 1;
+    let ySpacing: MoodboardSnapGuide[] | null = null;
+    for (let i = 0; i < bandX.length; i++) {
+      for (let j = i + 1; j < bandX.length; j++) {
+        const a = bandX[i]!;
+        const b = bandX[j]!;
+        if (b.y < a.y + a.h) continue;
+        const gap = b.y - (a.y + a.h);
+        const xMid = Math.round(
+          (Math.max(moving.x, Math.min(a.x, b.x)) + Math.min(moving.x + moving.w, Math.max(a.x + a.w, b.x + b.w))) / 2,
+        );
+        // Bottom continuation: a -> b -> moving
+        if (gap >= 4 && gap <= 400) {
+          const targetY = b.y + b.h + gap;
+          const diff = Math.abs(moving.y - targetY);
+          if (diff <= threshold && diff < bestSpacingDy) {
+            bestSpacingDy = diff;
+            snappedY = Math.max(0, Math.round(targetY));
+            const label = `${Math.round(gap)}px`;
+            ySpacing = [
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(a.y + a.h), to: Math.round(b.y), label },
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(b.y + b.h), to: snappedY, label },
+            ];
+          }
+          // Top continuation: moving -> a -> b
+          const topTargetY = a.y - gap - moving.h;
+          const topDiff = Math.abs(moving.y - topTargetY);
+          if (topTargetY >= 0 && topDiff <= threshold && topDiff < bestSpacingDy) {
+            bestSpacingDy = topDiff;
+            snappedY = Math.round(topTargetY);
+            const label = `${Math.round(gap)}px`;
+            ySpacing = [
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(snappedY + moving.h), to: Math.round(a.y), label },
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(a.y + a.h), to: Math.round(b.y), label },
+            ];
+          }
+        }
+        // Center between: a -> moving -> b
+        if (moving.y >= a.y + a.h + 4 && b.y >= moving.y + moving.h + 4) {
+          const topGap = moving.y - (a.y + a.h);
+          const botGap = b.y - (moving.y + moving.h);
+          const gapDiff = Math.abs(topGap - botGap);
+          if (gapDiff <= threshold * 2 && gapDiff / 2 < bestSpacingDy) {
+            const avgGap = (topGap + botGap) / 2;
+            bestSpacingDy = gapDiff / 2;
+            snappedY = Math.max(0, Math.round(a.y + a.h + avgGap));
+            const label = `${Math.round(avgGap)}px`;
+            ySpacing = [
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(a.y + a.h), to: snappedY, label },
+              { axis: "x", kind: "spacing", pos: xMid, from: Math.round(snappedY + moving.h), to: Math.round(b.y), label },
+            ];
+          }
+        }
+      }
+    }
+    if (ySpacing) guides.push(...ySpacing);
+  }
+
   return { x: snappedX, y: snappedY, guides };
 }
 
@@ -547,6 +766,492 @@ export function parseMoodboardTemplate(
   return { ok: true, name: parsed.data.name, layout: parsed.data.layout };
 }
 
+export interface MoodboardItemRefSet {
+  rowIds?: readonly string[];
+  shapeIds?: readonly string[];
+  swatchIds?: readonly string[];
+  pinIds?: readonly string[];
+}
+
+/**
+ * Assign a shared `groupId` to 2+ selected Design Board items (cards, shapes, swatches, pins)
+ * so dragging or arrow-nudging any member moves the locked assembly in a single undo step.
+ */
+export function groupMoodboardItems(
+  layout: MoodboardLayout,
+  selection: MoodboardItemRefSet,
+  groupId: string,
+): { layout: MoodboardLayout; count: number } {
+  const rowSet = new Set((selection.rowIds ?? []).filter((id) => Boolean(layout.cards[id])));
+  const shapeSet = new Set((selection.shapeIds ?? []).filter((id) => (layout.shapes ?? []).some((s) => s.id === id)));
+  const swatchSet = new Set((selection.swatchIds ?? []).filter((id) => layout.swatches.some((s) => s.id === id)));
+  const pinSet = new Set((selection.pinIds ?? []).filter((id) => (layout.pins ?? []).some((p) => p.id === id)));
+  const count = rowSet.size + shapeSet.size + swatchSet.size + pinSet.size;
+  if (count < 2) return { layout, count: 0 };
+
+  const nextCards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  for (const id of rowSet) {
+    nextCards[id] = { ...nextCards[id]!, groupId };
+  }
+  const nextShapes = (layout.shapes ?? []).map((sh) => (shapeSet.has(sh.id) ? { ...sh, groupId } : sh));
+  const nextSwatches = layout.swatches.map((sw) => (swatchSet.has(sw.id) ? { ...sw, groupId } : sw));
+  const nextPins = layout.pins ? layout.pins.map((p) => (pinSet.has(p.id) ? { ...p, groupId } : p)) : undefined;
+
+  return {
+    layout: {
+      ...layout,
+      cards: nextCards,
+      shapes: nextShapes,
+      swatches: nextSwatches,
+      ...(nextPins !== undefined ? { pins: nextPins } : {}),
+    },
+    count,
+  };
+}
+
+/**
+ * Strip `groupId` from any Design Board item matching explicit `groupIds` or the groups of the
+ * referenced cards/shapes/swatches/pins.
+ */
+export function ungroupMoodboardItems(
+  layout: MoodboardLayout,
+  opts: MoodboardItemRefSet & { groupIds?: readonly string[] },
+): { layout: MoodboardLayout; ungrouped: number } {
+  const targetGroups = new Set((opts.groupIds ?? []).filter(Boolean));
+  const directRows = new Set(opts.rowIds ?? []);
+  const directShapes = new Set(opts.shapeIds ?? []);
+  const directSwatches = new Set(opts.swatchIds ?? []);
+  const directPins = new Set(opts.pinIds ?? []);
+
+  for (const id of directRows) {
+    const g = layout.cards[id]?.groupId;
+    if (g) targetGroups.add(g);
+  }
+  for (const sh of layout.shapes ?? []) {
+    if (directShapes.has(sh.id) && sh.groupId) targetGroups.add(sh.groupId);
+  }
+  for (const sw of layout.swatches) {
+    if (directSwatches.has(sw.id) && sw.groupId) targetGroups.add(sw.groupId);
+  }
+  for (const pin of layout.pins ?? []) {
+    if (directPins.has(pin.id) && pin.groupId) targetGroups.add(pin.groupId);
+  }
+
+  let ungrouped = 0;
+  const nextCards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  for (const [id, box] of Object.entries(layout.cards)) {
+    if ((box.groupId && targetGroups.has(box.groupId)) || directRows.has(id)) {
+      if (box.groupId !== undefined) {
+        const { groupId: _drop, ...rest } = box;
+        nextCards[id] = rest;
+        ungrouped += 1;
+      }
+    }
+  }
+  const nextShapes = (layout.shapes ?? []).map((sh) => {
+    if ((sh.groupId && targetGroups.has(sh.groupId)) || directShapes.has(sh.id)) {
+      if (sh.groupId !== undefined) {
+        const { groupId: _drop, ...rest } = sh;
+        ungrouped += 1;
+        return rest;
+      }
+    }
+    return sh;
+  });
+  const nextSwatches = layout.swatches.map((sw) => {
+    if ((sw.groupId && targetGroups.has(sw.groupId)) || directSwatches.has(sw.id)) {
+      if (sw.groupId !== undefined) {
+        const { groupId: _drop, ...rest } = sw;
+        ungrouped += 1;
+        return rest;
+      }
+    }
+    return sw;
+  });
+  const nextPins = layout.pins
+    ? layout.pins.map((p) => {
+        if ((p.groupId && targetGroups.has(p.groupId)) || directPins.has(p.id)) {
+          if (p.groupId !== undefined) {
+            const { groupId: _drop, ...rest } = p;
+            ungrouped += 1;
+            return rest;
+          }
+        }
+        return p;
+      })
+    : undefined;
+
+  if (ungrouped === 0) return { layout, ungrouped: 0 };
+  return {
+    layout: {
+      ...layout,
+      cards: nextCards,
+      shapes: nextShapes,
+      swatches: nextSwatches,
+      ...(nextPins !== undefined ? { pins: nextPins } : {}),
+    },
+    ungrouped,
+  };
+}
+
+/**
+ * Resize a Section Frame snugly around the cards, swatches, shapes, and callout pins centered
+ * inside its bounds. No-op (`fitted: false`) when no items reside inside the frame.
+ */
+export function fitMoodboardFrameToContents(
+  layout: MoodboardLayout,
+  frameId: string,
+  opts?: { padding?: number; headerHeight?: number },
+): { layout: MoodboardLayout; fitted: boolean; count: number } {
+  const frame = layout.frames.find((f) => f.id === frameId);
+  if (!frame) return { layout, fitted: false, count: 0 };
+
+  const padding = opts?.padding ?? 28;
+  const headerHeight = opts?.headerHeight ?? 44;
+  const inBounds = (cx: number, cy: number) =>
+    cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let count = 0;
+
+  const include = (x: number, y: number, w: number, h: number) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + w);
+    maxY = Math.max(maxY, y + h);
+    count += 1;
+  };
+
+  for (const box of Object.values(layout.cards)) {
+    if (box.hidden) continue;
+    if (inBounds(box.x + box.w / 2, box.y + box.h / 2)) {
+      include(box.x, box.y, box.w, box.h);
+    }
+  }
+  for (const sw of layout.swatches) {
+    const swW = sw.width ?? (sw.layout === "tall" ? 184 : 224);
+    const swH = sw.layout === "tall" ? 186 : 76;
+    if (inBounds(sw.x + swW / 2, sw.y + swH / 2)) {
+      include(sw.x, sw.y, swW, swH);
+    }
+  }
+  for (const sh of layout.shapes ?? []) {
+    if (sh.hidden) continue;
+    if (inBounds(sh.x + sh.w / 2, sh.y + sh.h / 2)) {
+      include(sh.x, sh.y, sh.w, sh.h);
+    }
+  }
+  for (const pin of layout.pins ?? []) {
+    if (inBounds(pin.x, pin.y) || inBounds(pin.targetX, pin.targetY)) {
+      include(Math.min(pin.x - 16, pin.targetX - 8), Math.min(pin.y - 16, pin.targetY - 8), 80, 32);
+    }
+  }
+
+  if (count === 0 || !Number.isFinite(minX)) {
+    return { layout, fitted: false, count: 0 };
+  }
+
+  const nx = snapMoodboardCoord(Math.max(0, minX - padding), layout.snapToGrid);
+  const ny = snapMoodboardCoord(Math.max(0, minY - padding - headerHeight), layout.snapToGrid);
+  const nw = Math.max(200, Math.min(2400, snapMoodboardCoord(maxX + padding - nx, layout.snapToGrid)));
+  const nh = Math.max(150, Math.min(2400, snapMoodboardCoord(maxY + padding - ny, layout.snapToGrid)));
+
+  return {
+    layout: {
+      ...layout,
+      frames: layout.frames.map((f) => (f.id === frameId ? { ...f, x: nx, y: ny, w: nw, h: nh } : f)),
+    },
+    fitted: true,
+    count,
+  };
+}
+
+/**
+ * Apply frame treatment, tint background, and/or client approval stamp across multiple placed cards
+ * in a single layout update.
+ */
+export function batchUpdateMoodboardCards(
+  layout: MoodboardLayout,
+  rowIds: readonly string[],
+  patch: {
+    frame?: MoodboardFrameStyle;
+    bgColor?: string | null;
+    approval?: MoodboardApproval | null;
+  },
+): { layout: MoodboardLayout; updated: number } {
+  const nextCards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  let updated = 0;
+
+  for (const id of rowIds) {
+    const existing = nextCards[id];
+    if (!existing) continue;
+    const nextCard: MoodboardCardLayout = { ...existing };
+    if (patch.frame !== undefined) nextCard.frame = patch.frame;
+    if (patch.bgColor === null) delete nextCard.bgColor;
+    else if (patch.bgColor !== undefined) nextCard.bgColor = patch.bgColor;
+    if (patch.approval === null) delete nextCard.approval;
+    else if (patch.approval !== undefined) nextCard.approval = patch.approval;
+    nextCards[id] = nextCard;
+    updated += 1;
+  }
+
+  if (updated === 0) return { layout, updated: 0 };
+  return { layout: { ...layout, cards: nextCards }, updated };
+}
+
+/**
+ * Duplicate selected Design Board shapes, swatches, and callout pins with a clean `(dx, dy)`
+ * offset while detaching copied items from source `groupId` links.
+ */
+export function duplicateMoodboardNonCardItems(
+  layout: MoodboardLayout,
+  sel: MoodboardItemRefSet,
+  idGen: { shape: () => string; swatch: () => string; pin: () => string },
+  offset = 24,
+): {
+  layout: MoodboardLayout;
+  duplicated: number;
+  newShapeIds: string[];
+  newSwatchIds: string[];
+  newPinIds: string[];
+} {
+  const shapeSet = new Set(sel.shapeIds ?? []);
+  const swatchSet = new Set(sel.swatchIds ?? []);
+  const pinSet = new Set(sel.pinIds ?? []);
+
+  const extraShapes: MoodboardShape[] = [];
+  const newShapeIds: string[] = [];
+  for (const sh of layout.shapes ?? []) {
+    if (!shapeSet.has(sh.id)) continue;
+    const id = idGen.shape() as MoodboardShape["id"];
+    const { groupId: _drop, ...rest } = sh;
+    extraShapes.push({
+      ...rest,
+      id,
+      x: snapMoodboardCoord(sh.x + offset, layout.snapToGrid),
+      y: snapMoodboardCoord(sh.y + offset, layout.snapToGrid),
+    });
+    newShapeIds.push(id);
+  }
+
+  const extraSwatches: MoodboardSwatch[] = [];
+  const newSwatchIds: string[] = [];
+  for (const sw of layout.swatches) {
+    if (!swatchSet.has(sw.id)) continue;
+    const id = idGen.swatch() as MoodboardSwatch["id"];
+    const { groupId: _drop, ...rest } = sw;
+    extraSwatches.push({
+      ...rest,
+      id,
+      x: snapMoodboardCoord(sw.x + offset, layout.snapToGrid),
+      y: snapMoodboardCoord(sw.y + offset, layout.snapToGrid),
+    });
+    newSwatchIds.push(id);
+  }
+
+  const extraPins: MoodboardPin[] = [];
+  const newPinIds: string[] = [];
+  for (const pin of layout.pins ?? []) {
+    if (!pinSet.has(pin.id)) continue;
+    const id = idGen.pin() as MoodboardPin["id"];
+    const { groupId: _drop, ...rest } = pin;
+    const nx = snapMoodboardCoord(pin.x + offset, layout.snapToGrid);
+    const ny = snapMoodboardCoord(pin.y + offset, layout.snapToGrid);
+    const adx = nx - pin.x;
+    const ady = ny - pin.y;
+    extraPins.push({
+      ...rest,
+      id,
+      x: nx,
+      y: ny,
+      targetX: Math.max(0, Math.round(pin.targetX + adx)),
+      targetY: Math.max(0, Math.round(pin.targetY + ady)),
+    });
+    newPinIds.push(id);
+  }
+
+  const duplicated = newShapeIds.length + newSwatchIds.length + newPinIds.length;
+  if (duplicated === 0) {
+    return { layout, duplicated: 0, newShapeIds, newSwatchIds, newPinIds };
+  }
+
+  return {
+    layout: {
+      ...layout,
+      shapes: [...(layout.shapes ?? []), ...extraShapes],
+      swatches: [...layout.swatches, ...extraSwatches],
+      ...(extraPins.length > 0 || layout.pins ? { pins: [...(layout.pins ?? []), ...extraPins] } : {}),
+    },
+    duplicated,
+    newShapeIds,
+    newSwatchIds,
+    newPinIds,
+  };
+}
+
+/**
+ * Nudge selected Design Board items (and any peers sharing their `groupId`) by `(dx, dy)`
+ * while clamping coordinates to `>= 0` and respecting `pinned` / `locked` flags.
+ * Defaults to exact `1px`/`16px` steps (`opts.snap = false`) for fine keyboard positioning.
+ */
+export function nudgeMoodboardSelection(
+  layout: MoodboardLayout,
+  target: MoodboardItemRefSet,
+  dx: number,
+  dy: number,
+  opts?: { snap?: boolean },
+): { layout: MoodboardLayout; changed: boolean } {
+  if (dx === 0 && dy === 0) return { layout, changed: false };
+  const rowSet = new Set(target.rowIds ?? []);
+  const shapeSet = new Set(target.shapeIds ?? []);
+  const swatchSet = new Set(target.swatchIds ?? []);
+  const pinSet = new Set(target.pinIds ?? []);
+
+  const groupIds = new Set<string>();
+  for (const id of rowSet) {
+    const g = layout.cards[id]?.groupId;
+    if (g) groupIds.add(g);
+  }
+  for (const sh of layout.shapes ?? []) {
+    if (shapeSet.has(sh.id) && sh.groupId) groupIds.add(sh.groupId);
+  }
+  for (const sw of layout.swatches) {
+    if (swatchSet.has(sw.id) && sw.groupId) groupIds.add(sw.groupId);
+  }
+  for (const pin of layout.pins ?? []) {
+    if (pinSet.has(pin.id) && pin.groupId) groupIds.add(pin.groupId);
+  }
+
+  if (groupIds.size > 0) {
+    for (const [id, box] of Object.entries(layout.cards)) {
+      if (box.groupId && groupIds.has(box.groupId)) rowSet.add(id);
+    }
+    for (const sh of layout.shapes ?? []) {
+      if (sh.groupId && groupIds.has(sh.groupId)) shapeSet.add(sh.id);
+    }
+    for (const sw of layout.swatches) {
+      if (sw.groupId && groupIds.has(sw.groupId)) swatchSet.add(sw.id);
+    }
+    for (const pin of layout.pins ?? []) {
+      if (pin.groupId && groupIds.has(pin.groupId)) pinSet.add(pin.id);
+    }
+  }
+
+  const snap = Boolean(opts?.snap && layout.snapToGrid);
+  const coord = (v: number) => snapMoodboardCoord(Math.max(0, v), snap);
+  let changed = false;
+
+  const nextCards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  for (const id of rowSet) {
+    const box = layout.cards[id];
+    if (!box || box.pinned) continue;
+    const nx = coord(box.x + dx);
+    const ny = coord(box.y + dy);
+    if (nx !== box.x || ny !== box.y) {
+      nextCards[id] = { ...box, x: nx, y: ny };
+      changed = true;
+    }
+  }
+
+  const nextShapes = (layout.shapes ?? []).map((sh) => {
+    if (!shapeSet.has(sh.id) || sh.locked) return sh;
+    const nx = coord(sh.x + dx);
+    const ny = coord(sh.y + dy);
+    if (nx === sh.x && ny === sh.y) return sh;
+    changed = true;
+    return { ...sh, x: nx, y: ny };
+  });
+
+  const nextSwatches = layout.swatches.map((sw) => {
+    if (!swatchSet.has(sw.id)) return sw;
+    const nx = coord(sw.x + dx);
+    const ny = coord(sw.y + dy);
+    if (nx === sw.x && ny === sw.y) return sw;
+    changed = true;
+    return { ...sw, x: nx, y: ny };
+  });
+
+  const nextPins = layout.pins
+    ? layout.pins.map((p) => {
+        if (!pinSet.has(p.id)) return p;
+        const nx = coord(p.x + dx);
+        const ny = coord(p.y + dy);
+        const adx = nx - p.x;
+        const ady = ny - p.y;
+        const ntx = Math.max(0, Math.round(p.targetX + adx));
+        const nty = Math.max(0, Math.round(p.targetY + ady));
+        if (nx === p.x && ny === p.y && ntx === p.targetX && nty === p.targetY) return p;
+        changed = true;
+        return { ...p, x: nx, y: ny, targetX: ntx, targetY: nty };
+      })
+    : undefined;
+
+  if (!changed) return { layout, changed: false };
+  return {
+    layout: {
+      ...layout,
+      cards: nextCards,
+      shapes: nextShapes,
+      swatches: nextSwatches,
+      ...(nextPins !== undefined ? { pins: nextPins } : {}),
+    },
+    changed: true,
+  };
+}
+
+function translateGroupPeers(
+  layout: MoodboardLayout,
+  groupIds: ReadonlySet<string>,
+  adx: number,
+  ady: number,
+  skip: { rowIds?: ReadonlySet<string>; shapeId?: string; swatchId?: string; pinId?: string },
+): MoodboardLayout {
+  if (groupIds.size === 0 || (adx === 0 && ady === 0)) return layout;
+  let cardsChanged = false;
+  const nextCards = { ...layout.cards };
+  for (const [id, box] of Object.entries(layout.cards)) {
+    if (skip.rowIds?.has(id) || box.pinned || !box.groupId || !groupIds.has(box.groupId)) continue;
+    const nx = Math.max(0, Math.round(box.x + adx));
+    const ny = Math.max(0, Math.round(box.y + ady));
+    if (nx !== box.x || ny !== box.y) {
+      nextCards[id] = { ...box, x: nx, y: ny };
+      cardsChanged = true;
+    }
+  }
+  const nextShapes = (layout.shapes ?? []).map((sh) => {
+    if (sh.id === skip.shapeId || sh.locked || !sh.groupId || !groupIds.has(sh.groupId)) return sh;
+    return { ...sh, x: Math.max(0, Math.round(sh.x + adx)), y: Math.max(0, Math.round(sh.y + ady)) };
+  });
+  const nextSwatches = layout.swatches.map((sw) => {
+    if (sw.id === skip.swatchId || !sw.groupId || !groupIds.has(sw.groupId)) return sw;
+    return { ...sw, x: Math.max(0, Math.round(sw.x + adx)), y: Math.max(0, Math.round(sw.y + ady)) };
+  });
+  const nextPins = layout.pins
+    ? layout.pins.map((p) => {
+        if (p.id === skip.pinId || !p.groupId || !groupIds.has(p.groupId)) return p;
+        const nx = Math.max(0, Math.round(p.x + adx));
+        const ny = Math.max(0, Math.round(p.y + ady));
+        return {
+          ...p,
+          x: nx,
+          y: ny,
+          targetX: Math.max(0, Math.round(p.targetX + (nx - p.x))),
+          targetY: Math.max(0, Math.round(p.targetY + (ny - p.y))),
+        };
+      })
+    : undefined;
+  return {
+    ...layout,
+    cards: cardsChanged ? nextCards : layout.cards,
+    shapes: nextShapes,
+    swatches: nextSwatches,
+    ...(nextPins !== undefined ? { pins: nextPins } : {}),
+  };
+}
+
 /**
  * Nudge an unlocked Mood Board shape cleanly by `(dx, dy)` while clamping to `x >= 0, y >= 0`.
  */
@@ -572,7 +1277,9 @@ export type MoodboardDragOp =
   | { kind: "swatchMove"; swatchId: string; origX: number; origY: number }
   | { kind: "swatchResize"; swatchId: string; origW: number }
   | { kind: "shapeMove"; shapeId: string; origX: number; origY: number }
-  | { kind: "shapeResize"; shapeId: string; origW: number; origH: number };
+  | { kind: "shapeResize"; shapeId: string; origW: number; origH: number }
+  | { kind: "pinMove"; pinId: string; origX: number; origY: number }
+  | { kind: "pinTargetMove"; pinId: string; origX: number; origY: number };
 
 /**
  * Pure drag-step preview helper for interactive Mood Board drags and resizes.
@@ -585,8 +1292,14 @@ export function applyMoodboardDragStep(
   op: MoodboardDragOp,
   dx: number,
   dy: number,
-  opts?: { preserveAspect?: boolean; moveChildren?: boolean },
+  opts?: { preserveAspect?: boolean; moveChildren?: boolean; bypassSnap?: boolean },
 ): { layout: MoodboardLayout; guides: MoodboardSnapGuide[]; changed: boolean } {
+  if (dx === 0 && dy === 0) return { layout: baseLayout, guides: [], changed: false };
+  const bypassSnap = Boolean(opts?.bypassSnap);
+  const gridSnap = (v: number) => (bypassSnap ? Math.round(v) : snapMoodboardCoord(v, baseLayout.snapToGrid));
+  const hasGuideForAxis = (guides: readonly MoodboardSnapGuide[], axis: "x" | "y") =>
+    guides.some((g) => (g.kind === "spacing" ? g.axis !== axis : g.axis === axis));
+
   if (op.kind === "cardMove") {
     const entryIds = Object.keys(op.origins);
     if (entryIds.length === 0) return { layout: baseLayout, guides: [], changed: false };
@@ -594,37 +1307,55 @@ export function applyMoodboardDragStep(
     let guides: MoodboardSnapGuide[] = [];
     let changed = false;
 
+    let adx = 0;
+    let ady = 0;
+    const activeGroupIds = new Set<string>();
+    const movedRowIds = new Set(entryIds);
+
     if (entryIds.length === 1) {
       const singleId = entryIds[0]!;
       const orig = op.origins[singleId]!;
+      if (orig.box.groupId) activeGroupIds.add(orig.box.groupId);
       const rawX = Math.max(0, orig.x + dx);
       const rawY = Math.max(0, orig.y + dy);
-      const peers = Object.entries(baseLayout.cards)
-        .filter(([pid]) => pid !== singleId)
-        .map(([, b]) => b);
-      const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: orig.box.w, h: orig.box.h }, peers, 8);
-      guides = guideSnap.guides;
-      const nx = guideSnap.guides.some((g) => g.axis === "x")
-        ? guideSnap.x
-        : snapMoodboardCoord(rawX, baseLayout.snapToGrid);
-      const ny = guideSnap.guides.some((g) => g.axis === "y")
-        ? guideSnap.y
-        : snapMoodboardCoord(rawY, baseLayout.snapToGrid);
+      let nx = gridSnap(rawX);
+      let ny = gridSnap(rawY);
+      if (!bypassSnap) {
+        const peers = collectMoodboardSnapPeers(baseLayout, {
+          rowIds: new Set([singleId]),
+          groupIds: activeGroupIds.size > 0 ? activeGroupIds : undefined,
+        });
+        const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: orig.box.w, h: orig.box.h }, peers, 8);
+        guides = guideSnap.guides;
+        nx = hasGuideForAxis(guides, "x") ? guideSnap.x : gridSnap(rawX);
+        ny = hasGuideForAxis(guides, "y") ? guideSnap.y : gridSnap(rawY);
+      }
       if (nx !== orig.x || ny !== orig.y) {
         changed = true;
+        adx = nx - orig.x;
+        ady = ny - orig.y;
         nextCards[singleId] = { ...orig.box, x: nx, y: ny };
       }
     } else {
       for (const [id, orig] of Object.entries(op.origins)) {
-        const nx = snapMoodboardCoord(Math.max(0, orig.x + dx), baseLayout.snapToGrid);
-        const ny = snapMoodboardCoord(Math.max(0, orig.y + dy), baseLayout.snapToGrid);
-        if (nx !== orig.x || ny !== orig.y) changed = true;
+        if (orig.box.groupId) activeGroupIds.add(orig.box.groupId);
+        const nx = gridSnap(Math.max(0, orig.x + dx));
+        const ny = gridSnap(Math.max(0, orig.y + dy));
+        if (nx !== orig.x || ny !== orig.y) {
+          changed = true;
+          adx = nx - orig.x;
+          ady = ny - orig.y;
+        }
         nextCards[id] = { ...orig.box, x: nx, y: ny };
       }
     }
 
     if (!changed) return { layout: baseLayout, guides, changed: false };
-    return { layout: { ...baseLayout, cards: nextCards }, guides, changed: true };
+    let outLayout: MoodboardLayout = { ...baseLayout, cards: nextCards };
+    if (activeGroupIds.size > 0) {
+      outLayout = translateGroupPeers(outLayout, activeGroupIds, adx, ady, { rowIds: movedRowIds });
+    }
+    return { layout: outLayout, guides, changed: true };
   }
 
   if (op.kind === "cardResize") {
@@ -671,14 +1402,45 @@ export function applyMoodboardDragStep(
   if (op.kind === "frameMove") {
     const target = baseLayout.frames.find((f) => f.id === op.frameId);
     if (!target) return { layout: baseLayout, guides: [], changed: false };
-    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
-    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
-    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
-    const adx = nx - target.x;
-    const ady = ny - target.y;
     const moveChildren = opts?.moveChildren !== false;
     const inFrame = (cx: number, cy: number) =>
       cx >= target.x && cx <= target.x + target.w && cy >= target.y && cy <= target.y + target.h;
+    const rawX = Math.max(0, op.origX + dx);
+    const rawY = Math.max(0, op.origY + dy);
+    let nx = gridSnap(rawX);
+    let ny = gridSnap(rawY);
+    let guides: MoodboardSnapGuide[] = [];
+    if (!bypassSnap) {
+      const childRowIds = new Set<string>();
+      const childSwatchIds = new Set<string>();
+      const childShapeIds = new Set<string>();
+      if (moveChildren) {
+        for (const [rid, c] of Object.entries(baseLayout.cards)) {
+          if (!c.pinned && inFrame(c.x + c.w / 2, c.y + c.h / 2)) childRowIds.add(rid);
+        }
+        for (const sw of baseLayout.swatches) {
+          const swW = sw.width ?? 200;
+          const swH = sw.layout === "tall" ? 160 : 72;
+          if (inFrame(sw.x + swW / 2, sw.y + swH / 2)) childSwatchIds.add(sw.id);
+        }
+        for (const sh of baseLayout.shapes ?? []) {
+          if (!sh.locked && inFrame(sh.x + sh.w / 2, sh.y + sh.h / 2)) childShapeIds.add(sh.id);
+        }
+      }
+      const peers = collectMoodboardSnapPeers(baseLayout, {
+        frameIds: new Set([op.frameId]),
+        rowIds: childRowIds,
+        swatchIds: childSwatchIds,
+        shapeIds: childShapeIds,
+      });
+      const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: target.w, h: target.h }, peers, 8);
+      guides = guideSnap.guides;
+      nx = hasGuideForAxis(guides, "x") ? guideSnap.x : gridSnap(rawX);
+      ny = hasGuideForAxis(guides, "y") ? guideSnap.y : gridSnap(rawY);
+    }
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides, changed: false };
+    const adx = nx - target.x;
+    const ady = ny - target.y;
 
     let nextCards = baseLayout.cards;
     let nextSwatches = baseLayout.swatches;
@@ -729,7 +1491,7 @@ export function applyMoodboardDragStep(
         swatches: nextSwatches,
         shapes: nextShapes,
       },
-      guides: [],
+      guides,
       changed: true,
     };
   }
@@ -753,15 +1515,36 @@ export function applyMoodboardDragStep(
   if (op.kind === "swatchMove") {
     const target = baseLayout.swatches.find((sw) => sw.id === op.swatchId);
     if (!target) return { layout: baseLayout, guides: [], changed: false };
-    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
-    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
-    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
+    const swW = target.width ?? (target.layout === "tall" ? 184 : 224);
+    const swH = target.layout === "tall" ? 186 : 68;
+    const rawX = Math.max(0, op.origX + dx);
+    const rawY = Math.max(0, op.origY + dy);
+    let guides: MoodboardSnapGuide[] = [];
+    let nx = gridSnap(rawX);
+    let ny = gridSnap(rawY);
+    if (!bypassSnap) {
+      const peers = collectMoodboardSnapPeers(baseLayout, {
+        swatchIds: new Set([op.swatchId]),
+        groupIds: target.groupId ? new Set([target.groupId]) : undefined,
+      });
+      const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: swW, h: swH }, peers, 8);
+      guides = guideSnap.guides;
+      nx = hasGuideForAxis(guides, "x") ? guideSnap.x : gridSnap(rawX);
+      ny = hasGuideForAxis(guides, "y") ? guideSnap.y : gridSnap(rawY);
+    }
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides, changed: false };
+    const adx = nx - target.x;
+    const ady = ny - target.y;
+    let outLayout: MoodboardLayout = {
+      ...baseLayout,
+      swatches: baseLayout.swatches.map((sw) => (sw.id === op.swatchId ? { ...sw, x: nx, y: ny } : sw)),
+    };
+    if (target.groupId) {
+      outLayout = translateGroupPeers(outLayout, new Set([target.groupId]), adx, ady, { swatchId: op.swatchId });
+    }
     return {
-      layout: {
-        ...baseLayout,
-        swatches: baseLayout.swatches.map((sw) => (sw.id === op.swatchId ? { ...sw, x: nx, y: ny } : sw)),
-      },
-      guides: [],
+      layout: outLayout,
+      guides,
       changed: true,
     };
   }
@@ -787,24 +1570,82 @@ export function applyMoodboardDragStep(
     if (!target || target.locked) return { layout: baseLayout, guides: [], changed: false };
     const rawX = Math.max(0, op.origX + dx);
     const rawY = Math.max(0, op.origY + dy);
-    const peers = [
-      ...Object.values(baseLayout.cards),
-      ...curShapes.filter((s) => s.id !== op.shapeId),
-    ];
-    const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: target.w, h: target.h }, peers, 8);
-    const nx = guideSnap.guides.some((g) => g.axis === "x")
-      ? guideSnap.x
-      : snapMoodboardCoord(rawX, baseLayout.snapToGrid);
-    const ny = guideSnap.guides.some((g) => g.axis === "y")
-      ? guideSnap.y
-      : snapMoodboardCoord(rawY, baseLayout.snapToGrid);
-    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: guideSnap.guides, changed: false };
+    let guides: MoodboardSnapGuide[] = [];
+    let nx = gridSnap(rawX);
+    let ny = gridSnap(rawY);
+    if (!bypassSnap) {
+      const peers = collectMoodboardSnapPeers(baseLayout, {
+        shapeIds: new Set([op.shapeId]),
+        groupIds: target.groupId ? new Set([target.groupId]) : undefined,
+      });
+      const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: target.w, h: target.h }, peers, 8);
+      guides = guideSnap.guides;
+      nx = hasGuideForAxis(guides, "x") ? guideSnap.x : gridSnap(rawX);
+      ny = hasGuideForAxis(guides, "y") ? guideSnap.y : gridSnap(rawY);
+    }
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides, changed: false };
+    const adx = nx - target.x;
+    const ady = ny - target.y;
+    let outLayout: MoodboardLayout = {
+      ...baseLayout,
+      shapes: curShapes.map((sh) => (sh.id === op.shapeId ? { ...sh, x: nx, y: ny } : sh)),
+    };
+    if (target.groupId) {
+      outLayout = translateGroupPeers(outLayout, new Set([target.groupId]), adx, ady, { shapeId: op.shapeId });
+    }
+    return {
+      layout: outLayout,
+      guides,
+      changed: true,
+    };
+  }
+
+  if (op.kind === "pinMove") {
+    const curPins = baseLayout.pins ?? [];
+    const target = curPins.find((p) => p.id === op.pinId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
+    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
+    const adx = nx - target.x;
+    const ady = ny - target.y;
+    let outLayout: MoodboardLayout = {
+      ...baseLayout,
+      pins: curPins.map((p) =>
+        p.id === op.pinId
+          ? {
+              ...p,
+              x: nx,
+              y: ny,
+              targetX: Math.max(0, Math.round(p.targetX + adx)),
+              targetY: Math.max(0, Math.round(p.targetY + ady)),
+            }
+          : p,
+      ),
+    };
+    if (target.groupId) {
+      outLayout = translateGroupPeers(outLayout, new Set([target.groupId]), adx, ady, { pinId: op.pinId });
+    }
+    return {
+      layout: outLayout,
+      guides: [],
+      changed: true,
+    };
+  }
+
+  if (op.kind === "pinTargetMove") {
+    const curPins = baseLayout.pins ?? [];
+    const target = curPins.find((p) => p.id === op.pinId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
+    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
+    if (nx === target.targetX && ny === target.targetY) return { layout: baseLayout, guides: [], changed: false };
     return {
       layout: {
         ...baseLayout,
-        shapes: curShapes.map((sh) => (sh.id === op.shapeId ? { ...sh, x: nx, y: ny } : sh)),
+        pins: curPins.map((p) => (p.id === op.pinId ? { ...p, targetX: nx, targetY: ny } : p)),
       },
-      guides: guideSnap.guides,
+      guides: [],
       changed: true,
     };
   }
@@ -830,4 +1671,388 @@ export function applyMoodboardDragStep(
     guides: [],
     changed: true,
   };
+}
+
+/**
+ * Compute card height (including text footer allowance) for a Design Board aspect ratio preset.
+ */
+export function computeMoodboardCardHeightForRatio(
+  width: number,
+  ratio: MoodboardAspectRatio,
+  currentHeight: number,
+): number {
+  if (ratio === "free") return Math.max(120, Math.min(960, Math.round(currentHeight)));
+  const mediaH =
+    ratio === "16:9"
+      ? Math.round((width * 9) / 16)
+      : ratio === "4:3"
+        ? Math.round((width * 3) / 4)
+        : Math.round(width);
+  return Math.max(120, Math.min(960, mediaH + 56));
+}
+
+export type MoodboardSwatchAlignMode = "column" | "row" | "align-left" | "align-top";
+
+/**
+ * Tidy Design Board swatches into a crisp column strip, horizontal row, or shared left/top edge.
+ */
+export function alignMoodboardSwatches(
+  swatches: readonly MoodboardSwatch[],
+  mode: MoodboardSwatchAlignMode,
+  snapToGrid = false,
+): MoodboardSwatch[] {
+  if (swatches.length < 2) return [...swatches];
+  const minX = Math.min(...swatches.map((s) => s.x));
+  const minY = Math.min(...swatches.map((s) => s.y));
+  if (mode === "align-left") {
+    const x = snapMoodboardCoord(Math.max(0, minX), snapToGrid);
+    return swatches.map((s) => ({ ...s, x }));
+  }
+  if (mode === "align-top") {
+    const y = snapMoodboardCoord(Math.max(0, minY), snapToGrid);
+    return swatches.map((s) => ({ ...s, y }));
+  }
+  if (mode === "column") {
+    const sorted = [...swatches].sort((a, b) => a.y - b.y || a.x - b.x);
+    const byId = new Map<string, MoodboardSwatch>();
+    let cursorY = snapMoodboardCoord(Math.max(0, minY), snapToGrid);
+    const colX = snapMoodboardCoord(Math.max(0, minX), snapToGrid);
+    for (const sw of sorted) {
+      const h = sw.layout === "tall" ? 186 : 76;
+      byId.set(sw.id, { ...sw, x: colX, y: cursorY });
+      cursorY = snapMoodboardCoord(cursorY + h + 16, snapToGrid);
+    }
+    return swatches.map((s) => byId.get(s.id) ?? s);
+  }
+  const sorted = [...swatches].sort((a, b) => a.x - b.x || a.y - b.y);
+  const byId = new Map<string, MoodboardSwatch>();
+  let cursorX = snapMoodboardCoord(Math.max(0, minX), snapToGrid);
+  const rowY = snapMoodboardCoord(Math.max(0, minY), snapToGrid);
+  for (const sw of sorted) {
+    const w = sw.width ?? (sw.layout === "tall" ? 184 : 224);
+    byId.set(sw.id, { ...sw, x: cursorX, y: rowY });
+    cursorX = snapMoodboardCoord(cursorX + w + 16, snapToGrid);
+  }
+  return swatches.map((s) => byId.get(s.id) ?? s);
+}
+
+export const ClientFeedbackItemSchema = z
+  .object({
+    rowId: z.string().min(1).optional(),
+    title: z.string().optional(),
+    approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
+    note: z.string().optional(),
+  })
+  .strict();
+export type ClientFeedbackItem = z.infer<typeof ClientFeedbackItemSchema>;
+
+export const ClientFeedbackPayloadSchema = z
+  .object({
+    format: z.literal("amalgative-client-feedback"),
+    version: z.literal(1),
+    project: z.string().optional(),
+    reviewer: z.string().optional(),
+    exportedAt: z.string().optional(),
+    items: z.array(ClientFeedbackItemSchema),
+  })
+  .strict();
+export type ClientFeedbackPayload = z.infer<typeof ClientFeedbackPayloadSchema>;
+
+/** Parse a client review feedback JSON downloaded from an interactive HTML handout. */
+export function parseClientHandoutFeedback(
+  raw: string,
+): { ok: true; data: ClientFeedbackPayload } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(raw);
+    const res = ClientFeedbackPayloadSchema.safeParse(parsed);
+    if (!res.success) {
+      return { ok: false, error: "Invalid client review feedback JSON format." };
+    }
+    return { ok: true, data: res.data };
+  } catch {
+    return { ok: false, error: "Could not parse client review feedback JSON." };
+  }
+}
+
+/**
+ * Assign sequential specification key bubbles (`01`, `02`, … on visible cards and
+ * `M-01`, `M-02`, … on swatches) ordered top-to-bottom, left-to-right.
+ */
+export function autoKeyMoodboardSpecs(
+  layout: MoodboardLayout,
+  rowIds: readonly string[],
+  opts?: { overwrite?: boolean },
+): { layout: MoodboardLayout; keyedCards: number; keyedSwatches: number } {
+  const overwrite = Boolean(opts?.overwrite);
+  const placed = rowIds
+    .map((id) => ({ id, box: layout.cards[id] }))
+    .filter((item): item is { id: string; box: MoodboardCardLayout } => Boolean(item.box) && !item.box!.hidden)
+    .sort((a, b) => Math.round(a.box.y / 60) - Math.round(b.box.y / 60) || a.box.x - b.box.x);
+
+  const usedCardKeys = new Set<string>();
+  if (!overwrite) {
+    for (const item of placed) {
+      const k = item.box.specKey?.trim();
+      if (k) usedCardKeys.add(k);
+    }
+  }
+
+  let cardSeq = 1;
+  let keyedCards = 0;
+  const nextCards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  for (const item of placed) {
+    if (!overwrite && item.box.specKey?.trim()) continue;
+    let code = String(cardSeq).padStart(2, "0");
+    while (usedCardKeys.has(code)) {
+      cardSeq += 1;
+      code = String(cardSeq).padStart(2, "0");
+    }
+    usedCardKeys.add(code);
+    cardSeq += 1;
+    nextCards[item.id] = { ...item.box, specKey: code };
+    keyedCards += 1;
+  }
+
+  const sortedSwatches = [...layout.swatches].sort((a, b) => Math.round(a.y / 60) - Math.round(b.y / 60) || a.x - b.x);
+  const usedSwatchKeys = new Set<string>();
+  if (!overwrite) {
+    for (const sw of sortedSwatches) {
+      const k = sw.specKey?.trim();
+      if (k) usedSwatchKeys.add(k);
+    }
+  }
+
+  let swSeq = 1;
+  let keyedSwatches = 0;
+  const swKeyById = new Map<string, string>();
+  for (const sw of sortedSwatches) {
+    if (!overwrite && sw.specKey?.trim()) continue;
+    let code = `M-${String(swSeq).padStart(2, "0")}`;
+    while (usedSwatchKeys.has(code)) {
+      swSeq += 1;
+      code = `M-${String(swSeq).padStart(2, "0")}`;
+    }
+    usedSwatchKeys.add(code);
+    swSeq += 1;
+    swKeyById.set(sw.id, code);
+    keyedSwatches += 1;
+  }
+
+  const nextSwatches = layout.swatches.map((sw) => {
+    const code = swKeyById.get(sw.id);
+    return code ? { ...sw, specKey: code } : sw;
+  });
+
+  return {
+    layout: {
+      ...layout,
+      cards: nextCards,
+      swatches: nextSwatches,
+    },
+    keyedCards,
+    keyedSwatches,
+  };
+}
+
+export interface MoodboardMaterialLegendItem {
+  readonly code: string;
+  readonly kind: "card" | "swatch" | "pin";
+  readonly name: string;
+  readonly spec: string;
+  readonly hex?: string;
+  readonly approval?: MoodboardApproval;
+}
+
+/**
+ * Collect an ordered Material & Spec Legend from Design Board cards and swatches
+ * that carry a `specKey` bubble (or swatch spec), suitable for architectural sheet
+ * legends and HTML client review handouts.
+ */
+export function collectMoodboardMaterialLegend(sheet: {
+  moodboard?: MoodboardLayout;
+  columns: readonly { id: unknown; type: string }[];
+  rows: readonly { id: unknown; cells: Record<string, unknown> }[];
+}): MoodboardMaterialLegendItem[] {
+  const layout = sheet.moodboard ?? defaultMoodboardLayout();
+  const titleCol = sheet.columns[0];
+  const notesCol = sheet.columns.find((c) => c !== titleCol && c.type === "text");
+  const items: MoodboardMaterialLegendItem[] = [];
+
+  for (const r of sheet.rows) {
+    const id = String(r.id);
+    const box = layout.cards[id];
+    if (!box || box.hidden) continue;
+    const code = box.specKey?.trim();
+    if (!code) continue;
+    const name = titleCol ? String(r.cells[String(titleCol.id)] ?? "").trim() || "Untitled Card" : "Untitled Card";
+    const notes = notesCol ? String(r.cells[String(notesCol.id)] ?? "").trim() : "";
+    items.push({
+      code,
+      kind: "card",
+      name,
+      spec: box.caption?.trim() || notes,
+      ...(box.approval ? { approval: box.approval } : {}),
+    });
+  }
+
+  layout.swatches.forEach((sw, idx) => {
+    const code = sw.specKey?.trim() || (sw.spec?.trim() ? `M-${String(idx + 1).padStart(2, "0")}` : "");
+    if (!code) return;
+    items.push({
+      code,
+      kind: "swatch",
+      name: sw.label || sw.hex.toUpperCase(),
+      spec: sw.spec?.trim() || sw.hex.toUpperCase(),
+      hex: sw.hex,
+    });
+  });
+
+  for (const pin of layout.pins ?? []) {
+    const code = pin.code.trim();
+    if (!code) continue;
+    items.push({
+      code,
+      kind: "pin",
+      name: pin.label.trim() || `Callout ${code}`,
+      spec: "Detail Callout",
+      hex: pin.color,
+    });
+  }
+
+  items.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return items;
+}
+
+export interface MoodboardCompareTarget {
+  readonly key: string;
+  readonly kind: "frame" | "card";
+  readonly id: string;
+  readonly title: string;
+  readonly color?: string;
+  readonly rowIds: readonly string[];
+  readonly swatches: readonly MoodboardSwatch[];
+  readonly pins: readonly MoodboardPin[];
+}
+
+/**
+ * List selectable side-by-side Pin-Up Compare targets: Section Frames first (capturing all
+ * visible cards, swatches, and callout pins centered inside each frame), then individual cards.
+ */
+export function listMoodboardCompareTargets(
+  rows: ReadonlyArray<{ id: string; cells: Record<string, unknown> }>,
+  columns: ReadonlyArray<{ id: string }>,
+  layout: MoodboardLayout,
+): MoodboardCompareTarget[] {
+  const titleColId = columns[0] ? String(columns[0].id) : "";
+  const rowTitleById = new Map<string, string>();
+  for (const r of rows) {
+    const raw = titleColId ? String(r.cells[titleColId] ?? "").trim() : "";
+    rowTitleById.set(String(r.id), raw || "Untitled Card");
+  }
+
+  const targets: MoodboardCompareTarget[] = [];
+
+  for (const frame of layout.frames) {
+    const inBounds = (cx: number, cy: number) =>
+      cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+    const rowIds = Object.entries(layout.cards)
+      .filter(([rid, box]) => !box.hidden && rowTitleById.has(rid) && inBounds(box.x + box.w / 2, box.y + box.h / 2))
+      .map(([rid]) => rid);
+    const swatches = layout.swatches.filter((sw) => {
+      const w = sw.width ?? (sw.layout === "tall" ? 184 : 224);
+      const h = sw.layout === "tall" ? 186 : 68;
+      return inBounds(sw.x + w / 2, sw.y + h / 2);
+    });
+    const pins = (layout.pins ?? []).filter((p) => inBounds(p.x, p.y) || inBounds(p.targetX, p.targetY));
+    targets.push({
+      key: `frame:${frame.id}`,
+      kind: "frame",
+      id: frame.id,
+      title: frame.title || "Section",
+      color: frame.color,
+      rowIds,
+      swatches,
+      pins,
+    });
+  }
+
+  for (const r of rows) {
+    const rid = String(r.id);
+    const box = layout.cards[rid];
+    if (!box || box.hidden) continue;
+    const title = rowTitleById.get(rid) ?? "Untitled Card";
+    const keyPrefix = box.specKey?.trim() ? `[${box.specKey.trim()}] ` : "";
+    targets.push({
+      key: `card:${rid}`,
+      kind: "card",
+      id: rid,
+      title: `${keyPrefix}${title}`,
+      color: box.bgColor,
+      rowIds: [rid],
+      swatches: [],
+      pins: [],
+    });
+  }
+
+  return targets;
+}
+
+export const MOODBOARD_QUICK_FILTERS = [
+  "all",
+  "approved",
+  "revise",
+  "hold",
+  "unstamped",
+  "specKeyed",
+] as const;
+export type MoodboardQuickFilter = (typeof MOODBOARD_QUICK_FILTERS)[number];
+
+/**
+ * Pure filter predicate for Design Board cards used by toolbar search & approval chips.
+ */
+export function matchesMoodboardCardFilter(input: {
+  readonly title: string;
+  readonly box: MoodboardCardLayout;
+  readonly query: string;
+  readonly filter: MoodboardQuickFilter;
+}): boolean {
+  const { title, box, query, filter } = input;
+  if (filter === "approved" && box.approval !== "approved") return false;
+  if (filter === "revise" && box.approval !== "revise") return false;
+  if (filter === "hold" && box.approval !== "hold") return false;
+  if (filter === "unstamped" && Boolean(box.approval)) return false;
+  if (filter === "specKeyed" && !box.specKey?.trim()) return false;
+
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    title.toLowerCase().includes(q) ||
+    (box.caption ?? "").toLowerCase().includes(q) ||
+    (box.specKey ?? "").toLowerCase().includes(q)
+  );
+}
+
+/**
+ * Pure filter predicate for Design Board swatches & callout pins.
+ */
+export function matchesMoodboardMetaFilter(input: {
+  readonly title: string;
+  readonly detail?: string;
+  readonly code?: string;
+  readonly query: string;
+  readonly filter: MoodboardQuickFilter;
+}): boolean {
+  const { title, detail, code, query, filter } = input;
+  if (filter === "approved" || filter === "revise" || filter === "hold" || filter === "unstamped") {
+    return false;
+  }
+  if (filter === "specKeyed" && !code?.trim()) return false;
+
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return (
+    title.toLowerCase().includes(q) ||
+    (detail ?? "").toLowerCase().includes(q) ||
+    (code ?? "").toLowerCase().includes(q)
+  );
 }

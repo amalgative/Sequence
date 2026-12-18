@@ -1,7 +1,5 @@
 import { UI_SCALE_CLASS, applyUiScale } from "./uiScale";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ActionResult, sameResult } from "./ActionResult";
-import { WhyPanel } from "./panels/WhyPanel";
 import { bindingFor, commandFor } from "../keys";
 import type { ShortcutsValue } from "./ShortcutsTable";
 
@@ -13,11 +11,9 @@ function isShortcuts(v: unknown): v is ShortcutsValue {
   );
 }
 import { DockviewReact, themeAbyss, type DockviewReadyEvent } from "dockview-react";
-import { StartScreen } from "./StartScreen";
 import { useNativeMenuBar } from "./nativeMenu";
 import { ShellControls } from "./ShellControls";
 import { StatusBar } from "./StatusBar";
-import { ConflictBanner } from "./ConflictBanner";
 import { ScenarioEditBanner, ScenarioUnsharedSaid } from "./ScenarioEditBanner";
 import { WebUpdateBanner } from "./WebUpdateBanner";
 import { FileErrorBanner } from "./FileErrorBanner";
@@ -51,7 +47,6 @@ import { entriesForRow } from "../model/history";
 import { useCollabStore } from "../state/collabStore";
 import { closeShouldMentionUnsent } from "../state/offlineChanges";
 import { newId } from "../model/ids";
-import { ScheduleView } from "../render/ScheduleView";
 import { MenuBar, openMenuSurface } from "./MenuBar";
 import { SheetTabs } from "./SheetTabs";
 import { setShellRunner } from "../state/shellActions";
@@ -78,7 +73,15 @@ import { panelById, type PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 import { useStudioModeStore } from "../state/studioModeStore";
 import { usePresentationDeckStore } from "../state/presentationDeckStore";
-import { PresentationDeckBar, PresentationDeckNotes } from "./PresentationDeckBar";
+
+const PresentationDeckBar = lazy(() =>
+  import("./PresentationDeckBar").then((m) => ({ default: m.PresentationDeckBar })),
+);
+const PresentationDeckNotes = lazy(() =>
+  import("./PresentationDeckBar").then((m) => ({ default: m.PresentationDeckNotes })),
+);
+const StartScreen = lazy(() => import("./StartScreen").then((m) => ({ default: m.StartScreen })));
+const ConflictBanner = lazy(() => import("./ConflictBanner").then((m) => ({ default: m.ConflictBanner })));
 
 const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
 const ColumnDialogHost = lazy(() => import("./ColumnDialog").then((m) => ({ default: m.ColumnDialogHost })));
@@ -108,6 +111,17 @@ const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default:
 const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) => ({ default: m.ScenarioCompareView })));
 const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
 const ShortcutsTable = lazy(() => import("./ShortcutsTable").then((m) => ({ default: m.ShortcutsTable })));
+const ActionResult = lazy(() => import("./ActionResult").then((m) => ({ default: m.ActionResult })));
+const WhyPanel = lazy(() => import("./panels/WhyPanel").then((m) => ({ default: m.WhyPanel })));
+const ScheduleView = lazy(() => import("../render/ScheduleView").then((m) => ({ default: m.ScheduleView })));
+
+function sameActionResult(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
 const SettingsPanel = lazy(() => import("./SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const WelcomeTour = lazy(() => import("./WelcomeTour").then((m) => ({ default: m.WelcomeTour })));
 
@@ -203,7 +217,6 @@ import {
   setToggleDetail,
 } from "../model/viewSurfaces";
 import { useUiDockStore } from "../state/uiDockStore";
-import { describe } from "./resultSentence";
 import { selectionChordFor } from "./selectionChords";
 import { undoChordFor } from "./undoChords";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -225,10 +238,16 @@ import { registerAttachmentSaver, registerScheduleOpener } from "../state/fileEx
 const MAP_EDGE = "below" as const;
 
 const components = {
-  schedule: () => <ScheduleView />,
+  schedule: () => (
+    <Suspense fallback={null}>
+      <ScheduleView />
+    </Suspense>
+  ),
   detail: () => (
     <div className={UI_SCALE_CLASS} style={{ height: "100%" }}>
-      <WhyPanel />
+      <Suspense fallback={null}>
+        <WhyPanel />
+      </Suspense>
     </div>
   ),
   calendar: () => (
@@ -380,23 +399,25 @@ export default function App() {
    * about something that is no longer the latest thing that happened.
    */
   const showResult = (title: string, result: unknown, action: string) => {
-    const d = describe(action, result);
-    // ⚠ A copy that FAILED must not sit under an earlier copy's "Copied …" notice — found by looking
-    // at the fallback beside a notice still claiming success.
-    if (action === "output.copyImage") useNoticeStore.getState().dismiss();
-    if (d?.kind === "quiet") return setActionResult(null);
-    if (d?.kind === "panel") {
-      openPanel(d.panel);
-      return setActionResult(null);
-    }
-    // The effect is off screen (the clipboard), so one line in the transient notice says it happened.
-    if (d?.kind === "notice") {
-      useNoticeStore.getState().show(d.text);
-      return setActionResult(null);
-    }
-    setActionResult((current) =>
-      current && current[0] === title && sameResult(current[1], result) ? null : [title, result, action],
-    );
+    void import("./resultSentence").then(({ describe }) => {
+      const d = describe(action, result);
+      // ⚠ A copy that FAILED must not sit under an earlier copy's "Copied …" notice — found by looking
+      // at the fallback beside a notice still claiming success.
+      if (action === "output.copyImage") useNoticeStore.getState().dismiss();
+      if (d?.kind === "quiet") return setActionResult(null);
+      if (d?.kind === "panel") {
+        openPanel(d.panel);
+        return setActionResult(null);
+      }
+      // The effect is off screen (the clipboard), so one line in the transient notice says it happened.
+      if (d?.kind === "notice") {
+        useNoticeStore.getState().show(d.text);
+        return setActionResult(null);
+      }
+      setActionResult((current) =>
+        current && current[0] === title && sameActionResult(current[1], result) ? null : [title, result, action],
+      );
+    });
   };
   /**
    * A context menu's request to run an action as the menu bar does — `state/shellActions.ts` (the
@@ -1762,7 +1783,9 @@ export default function App() {
           something to go looking for. It renders nothing when there is nothing. */}
       <WebUpdateBanner />
       <FileErrorBanner />
-      <ConflictBanner />
+      <Suspense fallback={null}>
+        <ConflictBanner />
+      </Suspense>
       {/* Editing a scenario: every edit goes to it, not the live schedule — said above the grid. */}
       <ScenarioEditBanner />
       {/* A colleague unshared a scenario on screen: said politely, focus rescued (always mounted). */}
@@ -1783,7 +1806,11 @@ export default function App() {
         <FileDialog />
       </Suspense>
 
-      <PresentationDeckNotes />
+      {deckActive && (
+        <Suspense fallback={null}>
+          <PresentationDeckNotes />
+        </Suspense>
+      )}
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", display: "flex" }}>
         {!focusMode && !deckActive && (
@@ -1919,7 +1946,9 @@ export default function App() {
               onReady={onReady}
             />
           ) : (
-            <StartScreen />
+            <Suspense fallback={null}>
+              <StartScreen />
+            </Suspense>
           )}
         </div>
       </div>
@@ -2015,7 +2044,11 @@ export default function App() {
       )}
       {!focusMode && !deckActive && <SheetTabs />}
       {!focusMode && !deckActive && <StatusBar />}
-      <PresentationDeckBar />
+      {deckActive && (
+        <Suspense fallback={null}>
+          <PresentationDeckBar />
+        </Suspense>
+      )}
     </div>
   );
 }

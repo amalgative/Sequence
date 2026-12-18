@@ -53,6 +53,42 @@ export default defineConfig(async () => ({
           if (id.includes("/src/model/")) {
             return "model-core";
           }
+          if (id.includes("/src/sync/")) {
+            return "sync-core";
+          }
+          if (id.includes("/src/licensing/core/")) {
+            return "licensing-core";
+          }
+          if (id.includes("/src/keys/")) {
+            return "keys-core";
+          }
+          if (id.includes("/src/i18n/messages/") || id.endsWith("/src/i18n/index.ts")) {
+            return "i18n-core";
+          }
+          if (id.includes("/src/ipc/")) {
+            return "ipc-core";
+          }
+          if (id.includes("/src/theme/")) {
+            return "theme-core";
+          }
+          if (id.endsWith("/src/output/template.ts")) {
+            return "output-template";
+          }
+          if (id.includes("/src/store/")) {
+            return "store-core";
+          }
+          if (id.includes("/src/state/")) {
+            return "state-core";
+          }
+          if (id.includes("/src/updater/")) {
+            return "updater-core";
+          }
+          if (id.includes("/src/platform/")) {
+            return "platform-core";
+          }
+          if (id.includes("/src/common/")) {
+            return "common-ui";
+          }
           return undefined;
         },
       },

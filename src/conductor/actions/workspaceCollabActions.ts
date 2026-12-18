@@ -20,7 +20,6 @@ import { hasTauri } from "../../ipc/commands";
 import { defaultAppRedirect } from "../../state/authCallback";
 import { withShareDefaults } from "../../model/shareDefaults";
 import { usePermissionsStore } from "../../state/permissionsStore";
-import { faceLibrary } from "../../output/faceStore";
 import { type PublishedLinkRow, bytesToBase64, listPublishedLinks, mintPublishedLink, publishPreflight, revokePublishedLink } from "../../sync/publish";
 import { listWorkspaceSheets, pullPermissionModel, pushPermissionModel } from "../../sync/permissionsApi";
 import {
@@ -934,9 +933,10 @@ register({
 
     const ctx = await readyPlotContext(templateId);
     if ("error" in ctx) return ctx;
-    const [{ plot }, { pagesToPdf }] = await Promise.all([
+    const [{ plot }, { pagesToPdf }, { faceLibrary }] = await Promise.all([
       import("../../output/plot"),
       import("../../output/pdf"),
+      import("../../output/faceStore"),
     ]);
     const out = plot(ctx.input);
     const bytes = pagesToPdf(out.pages, { library: faceLibrary() });

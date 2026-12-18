@@ -13,6 +13,10 @@ export interface QuickFilterState {
   readonly thisWeekOnly: boolean;
   readonly inProgressOnly: boolean;
   readonly unassignedOnly: boolean;
+  readonly boardLinkedOnly: boolean;
+  readonly approvedOnly: boolean;
+  readonly reviseOnly: boolean;
+  readonly submittalsOnly: boolean;
 }
 
 export const EMPTY_QUICK_FILTER: QuickFilterState = {
@@ -26,6 +30,10 @@ export const EMPTY_QUICK_FILTER: QuickFilterState = {
   thisWeekOnly: false,
   inProgressOnly: false,
   unassignedOnly: false,
+  boardLinkedOnly: false,
+  approvedOnly: false,
+  reviseOnly: false,
+  submittalsOnly: false,
 };
 
 /** True when at least one quick filter criterion is active. */
@@ -40,7 +48,11 @@ export function isQuickFilterActive(f: QuickFilterState): boolean {
     f.dueIn7DaysOnly ||
     f.thisWeekOnly ||
     f.inProgressOnly ||
-    f.unassignedOnly
+    f.unassignedOnly ||
+    f.boardLinkedOnly ||
+    f.approvedOnly ||
+    f.reviseOnly ||
+    f.submittalsOnly
   );
 }
 
@@ -59,9 +71,16 @@ export function matchesQuickFilter(args: {
   readonly slipped?: boolean;
   readonly todayDay?: number;
   readonly hasAssignee?: boolean;
+  readonly hasStudioBoard?: boolean;
+  readonly studioBoardApproval?: "approved" | "revise" | "hold" | null;
+  readonly hasSubmittals?: boolean;
 }): boolean {
   const { row, columns, read, filter } = args;
   if (filter.criticalOnly && !args.isCritical) return false;
+  if (filter.boardLinkedOnly && !args.hasStudioBoard) return false;
+  if (filter.approvedOnly && args.studioBoardApproval !== "approved") return false;
+  if (filter.reviseOnly && args.studioBoardApproval !== "revise") return false;
+  if (filter.submittalsOnly && !args.hasSubmittals) return false;
   if (filter.milestonesOnly) {
     if (args.taskRole !== undefined) {
       if (args.taskRole !== "milestone") return false;

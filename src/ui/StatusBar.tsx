@@ -6,6 +6,7 @@ import { changeLine, describeChange, syncStatusWords } from "../state/offlineCha
 import { describeCycle } from "../engine/schedule/graph";
 import { evaluateDataDateCadence } from "../engine/dataDateCadence";
 import { fileCapabilities } from "../platform/file";
+import { describeOfflineStatus, useOfflineReadiness } from "../platform/offline";
 import { Tooltip } from "../common/Tooltip";
 import { useCollabStore } from "../state/collabStore";
 import { useSettingsStore } from "../state/settingsStore";
@@ -19,6 +20,7 @@ import { returnToLive } from "./ScenarioEditBanner";
 import { rescueFocusSoon } from "./focusRescue";
 import { openPanel } from "../model/viewSurfaces";
 import { formatDate } from "../model/displayFormat";
+import { summarizeCloudCapabilities } from "../model/cloudCapabilities";
 import { useT } from "../i18n";
 
 /**
@@ -46,6 +48,8 @@ import { useT } from "../i18n";
 function PresenceStrip() {
   const status = useCollabStore((s) => s.status);
   const peers = useCollabStore((s) => s.peers);
+  const serverInfo = useCollabStore((s) => s.serverInfo);
+  const cloud = summarizeCloudCapabilities(serverInfo?.capabilities);
   const { t } = useT();
   if (status === "idle") return null;
 
@@ -56,6 +60,7 @@ function PresenceStrip() {
       content={
         <div style={{ maxWidth: 320, lineHeight: 1.5 }}>
           <div>{live ? "Connected to the room" : `Not connected (${status})`}</div>
+          {cloud.enabled && <div>Cloud: {cloud.features.join(" · ")}</div>}
           {peers.length === 0 && <div>Nobody else is here.</div>}
           {peers.map((p) => (
             <div key={p.clientId}>
@@ -109,6 +114,21 @@ function PresenceStrip() {
           </span>
         ))}
         {peers.length > 4 && <span>+{peers.length - 4}</span>}
+        {live && cloud.enabled && (
+          <span
+            data-collab-cloud-badge
+            style={{
+              padding: "0 5px",
+              borderRadius: 999,
+              border: "1px solid var(--accent)",
+              fontSize: 9,
+              fontWeight: 700,
+              color: "var(--accent)",
+            }}
+          >
+            Cloud
+          </span>
+        )}
       </button>
     </Tooltip>
   );
@@ -494,6 +514,7 @@ export function StatusBar() {
         ⚠ Before the surface badge, so the right-hand end still reads as the platform's own.
       */}
       <ShellControls home="status" />
+      <OfflineIndicator />
       {show.surface && (
         <Tooltip
           placement="top"
@@ -544,6 +565,36 @@ function UpdateIndicator() {
       >
         ↑ {label}
       </button>
+    </Tooltip>
+  );
+}
+
+function OfflineIndicator() {
+  const readiness = useOfflineReadiness();
+  const info = describeOfflineStatus(readiness);
+  if (!info) return null;
+  const color =
+    info.tone === "ok"
+      ? "var(--accent)"
+      : info.tone === "warn"
+        ? "var(--warning, #d08b00)"
+        : "var(--text-dim)";
+  return (
+    <Tooltip placement="top" content={info.tooltip}>
+      <span
+        data-offline-indicator={readiness}
+        style={{
+          fontSize: 10,
+          padding: "0 6px",
+          borderRadius: 999,
+          border: `1px solid ${info.tone === "ok" ? "var(--accent)" : "var(--border)"}`,
+          color,
+          cursor: "help",
+          whiteSpace: "nowrap",
+        }}
+      >
+        ● {info.label}
+      </span>
     </Tooltip>
   );
 }

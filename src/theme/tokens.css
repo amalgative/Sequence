@@ -1329,6 +1329,14 @@ html[data-theme="light"] .presentation-deck-hud {
   border-bottom: 1px solid var(--border);
 }
 
+.presentation-deck-notes--expanded {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px 22px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
 .presentation-deck-popover {
   position: fixed;
   left: 50%;
@@ -1503,6 +1511,18 @@ html[data-theme="light"] .presentation-deck-hud {
 .seq-network-edge-pill.is-critical {
   border-color: var(--danger);
   color: var(--danger);
+}
+
+.presentation-laser-dot {
+  position: fixed;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.95) 0%, rgba(239, 68, 68, 0.45) 45%, transparent 72%);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.65);
+  z-index: 9500;
 }
 
 

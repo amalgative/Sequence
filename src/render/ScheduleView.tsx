@@ -40,6 +40,7 @@ import { Gantt } from "./gantt/Gantt";
 import { Toolbar } from "./Toolbar";
 import { QuickFilterBar } from "./QuickFilterBar";
 import { EMPTY_QUICK_FILTER, isQuickFilterActive, matchesQuickFilter, type QuickFilterState } from "../model/quickFilter";
+import { resolveRowStudioLinks } from "../model/studioLinks";
 import { barFractionReader, buildRowModel } from "./rowModel";
 import { criticalFilterMatch } from "../engine/schedule/critical";
 import { makeValueReader } from "../model/formatting";
@@ -74,6 +75,7 @@ const DIVIDER = 6;
 
 export function ScheduleView() {
   const sheet = useSheetStore((s) => s.sheet);
+  const sheets = useSheetStore((s) => s.sheets);
   const view = useSheetStore((s) => s.view);
   /**
    * ⚠ Store state, not `useState`, and captured by a saved view (§6.8).
@@ -562,6 +564,7 @@ export function ScheduleView() {
                 if (v === null || v === undefined) return false;
                 return Array.isArray(v) ? v.length > 0 : String(v).trim() !== "";
               });
+            const studioLinks = resolveRowStudioLinks(row, sheet, sheets);
             return matchesQuickFilter({
               row,
               columns: sheet.columns,
@@ -576,12 +579,15 @@ export function ScheduleView() {
               slipped,
               todayDay,
               hasAssignee,
+              hasStudioBoard: Boolean(studioLinks.board),
+              studioBoardApproval: studioLinks.board?.approval ?? null,
+              hasSubmittals: Boolean(studioLinks.submittal),
             });
           }
         : undefined;
     // "Show only critical" — the engine says which rows are critical; the row model only filters.
     return buildRowModel({ sheet, view, read, barFractionOf, isCritical: criticalFilterMatch(derived), quickMatch, lookAhead: lens?.rows ?? null });
-  }, [sheet, view, derived, lens, quickFilter]);
+  }, [sheet, sheets, view, derived, lens, quickFilter]);
   const modelRef = useRef(model);
   modelRef.current = model;
 

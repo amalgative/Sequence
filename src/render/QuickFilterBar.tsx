@@ -1,4 +1,5 @@
 import { EMPTY_QUICK_FILTER, isQuickFilterActive, type QuickFilterState } from "../model/quickFilter";
+import { useT } from "../i18n";
 
 export function QuickFilterBar({
   value,
@@ -11,6 +12,7 @@ export function QuickFilterBar({
   matched: number;
   total: number;
 }) {
+  const { tr } = useT();
   const active = isQuickFilterActive(value);
 
   const chipBtn = (
@@ -23,7 +25,11 @@ export function QuickFilterBar({
       | "dueIn7DaysOnly"
       | "thisWeekOnly"
       | "inProgressOnly"
-      | "unassignedOnly",
+      | "unassignedOnly"
+      | "boardLinkedOnly"
+      | "approvedOnly"
+      | "reviseOnly"
+      | "submittalsOnly",
     label: string,
   ) => {
     const on = value[key];
@@ -90,6 +96,10 @@ export function QuickFilterBar({
       {chipBtn("unassignedOnly", "Unassigned")}
       {chipBtn("dueIn7DaysOnly", "Due in 7d")}
       {chipBtn("thisWeekOnly", "This week")}
+      {chipBtn("boardLinkedOnly", tr("Board-linked"))}
+      {chipBtn("approvedOnly", tr("Approved"))}
+      {chipBtn("reviseOnly", tr("Revise"))}
+      {chipBtn("submittalsOnly", tr("Submittals"))}
       <span style={{ color: "var(--text-dim)", fontSize: 11 }} data-quick-filter-count>
         Showing {matched} of {total} rows
       </span>

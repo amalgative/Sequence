@@ -59,6 +59,6 @@ conductor.setObserver((e) => {
 });
 
 export { conductor };
-export { plotContext } from "./actions/plotContext";
+export { readyPlotContext } from "./actions/plotContext";
 export { ganttImageRequest } from "./actions/outputLookaheadActions";
 export { summarizeLink, type PublishedLinkSummary } from "./actions/workspaceCollabActions";

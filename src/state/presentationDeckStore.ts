@@ -19,17 +19,12 @@ export const DEFAULT_PRESENTATION_SLIDES: readonly PresentationSlide[] = [
 
 const STORAGE_KEY = "sequence.presentationDeck.v1";
 
-function loadPersistedSlides(): PresentationSlide[] {
-  try {
-    if (typeof localStorage === "undefined") return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
-    const validIds = new Set<PresentationSlideId>(DEFAULT_PRESENTATION_SLIDES.map((s) => s.id));
-    const seen = new Set<PresentationSlideId>();
-    const out: PresentationSlide[] = [];
-    for (const item of parsed) {
+function normalizeSlidesList(raw: unknown): PresentationSlide[] {
+  const validIds = new Set<PresentationSlideId>(DEFAULT_PRESENTATION_SLIDES.map((s) => s.id));
+  const seen = new Set<PresentationSlideId>();
+  const out: PresentationSlide[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
       if (!item || typeof item !== "object") continue;
       const id = (item as { id?: unknown }).id as PresentationSlideId;
       if (!validIds.has(id) || seen.has(id)) continue;
@@ -37,20 +32,30 @@ function loadPersistedSlides(): PresentationSlide[] {
       const def = DEFAULT_PRESENTATION_SLIDES.find((d) => d.id === id)!;
       out.push({
         id,
-        label: typeof (item as { label?: unknown }).label === "string" && (item as { label: string }).label.trim()
-          ? (item as { label: string }).label
-          : def.label,
+        label:
+          typeof (item as { label?: unknown }).label === "string" && (item as { label: string }).label.trim()
+            ? (item as { label: string }).label
+            : def.label,
         enabled: (item as { enabled?: unknown }).enabled !== false,
         note: typeof (item as { note?: unknown }).note === "string" ? (item as { note: string }).note : "",
       });
     }
-    for (const def of DEFAULT_PRESENTATION_SLIDES) {
-      if (!seen.has(def.id)) out.push({ ...def });
-    }
-    if (!out.some((s) => s.enabled !== false)) {
-      out[0] = { ...out[0]!, enabled: true };
-    }
-    return out;
+  }
+  for (const def of DEFAULT_PRESENTATION_SLIDES) {
+    if (!seen.has(def.id)) out.push({ ...def });
+  }
+  if (!out.some((s) => s.enabled !== false)) {
+    out[0] = { ...out[0]!, enabled: true };
+  }
+  return out;
+}
+
+function loadPersistedSlides(): PresentationSlide[] {
+  try {
+    if (typeof localStorage === "undefined") return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
+    return normalizeSlidesList(JSON.parse(raw) as unknown);
   } catch {
     return DEFAULT_PRESENTATION_SLIDES.map((s) => ({ ...s }));
   }
@@ -77,6 +82,8 @@ interface PresentationDeckState {
   slideIndex: number;
   slides: readonly PresentationSlide[];
   notesVisible: boolean;
+  notesExpanded: boolean;
+  autoAdvanceSec: 0 | 15 | 30;
   customizerOpen: boolean;
   start: (slides?: readonly PresentationSlide[], startAt?: number) => void;
   stop: () => void;
@@ -88,8 +95,11 @@ interface PresentationDeckState {
   setSlideLabel: (id: PresentationSlideId, label: string) => void;
   setSlideNote: (id: PresentationSlideId, note: string) => void;
   setNotesVisible: (v: boolean) => void;
+  setNotesExpanded: (v: boolean) => void;
+  setAutoAdvanceSec: (sec: 0 | 15 | 30) => void;
   setCustomizerOpen: (v: boolean) => void;
   setCoverActive: (v: boolean) => void;
+  hydrateFromSlides: (slides?: readonly PresentationSlide[]) => void;
   resetSlides: () => void;
 }
 
@@ -99,6 +109,8 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
   slideIndex: 0,
   slides: loadPersistedSlides(),
   notesVisible: false,
+  notesExpanded: false,
+  autoAdvanceSec: 0,
   customizerOpen: false,
   start: (slides, startAt = 0) =>
     set((s) => {
@@ -112,7 +124,7 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
         slideIndex: Math.max(0, Math.min(enabled.length - 1, startAt)),
       };
     }),
-  stop: () => set({ active: false, coverActive: false, customizerOpen: false }),
+  stop: () => set({ active: false, coverActive: false, customizerOpen: false, autoAdvanceSec: 0 }),
   next: () =>
     set((s) => {
       if (s.coverActive) return { coverActive: false, slideIndex: 0 };
@@ -167,8 +179,21 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
       return { slides: next };
     }),
   setNotesVisible: (notesVisible) => set({ notesVisible }),
+  setNotesExpanded: (notesExpanded) => set({ notesExpanded }),
+  setAutoAdvanceSec: (autoAdvanceSec) => set({ autoAdvanceSec }),
   setCustomizerOpen: (customizerOpen) => set({ customizerOpen }),
   setCoverActive: (coverActive) => set({ coverActive }),
+  hydrateFromSlides: (slides) =>
+    set((s) => {
+      if (!slides || slides.length === 0) return s;
+      const normalized = normalizeSlidesList(slides);
+      persistSlides(normalized);
+      const len = enabledSlidesOf(normalized).length;
+      return {
+        slides: normalized,
+        slideIndex: Math.min(s.slideIndex, Math.max(0, len - 1)),
+      };
+    }),
   resetSlides: () =>
     set(() => {
       const fresh = DEFAULT_PRESENTATION_SLIDES.map((x) => ({ ...x }));

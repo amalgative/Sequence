@@ -5,7 +5,8 @@ import { MediaSchema } from "../model/milestoneMap";
 import { MoodboardConnectorSchema, MoodboardLayoutSchema, MoodboardShapeSchema, MoodboardStrokeSchema } from "../model/moodboard";
 import { PROJECT_PRESETS } from "../model/projectPresets";
 import { bytesToImageSrc, encodePng } from "./image";
-import { moodboardPage } from "./moodboard";
+import { autoKeyMoodboardSpecs } from "../model/moodboard";
+import { moodboardPage, moodboardSectionPages } from "./moodboard";
 import { pagesToPdf } from "./pdf";
 import { pagesToPptx } from "./pptx";
 import { pagesToSvg } from "./svg";
@@ -184,4 +185,48 @@ test("moodboardPage supports 11x17 and ARCH D architectural sheets with titleBlo
   assert.equal(archD.heightMm, 609.6);
   const pdf = pagesToPdf([archD]);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
+});
+
+test("moodboardSectionPages emits one numbered architectural sheet (ID-01…) per section frame", () => {
+  const preset = PROJECT_PRESETS.find((p) => p.id === "preset-studio-interior")!;
+  const sheet = preset.build({ start: "2026-06-01" }).sheets[0]!;
+  const pages = moodboardSectionPages({
+    sheet,
+    style: { size: "11x17 landscape", family: "sans-serif" },
+  });
+  assert.equal(pages.length, 3);
+  assert.equal(pages[0]!.index, 1);
+  assert.equal(pages[0]!.total, 3);
+  assert.ok(pages[0]!.ops.some((op) => op.op === "text" && op.from === "titleblock" && op.text.includes("ID-01")));
+  assert.ok(pages[2]!.ops.some((op) => op.op === "text" && op.from === "titleblock" && op.text.includes("ID-03")));
+  const pdf = pagesToPdf(pages);
+  assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
+});
+
+test("moodboardPage draws specKey bubbles and bottom-left Material & Spec Legend when titleBlock is enabled", () => {
+  const preset = PROJECT_PRESETS.find((p) => p.id === "preset-studio-interior")!;
+  const sheet = preset.build({ start: "2026-06-01" }).sheets[0]!;
+  const keyed = autoKeyMoodboardSpecs(sheet.moodboard!, sheet.rows.map((r) => String(r.id)));
+  const page = moodboardPage({
+    sheet: { ...sheet, moodboard: keyed.layout },
+    style: { size: "11x17 landscape", family: "sans-serif" },
+    titleBlock: true,
+  });
+  assert.ok(page.ops.some((op) => op.from?.startsWith("card-key:")));
+  assert.ok(page.ops.some((op) => op.from === "legend" && op.op === "text" && op.text.includes("MATERIAL & SPEC LEGEND")));
+
+  // Leader-line pins vector rendering
+  const pinnedPage = moodboardPage({
+    sheet: {
+      ...sheet,
+      moodboard: {
+        ...keyed.layout,
+        pins: [{ id: "pin_1" as never, x: 120, y: 80, targetX: 240, targetY: 180, code: "D-01", label: "Shadow reveal", color: "#2e7d32" }],
+      },
+    },
+    style: { size: "11x17 landscape", family: "sans-serif" },
+    titleBlock: true,
+  });
+  assert.ok(pinnedPage.ops.some((op) => op.from === "pin:pin_1" && op.op === "line"));
+  assert.ok(pinnedPage.ops.some((op) => op.from === "pin:pin_1" && op.op === "text" && op.text === "D-01"));
 });
