@@ -1321,21 +1321,15 @@ html[data-theme="studio"] .presentation-deck-hud {
 }
 
 .presentation-deck-notes {
-  position: fixed;
-  top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
   z-index: 90;
-  width: min(680px, 90vw);
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  gap: 10px;
+  padding: 7px 18px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .presentation-deck-popover {
@@ -1352,5 +1346,129 @@ html[data-theme="studio"] .presentation-deck-hud {
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Luxury Studio Craft Pass: Mood Board swatches, Studio dock & Dashboard hover actions ── */
+.moodboard-swatch-card .moodboard-swatch-actions {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.moodboard-swatch-card:hover .moodboard-swatch-actions,
+.moodboard-swatch-card:focus-within .moodboard-swatch-actions {
+  opacity: 1;
+}
+
+.moodboard-studio-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 92vw;
+  white-space: nowrap;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+}
+
+.moodboard-dock-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 220px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+}
+
+.dashboard-widget-card .dashboard-widget-hover-action {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.dashboard-widget-card:hover .dashboard-widget-hover-action,
+.dashboard-widget-card:focus-within .dashboard-widget-hover-action {
+  opacity: 1;
+}
+
+[data-studio-compact="true"] [data-schedule-toolbar] .tool,
+[data-studio-compact="true"] [data-moodboard-toolbar] .tool,
+[data-studio-compact="true"] .moodboard-studio-dock .tool {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 6px;
+}
+
+[data-studio-compact="true"] [data-schedule-toolbar] .tool:hover,
+[data-studio-compact="true"] [data-moodboard-toolbar] .tool:hover,
+[data-studio-compact="true"] .moodboard-studio-dock .tool:hover {
+  background: var(--bg-elev);
+}
+
+[data-studio-compact="true"] [data-schedule-toolbar] .tool[aria-pressed="true"],
+[data-studio-compact="true"] [data-moodboard-toolbar] .tool[aria-pressed="true"],
+[data-studio-compact="true"] .moodboard-studio-dock .tool[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.presentation-deck-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: var(--bg-app);
+}
+
+.presentation-deck-cover-card {
+  width: min(740px, 92vw);
+  padding: 44px 48px;
+  text-align: center;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.22);
+}
+
+.moodboard-approval-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.moodboard-card-surface .moodboard-stamp-idle {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.moodboard-card-surface:hover .moodboard-stamp-idle,
+.moodboard-card-surface:focus-within .moodboard-stamp-idle {
+  opacity: 1;
 }
 

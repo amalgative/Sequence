@@ -36,6 +36,12 @@ export type MoodboardShapeKind = (typeof MOODBOARD_SHAPE_KINDS)[number];
 export const MOODBOARD_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
 export type MoodboardFontFamily = (typeof MOODBOARD_FONT_FAMILIES)[number];
 
+export const MOODBOARD_APPROVALS = ["approved", "revise", "hold"] as const;
+export type MoodboardApproval = (typeof MOODBOARD_APPROVALS)[number];
+
+export const MOODBOARD_SWATCH_LAYOUTS = ["compact", "tall"] as const;
+export type MoodboardSwatchLayout = (typeof MOODBOARD_SWATCH_LAYOUTS)[number];
+
 export const MoodboardShapeSchema = z
   .object({
     id: idSchema("mbShape"),
@@ -92,6 +98,7 @@ export const MoodboardCardLayoutSchema = z
     pinned: z.boolean().optional(),
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
+    approval: z.enum(MOODBOARD_APPROVALS).optional(),
   })
   .strict();
 export type MoodboardCardLayout = z.infer<typeof MoodboardCardLayoutSchema>;
@@ -117,6 +124,7 @@ export const MoodboardSwatchSchema = z
     spec: z.string().optional(),
     textureUrl: z.string().optional(),
     width: z.number().min(160).max(360).optional(),
+    layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite(),
     y: z.number().finite(),
   })

@@ -531,6 +531,7 @@
     "view.deletePeriodBand",
     "view.detail",
     "view.duplicate",
+    "view.exportClientHandout",
     "view.exportJson",
     "view.exportPresentationDeck",
     "view.filter",

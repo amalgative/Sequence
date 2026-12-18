@@ -519,15 +519,38 @@ register({
     templateId: z.string().optional(),
     page: z.number().optional().describe("1-based. Omit for every page."),
     layered: z.boolean().optional().describe("Emit named semantic <g> layers (Chrome, Grid, Timescale, Links, Task Bars, Annotations) for vector and layout editors."),
+    compactGrid: z.boolean().optional().describe("Limit plotted grid columns to Task, Duration, Start, and Finish for compact embedded dashboard previews."),
   }),
-  handler: async ({ templateId, page, layered }) => {
+  handler: async ({ templateId, page, layered, compactGrid }) => {
     const ctx = await readyPlotContext(templateId);
     if ("error" in ctx) return ctx;
     const [{ plot }, { pagesToSvg }] = await Promise.all([
       import("../../output/plot"),
       import("../../output/svg"),
     ]);
-    const out = plot(ctx.input);
+    let plotInput = ctx.input;
+    if (compactGrid) {
+      const cols = ctx.input.sheet.columns;
+      const picked = [
+        cols[0],
+        cols.find((c) => c.system === "duration"),
+        cols.find((c) => c.system === "start"),
+        cols.find((c) => c.system === "finish"),
+      ].filter((c): c is NonNullable<typeof c> => Boolean(c));
+      const uniqueIds = [...new Set(picked.map((c) => c.id))];
+      const fallbackIds = cols.filter((c) => !c.hidden).slice(0, 4).map((c) => c.id);
+      const compactIds = uniqueIds.length >= 2 ? uniqueIds : fallbackIds;
+      if (compactIds.length > 0) {
+        plotInput = {
+          ...ctx.input,
+          template: {
+            ...ctx.template,
+            columnIds: compactIds,
+          },
+        };
+      }
+    }
+    const out = plot(plotInput);
     const pages = page ? out.pages.filter((p) => p.index === page) : out.pages;
     if (page && pages.length === 0) return { error: `No page ${page}; the plot has ${out.pageCount}.` };
     return {

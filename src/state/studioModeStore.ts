@@ -13,15 +13,19 @@ function readInitialCompact(): boolean {
 interface StudioModeState {
   compactToolbar: boolean;
   focusMode: boolean;
+  clientTimeline: boolean;
   toggleCompactToolbar: () => void;
   setCompactToolbar: (compact: boolean) => void;
   toggleFocusMode: () => void;
   setFocusMode: (focus: boolean) => void;
+  toggleClientTimeline: () => void;
+  setClientTimeline: (client: boolean) => void;
 }
 
 export const useStudioModeStore = create<StudioModeState>((set) => ({
   compactToolbar: readInitialCompact(),
   focusMode: false,
+  clientTimeline: false,
   toggleCompactToolbar: () =>
     set((s) => {
       const next = !s.compactToolbar;
@@ -42,4 +46,6 @@ export const useStudioModeStore = create<StudioModeState>((set) => ({
   },
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   setFocusMode: (focus) => set({ focusMode: focus }),
+  toggleClientTimeline: () => set((s) => ({ clientTimeline: !s.clientTimeline })),
+  setClientTimeline: (clientTimeline) => set({ clientTimeline }),
 }));

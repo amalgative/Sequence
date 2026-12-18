@@ -65,6 +65,7 @@ interface ScheduleLine {
   phase?: string;
   discipline?: string;
   status?: string;
+  progress?: number;
   calendar?: string;
   checklistTpl?: string;
 }
@@ -156,21 +157,21 @@ function buildDesignScheduleSheet(start: string, customName?: string, allProject
   ].map((c) => (c.system === "calendar" ? { ...c, hidden: false } : c));
 
   const lines: ScheduleLine[] = [
-    { key: "kickoff", name: "Project kickoff", duration: "0", owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "Approved" },
+    { key: "kickoff", name: "Project kickoff", duration: "0", owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "Approved", progress: 100 },
 
     { key: "pre", name: "Pre-Design & Programming", phase: "Pre-Design", discipline: "Architecture" },
-    { key: "site", parent: "pre", name: "Site, zoning & code analysis", duration: "5d", after: ["kickoff"], owner: "Civil Engineer", phase: "Pre-Design", discipline: "Civil", status: "To Do" },
-    { key: "prog", parent: "pre", name: "Space program & feasibility basis", duration: "8d", after: ["kickoff"], owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "To Do" },
+    { key: "site", parent: "pre", name: "Site, zoning & code analysis", duration: "5d", after: ["kickoff"], owner: "Civil Engineer", phase: "Pre-Design", discipline: "Civil", status: "Approved", progress: 100 },
+    { key: "prog", parent: "pre", name: "Space program & feasibility basis", duration: "8d", after: ["kickoff"], owner: "Project Architect", phase: "Pre-Design", discipline: "Architecture", status: "Approved", progress: 100 },
 
     { key: "sd", name: "Schematic Design (SD · 30%)", phase: "SD 30%", discipline: "Architecture" },
-    { key: "sd_arch", parent: "sd", name: "Architectural concept & massing (30%)", duration: "12d", after: ["site", "prog"], owner: "Project Architect", phase: "SD 30%", discipline: "Architecture", status: "To Do" },
-    { key: "sd_eng", parent: "sd", name: "Preliminary structural & MEP basis of design", duration: "10d", after: ["sd_arch:SS:4"], owner: "Lead MEP / Struct", phase: "SD 30%", discipline: "MEP", status: "To Do" },
-    { key: "sd_gate", parent: "sd", name: "30% SD Submittal & Owner Sign-Off", duration: "0", after: ["sd_arch", "sd_eng"], owner: "Owner Rep", phase: "SD 30%", discipline: "Owner / AHJ", status: "To Do", checklistTpl: "gate-sd-30" },
+    { key: "sd_arch", parent: "sd", name: "Architectural concept & massing (30%)", duration: "12d", after: ["site", "prog"], owner: "Project Architect", phase: "SD 30%", discipline: "Architecture", status: "Approved", progress: 100 },
+    { key: "sd_eng", parent: "sd", name: "Preliminary structural & MEP basis of design", duration: "10d", after: ["sd_arch:SS:4"], owner: "Lead MEP / Struct", phase: "SD 30%", discipline: "MEP", status: "Approved", progress: 100 },
+    { key: "sd_gate", parent: "sd", name: "30% SD Submittal & Owner Sign-Off", duration: "0", after: ["sd_arch", "sd_eng"], owner: "Owner Rep", phase: "SD 30%", discipline: "Owner / AHJ", status: "Approved", progress: 100, checklistTpl: "gate-sd-30" },
 
     { key: "dd", name: "Design Development (DD · 60%)", phase: "DD 60%", discipline: "Architecture" },
-    { key: "dd_arch", parent: "dd", name: "Architectural systems, plans & envelope (60%)", duration: "15d", after: ["sd_gate"], owner: "Project Architect", phase: "DD 60%", discipline: "Architecture", status: "To Do" },
-    { key: "dd_eng", parent: "dd", name: "Structural & MEP engineering coordination (60%)", duration: "15d", after: ["sd_gate"], owner: "Lead MEP / Struct", phase: "DD 60%", discipline: "Structural", status: "To Do" },
-    { key: "dd_cost", parent: "dd", name: "60% DD cost estimate reconciliation", duration: "5d", after: ["dd_arch:FF:0", "dd_eng:FF:0"], owner: "Estimator", phase: "DD 60%", discipline: "Owner / AHJ", status: "To Do" },
+    { key: "dd_arch", parent: "dd", name: "Architectural systems, plans & envelope (60%)", duration: "15d", after: ["sd_gate"], owner: "Project Architect", phase: "DD 60%", discipline: "Architecture", status: "In Progress", progress: 65 },
+    { key: "dd_eng", parent: "dd", name: "Structural & MEP engineering coordination (60%)", duration: "15d", after: ["sd_gate"], owner: "Lead MEP / Struct", phase: "DD 60%", discipline: "Structural", status: "In Progress", progress: 55 },
+    { key: "dd_cost", parent: "dd", name: "60% DD cost estimate reconciliation", duration: "5d", after: ["dd_arch:FF:0", "dd_eng:FF:0"], owner: "Estimator", phase: "DD 60%", discipline: "Owner / AHJ", status: "In Review", progress: 25 },
     { key: "dd_gate", parent: "dd", name: "60% DD Submittal & Approval", duration: "0", after: ["dd_arch", "dd_eng", "dd_cost"], owner: "Owner Rep", phase: "DD 60%", discipline: "Owner / AHJ", status: "To Do", checklistTpl: "gate-dd-60" },
 
     { key: "cd", name: "Construction Documents (CD · 90% & IFC)", phase: "CD 90%", discipline: "Architecture" },
@@ -207,6 +208,9 @@ function buildDesignScheduleSheet(start: string, customName?: string, allProject
     if (l.phase) cells[phaseCol.id] = l.phase;
     if (l.discipline) cells[disciplineCol.id] = l.discipline;
     if (l.status) cells[statusCol.id] = l.status;
+    if (l.progress !== undefined) {
+      cells[sys("percentCompleteDuration").id] = Math.max(0, Math.min(1, l.progress / 100));
+    }
     if (l.calendar) cells[sys("calendar").id] = l.calendar;
     if (l.after?.length) {
       cells[sys("predecessors").id] = l.after.map((ref) => {
@@ -641,6 +645,9 @@ function buildPlainScheduleSheet(start: string, customName: string, lines: Sched
     if (l.duration !== undefined) cells[sys("duration").id] = l.duration;
     if (l.owner) cells[sys("owner").id] = l.owner;
     if (l.status) cells[statusCol.id] = l.status;
+    if (l.progress !== undefined) {
+      cells[sys("percentCompleteDuration").id] = Math.max(0, Math.min(1, l.progress / 100));
+    }
     if (l.after?.length) {
       cells[sys("predecessors").id] = l.after.map((ref) => {
         const [k, type = "FS", lag = "0"] = ref.split(":");
@@ -1229,9 +1236,9 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
         start,
         name?.trim() || "Residential Renovation Programme",
         [
-          { key: "k", name: "Existing Conditions Survey", duration: "0", owner: "Architect", status: "Done" },
-          { key: "sd", name: "Schematic Concept & Massing", duration: "8d", after: ["k"], owner: "Designer", status: "Done" },
-          { key: "dd", name: "Kitchen, Bath & Millwork DD", duration: "10d", after: ["sd"], owner: "Interiors", status: "In Progress" },
+          { key: "k", name: "Existing Conditions Survey", duration: "0", owner: "Architect", status: "Done", progress: 100 },
+          { key: "sd", name: "Schematic Concept & Massing", duration: "8d", after: ["k"], owner: "Designer", status: "Done", progress: 100 },
+          { key: "dd", name: "Kitchen, Bath & Millwork DD", duration: "10d", after: ["sd"], owner: "Interiors", status: "In Progress", progress: 60 },
           { key: "ahj", name: "City Permit Submittal & Plan Check", duration: "15d", after: ["dd"], owner: "Expediter", status: "To Do" },
           { key: "bid", name: "GC Bidding & Trade Buyout", duration: "7d", after: ["dd"], owner: "PM", status: "To Do" },
           { key: "demo", name: "Demolition & Structural Framing", duration: "12d", after: ["ahj", "bid"], owner: "Contractor", status: "To Do" },
@@ -1264,9 +1271,9 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
         start,
         name?.trim() || "Campaign Launch Schedule",
         [
-          { key: "brief", name: "Creative Brief & Visual Audit", duration: "4d", owner: "Creative Dir.", status: "Done" },
-          { key: "dir", name: "Art Direction & Shoot Prep", duration: "6d", after: ["brief"], owner: "Art Lead", status: "In Progress" },
-          { key: "prod", name: "Photography & Motion Capture", duration: "5d", after: ["dir"], owner: "Producer", status: "To Do" },
+          { key: "brief", name: "Creative Brief & Visual Audit", duration: "4d", owner: "Creative Dir.", status: "Done", progress: 100 },
+          { key: "dir", name: "Art Direction & Shoot Prep", duration: "6d", after: ["brief"], owner: "Art Lead", status: "In Progress", progress: 65 },
+          { key: "prod", name: "Photography & Motion Capture", duration: "5d", after: ["dir"], owner: "Producer", status: "To Do", progress: 20 },
           { key: "retouch", name: "Color Grade, Copy & Layout", duration: "7d", after: ["prod"], owner: "Studio", status: "To Do" },
           { key: "approve", name: "Client Sign-Off Gate", duration: "0", after: ["retouch"], owner: "Account Lead", status: "To Do" },
           { key: "live", name: "Omnichannel Campaign Launch", duration: "3d", after: ["approve"], owner: "Marketing", status: "To Do" },

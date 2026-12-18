@@ -255,7 +255,11 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
 
   for (const { box } of cards) expand(box.x, box.y, box.w, box.h);
   for (const f of layout.frames) expand(f.x, f.y, f.w, f.h);
-  for (const sw of layout.swatches) expand(sw.x, sw.y, 136, 76);
+  for (const sw of layout.swatches) {
+    const swW = sw.layout === "tall" ? Math.min(220, sw.width ?? 168) : (sw.width ?? 224);
+    const swH = sw.layout === "tall" ? 186 : 76;
+    expand(sw.x, sw.y, swW, swH);
+  }
   for (const sh of layout.shapes ?? []) expand(sh.x, sh.y, sh.w, sh.h);
   for (const sk of layout.strokes ?? []) {
     for (const [px, py] of sk.points) expand(px, py, 2, 2);
@@ -539,15 +543,49 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
           ny += noteSize * 1.25;
         }
       }
+
+      if (box.approval) {
+        const badgeLabel =
+          box.approval === "approved" ? "APPROVED" : box.approval === "revise" ? "REVISE" : "HOLD";
+        const badgeFill =
+          box.approval === "approved" ? "#dcfce7" : box.approval === "revise" ? "#fef3c7" : "#fee2e2";
+        const badgeFg =
+          box.approval === "approved" ? "#15803d" : box.approval === "revise" ? "#b45309" : "#b91c1c";
+        const bw = Math.max(36, 48 * scale);
+        const bh = Math.max(10, 13 * scale);
+        ops.push({
+          op: "rect",
+          x: x + w - bw - padCard,
+          y: y + padCard,
+          w: bw,
+          h: bh,
+          fill: badgeFill,
+          radius: Math.max(2, 4 * scale),
+          layer: "bars",
+          from: `card:${rowId}`,
+        });
+        ops.push({
+          op: "text",
+          x: x + w - bw - padCard + 5 * scale,
+          y: y + padCard + bh * 0.72,
+          text: badgeLabel,
+          size: Math.max(5.5, 6.5 * scale),
+          family: style.family,
+          fill: badgeFg,
+          weight: 700,
+          layer: "bars",
+        });
+      }
     }
 
     // 3. Color swatches
     for (const sw of layout.swatches) {
+      const isTall = sw.layout === "tall";
       const x = tx(sw.x);
       const y = ty(sw.y);
-      const w = ts(sw.width ? Math.round(sw.width * 0.65) : 136);
-      const h = ts(68);
-      const chipH = Math.max(12, h * 0.54);
+      const w = ts(sw.width ? Math.round(sw.width * 0.65) : isTall ? 114 : 136);
+      const h = ts(isTall ? 116 : 68);
+      const chipH = isTall ? Math.max(24, h * 0.62) : Math.max(12, h * 0.54);
       ops.push({
         op: "rect",
         x,

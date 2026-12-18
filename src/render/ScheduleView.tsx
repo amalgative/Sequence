@@ -67,6 +67,7 @@ import { useLookAheadLens } from "./lookAheadLens";
 import { LookAheadBanner } from "./LookAheadBanner";
 import { ResourceLoadPane } from "./ResourceLoadPane";
 import { useResourceLoadStore } from "../state/resourceLoadStore";
+import { usePresentationDeckStore } from "../state/presentationDeckStore";
 import { useTodayIso } from "../state/useTodayIso";
 
 const DIVIDER = 6;
@@ -94,6 +95,7 @@ export function ScheduleView() {
   const { tr } = useT();
   const [quickFilterOpen, setQuickFilterOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(true);
+  const deckActive = usePresentationDeckStore((s) => s.active);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(EMPTY_QUICK_FILTER);
 
@@ -1081,25 +1083,27 @@ export function ScheduleView() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
       {lens && <LookAheadBanner lens={lens} />}
-      <Toolbar
-        shown={model.rows.length}
-        matched={model.matched}
-        total={sheet.rows.length}
-        pxPerDay={pxPerDay}
-        setPxPerDay={setPxPerDay}
-        linkMode={linkMode}
-        setLinkMode={setLinkMode}
-        scaleLabel={scaleLabel}
-        quickFilterOpen={quickFilterOpen}
-        quickFilterActive={isQuickFilterActive(quickFilter)}
-        onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
-        onFitSchedule={handleFitSchedule}
-        onFitSelection={handleFitSelection}
-        onJumpToday={handleJumpToday}
-        legendOpen={legendOpen}
-        onToggleLegend={() => setLegendOpen((v) => !v)}
-        onOpenBulkEdit={() => setBulkEditOpen(true)}
-      />
+      {!deckActive && (
+        <Toolbar
+          shown={model.rows.length}
+          matched={model.matched}
+          total={sheet.rows.length}
+          pxPerDay={pxPerDay}
+          setPxPerDay={setPxPerDay}
+          linkMode={linkMode}
+          setLinkMode={setLinkMode}
+          scaleLabel={scaleLabel}
+          quickFilterOpen={quickFilterOpen}
+          quickFilterActive={isQuickFilterActive(quickFilter)}
+          onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
+          onFitSchedule={handleFitSchedule}
+          onFitSelection={handleFitSelection}
+          onJumpToday={handleJumpToday}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen((v) => !v)}
+          onOpenBulkEdit={() => setBulkEditOpen(true)}
+        />
+      )}
       <BulkEditDialog
         open={bulkEditOpen}
         rowIds={(() => {
@@ -1109,7 +1113,7 @@ export function ScheduleView() {
         })()}
         onClose={() => setBulkEditOpen(false)}
       />
-      {quickFilterOpen && (
+      {!deckActive && quickFilterOpen && (
         <QuickFilterBar
           value={quickFilter}
           onChange={setQuickFilter}
@@ -1205,7 +1209,7 @@ export function ScheduleView() {
         </div>
       </div>
       {loadShown && <ResourceLoadPane pxPerDay={pxPerDay} split={split} divider={DIVIDER} ganttScroll={getGanttScroll} />}
-      {summaryStrip && (
+      {summaryStrip && !deckActive && (
         <div
           data-gantt-summary-strip
           role="region"

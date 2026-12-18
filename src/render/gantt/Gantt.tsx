@@ -103,6 +103,7 @@ import { drawnWindow, timelineWindow, todayLocal } from "./viewport";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
 import { useTodayIso } from "../../state/useTodayIso";
 import { useRulesPanelStore } from "../../state/rulesPanelStore";
+import { useStudioModeStore } from "../../state/studioModeStore";
 
 interface Palette {
   bg: string;
@@ -750,17 +751,19 @@ export function Gantt({
    */
   const highlightCritical = useSheetStore((s) => s.view.highlightCritical);
   const trace = useSheetStore((s) => s.view.trace);
+  const clientTimeline = useStudioModeStore((s) => s.clientTimeline);
   const emphasis = useMemo(
     () => (derived ? ganttEmphasis({ result: derived, highlightCritical, trace }) : null),
     [derived, highlightCritical, trace],
   );
   const shownLinks = useMemo(() => {
-    const shown = derived ? visibleLinks({ result: derived, mode: linkMode, selectedRowId: selection.rowId ?? null }) : new Set<string>();
+    const effectiveMode = clientTimeline ? "none" : linkMode;
+    const shown = derived ? visibleLinks({ result: derived, mode: effectiveMode, selectedRowId: selection.rowId ?? null }) : new Set<string>();
     // ⚠ The bright strand is drawn WHATEVER the link mode: a trace whose links were switched off
     // by "No links" would light up a row of bars with nothing joining them — not a chain.
     if (emphasis) for (const k of emphasis.links) shown.add(k);
     return shown;
-  }, [derived, linkMode, selection.rowId, emphasis]);
+  }, [derived, linkMode, clientTimeline, selection.rowId, emphasis]);
   const dataDate = sheet.schedule.dataDate;
   const progress = useMemo(() => {
     if (!derived || !dataDate) return null;
@@ -1148,6 +1151,27 @@ export function Gantt({
         y + lineH(li) / 2,
       );
     });
+
+    // ---- soft alternating phase bands in Client View ----
+    if (clientTimeline) {
+      let bandParity = -1;
+      rows.forEach((a, i) => {
+        const dt = derived.tasks.get(a.row.id);
+        if (dt?.role === "summary" && !a.row.parentId) bandParity += 1;
+        else if (bandParity < 0) bandParity = 0;
+        if (bandParity % 2 === 1) {
+          const ly = lineTop(lineOfRow[i] ?? i);
+          const lh = lineH(lineOfRow[i] ?? i);
+          if (seenY(ly, ly + lh)) {
+            c.save();
+            c.fillStyle = p.panel;
+            c.globalAlpha = 0.28;
+            c.fillRect(0, ly, w, lh);
+            c.restore();
+          }
+        }
+      });
+    }
 
     // ---- bars ----
     // ⚠ Row index → LINE index → y. Ungrouped `lineOfRow` is the identity and
@@ -2028,7 +2052,7 @@ export function Gantt({
   // ⚠ `headerHeight` among them: it sizes the header CANVAS, so a band that
   // grows without a redraw leaves a taller div over a canvas still drawn at 40 —
   // the timescale would detach from the body it labels and nothing would error.
-  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, secondaryBaseline, showGanttBadges, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, showMedia, mediaScale, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook]);
+  }, [ts, derived, rows, lines, lineOfRow, size, visibleTick, sheet, selection, selectedIds, collapsedList, drag, preview, link, primaryBaseline, secondaryBaseline, showGanttBadges, ghostIsProposal, themeWrite, headerHeight, mediaLoaded, underlays, showMedia, mediaScale, readValue, barFormats, shownLinks, emphasis, progress, progressCalendar, lookAheadWindow, recurringByTask, nonWorkingDay, ganttLook, clientTimeline]);
 
   useEffect(() => {
     draw();

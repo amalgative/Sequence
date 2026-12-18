@@ -74,6 +74,8 @@ export function Toolbar({
   const toggleCompactToolbar = useStudioModeStore((s) => s.toggleCompactToolbar);
   const focusMode = useStudioModeStore((s) => s.focusMode);
   const toggleFocusMode = useStudioModeStore((s) => s.toggleFocusMode);
+  const clientTimeline = useStudioModeStore((s) => s.clientTimeline);
+  const toggleClientTimeline = useStudioModeStore((s) => s.toggleClientTimeline);
   const [moreOpen, setMoreOpen] = useState(false);
   const { tr } = useT();
   const setSearch = useSheetStore((s) => s.setSearch);
@@ -280,6 +282,7 @@ export function Toolbar({
 
   return (
     <div
+      data-schedule-toolbar
       style={{
         flex: "0 0 auto",
         display: "flex",
@@ -792,6 +795,22 @@ export function Toolbar({
         );
       })()}
       <span className="toolbar-divider" aria-hidden />
+      <Tooltip content={tr("Client View: hide dependency arrows and add soft phase bands")}>
+        <button
+          type="button"
+          data-toolbar-client-view
+          aria-pressed={clientTimeline}
+          onClick={toggleClientTimeline}
+          style={{
+            ...btn,
+            borderColor: clientTimeline ? "var(--accent)" : "var(--border)",
+            color: clientTimeline ? "var(--accent)" : "var(--text)",
+            fontWeight: clientTimeline ? 600 : 400,
+          }}
+        >
+          {tr("Client view")}
+        </button>
+      </Tooltip>
       <Tooltip content={tr("Compact toolbar into Studio mode (declutter secondary controls)")}>
         <button
           type="button"

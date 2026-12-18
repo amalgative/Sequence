@@ -1225,11 +1225,26 @@ register({
   handler: async ({ format, slides, title }) => {
     const s = store();
     const sheet = s.sheet;
+    const sheets = s.sheets;
+    const moodboardSheet =
+      sheets.find(
+        (sh) =>
+          sh.moodboard &&
+          (sh.moodboard.swatches.length > 0 || sh.moodboard.frames.length > 0 || Object.keys(sh.moodboard.cards).length > 0),
+      ) ??
+      sheets.find((sh) => !sh.scheduleEnabled) ??
+      sheet;
+    const schedSheet = sheet.scheduleEnabled ? sheet : sheets.find((sh) => sh.scheduleEnabled) ?? sheet;
+    const dashSheet =
+      (schedSheet.dashboards?.length ?? 0) > 0
+        ? schedSheet
+        : sheets.find((sh) => (sh.dashboards?.length ?? 0) > 0) ?? sheet;
+
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const measurer = faceMeasurer(SHIPPED_FAMILY) ?? undefined;
     const style = { size: "A3 landscape" as const, family: SHIPPED_FAMILY, measure: measurer };
     const chosenSlides = slides && slides.length > 0 ? slides : ["moodboard", "schedule", "milestoneMap", "dashboard"];
-    const deckTitle = title?.trim() || sheet.name || "Client Presentation";
+    const deckTitle = title?.trim() || schedSheet.name || sheet.name || "Client Presentation";
 
     const [
       { moodboardPage },
@@ -1247,41 +1262,46 @@ register({
       import("../../output/boardExport"),
     ]);
 
+    const exportHeader = moodboardSheet.moodboard?.exportHeader ?? sheet.moodboard?.exportHeader;
     const pages: PlottedPage[] = [];
     pages.push(
       coverPage({
         title: deckTitle,
-        subtitle: sheet.moodboard?.exportHeader?.subtitle ?? `${chosenSlides.length} sections`,
-        organisation: sheet.moodboard?.exportHeader?.clientName ?? "Amalgative Sequence",
-        logo: sheet.moodboard?.exportHeader?.logoDataUrl ?? null,
-        dataDate: sheet.schedule.dataDate ?? null,
+        subtitle: exportHeader?.subtitle ?? `${chosenSlides.length} sections`,
+        organisation: exportHeader?.clientName ?? "Amalgative Sequence",
+        logo: exportHeader?.logoDataUrl ?? null,
+        dataDate: schedSheet.schedule.dataDate ?? null,
         snapshotName: new Date().toISOString().slice(0, 10),
         style,
       }),
     );
 
+    const { scheduleSheet } = await import("../../engine/bridge");
+    const schedDerived = schedSheet.id === s.sheet.id ? s.derived : scheduleSheet(schedSheet);
+
     for (const slideId of chosenSlides) {
       if (slideId === "moodboard") {
-        pages.push(moodboardPage({ sheet, style, title: `${deckTitle} — Mood Board`, embedSvg: false }));
-      } else if (slideId === "schedule" && sheet.scheduleEnabled) {
-        const ctx = await readyPlotContext();
+        pages.push(moodboardPage({ sheet: moodboardSheet, style, title: `${deckTitle} — Mood Board`, embedSvg: false }));
+      } else if (slideId === "schedule" && schedSheet.scheduleEnabled) {
+        const ctx = await readyPlotContext(undefined, schedSheet);
         if (!("error" in ctx)) {
           pages.push(...plot(ctx.input).pages);
         }
       } else if (slideId === "board") {
         const out = boardToPdfPages(
-          { sheet, derived: s.derived },
+          { sheet: schedSheet, derived: schedDerived },
           { family: SHIPPED_FAMILY, measure: measurer, size: "A3 landscape" },
         );
         pages.push(...out.pages);
-      } else if (slideId === "milestoneMap" && (sheet.media?.length ?? 0) > 0) {
-        const mapCfg = resolveMap(sheet, undefined, null);
+      } else if (slideId === "milestoneMap" && (schedSheet.media?.length ?? 0) > 0) {
+        const mapCfg = resolveMap(schedSheet, undefined, null);
         if (mapCfg) {
-          pages.push(layoutMap(sheet, s.derived, mapCfg, SHIPPED_FAMILY, measurer, deckTitle).page);
+          pages.push(layoutMap(schedSheet, schedDerived, mapCfg, SHIPPED_FAMILY, measurer, deckTitle).page);
         }
-      } else if (slideId === "dashboard" && (sheet.dashboards?.length ?? 0) > 0) {
-        const dash = sheet.dashboards![0]!;
-        const inputs = dashboardInputsFor(sheet, s.derived, dash.id, s.sheets);
+      } else if (slideId === "dashboard" && (dashSheet.dashboards?.length ?? 0) > 0) {
+        const dash = dashSheet.dashboards![0]!;
+        const dashDerived = dashSheet.id === schedSheet.id ? schedDerived : scheduleSheet(dashSheet);
+        const inputs = dashboardInputsFor(dashSheet, dashDerived, dash.id, sheets);
         const data = dashboardData(dash, inputs);
         pages.push(
           ...dashboardPages({
@@ -1315,6 +1335,102 @@ register({
       pageCount: pages.length,
       bytes: bytes.length,
       base64: bytesToBase64(bytes),
+    };
+  },
+});
+
+register({
+  name: "view.exportClientHandout",
+  title: "Export Interactive HTML Client Handout",
+  summary: "Compile a single offline HTML package with mood board lightbox, KPIs, and timeline",
+  description:
+    "Builds a self-contained HTML5 client review document containing the branded cover header, interactive Mood Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.",
+  kind: "read",
+  params: z.object({
+    title: z.string().optional(),
+    includeMoodboard: z.boolean().optional().default(true),
+    includeSchedule: z.boolean().optional().default(true),
+    includeDashboard: z.boolean().optional().default(true),
+  }),
+  handler: async ({ title, includeMoodboard, includeSchedule, includeDashboard }) => {
+    const s = store();
+    const sheets = s.sheets;
+    const moodboardSheet = includeMoodboard
+      ? sheets.find(
+          (sh) =>
+            sh.moodboard &&
+            (sh.moodboard.swatches.length > 0 || sh.moodboard.frames.length > 0 || Object.keys(sh.moodboard.cards).length > 0),
+        ) ??
+        sheets.find((sh) => !sh.scheduleEnabled) ??
+        s.sheet
+      : null;
+    const schedSheet = includeSchedule ? (s.sheet.scheduleEnabled ? s.sheet : sheets.find((sh) => sh.scheduleEnabled) ?? null) : null;
+    const dashSheet = includeDashboard
+      ? (schedSheet && (schedSheet.dashboards?.length ?? 0) > 0
+          ? schedSheet
+          : sheets.find((sh) => (sh.dashboards?.length ?? 0) > 0) ?? null)
+      : null;
+
+    let scheduleSvg: string | null = null;
+    if (schedSheet?.scheduleEnabled) {
+      const ctx = await readyPlotContext(undefined, schedSheet);
+      if (!("error" in ctx)) {
+        const [{ plot }, { pagesToSvg }] = await Promise.all([
+          import("../../output/plot"),
+          import("../../output/svg"),
+        ]);
+        const cols = ctx.input.sheet.columns;
+        const picked = [
+          cols[0],
+          cols.find((c) => c.system === "duration"),
+          cols.find((c) => c.system === "start"),
+          cols.find((c) => c.system === "finish"),
+        ].filter((c): c is NonNullable<typeof c> => Boolean(c));
+        const compactIds = [...new Set(picked.map((c) => c.id))];
+        const out = plot(
+          compactIds.length >= 2
+            ? { ...ctx.input, template: { ...ctx.template, columnIds: compactIds } }
+            : ctx.input,
+        );
+        scheduleSvg = pagesToSvg(out.pages.slice(0, 1), undefined)[0] ?? null;
+      }
+    }
+
+    let dashboard: DashboardData | null = null;
+    if (dashSheet?.dashboards?.length) {
+      const { scheduleSheet } = await import("../../engine/bridge");
+      const dashDerived = dashSheet.id === s.sheet.id ? s.derived : scheduleSheet(dashSheet);
+      const dash = dashSheet.dashboards[0]!;
+      dashboard = dashboardData(dash, dashboardInputsFor(dashSheet, dashDerived, dash.id, sheets));
+    }
+
+    const { buildClientHandoutHtml } = await import("../../output/clientHandoutHtml");
+    const header = moodboardSheet?.moodboard?.exportHeader ?? s.sheet.moodboard?.exportHeader;
+    const handoutTitle = title?.trim() || schedSheet?.name || s.sheet.name || "Client Review";
+    const html = buildClientHandoutHtml({
+      title: handoutTitle,
+      clientName: header?.clientName,
+      subtitle: header?.subtitle,
+      logoDataUrl: header?.logoDataUrl ?? null,
+      generatedDate: new Date().toISOString().slice(0, 10),
+      moodboardSheet,
+      scheduleSheet: schedSheet,
+      scheduleSvg,
+      dashboard,
+    });
+
+    const bytes = new TextEncoder().encode(html);
+    const stem = handoutTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client-handout";
+    return {
+      filename: `${stem}-handout.html`,
+      mime: "text/html;charset=utf-8",
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
+      sections: [
+        ...(moodboardSheet ? ["moodboard"] : []),
+        ...(dashboard ? ["dashboard"] : []),
+        ...(scheduleSvg ? ["schedule"] : []),
+      ],
     };
   },
 });

@@ -6,6 +6,8 @@ import { projectCalendarForPlot, type PlotInput } from "../../output/plotTypes";
 import { plotCalendarsFor } from "../../output/plotCalendars";
 import { revisedBudgetTitleNote } from "../../engine/changeControl";
 import { ensureFamilyLoaded, faceMeasurer, fallbackNote } from "../../output/faceStore";
+import { scheduleSheet } from "../../engine/bridge";
+import type { Sheet } from "../../model/sheet";
 
 /** Everything §12 needs from the current sheet, assembled once. */
 /**
@@ -36,14 +38,17 @@ export function fontNoteOf(template: { type: { family: string } }): { fontNote?:
   return note ? { fontNote: note } : {};
 }
 
-export async function readyPlotContext(templateId?: string) {
+export async function readyPlotContext(templateId?: string, overrideSheet?: Sheet) {
   const t = plotTemplate(templateId);
   if (t) await ensureFamilyLoaded(t.type.family);
-  return plotContext(templateId);
+  return plotContext(templateId, overrideSheet);
 }
 
-export function plotContext(templateId?: string) {
-  const { sheet, sheets, derived } = store();
+export function plotContext(templateId?: string, overrideSheet?: Sheet) {
+  const { sheet: activeSheet, sheets, derived: activeDerived } = store();
+  const sheet = overrideSheet ?? activeSheet;
+  const derived =
+    overrideSheet && overrideSheet.id !== activeSheet.id ? scheduleSheet(overrideSheet) : activeDerived;
   if (!derived) return { error: "This sheet has no schedule enabled." as const };
   const template = plotTemplate(templateId);
   if (!template) return { error: `No output template "${templateId}"` as const };

@@ -303,6 +303,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Exported presentation deck${str(r.filename) ? ` (${str(r.filename)})` : ""}.`,
   }),
+  "view.exportClientHandout": (r) => ({
+    kind: "message",
+    text: `Exported interactive client handout${str(r.filename) ? ` (${str(r.filename)})` : ""}.`,
+  }),
   "moodboard.setExportHeader": () => ({
     kind: "message",
     text: "Updated Mood Board export cover header.",

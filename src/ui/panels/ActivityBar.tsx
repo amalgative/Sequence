@@ -28,6 +28,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useUiDockStore } from "../../state/uiDockStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
 import { useSettingsStore } from "../../state/settingsStore";
+import { useStudioModeStore } from "../../state/studioModeStore";
 import { unreadCount } from "../../model/notification";
 import { dragReorder, fullOrder, insertionIndex, railAreas, railSeparators } from "../../model/railOrder";
 import { RailIcon } from "../railIcons";
@@ -62,10 +63,17 @@ export function ActivityBar({
   const notifications = useNotificationsStore((s) => s.notifications);
   const identity = useSettingsStore((s) => s.settings.collab.identity);
   const unreadNotifications = unreadCount(notifications, identity || "");
+  const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
+  const [expandedAll, setExpandedAll] = useState(false);
   const { tr } = useT();
   const { top, bottom } = railAreas(VISIBLE_PANELS, rail);
+  const studioCurated = compactToolbar && !expandedAll;
+  const visibleTop = studioCurated
+    ? top.filter((p) => ["schedule", "views", "files", "rules", "dashboards", "comments"].includes(p.id) || active === p.id)
+    : top;
+  const visibleBottom = studioCurated ? bottom.filter((p) => p.id === "settings") : bottom;
   /** Thin lines between neighbouring icons of different groups — over the CURRENT order. */
-  const separated = new Set(railSeparators(top));
+  const separated = new Set(railSeparators(visibleTop));
 
   /**
    * ROADMAP 3.5.4 — drag an icon to reorder the rail.
@@ -298,7 +306,7 @@ export function ActivityBar({
           style={{ position: "absolute", left: 5, right: 5, top: drag.lineY - 1, height: 2, background: "var(--accent)", borderRadius: 1, pointerEvents: "none" }}
         />
       )}
-      {top.length > 0 && (
+      {visibleTop.length > 0 && (
         <div
           data-rail-area="top"
           className="activity-rail-scroll"
@@ -309,7 +317,7 @@ export function ActivityBar({
           */
           style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%", flex: "1 1 auto", minHeight: 0, overflowY: "auto", scrollbarWidth: "none" }}
         >
-          {top.map((p) => (
+          {visibleTop.map((p) => (
             <Fragment key={p.id}>
               {separated.has(p.id) && (
                 <div
@@ -322,14 +330,42 @@ export function ActivityBar({
               {icon(p)}
             </Fragment>
           ))}
+          {compactToolbar && (
+            <Tooltip placement="right" content={expandedAll ? tr("Fewer panels") : tr("More panels")}>
+              <button
+                type="button"
+                data-rail-studio-more
+                aria-expanded={expandedAll}
+                aria-label={expandedAll ? tr("Fewer panels") : tr("More panels")}
+                onClick={() => setExpandedAll((v) => !v)}
+                style={{
+                  width: 30,
+                  height: 24,
+                  marginTop: 4,
+                  display: "grid",
+                  placeItems: "center",
+                  background: expandedAll ? "var(--bg-elev)" : "transparent",
+                  border: 0,
+                  borderRadius: 4,
+                  color: "var(--text-dim)",
+                  fontSize: 12,
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                {expandedAll ? "−" : "···"}
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
-      {bottom.length > 0 && (
+      {visibleBottom.length > 0 && (
         <div
           data-rail-area="bottom"
           style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, width: "100%", flex: "0 0 auto", marginTop: "auto", paddingTop: 6 }}
         >
-          {bottom.map(icon)}
+          {visibleBottom.map(icon)}
         </div>
       )}
       </div>

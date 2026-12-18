@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.24 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.25 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,7 +210,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">580</span><span class="l">actions</span></div>
+  <div><span class="n">581</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
   <div><span class="n">68</span><span class="l">settings</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>225 read</strong> / <strong>355 mutate</strong>. Consent guards: 568 none, 10 proposal,
+<p class="meta">Actions split <strong>226 read</strong> / <strong>355 mutate</strong>. Consent guards: 569 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -274,8 +274,8 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+24 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
 <tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">49</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.exportCsv</code> <code>board.setHideDates</code> <code>board.setMode</code> <span class="none">+43 more</span></td></tr>
-<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">87</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+81 more</span></td></tr>
-<tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">42</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+36 more</span></td></tr>
+<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">88</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+82 more</span></td></tr>
+<tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">43</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+37 more</span></td></tr>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 580, grouped by namespace, with the chord that reaches each one where there is
+<p>All 581, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-545 are reached by menu, panel or agent only.</strong></p>
+546 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -4308,7 +4308,7 @@ one. <strong>35 have a chord;
 <td class="desc">Show or hide the app toolbar. Omit `shown` to toggle. &#9888; Recorded in the workspace layout, so a workspace profile captures it beside the rail and the menus &#8212; and like them it HIDES rather than removes: every toolbar button is a registered action, reachable from the menus, the palette and its chord whatever this says.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-view"><code>view</code> <span class="count">53</span></h3>
+<h3 id="ns-view"><code>view</code> <span class="count">54</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -4444,6 +4444,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Copy a view under a new name.</td>
+</tr>
+<tr>
+<td><code>view.exportClientHandout</code></td>
+<td>Export Interactive HTML Client Handout</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Builds a self-contained HTML5 client review document containing the branded cover header, interactive Mood Board swatches and cards, Executive Dashboard KPIs, and embedded vector schedule timeline.</td>
 </tr>
 <tr>
 <td><code>view.exportJson</code></td>

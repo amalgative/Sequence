@@ -115,7 +115,7 @@ export const BUILTIN_NAMED_STYLES: readonly NamedStyle[] = [
       barShape: "chevron",
       barStartCap: "flag",
       barEndCap: "flag",
-      barHeight: 16,
+      barHeight: 0.62,
     },
   },
   {

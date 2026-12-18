@@ -11,7 +11,18 @@ import {
 } from "../state/presentationDeckStore";
 import { useStudioModeStore } from "../state/studioModeStore";
 import { useSheetStore } from "../store/sheetStore";
+import { showBoard, showGrid } from "../model/viewSurfaces";
 import { useT } from "../i18n";
+
+function isMoodboardSheet(s: ReturnType<typeof useSheetStore.getState>["sheet"]): boolean {
+  return Boolean(
+    s.moodboard &&
+      (s.moodboard.swatches.length > 0 ||
+        s.moodboard.frames.length > 0 ||
+        Object.keys(s.moodboard.cards).length > 0 ||
+        !s.scheduleEnabled),
+  );
+}
 
 async function activateSlideSurface(id: PresentationSlideId): Promise<void> {
   if (id !== "milestoneMap") {
@@ -21,18 +32,44 @@ async function activateSlideSurface(id: PresentationSlideId): Promise<void> {
     useDashboardViewStore.getState().close();
   }
 
+  const st = useSheetStore.getState();
+  const sheets = st.sheets;
+  const cur = st.sheet;
+
   switch (id) {
     case "moodboard": {
+      const target =
+        (isMoodboardSheet(cur) ? cur : undefined) ??
+        sheets.find((s) => isMoodboardSheet(s) && s.moodboard && (s.moodboard.swatches.length > 0 || s.moodboard.frames.length > 0)) ??
+        sheets.find((s) => isMoodboardSheet(s));
+      if (target && target.id !== cur.id) {
+        await conductor.dispatch("project.switchSheet", { sheetId: target.id }).catch(() => {});
+      }
       await conductor.dispatch("view.board", { mode: "moodboard" }).catch(() => {});
       await conductor.dispatch("board.setMode", { mode: "moodboard" }).catch(() => {});
+      showBoard();
       break;
     }
     case "board": {
+      const target =
+        isMoodboardSheet(cur)
+          ? sheets.find((s) => !isMoodboardSheet(s) && (s.scheduleEnabled || s.rows.length > 0)) ??
+            sheets.find((s) => s.id !== cur.id)
+          : cur;
+      if (target && target.id !== cur.id) {
+        await conductor.dispatch("project.switchSheet", { sheetId: target.id }).catch(() => {});
+      }
       await conductor.dispatch("view.board", { mode: "kanban" }).catch(() => {});
       await conductor.dispatch("board.setMode", { mode: "kanban" }).catch(() => {});
+      showBoard();
       break;
     }
     case "schedule": {
+      const target = cur.scheduleEnabled ? cur : sheets.find((s) => s.scheduleEnabled);
+      if (target && target.id !== cur.id) {
+        await conductor.dispatch("project.switchSheet", { sheetId: target.id }).catch(() => {});
+      }
+      showGrid();
       const curView = useSheetStore.getState().view;
       if (curView.splitRatio === 1) {
         useSheetStore.getState().setSplitRatio(0.45);
@@ -41,13 +78,27 @@ async function activateSlideSurface(id: PresentationSlideId): Promise<void> {
       break;
     }
     case "milestoneMap": {
+      const target =
+        (cur.media?.length ?? 0) > 0 || cur.scheduleEnabled
+          ? cur
+          : sheets.find((s) => s.scheduleEnabled || (s.media?.length ?? 0) > 0);
+      if (target && target.id !== cur.id) {
+        await conductor.dispatch("project.switchSheet", { sheetId: target.id }).catch(() => {});
+      }
       await conductor.dispatch("view.milestoneMap", {}).catch(() => {});
       useMilestoneMapViewStore.getState().setPresenting(true);
       break;
     }
     case "dashboard": {
-      const sheet = useSheetStore.getState().sheet;
-      const firstId = sheet.dashboards?.[0]?.id;
+      const target =
+        (cur.dashboards?.length ?? 0) > 0
+          ? cur
+          : sheets.find((s) => (s.dashboards?.length ?? 0) > 0) ?? sheets.find((s) => s.scheduleEnabled);
+      if (target && target.id !== cur.id) {
+        await conductor.dispatch("project.switchSheet", { sheetId: target.id }).catch(() => {});
+      }
+      const latestSheet = useSheetStore.getState().sheet;
+      const firstId = latestSheet.dashboards?.[0]?.id;
       if (firstId) {
         useDashboardViewStore.getState().open(firstId);
       } else {
@@ -58,6 +109,48 @@ async function activateSlideSurface(id: PresentationSlideId): Promise<void> {
   }
 }
 
+export function PresentationDeckNotes() {
+  const { tr } = useT();
+  const active = usePresentationDeckStore((s) => s.active);
+  const slideIndex = usePresentationDeckStore((s) => s.slideIndex);
+  const allSlides = usePresentationDeckStore((s) => s.slides);
+  const notesVisible = usePresentationDeckStore((s) => s.notesVisible);
+  const setSlideNote = usePresentationDeckStore((s) => s.setSlideNote);
+  const setNotesVisible = usePresentationDeckStore((s) => s.setNotesVisible);
+
+  const visibleSlides = enabledSlidesOf(allSlides);
+  const safeIndex = Math.min(slideIndex, Math.max(0, visibleSlides.length - 1));
+  const curSlide = visibleSlides[safeIndex];
+  if (!active || !notesVisible || !curSlide) return null;
+
+  return (
+    <div className="presentation-deck-notes" data-deck-note-banner role="region" aria-label={tr("Presenter talking points")}>
+      <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--accent)", fontWeight: 700, whiteSpace: "nowrap" }}>
+        {tr("Presenter note")}
+      </span>
+      <input
+        type="text"
+        data-deck-note-input
+        value={curSlide.note ?? ""}
+        onChange={(e) => setSlideNote(curSlide.id, e.target.value)}
+        placeholder={tr("Add client talking point for this slide…")}
+        style={{
+          flex: "1 1 auto",
+          fontSize: 12,
+          background: "transparent",
+          border: "none",
+          borderBottom: "1px solid var(--border)",
+          color: "var(--text)",
+          padding: "2px 4px",
+        }}
+      />
+      <button type="button" className="tool" onClick={() => setNotesVisible(false)} aria-label={tr("Hide presenter note")}>
+        ×
+      </button>
+    </div>
+  );
+}
+
 export function PresentationDeckBar() {
   const { tr } = useT();
   const active = usePresentationDeckStore((s) => s.active);
@@ -65,6 +158,7 @@ export function PresentationDeckBar() {
   const allSlides = usePresentationDeckStore((s) => s.slides);
   const notesVisible = usePresentationDeckStore((s) => s.notesVisible);
   const customizerOpen = usePresentationDeckStore((s) => s.customizerOpen);
+  const coverActive = usePresentationDeckStore((s) => s.coverActive);
   const stop = usePresentationDeckStore((s) => s.stop);
   const next = usePresentationDeckStore((s) => s.next);
   const prev = usePresentationDeckStore((s) => s.prev);
@@ -72,12 +166,14 @@ export function PresentationDeckBar() {
   const toggleSlide = usePresentationDeckStore((s) => s.toggleSlide);
   const moveSlide = usePresentationDeckStore((s) => s.moveSlide);
   const setSlideLabel = usePresentationDeckStore((s) => s.setSlideLabel);
-  const setSlideNote = usePresentationDeckStore((s) => s.setSlideNote);
   const setNotesVisible = usePresentationDeckStore((s) => s.setNotesVisible);
   const setCustomizerOpen = usePresentationDeckStore((s) => s.setCustomizerOpen);
+  const setCoverActive = usePresentationDeckStore((s) => s.setCoverActive);
   const resetSlides = usePresentationDeckStore((s) => s.resetSlides);
   const sheetName = useSheetStore((s) => s.sheet.name);
-  const [exporting, setExporting] = useState<"pdf" | "pptx" | null>(null);
+  const sheets = useSheetStore((s) => s.sheets);
+  const derived = useSheetStore((s) => s.derived);
+  const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | null>(null);
 
   const visibleSlides = enabledSlidesOf(allSlides);
   const safeIndex = Math.min(slideIndex, Math.max(0, visibleSlides.length - 1));
@@ -94,9 +190,9 @@ export function PresentationDeckBar() {
   }, [active]);
 
   useEffect(() => {
-    if (!active || !curSlide) return;
+    if (!active || coverActive || !curSlide) return;
     void activateSlideSurface(curSlide.id);
-  }, [active, curSlide]);
+  }, [active, coverActive, curSlide]);
 
   useEffect(() => {
     if (!active) return;
@@ -119,13 +215,16 @@ export function PresentationDeckBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, [active, customizerOpen, setCustomizerOpen, stop, next, prev]);
 
-  const exportDeck = async (format: "pdf" | "pptx") => {
+  const exportDeck = async (format: "pdf" | "pptx" | "html") => {
     setExporting(format);
     try {
-      const res = await conductor.dispatch("view.exportPresentationDeck", {
-        format,
-        slides: visibleSlides.map((s) => s.id),
-      });
+      const action = format === "html" ? "view.exportClientHandout" : "view.exportPresentationDeck";
+      const res = await conductor.dispatch(
+        action,
+        format === "html"
+          ? {}
+          : { format, slides: visibleSlides.map((s) => s.id) },
+      );
       const payload = res.ok
         ? (res.result as { filename?: string; mime?: string; base64?: string; pageCount?: number; error?: string })
         : { error: res.error };
@@ -134,7 +233,11 @@ export function PresentationDeckBar() {
         return;
       }
       await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
-      useNoticeStore.getState().show(`Exported presentation deck (${payload.pageCount ?? 1} pages · ${payload.filename}).`);
+      useNoticeStore.getState().show(
+        format === "html"
+          ? `Exported interactive HTML handout (${payload.filename}).`
+          : `Exported presentation deck (${payload.pageCount ?? 1} pages · ${payload.filename}).`,
+      );
     } finally {
       setExporting(null);
     }
@@ -142,35 +245,89 @@ export function PresentationDeckBar() {
 
   if (!active || visibleSlides.length === 0) return null;
 
+  const brandHeader =
+    sheets.find((s) => s.moodboard?.exportHeader)?.moodboard?.exportHeader ??
+    useSheetStore.getState().sheet.moodboard?.exportHeader;
+  const schedSummarySheet = sheets.find((s) => s.scheduleEnabled) ?? useSheetStore.getState().sheet;
+  const coverTaskCount = schedSummarySheet.rows.length;
+  const coverDateSpan = derived ? `${derived.projectStart} → ${derived.projectFinish}` : null;
+
   return (
     <>
-      {notesVisible && curSlide && (
-        <div className="presentation-deck-notes" data-deck-note-banner role="region" aria-label={tr("Presenter talking points")}>
-          <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--accent)", fontWeight: 700, whiteSpace: "nowrap" }}>
-            {tr("Presenter note")}
-          </span>
-          <input
-            type="text"
-            data-deck-note-input
-            value={curSlide.note ?? ""}
-            onChange={(e) => setSlideNote(curSlide.id, e.target.value)}
-            placeholder={tr("Add client talking point for this slide…")}
-            style={{
-              flex: "1 1 auto",
-              fontSize: 12,
-              background: "transparent",
-              border: "none",
-              borderBottom: "1px solid var(--border)",
-              color: "var(--text)",
-              padding: "2px 4px",
-            }}
-          />
-          <button type="button" className="tool" onClick={() => setNotesVisible(false)}>
-            ×
-          </button>
+      {coverActive && (
+        <div
+          className="presentation-deck-cover"
+          data-deck-cover-slide
+          role="region"
+          aria-label={tr("Presentation cover slide")}
+        >
+          <div className="presentation-deck-cover-card">
+            {brandHeader?.logoDataUrl && (
+              <img
+                src={brandHeader.logoDataUrl}
+                alt=""
+                style={{ maxHeight: 54, maxWidth: 220, objectFit: "contain", marginBottom: 16 }}
+              />
+            )}
+            <div
+              style={{
+                fontSize: 11,
+                textTransform: "uppercase",
+                letterSpacing: "0.14em",
+                fontWeight: 700,
+                color: "var(--accent)",
+                marginBottom: 10,
+              }}
+            >
+              {brandHeader?.clientName || "Amalgative Sequence"}
+            </div>
+            <h1 style={{ margin: "0 0 10px", fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em", color: "var(--text)" }}>
+              {schedSummarySheet.name || sheetName || "Client Review"}
+            </h1>
+            <p style={{ margin: "0 0 24px", fontSize: 15, color: "var(--text-dim)", lineHeight: 1.5 }}>
+              {brandHeader?.subtitle || `${visibleSlides.length} sections · Live project & design review`}
+            </p>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 18,
+                justifyContent: "center",
+                padding: "14px 20px",
+                borderTop: "1px solid var(--border)",
+                borderBottom: "1px solid var(--border)",
+                marginBottom: 26,
+                fontSize: 12,
+                color: "var(--text-dim)",
+              }}
+            >
+              {coverDateSpan && (
+                <span>
+                  <strong style={{ color: "var(--text)" }}>{coverDateSpan}</strong>
+                </span>
+              )}
+              <span>
+                <strong style={{ color: "var(--text)" }}>{coverTaskCount}</strong> {tr("items")}
+              </span>
+              <span>{new Date().toISOString().slice(0, 10)}</span>
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                data-deck-cover-begin
+                onClick={() => {
+                  setCoverActive(false);
+                  goTo(0);
+                }}
+                style={{ padding: "8px 18px", fontSize: 13, fontWeight: 600 }}
+              >
+                {tr("Begin Walkthrough →")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
-
       {customizerOpen && (
         <div className="presentation-deck-popover" data-deck-customizer role="dialog" aria-label={tr("Customize presentation deck")}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
@@ -256,6 +413,16 @@ export function PresentationDeckBar() {
         <span style={{ borderLeft: "1px solid var(--border)", height: 16 }} />
         <button
           type="button"
+          className={coverActive ? "btn" : "tool"}
+          data-deck-cover-toggle
+          aria-pressed={coverActive}
+          onClick={() => setCoverActive(!coverActive)}
+          style={{ fontSize: 11, padding: "2px 8px" }}
+        >
+          {tr("Cover")}
+        </button>
+        <button
+          type="button"
           className="tool"
           data-deck-prev
           onClick={prev}
@@ -265,7 +432,7 @@ export function PresentationDeckBar() {
         </button>
         <div style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
           {visibleSlides.map((s, idx) => {
-            const on = idx === safeIndex;
+            const on = !coverActive && idx === safeIndex;
             return (
               <button
                 key={s.id}
@@ -330,6 +497,16 @@ export function PresentationDeckBar() {
           title={tr("Export client presentation deck as presentation slides (.pptx)")}
         >
           {tr("PPTX")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-export-html
+          disabled={exporting !== null}
+          onClick={() => void exportDeck("html")}
+          title={tr("Export self-contained interactive client review package (.html)")}
+        >
+          {tr("HTML")}
         </button>
         <button
           type="button"

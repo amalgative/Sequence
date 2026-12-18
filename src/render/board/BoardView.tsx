@@ -83,6 +83,7 @@ import { contactBadgeColor, contactInitials } from "../grid/contactBadge";
 import { useT } from "../../i18n";
 import { MoodboardView } from "./MoodboardView";
 import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME, saveAttachedFile } from "../../state/fileExplorerStore";
+import { usePresentationDeckStore } from "../../state/presentationDeckStore";
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -120,6 +121,7 @@ export function BoardView() {
   const resetCardSizes = useBoardViewStore((s) => s.resetCardSizes);
   const mode = useBoardViewStore((s) => s.mode);
   const setMode = useBoardViewStore((s) => s.setMode);
+  const deckActive = usePresentationDeckStore((s) => s.active);
   const [resizingCard, setResizingCard] = useState<{
     rowId: string;
     startX: number;
@@ -691,6 +693,7 @@ export function BoardView() {
 
   return (
     <div ref={rootRef} data-surface="board" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      {!deckActive && (
       <div
         style={{
           display: "flex",
@@ -1189,8 +1192,9 @@ export function BoardView() {
           </button>
         )}
       </div>
+      )}
 
-      {validSelectedIds.length >= 2 && (
+      {!deckActive && validSelectedIds.length >= 2 && (
         <div
           data-board-bulk-bar
           role="region"

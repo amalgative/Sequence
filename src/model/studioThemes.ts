@@ -12,6 +12,7 @@ export interface StudioVisualTheme {
   readonly name: string;
   readonly description: string;
   readonly swatches: readonly [string, string, string];
+  readonly phasePalette?: readonly (readonly [string, string])[];
   readonly summary: RowFormat;
   readonly milestone: RowFormat;
   readonly critical: RowFormat;
@@ -24,13 +25,19 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
     name: "Architectural Slate",
     description: "Steel blue timelines, charcoal summary brackets, and warm brass milestones",
     swatches: ["#334155", "#4a6fa5", "#c28e2b"],
+    phasePalette: [
+      ["#4a6fa5", "#324f7a"],
+      ["#4d7c8a", "#355a66"],
+      ["#64748b", "#475569"],
+      ["#7e6b8f", "#5b4c69"],
+      ["#9a7b4f", "#735b39"],
+    ],
     summary: {
       bold: true,
       barFill: "#334155",
       barStroke: "#1e293b",
       barShape: "banded",
-      barHeight: 14,
-      textColor: "#cbd5e1",
+      barHeight: 0.56,
     },
     milestone: {
       bold: true,
@@ -58,12 +65,19 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
     name: "Warm Editorial",
     description: "Umber, terracotta, and brushed gold designed for client review boards",
     swatches: ["#4a3f35", "#9e5a47", "#b8860b"],
+    phasePalette: [
+      ["#8c6d53", "#634c38"],
+      ["#647a6c", "#47594e"],
+      ["#5c6f82", "#41505e"],
+      ["#a86452", "#7c4739"],
+      ["#9c7e48", "#705a32"],
+    ],
     summary: {
       bold: true,
       barFill: "#4a3f35",
       barStroke: "#2c241d",
       barShape: "banded",
-      barHeight: 14,
+      barHeight: 0.56,
     },
     milestone: {
       bold: true,
@@ -90,12 +104,19 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
     name: "Sage & Terracotta",
     description: "Muted studio sage bars paired with clay critical path accents",
     swatches: ["#3d5245", "#5a7d6a", "#c06c52"],
+    phasePalette: [
+      ["#5a7d6a", "#3e594a"],
+      ["#8c7a5b", "#665840"],
+      ["#5d7684", "#41545e"],
+      ["#b58b4c", "#836230"],
+      ["#7b6a7a", "#594c58"],
+    ],
     summary: {
       bold: true,
       barFill: "#3d5245",
       barStroke: "#26362c",
       barShape: "banded",
-      barHeight: 14,
+      barHeight: 0.56,
     },
     milestone: {
       bold: true,
@@ -122,12 +143,19 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
     name: "Blueprint Navy",
     description: "Deep architectural navy and technical teal for coordinated design sets",
     swatches: ["#1e3a5f", "#2b6cb0", "#0284c7"],
+    phasePalette: [
+      ["#2b6cb0", "#1e4e82"],
+      ["#0e7490", "#085368"],
+      ["#475569", "#334155"],
+      ["#4f46e5", "#3730a3"],
+      ["#0284c7", "#0369a1"],
+    ],
     summary: {
       bold: true,
       barFill: "#1e3a5f",
       barStroke: "#10233d",
       barShape: "banded",
-      barHeight: 14,
+      barHeight: 0.56,
     },
     milestone: {
       bold: true,
@@ -154,12 +182,18 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
     name: "Minimal Monochrome",
     description: "High-contrast graphite and ink tones built for clean editorial printouts",
     swatches: ["#1f2937", "#4b5563", "#111827"],
+    phasePalette: [
+      ["#4b5563", "#374151"],
+      ["#6b7280", "#4b5563"],
+      ["#52525b", "#3f3f46"],
+      ["#71717a", "#52525b"],
+    ],
     summary: {
       bold: true,
       barFill: "#111827",
       barStroke: "#030712",
       barShape: "banded",
-      barHeight: 14,
+      barHeight: 0.56,
     },
     milestone: {
       bold: true,
@@ -186,7 +220,8 @@ export const STUDIO_VISUAL_THEMES: readonly StudioVisualTheme[] = [
 
 /**
  * Compute coherent per-row `barOverrides` applying a studio visual theme
- * across summary rows, milestones, critical tasks, and standard tasks.
+ * across summary rows, milestones, critical tasks, and standard tasks,
+ * with harmonious per-phase colors when a Phase/Discipline column is present.
  */
 export function applyStudioThemeToSheet(
   sheet: {
@@ -203,6 +238,10 @@ export function applyStudioThemeToSheet(
     sheet.rows.map((r) => r.parentId).filter((p): p is NonNullable<typeof p> => Boolean(p)).map(String),
   );
   const durCol = sheet.columns.find((c) => c.system === "duration" || c.type === "duration");
+  const phaseCol =
+    sheet.columns.find((c) => !c.system && c.name.toLowerCase().includes("phase")) ??
+    sheet.columns.find((c) => !c.system && c.name.toLowerCase().includes("discipline"));
+  const phaseIndex = new Map<string, number>();
   const out: Record<string, RowFormat> = {};
 
   for (const r of sheet.rows) {
@@ -222,7 +261,22 @@ export function applyStudioThemeToSheet(
     } else if (task?.critical) {
       out[id] = { ...theme.critical };
     } else {
-      out[id] = { ...theme.task };
+      const phaseVal = phaseCol ? String(r.cells[phaseCol.id] ?? "").trim() : "";
+      if (phaseVal && theme.phasePalette && theme.phasePalette.length > 0) {
+        let idx = phaseIndex.get(phaseVal);
+        if (idx === undefined) {
+          idx = phaseIndex.size;
+          phaseIndex.set(phaseVal, idx);
+        }
+        const pair = theme.phasePalette[idx % theme.phasePalette.length]!;
+        out[id] = {
+          ...theme.task,
+          barFill: pair[0],
+          barStroke: pair[1],
+        };
+      } else {
+        out[id] = { ...theme.task };
+      }
     }
   }
   return out;

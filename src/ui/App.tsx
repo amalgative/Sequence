@@ -78,7 +78,7 @@ import { panelById, type PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 import { useStudioModeStore } from "../state/studioModeStore";
 import { usePresentationDeckStore } from "../state/presentationDeckStore";
-import { PresentationDeckBar } from "./PresentationDeckBar";
+import { PresentationDeckBar, PresentationDeckNotes } from "./PresentationDeckBar";
 
 const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
 const ColumnDialogHost = lazy(() => import("./ColumnDialog").then((m) => ({ default: m.ColumnDialogHost })));
@@ -319,6 +319,7 @@ export default function App() {
   const snapshotViewOpen = useSnapshotViewStore((s) => s.openId !== null || s.compare !== null);
   const mediaModalOpen = useMilestoneMapViewStore((s) => s.mediaId !== null);
   const focusMode = useStudioModeStore((s) => s.focusMode);
+  const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const deckActive = usePresentationDeckStore((s) => s.active);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
@@ -1572,6 +1573,18 @@ export default function App() {
     useUiDockStore.getState().setDetailOpen(Boolean(api.getPanel("detail")));
   }, [dockReady, settingsHydrated]);
 
+  useEffect(() => {
+    const api = dockApi.current;
+    if (!api || !dockReady) return;
+    if (deckActive || (compactToolbar && !useSheetStore.getState().selection.rowId)) {
+      const p = api.getPanel("detail");
+      if (p) {
+        p.api.close();
+        useUiDockStore.getState().setDetailOpen(false);
+      }
+    }
+  }, [deckActive, compactToolbar, dockReady, settingsHydrated]);
+
   /** Keep Dockview dimensions synchronized with its flex wrapper when viewport resizes (e.g. 900x700 -> 1280x800). */
   useEffect(() => {
     if (!documentOpen || !dockReady) return;
@@ -1651,7 +1664,7 @@ export default function App() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+    <div data-studio-compact={compactToolbar ? "true" : undefined} style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
       {/*
         ⚠⚠ **THE BAR'S HEIGHT SCALES IN CSS; ONLY ITS CONTENTS ZOOM.** The
         obvious version — `zoom` on this element — was built first and DRIVEN,
@@ -1770,6 +1783,8 @@ export default function App() {
         <FileDialog />
       </Suspense>
 
+      <PresentationDeckNotes />
+
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", display: "flex" }}>
         {!focusMode && !deckActive && (
           <ActivityBar
@@ -1869,7 +1884,18 @@ export default function App() {
             />
           </>
         )}
-        <div ref={dockWrapRef} style={{ flex: "1 1 auto", minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden" }}>
+        <div
+          ref={dockWrapRef}
+          style={{
+            flex: "1 1 auto",
+            minWidth: 0,
+            minHeight: 0,
+            height: "100%",
+            overflow: "hidden",
+            paddingBottom: deckActive ? 68 : 0,
+            boxSizing: "border-box",
+          }}
+        >
           {/*
             ⛔⛔ **NO DOCUMENT OPEN: THE DOCK IS REPLACED, THE APP UI IS NOT.** Decided 2026-09-14:
             the app UI stays, and the start screen is ported from Draft or Redline, which built

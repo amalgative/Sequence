@@ -4,6 +4,7 @@ import { Select } from "../common/Select";
 import { useSheetStore } from "../store/sheetStore";
 import { useDashboardViewStore } from "../state/dashboardViewStore";
 import { useReportViewStore } from "../state/reportViewStore";
+import { usePresentationDeckStore } from "../state/presentationDeckStore";
 import { useOutputStore } from "../state/outputStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { conductor } from "../conductor/actions";
@@ -78,6 +79,7 @@ export function DashboardView() {
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const dashboards = sheet.dashboards ?? [];
+  const deckActive = usePresentationDeckStore((s) => s.active);
   const isStarterMode = openId === "__starter__";
   const dashboard = !isStarterMode ? (dashboards.find((d) => d.id === openId) ?? null) : null;
 
@@ -394,7 +396,7 @@ export function DashboardView() {
           </div>
         )}
 
-        {!showStarterView && dashboard && (
+        {!showStarterView && dashboard && (!deckActive || hasGlobalFilter) && (
           <div
             data-dashboard-filter-bar
             style={{
@@ -515,7 +517,7 @@ export function DashboardView() {
         )}
 
         {!showStarterView && dashboard && data && (
-          <div tabIndex={0} role="region" aria-label="Dashboard widgets" style={{ overflow: "auto", flex: 1, padding: 12, display: "grid", gap: 12, gridTemplateColumns: `repeat(${data.columns}, minmax(0, 1fr))`, alignContent: "start" }}>
+          <div tabIndex={0} role="region" aria-label="Dashboard widgets" style={{ overflow: "auto", flex: 1, padding: 14, paddingBottom: deckActive ? 82 : 14, display: "grid", gap: 14, gridTemplateColumns: `repeat(${data.columns}, minmax(0, 1fr))`, alignContent: "start" }}>
             {data.widgets.length === 0 && (
               <div style={{ gridColumn: `span ${data.columns}`, padding: 24, border: "1px dashed var(--border)", borderRadius: 6, textAlign: "center", color: "var(--text-dim)" }}>
                 <p style={{ margin: "0 0 10px" }}>This dashboard has no widgets yet.</p>
@@ -527,9 +529,13 @@ export function DashboardView() {
             {data.widgets.map((w, idx) => {
               const rawWidget = dashboard.widgets[idx] as Widget | undefined;
               const isConfigOpen = editing && configIndex === idx;
+              const visibleNotes = editing
+                ? w.data.notes
+                : w.data.notes.filter((n) => !n.startsWith("No trend yet"));
               return (
                 <section
                   key={w.id}
+                  className="dashboard-widget-card"
                   data-widget={w.data.kind}
                   draggable={editing && configIndex === null}
                   onDragStart={() => setDragIndex(idx)}
@@ -641,7 +647,7 @@ export function DashboardView() {
                       {widgetDataToCsv(w.title, w.data) && (
                         <button
                           type="button"
-                          className="tool"
+                          className="tool dashboard-widget-hover-action"
                           data-widget-export-csv={idx}
                           style={{ fontSize: 10, padding: "1px 6px" }}
                           onClick={async () => {
@@ -696,13 +702,13 @@ export function DashboardView() {
                     }
                   />
                   {w.data.kind === "chart" && (
-                    <div style={{ marginTop: 4, fontSize: 10, color: "var(--text-dim)" }}>
+                    <div className="dashboard-widget-hover-action" style={{ marginTop: 4, fontSize: 10, color: "var(--text-dim)" }}>
                       Click any bar or slice to filter the dashboard.
                     </div>
                   )}
-                  {w.data.notes.length > 0 && (
+                  {visibleNotes.length > 0 && (
                     <ul style={{ margin: "8px 0 0", paddingLeft: 16, color: "var(--text-dim)", fontSize: 10 }}>
-                      {w.data.notes.map((n) => (
+                      {visibleNotes.map((n) => (
                         <li key={n}>{n}</li>
                       ))}
                     </ul>
@@ -740,7 +746,7 @@ export function WidgetBody({
         <div>
           <div
             data-metric-status={data.status}
-            style={{ fontSize: 28, fontWeight: 600, color: data.status === "bad" ? "var(--danger)" : data.status === "good" ? "var(--success, #3a9c5a)" : "var(--text)" }}
+            style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em", color: data.status === "bad" ? "var(--danger)" : data.status === "good" ? "var(--success, #3a9c5a)" : "var(--text)" }}
           >
             {data.value || "—"}
           </div>
@@ -751,7 +757,7 @@ export function WidgetBody({
             </div>
           )}
           {onDrilldown && drilldownLabel && (
-            <button type="button" className="tool" data-widget-drilldown="metric" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
+            <button type="button" className="tool dashboard-widget-hover-action" data-widget-drilldown="metric" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
               {drilldownLabel}
             </button>
           )}
@@ -835,7 +841,7 @@ export function WidgetBody({
               ))}
           </ul>
           {onDrilldown && drilldownLabel && (
-            <button type="button" className="tool" data-widget-drilldown="quality" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
+            <button type="button" className="tool dashboard-widget-hover-action" data-widget-drilldown="quality" onClick={onDrilldown} style={{ marginTop: 6, fontSize: 10 }}>
               {drilldownLabel}
             </button>
           )}
@@ -1030,7 +1036,7 @@ function GanttWidget({ templateId }: { templateId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void conductor.dispatch("output.exportSvg", { ...(templateId ? { templateId } : {}), page: 1 }).then((r) => {
+    void conductor.dispatch("output.exportSvg", { ...(templateId ? { templateId } : {}), page: 1, compactGrid: true }).then((r) => {
       if (!live) return;
       const res = (r.ok ? r.result : { error: r.error }) as { documents?: string[]; error?: string };
       if (res.error) setError(res.error);
@@ -1254,4 +1260,11 @@ const frame: React.CSSProperties = {
   borderRadius: 6,
   overflow: "hidden",
 };
-const card: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: 6, padding: 10, background: "var(--bg-panel)", minWidth: 0 };
+const card: React.CSSProperties = {
+  border: "1px solid var(--border)",
+  borderRadius: 10,
+  padding: "14px 16px",
+  background: "var(--bg-panel)",
+  minWidth: 0,
+  boxShadow: "0 2px 10px rgba(0, 0, 0, 0.06)",
+};

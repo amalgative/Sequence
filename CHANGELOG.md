@@ -21,6 +21,25 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.25 — 2026-12-18
+### Added
+- **Multi-Sheet Presentation Deck & Branded Cover Slide (`presentationDeckStore`, `PresentationDeckBar`, `reportPackSnapshotActions`)**: Auto-switches across multi-sheet projects between Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard slides during live Client Presentation Deck playback and PDF/PPTX export, and adds an optional branded **Cover** slide (`data-deck-cover-toggle`) with project dates and studio logo.
+- **Mood Board Client Review Stamps & Tall Material Chips (`moodboard`, `moodboardActions`, `MoodboardView`, `output/moodboard`)**: Added clickable/context-menu client approval stamps (**Approved**, **Revise**, **Hold**) synced cleanly to any `Status` column, plus a **Tall** gallery sample chip swatch layout (`layout: "tall"`) on canvas and PDF/SVG/PPTX export.
+- **Client View Gantt Toggle (`studioModeStore`, `Toolbar`, `Gantt`)**: Added a **Client view** pill (`[data-toolbar-client-view]`) hiding dependency arrows and adding alternating soft phase background bands for clean client reviews.
+- **Interactive Client Handout Export (`.html`) (`clientHandoutHtml`, `reportPackSnapshotActions`)**: Added `view.exportClientHandout` and **Handout (.html)** triggers in Presentation Deck and Mood Board export menus to save a zero-dependency interactive HTML package (cover header, swatch gallery, stamped lightbox cards, KPIs, and vector timeline SVG).
+- **Start Screen Workspace Feel Switcher (`StartScreen`)**: Added a 2-way **Workspace feel** switcher (`Studio Creative` vs. `Full Scheduling`) directly on the Start Screen.
+- **Luxury Studio Craft Pass (`MoodboardView`, `PresentationDeckBar`, `DashboardView`, `ActivityBar`, `studioThemes`)**: Added per-phase muted architectural color harmonization (`phasePalette`) across `applyStudioThemeToSheet`, realistic mid-project showcase preset progress, a floating bottom creation dock (`.moodboard-studio-dock`) in Studio mode, true zero-chrome Client Presentation Deck playback with non-overlapping top-flow Presenter Notes and auto-closed unused detail panels, curated 7-icon Studio left rail with instant **More panels** toggle, and compact 4-column embedded Dashboard Gantt previews (`output.exportSvg` `compactGrid`).
+
+### Changed
+- **Editorial Artboard & Dashboard Visuals (`MoodboardView`, `DashboardView`, `ChartCanvas`, `tokens.css`)**: Upgraded light drafting backdrops (`paper`, `linen`, `cork`) to tactile matte-white paper cards and larger gallery material swatches with hover-revealed utility controls; refined Dashboard bar charts with rounded caps, integer value-axis ticks, clean horizontal gridlines, and hover-only utility micro-actions (`CSV`, drilldown links).
+
+### Fixed
+- **Summary Row Height Multiplier (`studioThemes`, `namedStyle`)**: Fixed `summary.barHeight` (`14` → `0.56`) and `style_phase_ribbon.barHeight` (`16` → `0.62`) so summary rows stay proportional instead of expanding to 14× row height.
+
+### Removed
+
+---
+
 ## 0.9.24 — 2026-12-17
 ### Added
 - **Mood Board & Kanban Polish V2 (`moodboard`, `MoodboardView`, `savedViewSettings`)**: Added aspect-ratio locked resizing (`Shift` key / `preserveAspect`) for Mood Board cards and shapes, toolbar **Undo** and **Redo** buttons (`[data-moodboard-undo]`, `[data-moodboard-redo]`), and persistence of Kanban `cardWidth` and per-card `cardHeights` across saved views.

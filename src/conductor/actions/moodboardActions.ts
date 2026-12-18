@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { applyMoodboardPaletteSwatches } from "../../model/moodboardPalette";
+import { valuesFor } from "../../model/dropdownValues";
 import { NO_ARGS, register, store } from "./context";
 import {
   alignMoodboardCards,
@@ -11,6 +12,7 @@ import {
   isPreviewableImageName,
   matchMoodboardCardSizes,
   MOODBOARD_ALIGN_EDGES,
+  MOODBOARD_APPROVALS,
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
@@ -19,6 +21,7 @@ import {
   MOODBOARD_IMAGE_FITS,
   MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
+  MOODBOARD_SWATCH_LAYOUTS,
   MoodboardConnectorSchema,
   MoodboardShapeSchema,
   MoodboardStrokeSchema,
@@ -92,10 +95,11 @@ register({
     pinned: z.boolean().optional(),
     hidden: z.boolean().optional(),
     imageFit: z.enum(MOODBOARD_IMAGE_FITS).optional(),
+    approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, approval, bringToFront, sendToBack }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
@@ -137,6 +141,8 @@ register({
         else delete nextCard.hidden;
       }
       if (imageFit !== undefined) nextCard.imageFit = imageFit;
+      if (approval === null) delete nextCard.approval;
+      else if (approval !== undefined) nextCard.approval = approval;
       resultCard = nextCard;
       return {
         ...prev,
@@ -146,6 +152,25 @@ register({
         },
       };
     });
+    if (approval !== undefined) {
+      const latest = store();
+      const statusCol = latest.sheet.columns.find((c) => c.type === "dropdown" && /^status$/i.test(c.name.trim()));
+      const values = statusCol ? valuesFor(statusCol) : [];
+      if (statusCol && values.length > 0) {
+        const candidates =
+          approval === "approved"
+            ? ["Approved", "Done", "Complete"]
+            : approval === "revise"
+              ? ["In Review", "Revise", "In Progress"]
+              : approval === "hold"
+                ? ["To Do", "Hold", "On Hold"]
+                : [];
+        const matched = candidates.find((c) => values.includes(c));
+        if (matched) {
+          latest.setCell(rowId as never, statusCol.id, matched);
+        }
+      }
+    }
     return { rowId, card: resultCard };
   },
 });
@@ -303,10 +328,11 @@ register({
     spec: z.string().optional(),
     textureUrl: z.string().nullable().optional(),
     width: z.number().min(160).max(360).optional(),
+    layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
   }),
-  handler: ({ swatchId, label, hex, spec, textureUrl, width, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, textureUrl, width, layout, x, y }) => {
     store().setMoodboardLayout((prev) => {
       const sw = prev.swatches.find((item) => item.id === swatchId);
       if (!sw) return prev;
@@ -315,6 +341,7 @@ register({
       const nextSpec = spec !== undefined ? spec.trim() || undefined : sw.spec;
       const nextTexture = textureUrl !== undefined ? (textureUrl?.trim() ? textureUrl.trim() : undefined) : sw.textureUrl;
       const nextWidth = width !== undefined ? Math.max(160, Math.min(360, Math.round(width))) : sw.width;
+      const nextLayout = layout ?? sw.layout;
       const nextX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x;
       const nextY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y;
       if (
@@ -323,6 +350,7 @@ register({
         nextSpec === sw.spec &&
         nextTexture === sw.textureUrl &&
         nextWidth === sw.width &&
+        nextLayout === sw.layout &&
         nextX === sw.x &&
         nextY === sw.y
       ) {
@@ -339,6 +367,7 @@ register({
                 ...(spec !== undefined ? { spec: nextSpec } : {}),
                 ...(textureUrl !== undefined ? { textureUrl: nextTexture } : {}),
                 ...(width !== undefined ? { width: nextWidth } : {}),
+                ...(layout !== undefined ? { layout: nextLayout } : {}),
                 x: nextX,
                 y: nextY,
               }

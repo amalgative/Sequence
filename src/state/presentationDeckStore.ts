@@ -73,6 +73,7 @@ export function enabledSlidesOf(slides: readonly PresentationSlide[]): Presentat
 
 interface PresentationDeckState {
   active: boolean;
+  coverActive: boolean;
   slideIndex: number;
   slides: readonly PresentationSlide[];
   notesVisible: boolean;
@@ -88,11 +89,13 @@ interface PresentationDeckState {
   setSlideNote: (id: PresentationSlideId, note: string) => void;
   setNotesVisible: (v: boolean) => void;
   setCustomizerOpen: (v: boolean) => void;
+  setCoverActive: (v: boolean) => void;
   resetSlides: () => void;
 }
 
 export const usePresentationDeckStore = create<PresentationDeckState>((set) => ({
   active: false,
+  coverActive: false,
   slideIndex: 0,
   slides: loadPersistedSlides(),
   notesVisible: false,
@@ -103,26 +106,32 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
       const enabled = enabledSlidesOf(nextSlides);
       return {
         active: true,
+        coverActive: false,
         customizerOpen: false,
         slides: nextSlides,
         slideIndex: Math.max(0, Math.min(enabled.length - 1, startAt)),
       };
     }),
-  stop: () => set({ active: false, customizerOpen: false }),
+  stop: () => set({ active: false, coverActive: false, customizerOpen: false }),
   next: () =>
     set((s) => {
+      if (s.coverActive) return { coverActive: false, slideIndex: 0 };
       const len = enabledSlidesOf(s.slides).length;
-      return { slideIndex: len === 0 ? 0 : (s.slideIndex + 1) % len };
+      return { coverActive: false, slideIndex: len === 0 ? 0 : (s.slideIndex + 1) % len };
     }),
   prev: () =>
     set((s) => {
+      if (s.coverActive) {
+        const len = enabledSlidesOf(s.slides).length;
+        return { coverActive: false, slideIndex: Math.max(0, len - 1) };
+      }
       const len = enabledSlidesOf(s.slides).length;
-      return { slideIndex: len === 0 ? 0 : (s.slideIndex - 1 + len) % len };
+      return { coverActive: false, slideIndex: len === 0 ? 0 : (s.slideIndex - 1 + len) % len };
     }),
   goTo: (index) =>
     set((s) => {
       const len = enabledSlidesOf(s.slides).length;
-      return { slideIndex: Math.max(0, Math.min(Math.max(0, len - 1), index)) };
+      return { coverActive: false, slideIndex: Math.max(0, Math.min(Math.max(0, len - 1), index)) };
     }),
   toggleSlide: (id) =>
     set((s) => {
@@ -159,6 +168,7 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
     }),
   setNotesVisible: (notesVisible) => set({ notesVisible }),
   setCustomizerOpen: (customizerOpen) => set({ customizerOpen }),
+  setCoverActive: (coverActive) => set({ coverActive }),
   resetSlides: () =>
     set(() => {
       const fresh = DEFAULT_PRESENTATION_SLIDES.map((x) => ({ ...x }));

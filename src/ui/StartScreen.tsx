@@ -2,6 +2,8 @@ import { useState } from "react";
 import { conductor } from "../conductor/actions";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
+import { useStudioModeStore } from "../state/studioModeStore";
+import { useSettingsStore } from "../state/settingsStore";
 import { useUpdaterStore } from "../state/updaterStore";
 import { usePwaInstallStore } from "../platform/pwaInstall";
 import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
@@ -38,6 +40,9 @@ export function StartScreen() {
   const clear = useRecentFilesStore((s) => s.clear);
   const remove = useRecentFilesStore((s) => s.remove);
   const togglePin = useRecentFilesStore((s) => s.togglePin);
+  const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
+  const setCompactToolbar = useStudioModeStore((s) => s.setCompactToolbar);
+  const themePreset = useSettingsStore((s) => s.settings.theme.preset);
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
   const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
   const installingPwa = usePwaInstallStore((s) => s.installing);
@@ -195,6 +200,62 @@ export function StartScreen() {
             {updateLabel}
           </button>
         )}
+      </div>
+
+      <div data-start-workspace-feel style={{ width: "min(620px, 90vw)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "8px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-panel)" }}>
+        <div style={{ display: "grid", gap: 2 }}>
+          <strong style={{ fontSize: 11 }}>{tr("Workspace feel")}</strong>
+          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+            {compactToolbar && themePreset === "studio"
+              ? tr("Studio Creative: Warm paper theme, 7-icon rail & clean presentation framing")
+              : tr("Full Scheduling: Classic dark/light grid with all 23 technical panels")}
+          </span>
+        </div>
+        <div role="group" aria-label={tr("Workspace feel")} style={{ display: "inline-flex", border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
+          <button
+            type="button"
+            data-workspace-feel="studio"
+            aria-pressed={compactToolbar && themePreset === "studio"}
+            onClick={() => {
+              setCompactToolbar(true);
+              run("settings.set", { path: "theme.preset", value: "studio" });
+              run("settings.set", { path: "gantt.studioBarFinish", value: true });
+            }}
+            style={{
+              border: "none",
+              padding: "4px 10px",
+              fontSize: 11,
+              fontWeight: compactToolbar && themePreset === "studio" ? 600 : 400,
+              background: compactToolbar && themePreset === "studio" ? "var(--accent)" : "var(--bg-app)",
+              color: compactToolbar && themePreset === "studio" ? "var(--accent-fg)" : "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            {tr("Studio Creative")}
+          </button>
+          <button
+            type="button"
+            data-workspace-feel="engineering"
+            aria-pressed={!compactToolbar && themePreset !== "studio"}
+            onClick={() => {
+              setCompactToolbar(false);
+              if (themePreset === "studio") run("settings.set", { path: "theme.preset", value: "dark" });
+              run("settings.set", { path: "gantt.studioBarFinish", value: false });
+            }}
+            style={{
+              border: "none",
+              borderLeft: "1px solid var(--border)",
+              padding: "4px 10px",
+              fontSize: 11,
+              fontWeight: !compactToolbar && themePreset !== "studio" ? 600 : 400,
+              background: !compactToolbar && themePreset !== "studio" ? "var(--accent)" : "var(--bg-app)",
+              color: !compactToolbar && themePreset !== "studio" ? "var(--accent-fg)" : "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            {tr("Full Scheduling")}
+          </button>
+        </div>
       </div>
 
       <div data-start-quickstart style={{ width: "min(620px, 90vw)" }}>

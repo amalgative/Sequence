@@ -18,6 +18,7 @@ import {
   isDrawingFileName,
   isPdfFileName,
   isPreviewableImageName,
+  MOODBOARD_APPROVALS,
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
@@ -28,6 +29,7 @@ import {
   nudgeMoodboardShape,
   snapMoodboardCoord,
   type MoodboardAlignEdge,
+  type MoodboardApproval,
   type MoodboardBackground,
   type MoodboardCardLayout,
   type MoodboardConnectorArrow,
@@ -61,6 +63,7 @@ import { Select } from "../../common/Select";
 import { openPanel } from "../../model/viewSurfaces";
 import { isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
 import { isDesktopSurface } from "../../state/surface";
+import { usePresentationDeckStore } from "../../state/presentationDeckStore";
 import { useStudioModeStore } from "../../state/studioModeStore";
 import { useT } from "../../i18n";
 
@@ -174,6 +177,7 @@ export function MoodboardView({
   const cancellingEditRef = useRef(false);
 
   const layout = dragPreview ?? (sheet.moodboard ?? defaultMoodboardLayout());
+  const isLightBackdrop = layout.background === "paper" || layout.background === "linen" || layout.background === "cork";
   const titleCol = sheet.columns[0];
   const notesCol = sheet.columns.find((c) => c !== titleCol && c.type === "text");
   const categoryCol = sheet.columns.find((c) => c !== titleCol && c.type === "dropdown");
@@ -209,7 +213,9 @@ export function MoodboardView({
   const [slideIndex, setSlideIndex] = useState(0);
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const toggleCompactToolbar = useStudioModeStore((s) => s.toggleCompactToolbar);
+  const deckActive = usePresentationDeckStore((s) => s.active);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [dockMoreOpen, setDockMoreOpen] = useState(false);
   const [headerDialogOpen, setHeaderDialogOpen] = useState(false);
   const [headerClientDraft, setHeaderClientDraft] = useState("");
   const [headerSubtitleDraft, setHeaderSubtitleDraft] = useState("");
@@ -870,6 +876,25 @@ export function MoodboardView({
           label: `${(curBox.bgColor ?? null) === tint.value ? "✓ " : ""}${tr(`Tint: ${tint.label}`)}`,
           onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, bgColor: tint.value }),
         })),
+        ...MOODBOARD_APPROVALS.map((stamp, idx) => ({
+          ...(idx === 0 ? { separatorBefore: true } : {}),
+          label: `${curBox.approval === stamp ? "✓ " : ""}${
+            stamp === "approved"
+              ? tr("Stamp: Approved")
+              : stamp === "revise"
+                ? tr("Stamp: Revise")
+                : tr("Stamp: Hold")
+          }`,
+          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, approval: stamp }),
+        })),
+        ...(curBox.approval
+          ? [
+              {
+                label: tr("Clear approval stamp"),
+                onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, approval: null }),
+              },
+            ]
+          : []),
         {
           separatorBefore: true,
           label: curBox.pinned ? tr("Unlock card") : tr("Lock card"),
@@ -1049,13 +1074,14 @@ export function MoodboardView({
       }}
     >
       {/* Top toolbar with Kanban / Mood Board switcher + design tools (hidden in Presentation Mode) */}
-      {!presenting && (
+      {!presenting && !deckActive && (
       <div
+        data-moodboard-toolbar
         style={{
           display: "flex",
           alignItems: "center",
           gap: 6,
-          padding: "6px 10px",
+          padding: compactToolbar ? "5px 12px" : "6px 10px",
           borderBottom: "1px solid var(--border)",
           flex: "0 0 auto",
           fontSize: 11,
@@ -1129,177 +1155,181 @@ export function MoodboardView({
           }}
         />
 
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-add-files
-          onClick={() => {
-            replaceFileRowRef.current = null;
-            fileInputRef.current?.click();
-          }}
-          title={tr("Attach images, PDFs, or drawings onto the board")}
-        >
-          {tr("+ Add Files")}
-        </button>
-        <button type="button" className="tool" data-moodboard-add-note onClick={() => addNoteCard(72, 72)}>
-          {tr("+ Note Card")}
-        </button>
-        <button type="button" className="tool" data-moodboard-add-sticky onClick={() => addStickyCard(96, 96)}>
-          {tr("+ Sticky")}
-        </button>
-        <button type="button" className="tool" data-moodboard-add-swatch onClick={() => addSwatch(96, 96)}>
-          {tr("+ Swatch")}
-        </button>
-        <button type="button" className="tool" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
-          {tr("+ Frame")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-add-shape
-          onClick={() =>
-            void conductor.dispatch("moodboard.addShape", {
-              kind: "rect",
-              x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
-              y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
-              w: 180,
-              h: 96,
-            })
-          }
-          title={tr("Add freeform vector shape (rect / circle / callout)")}
-        >
-          {tr("+ Shape")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-add-label
-          onClick={() =>
-            void conductor.dispatch("moodboard.addShape", {
-              kind: "text",
-              x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
-              y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
-              w: 200,
-              h: 44,
-              text: tr("Canvas note"),
-            })
-          }
-          title={tr("Add standalone canvas text label without creating a row")}
-        >
-          {tr("+ Label")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-add-heading
-          onClick={() =>
-            void conductor.dispatch("moodboard.addShape", {
-              kind: "text",
-              x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
-              y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
-              w: 360,
-              h: 52,
-              fontSize: 22,
-              text: tr("Section Heading"),
-            })
-          }
-          title={tr("Add large editorial section heading to canvas")}
-        >
-          {tr("+ Heading")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-connect-mode
-          aria-pressed={connectMode}
-          onClick={() => {
-            setConnectMode((prev) => !prev);
-            setDrawMode("off");
-            setEyedropperActive(false);
-            setConnectFromRowId(null);
-          }}
-          title={tr("Click source card then destination card to link with an arrow")}
-          style={{
-            borderColor: connectMode ? "var(--accent)" : undefined,
-            color: connectMode ? "var(--text)" : undefined,
-          }}
-        >
-          {connectMode ? (connectFromRowId ? tr("Pick Target…") : tr("Pick Source…")) : tr("Connect")}
-        </button>
-
-        {MOODBOARD_STROKE_MODES.map((modeKey) => {
-          const active = drawMode === modeKey;
-          return (
+        {!compactToolbar && (
+          <>
             <button
-              key={modeKey}
               type="button"
               className="tool"
-              data-moodboard-draw={modeKey}
-              aria-pressed={active}
+              data-moodboard-add-files
               onClick={() => {
-                setDrawMode((cur) => {
-                  const next = cur === modeKey ? "off" : modeKey;
-                  if (next === "highlighter" && drawColor === "#1f2937") setDrawColor("#facc15");
-                  if (next === "pen" && drawColor === "#facc15") setDrawColor("#1f2937");
-                  return next;
-                });
-                setConnectMode(false);
-                setEyedropperActive(false);
+                replaceFileRowRef.current = null;
+                fileInputRef.current?.click();
               }}
-              title={modeKey === "pen" ? tr("Draw freehand pen annotations on the board") : tr("Highlight areas on the board")}
+              title={tr("Attach images, PDFs, or drawings onto the board")}
+            >
+              {tr("+ Add Files")}
+            </button>
+            <button type="button" className="tool" data-moodboard-add-note onClick={() => addNoteCard(72, 72)}>
+              {tr("+ Note Card")}
+            </button>
+            <button type="button" className="tool" data-moodboard-add-sticky onClick={() => addStickyCard(96, 96)}>
+              {tr("+ Sticky")}
+            </button>
+            <button type="button" className="tool" data-moodboard-add-swatch onClick={() => addSwatch(96, 96)}>
+              {tr("+ Swatch")}
+            </button>
+            <button type="button" className="tool" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
+              {tr("+ Frame")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-add-shape
+              onClick={() =>
+                void conductor.dispatch("moodboard.addShape", {
+                  kind: "rect",
+                  x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
+                  y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
+                  w: 180,
+                  h: 96,
+                })
+              }
+              title={tr("Add freeform vector shape (rect / circle / callout)")}
+            >
+              {tr("+ Shape")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-add-label
+              onClick={() =>
+                void conductor.dispatch("moodboard.addShape", {
+                  kind: "text",
+                  x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
+                  y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
+                  w: 200,
+                  h: 44,
+                  text: tr("Canvas note"),
+                })
+              }
+              title={tr("Add standalone canvas text label without creating a row")}
+            >
+              {tr("+ Label")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-add-heading
+              onClick={() =>
+                void conductor.dispatch("moodboard.addShape", {
+                  kind: "text",
+                  x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
+                  y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
+                  w: 360,
+                  h: 52,
+                  fontSize: 22,
+                  text: tr("Section Heading"),
+                })
+              }
+              title={tr("Add large editorial section heading to canvas")}
+            >
+              {tr("+ Heading")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-connect-mode
+              aria-pressed={connectMode}
+              onClick={() => {
+                setConnectMode((prev) => !prev);
+                setDrawMode("off");
+                setEyedropperActive(false);
+                setConnectFromRowId(null);
+              }}
+              title={tr("Click source card then destination card to link with an arrow")}
               style={{
-                borderColor: active ? "var(--accent)" : undefined,
-                color: active ? "var(--text)" : undefined,
+                borderColor: connectMode ? "var(--accent)" : undefined,
+                color: connectMode ? "var(--text)" : undefined,
               }}
             >
-              {modeKey === "pen" ? tr("Pen") : tr("Highlighter")}
+              {connectMode ? (connectFromRowId ? tr("Pick Target…") : tr("Pick Source…")) : tr("Connect")}
             </button>
-          );
-        })}
 
-        {drawMode !== "off" && (
-          <input
-            type="color"
-            aria-label={tr("Ink color")}
-            data-moodboard-draw-color
-            value={drawColor}
-            onChange={(e) => setDrawColor(e.target.value)}
-            style={{ width: 22, height: 22, padding: 0, border: "1px solid var(--border)", borderRadius: 4, background: "transparent", cursor: "pointer" }}
-          />
+            {MOODBOARD_STROKE_MODES.map((modeKey) => {
+              const active = drawMode === modeKey;
+              return (
+                <button
+                  key={modeKey}
+                  type="button"
+                  className="tool"
+                  data-moodboard-draw={modeKey}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setDrawMode((cur) => {
+                      const next = cur === modeKey ? "off" : modeKey;
+                      if (next === "highlighter" && drawColor === "#1f2937") setDrawColor("#facc15");
+                      if (next === "pen" && drawColor === "#facc15") setDrawColor("#1f2937");
+                      return next;
+                    });
+                    setConnectMode(false);
+                    setEyedropperActive(false);
+                  }}
+                  title={modeKey === "pen" ? tr("Draw freehand pen annotations on the board") : tr("Highlight areas on the board")}
+                  style={{
+                    borderColor: active ? "var(--accent)" : undefined,
+                    color: active ? "var(--text)" : undefined,
+                  }}
+                >
+                  {modeKey === "pen" ? tr("Pen") : tr("Highlighter")}
+                </button>
+              );
+            })}
+
+            {drawMode !== "off" && (
+              <input
+                type="color"
+                aria-label={tr("Ink color")}
+                data-moodboard-draw-color
+                value={drawColor}
+                onChange={(e) => setDrawColor(e.target.value)}
+                style={{ width: 22, height: 22, padding: 0, border: "1px solid var(--border)", borderRadius: 4, background: "transparent", cursor: "pointer" }}
+              />
+            )}
+
+            {(layout.strokes?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-clear-ink
+                onClick={() => void conductor.dispatch("moodboard.clearStrokes", {})}
+                title={tr("Clear all freehand pen and highlighter ink strokes")}
+              >
+                {tr("Clear ink")}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-eyedropper
+              aria-pressed={eyedropperActive}
+              onClick={() => {
+                setEyedropperActive((prev) => !prev);
+                setDrawMode("off");
+                setConnectMode(false);
+              }}
+              title={tr("Click any pinned image card to sample a color swatch")}
+              style={{
+                borderColor: eyedropperActive ? "var(--accent)" : undefined,
+                color: eyedropperActive ? "var(--text)" : undefined,
+              }}
+            >
+              {eyedropperActive ? tr("Sample image…") : tr("Eyedropper")}
+            </button>
+
+            <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
+          </>
         )}
-
-        {(layout.strokes?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            className="tool"
-            data-moodboard-clear-ink
-            onClick={() => void conductor.dispatch("moodboard.clearStrokes", {})}
-            title={tr("Clear all freehand pen and highlighter ink strokes")}
-          >
-            {tr("Clear ink")}
-          </button>
-        )}
-
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-eyedropper
-          aria-pressed={eyedropperActive}
-          onClick={() => {
-            setEyedropperActive((prev) => !prev);
-            setDrawMode("off");
-            setConnectMode(false);
-          }}
-          title={tr("Click any pinned image card to sample a color swatch")}
-          style={{
-            borderColor: eyedropperActive ? "var(--accent)" : undefined,
-            color: eyedropperActive ? "var(--text)" : undefined,
-          }}
-        >
-          {eyedropperActive ? tr("Sample image…") : tr("Eyedropper")}
-        </button>
-
-        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
 
         <Select
           ariaLabel={tr("Auto-Arrange")}
@@ -1592,6 +1622,29 @@ export function MoodboardView({
                 title={tr("Set client name, subtitle, and studio logo for exported PDF/PPTX cover headers")}
               >
                 {tr("Cover…")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-html
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  void (async () => {
+                    const res = await conductor.dispatch("view.exportClientHandout", {});
+                    const payload = res.ok
+                      ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                      : { error: res.error };
+                    if (payload.error || !payload.base64 || !payload.filename || !payload.mime) {
+                      useNoticeStore.getState().show(payload.error ?? "HTML handout export failed.", { tone: "refusal", undoAfter: null });
+                      return;
+                    }
+                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                  })();
+                }}
+                title={tr("Export self-contained interactive HTML client handout")}
+              >
+                {tr("Handout (.html)")}
               </button>
             </>
           );
@@ -1957,7 +2010,7 @@ export function MoodboardView({
       })()}
 
       {/* Freeform drop-capable canvas (+ optional Layers drawer) */}
-      <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex" }}>
+      <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>
       <div
         ref={viewportRef}
         data-moodboard-canvas
@@ -2138,8 +2191,12 @@ export function MoodboardView({
                 width: frame.w,
                 height: frame.h,
                 borderRadius: 10,
-                border: `1.5px dashed ${frame.color}`,
-                background: `color-mix(in srgb, ${frame.color} 7%, transparent)`,
+                border: isLightBackdrop
+                  ? `1px dashed color-mix(in srgb, ${frame.color} 55%, #cfc7ba)`
+                  : `1.5px dashed ${frame.color}`,
+                background: isLightBackdrop
+                  ? `color-mix(in srgb, ${frame.color} 4%, transparent)`
+                  : `color-mix(in srgb, ${frame.color} 7%, transparent)`,
                 zIndex: 0,
               }}
             >
@@ -2165,7 +2222,7 @@ export function MoodboardView({
                   justifyContent: "space-between",
                   padding: "6px 10px",
                   cursor: "grab",
-                  color: layout.background === "paper" || layout.background === "linen" ? "#1f1d1a" : "var(--text)",
+                  color: isLightBackdrop ? "#1f1d1a" : "var(--text)",
                   fontSize: 12,
                   fontWeight: 600,
                 }}
@@ -2638,24 +2695,30 @@ export function MoodboardView({
               : isSticky
                 ? box.bgColor || "#fef08a"
                 : isPolaroid
-                  ? "#faf8f3"
-                  : box.bgColor || "var(--bg-panel)";
+                  ? "#ffffff"
+                  : box.bgColor || (isLightBackdrop ? "#ffffff" : "var(--bg-panel)");
             const cardText = isBlueprint
               ? "#e0f2fe"
               : isSticky || isPolaroid
                 ? "#1f2937"
-                : "var(--text)";
+                : isLightBackdrop && !box.bgColor
+                  ? "#1f1d1a"
+                  : "var(--text)";
             const cardDim = isBlueprint
               ? "#93c5fd"
               : isSticky
                 ? "#713f12"
                 : isPolaroid
                   ? "#4b5563"
-                  : "var(--text-dim)";
+                  : isLightBackdrop && !box.bgColor
+                    ? "#5d574e"
+                    : "var(--text-dim)";
+            const cardHairline = isLightBackdrop && !isBlueprint ? "#e2dcd2" : "var(--border)";
 
             return (
               <div
                 key={rowId}
+                className="moodboard-card-surface"
                 data-moodboard-card={rowId}
                 onMouseDown={(e) => {
                   if (e.button !== 0) return;
@@ -2738,10 +2801,14 @@ export function MoodboardView({
                               ? "1.5px solid #eab308"
                               : isBlueprint
                                 ? "1.5px solid #38bdf8"
-                                : "1px solid var(--border)",
-                  borderRadius: isSticky ? 2 : isPolaroid ? 4 : 8,
-                  padding: isFrameless ? 2 : isPolaroid ? "8px 8px 12px" : 8,
-                  boxShadow: isFrameless ? "none" : "0 4px 14px rgba(0,0,0,0.20)",
+                                : `1px solid ${cardHairline}`,
+                  borderRadius: isSticky ? 2 : isPolaroid ? 4 : 10,
+                  padding: isFrameless ? 2 : isPolaroid ? "8px 8px 12px" : 10,
+                  boxShadow: isFrameless
+                    ? "none"
+                    : isLightBackdrop
+                      ? "0 8px 24px rgba(28, 24, 20, 0.08)"
+                      : "0 4px 14px rgba(0,0,0,0.20)",
                   cursor: box.pinned ? "default" : "grab",
                   overflow: "hidden",
                   boxSizing: "border-box",
@@ -2774,6 +2841,62 @@ export function MoodboardView({
                     ))}
                   </div>
                 )}
+                {(() => {
+                  const nextStamp = (cur?: MoodboardApproval): MoodboardApproval | null =>
+                    !cur ? "approved" : cur === "approved" ? "revise" : cur === "revise" ? "hold" : null;
+                  const stampText =
+                    box.approval === "approved"
+                      ? `✓ ${tr("Approved")}`
+                      : box.approval === "revise"
+                        ? `↻ ${tr("Revise")}`
+                        : box.approval === "hold"
+                          ? `⏸ ${tr("Hold")}`
+                          : `+ ${tr("Stamp")}`;
+                  return (
+                    <button
+                      type="button"
+                      className={box.approval ? "moodboard-approval-badge" : "moodboard-approval-badge moodboard-stamp-idle"}
+                      data-moodboard-approval-badge={rowId}
+                      data-approval={box.approval ?? "none"}
+                      title={tr("Click to cycle client approval stamp (Approved / Revise / Hold)")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void conductor.dispatch("moodboard.placeCard", {
+                          rowId,
+                          approval: nextStamp(box.approval),
+                        });
+                      }}
+                      style={{
+                        background:
+                          box.approval === "approved"
+                            ? "#dcfce7"
+                            : box.approval === "revise"
+                              ? "#fef3c7"
+                              : box.approval === "hold"
+                                ? "#fee2e2"
+                                : cardBg,
+                        color:
+                          box.approval === "approved"
+                            ? "#15803d"
+                            : box.approval === "revise"
+                              ? "#b45309"
+                              : box.approval === "hold"
+                                ? "#b91c1c"
+                                : cardDim,
+                        borderColor:
+                          box.approval === "approved"
+                            ? "#86efac"
+                            : box.approval === "revise"
+                              ? "#fcd34d"
+                              : box.approval === "hold"
+                                ? "#fca5a5"
+                                : cardHairline,
+                      }}
+                    >
+                      {stampText}
+                    </button>
+                  );
+                })()}
                 {/* Visual preview body (rendered image / PDF page-1 / file-type icon card) */}
                 {primaryMedia ? (
                   <div
@@ -2799,10 +2922,10 @@ export function MoodboardView({
                     style={{
                       flex: "1 1 auto",
                       minHeight: 72,
-                      borderRadius: isPolaroid ? 2 : 5,
+                      borderRadius: isPolaroid ? 2 : 6,
                       overflow: "hidden",
-                      background: "var(--bg-app)",
-                      border: "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+                      background: isLightBackdrop && !isBlueprint ? "#f5f2eb" : "var(--bg-app)",
+                      border: isLightBackdrop && !isBlueprint ? "1px solid #e7e1d6" : "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -2962,9 +3085,10 @@ export function MoodboardView({
                       <span
                         style={{
                           fontSize: 9,
-                          padding: "1px 5px",
+                          padding: "1px 6px",
                           borderRadius: 999,
-                          border: "1px solid var(--border)",
+                          border: `1px solid ${cardHairline}`,
+                          background: isLightBackdrop && !isBlueprint ? "#f7f4ee" : "transparent",
                           color: cardDim,
                         }}
                       >
@@ -3120,9 +3244,9 @@ export function MoodboardView({
                       style={{
                         marginLeft: "auto",
                         fontSize: 9,
-                        padding: "0 4px",
-                        borderRadius: 3,
-                        border: "1px solid var(--border)",
+                        padding: "0 5px",
+                        borderRadius: 4,
+                        border: `1px solid ${cardHairline}`,
                         background: "transparent",
                         color: cardDim,
                         cursor: "pointer",
@@ -3166,10 +3290,18 @@ export function MoodboardView({
           })}
 
           {/* Color Palette Swatches */}
-          {layout.swatches.map((sw) => (
+          {layout.swatches.map((sw) => {
+            const swatchBg = isLightBackdrop ? "#ffffff" : "var(--bg-panel)";
+            const swatchText = isLightBackdrop ? "#1f1d1a" : "var(--text)";
+            const swatchDim = isLightBackdrop ? "#686157" : "var(--text-dim)";
+            const swatchBorder = isLightBackdrop ? "#e2dcd2" : "var(--border)";
+            const isTall = sw.layout === "tall";
+            return (
             <div
               key={sw.id}
+              className="moodboard-swatch-card"
               data-moodboard-swatch={sw.id}
+              data-swatch-layout={isTall ? "tall" : "compact"}
               onDragOver={(e) => {
                 if ((e.dataTransfer?.files?.length ?? 0) > 0) {
                   e.preventDefault();
@@ -3205,16 +3337,21 @@ export function MoodboardView({
                 position: "absolute",
                 left: sw.x,
                 top: sw.y,
-                width: sw.width ?? 216,
+                width: sw.width ?? (isTall ? 184 : 224),
                 zIndex: 5,
                 display: "flex",
-                alignItems: "flex-start",
-                gap: 8,
-                padding: 8,
-                borderRadius: 8,
-                background: "var(--bg-panel)",
-                border: "1px solid var(--border)",
-                boxShadow: "0 3px 10px rgba(0,0,0,0.18)",
+                flexDirection: isTall ? "column" : "row",
+                alignItems: isTall ? "stretch" : "center",
+                gap: isTall ? 8 : 10,
+                padding: isTall ? 0 : 10,
+                overflow: isTall ? "hidden" : "visible",
+                borderRadius: 10,
+                background: swatchBg,
+                color: swatchText,
+                border: `1px solid ${swatchBorder}`,
+                boxShadow: isLightBackdrop
+                  ? "0 8px 22px rgba(28, 24, 20, 0.08)"
+                  : "0 4px 12px rgba(0, 0, 0, 0.22)",
                 cursor: "grab",
               }}
             >
@@ -3222,11 +3359,13 @@ export function MoodboardView({
                 title={tr("Pick swatch color")}
                 style={{
                   position: "relative",
-                  width: 38,
-                  height: 38,
-                  borderRadius: 6,
+                  width: isTall ? "100%" : 46,
+                  height: isTall ? 108 : 46,
+                  borderRadius: isTall ? 0 : 7,
                   background: swatchHexDrafts[sw.id] ?? sw.hex,
-                  border: "1px solid var(--border)",
+                  border: isTall ? "none" : `1px solid ${swatchBorder}`,
+                  borderBottom: isTall ? `1px solid ${swatchBorder}` : undefined,
+                  boxShadow: isTall ? undefined : "inset 0 0 0 1px rgba(0, 0, 0, 0.06)",
                   flex: "0 0 auto",
                   overflow: "hidden",
                   cursor: "pointer",
@@ -3240,7 +3379,7 @@ export function MoodboardView({
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
-                      borderRadius: 5,
+                      borderRadius: isTall ? 0 : 6,
                       pointerEvents: "none",
                       display: "block",
                     }}
@@ -3269,7 +3408,7 @@ export function MoodboardView({
                   style={{ opacity: 0, position: "absolute", inset: 0, width: "100%", height: "100%", cursor: "pointer" }}
                 />
               </label>
-              <div style={{ minWidth: 0, flex: "1 1 auto" }}>
+              <div style={{ minWidth: 0, flex: "1 1 auto", padding: isTall ? "2px 10px 10px" : 0 }}>
                 {editingSwatchId === sw.id ? (
                   <input
                     type="text"
@@ -3301,8 +3440,8 @@ export function MoodboardView({
                       width: "100%",
                       fontSize: 11,
                       padding: "1px 3px",
-                      background: "var(--bg-app)",
-                      color: "var(--text)",
+                      background: isLightBackdrop ? "#f7f4ee" : "var(--bg-app)",
+                      color: swatchText,
                       border: "1px solid var(--accent)",
                       borderRadius: 3,
                     }}
@@ -3314,9 +3453,9 @@ export function MoodboardView({
                       setSwatchLabelDraft(sw.label);
                     }}
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
-                      color: "var(--text)",
+                      color: swatchText,
                       lineHeight: 1.25,
                       whiteSpace: "normal",
                       overflowWrap: "anywhere",
@@ -3337,7 +3476,7 @@ export function MoodboardView({
                     border: "none",
                     padding: 0,
                     background: "transparent",
-                    color: "var(--text-dim)",
+                    color: swatchDim,
                     fontSize: 10,
                     fontFamily: "monospace",
                     cursor: "pointer",
@@ -3378,8 +3517,8 @@ export function MoodboardView({
                       fontSize: 9,
                       marginTop: 2,
                       padding: "1px 3px",
-                      background: "var(--bg-app)",
-                      color: "var(--text)",
+                      background: isLightBackdrop ? "#f7f4ee" : "var(--bg-app)",
+                      color: swatchText,
                       border: "1px solid var(--accent)",
                       borderRadius: 3,
                     }}
@@ -3394,7 +3533,7 @@ export function MoodboardView({
                     title={tr("Click to set material / finish specification")}
                     style={{
                       fontSize: 10,
-                      color: "var(--text-dim)",
+                      color: swatchDim,
                       lineHeight: 1.25,
                       whiteSpace: "normal",
                       overflowWrap: "anywhere",
@@ -3407,7 +3546,14 @@ export function MoodboardView({
                 )}
               </div>
               <div
+                className="moodboard-swatch-actions"
                 style={{
+                  position: isTall ? "absolute" : "static",
+                  top: isTall ? 6 : undefined,
+                  right: isTall ? 6 : undefined,
+                  background: isTall ? swatchBg : "transparent",
+                  borderRadius: isTall ? 6 : 0,
+                  padding: isTall ? "2px 4px" : 0,
                   display: "flex",
                   flexDirection: "column",
                   gap: 2,
@@ -3418,6 +3564,29 @@ export function MoodboardView({
                 <div style={{ display: "flex", gap: 2, alignItems: "center" }}>
                   <button
                     type="button"
+                    data-moodboard-swatch-layout={sw.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void conductor.dispatch("moodboard.updateSwatch", {
+                        swatchId: sw.id,
+                        layout: isTall ? "compact" : "tall",
+                      });
+                    }}
+                    title={tr("Toggle sample chip layout (Row / Tall card)")}
+                    style={{
+                      border: `1px solid ${swatchBorder}`,
+                      borderRadius: 3,
+                      background: "transparent",
+                      color: isTall ? "var(--accent)" : swatchDim,
+                      cursor: "pointer",
+                      fontSize: 9,
+                      padding: "0 4px",
+                    }}
+                  >
+                    {isTall ? tr("Row") : tr("Tall")}
+                  </button>
+                  <button
+                    type="button"
                     data-moodboard-swatch-texture={sw.id}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -3426,10 +3595,10 @@ export function MoodboardView({
                     }}
                     title={tr("Attach material texture photo to swatch (or drop image onto swatch)")}
                     style={{
-                      border: "1px solid var(--border)",
+                      border: `1px solid ${swatchBorder}`,
                       borderRadius: 3,
                       background: "transparent",
-                      color: sw.textureUrl ? "var(--accent)" : "var(--text-dim)",
+                      color: sw.textureUrl ? "var(--accent)" : swatchDim,
                       cursor: "pointer",
                       fontSize: 9,
                       padding: "0 4px",
@@ -3450,7 +3619,7 @@ export function MoodboardView({
                       style={{
                         border: "none",
                         background: "transparent",
-                        color: "var(--text-dim)",
+                        color: swatchDim,
                         cursor: "pointer",
                         fontSize: 10,
                         padding: "0 2px",
@@ -3466,7 +3635,7 @@ export function MoodboardView({
                     style={{
                       border: "none",
                       background: "transparent",
-                      color: "var(--text-dim)",
+                      color: swatchDim,
                       cursor: "pointer",
                       fontSize: 12,
                       padding: "0 2px",
@@ -3486,7 +3655,7 @@ export function MoodboardView({
                       startX: e.clientX,
                       startY: e.clientY,
                       baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
-                      stepOp: { kind: "swatchResize", swatchId: sw.id, origW: sw.width ?? 216 },
+                      stepOp: { kind: "swatchResize", swatchId: sw.id, origW: sw.width ?? 224 },
                     };
                   }}
                   style={{
@@ -3494,15 +3663,159 @@ export function MoodboardView({
                     height: 14,
                     cursor: "ew-resize",
                     marginTop: 6,
-                    borderRight: "2px solid var(--border)",
+                    borderRight: `2px solid ${swatchBorder}`,
                   }}
                 />
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
-      {layersOpen && !presenting && (
+      {compactToolbar && !presenting && !deckActive && (
+        <div className="moodboard-studio-dock" data-moodboard-studio-dock role="toolbar" aria-label={tr("Mood Board creation tools")}>
+          <button
+            type="button"
+            className="tool"
+            data-moodboard-add-files
+            onClick={() => {
+              replaceFileRowRef.current = null;
+              fileInputRef.current?.click();
+            }}
+            title={tr("Attach images, PDFs, or drawings onto the board")}
+          >
+            {tr("+ File")}
+          </button>
+          <button type="button" className="tool" data-moodboard-add-note onClick={() => addNoteCard(72, 72)}>
+            {tr("+ Note")}
+          </button>
+          <button type="button" className="tool" data-moodboard-add-swatch onClick={() => addSwatch(96, 96)}>
+            {tr("+ Swatch")}
+          </button>
+          <button type="button" className="tool" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
+            {tr("+ Section")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-moodboard-add-heading
+            onClick={() =>
+              void conductor.dispatch("moodboard.addShape", {
+                kind: "text",
+                x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
+                y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
+                w: 360,
+                h: 52,
+                fontSize: 22,
+                text: tr("Section Heading"),
+              })
+            }
+          >
+            {tr("+ Heading")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-moodboard-draw="pen"
+            aria-pressed={drawMode === "pen"}
+            onClick={() => {
+              setDrawMode((cur) => {
+                const next = cur === "pen" ? "off" : "pen";
+                if (next === "pen" && drawColor === "#facc15") setDrawColor("#1f2937");
+                return next;
+              });
+              setConnectMode(false);
+              setEyedropperActive(false);
+            }}
+            style={drawMode === "pen" ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          >
+            {tr("Draw")}
+          </button>
+          <div style={{ position: "relative", display: "inline-flex" }}>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-dock-more
+              aria-expanded={dockMoreOpen}
+              onClick={() => setDockMoreOpen((v) => !v)}
+            >
+              {tr("More ⋯")}
+            </button>
+            {dockMoreOpen && (
+              <div className="moodboard-dock-popover" role="region" aria-label={tr("More canvas tools")}>
+                <button type="button" className="tool" data-moodboard-add-sticky onClick={() => { setDockMoreOpen(false); addStickyCard(96, 96); }}>
+                  {tr("+ Sticky")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-add-shape
+                  onClick={() => {
+                    setDockMoreOpen(false);
+                    void conductor.dispatch("moodboard.addShape", {
+                      kind: "rect",
+                      x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
+                      y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
+                      w: 180,
+                      h: 96,
+                    });
+                  }}
+                >
+                  {tr("+ Shape")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-add-label
+                  onClick={() => {
+                    setDockMoreOpen(false);
+                    void conductor.dispatch("moodboard.addShape", {
+                      kind: "text",
+                      x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
+                      y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
+                      w: 200,
+                      h: 44,
+                      text: tr("Canvas note"),
+                    });
+                  }}
+                >
+                  {tr("+ Label")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-connect-mode
+                  aria-pressed={connectMode}
+                  onClick={() => {
+                    setDockMoreOpen(false);
+                    setConnectMode((prev) => !prev);
+                    setDrawMode("off");
+                    setEyedropperActive(false);
+                    setConnectFromRowId(null);
+                  }}
+                >
+                  {connectMode ? (connectFromRowId ? tr("Pick Target…") : tr("Pick Source…")) : tr("Connect")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-eyedropper
+                  aria-pressed={eyedropperActive}
+                  onClick={() => {
+                    setDockMoreOpen(false);
+                    setEyedropperActive((prev) => !prev);
+                    setDrawMode("off");
+                    setConnectMode(false);
+                  }}
+                >
+                  {eyedropperActive ? tr("Sample image…") : tr("Eyedropper")}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {layersOpen && !presenting && !deckActive && (
         <aside
           data-moodboard-layers-drawer
           aria-label={tr("Layers")}
