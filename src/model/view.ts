@@ -288,6 +288,10 @@ export const BoardViewSettingsSchema = z.object({
   hideDates: z.boolean().optional().catch(undefined),
   /** Board mode: structured Kanban lanes or freeform visual Mood Board / Design Board. */
   mode: z.enum(BOARD_MODES).optional().catch(undefined),
+  /** Optional Kanban card/lane width in px saved per view. */
+  cardWidth: z.number().int().min(180).max(520).nullable().optional().catch(undefined),
+  /** Optional per-card minimum heights in px keyed by row id, saved per view. */
+  cardHeights: z.record(z.number().int().min(64).max(600)).optional().catch(undefined),
 });
 export type BoardViewSettings = z.infer<typeof BoardViewSettingsSchema>;
 

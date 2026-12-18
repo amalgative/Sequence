@@ -168,6 +168,9 @@ export function StartScreen() {
         <button type="button" onClick={() => run("file.open")}>
           {t("start.openFile")}
         </button>
+        <button type="button" data-start-import-wizard onClick={() => run("file.openImportWizard")}>
+          {tr("Import with preview…")}
+        </button>
         <button type="button" onClick={() => run("file.openDemo")}>
           {t("start.openDemo")}
         </button>
@@ -313,6 +316,44 @@ export function StartScreen() {
               {tr("Grid · Gantt · Clean slate")}
             </div>
           </button>
+        </div>
+      </div>
+      <div data-start-showcases style={{ width: "min(620px, 90vw)" }}>
+        <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 6, fontWeight: 600 }}>
+          {tr("Studio showcases (pre-styled)")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
+          {(
+            [
+              ["preset-studio-interior", "Boutique Interior Design Studio", "Paper Mood Board · Warm Editorial", ["#4a3f35", "#9e5a47", "#b8860b"]],
+              ["preset-residential-renovation", "Residential Renovation & Permit Track", "Arch Slate · AHJ Permits · Dashboard", ["#334155", "#4a6fa5", "#c28e2b"]],
+              ["preset-creative-campaign", "Creative Campaign & Brand Launch", "Linen Mood Board · Sage & Terracotta", ["#3d5245", "#5a7d6a", "#c06c52"]],
+            ] as const
+          ).map(([id, title, sub, swatches]) => (
+            <button
+              key={id}
+              type="button"
+              data-quickstart-preset={id}
+              onClick={() => run("project.newFromPreset", { preset: id })}
+              style={{
+                textAlign: "left",
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--bg-panel)",
+                color: "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              <div style={{ display: "flex", gap: 3, marginBottom: 5 }}>
+                {swatches.map((hex) => (
+                  <span key={hex} style={{ width: 14, height: 5, borderRadius: 2, background: hex }} />
+                ))}
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>{tr(title)}</div>
+              <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{tr(sub)}</div>
+            </button>
+          ))}
         </div>
       </div>
 

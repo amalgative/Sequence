@@ -10,6 +10,7 @@ import { bytesToBase64, mintCalendarFeedLink, publishPreflight } from "../../syn
 import { ReportBuilder, summarize } from "../../io/fidelity";
 import { useRecentFilesStore } from "../../state/recentFilesStore";
 import { adoptImportedPeople } from "../../io/import/importedPeople";
+import { useImportWizardStore } from "../../state/importWizardStore";
 
 /** What an import did with the file's people, for the answer — nothing when it had none. */
 function peopleNote(adopted: { matched: number; added: number }) {
@@ -484,6 +485,38 @@ register({
       events,
       ...(expiresAt ? { expiresAt } : {}),
     };
+  },
+});
+
+register({
+  name: "file.openImportWizard",
+  title: "Import with preview…",
+  summary: "Preview CSV, TSV, XLSX, Schedule XML, or XER structure before importing",
+  description: "Opens the pre-import wizard to inspect rows, dependencies, resources, and warnings before committing an import.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    useImportWizardStore.getState().open();
+    return { opened: true };
+  },
+});
+
+register({
+  name: "file.previewImport",
+  title: "Inspect import file…",
+  summary: "Inspect a CSV, TSV, XLSX, Schedule XML, or XER payload without modifying the open schedule",
+  description: "Parses a base64-encoded schedule file cleanly to return sheet count, row count, dependency/resource counts, warnings, and sample rows.",
+  kind: "read",
+  params: z.object({
+    filename: z.string().min(1),
+    base64: z.string().min(1),
+  }),
+  handler: async ({ filename, base64 }) => {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const { inspectImportFile } = await import("../../io/import/importPreview");
+    return await inspectImportFile({ filename, bytes });
   },
 });
 

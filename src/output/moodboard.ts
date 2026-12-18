@@ -98,6 +98,8 @@ function cardPalette(frame: MoodboardFrameStyle, bgColor?: string): { bg: string
 
 function backdropColor(bg: MoodboardBackground): string {
   if (bg === "cork") return C.canvasCork;
+  if (bg === "paper") return "#f7f4ee";
+  if (bg === "linen") return "#f3efe7";
   if (bg === "grid") return C.canvasGrid;
   if (bg === "dots") return C.canvasDots;
   return "#ffffff";
@@ -149,13 +151,30 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
   const ops: DrawOp[] = [{ op: "rect", x: 0, y: 0, w: g.widthPx, h: g.heightPx, fill: C.pageBg, layer: "chrome" }];
 
   // Header band
+  const hdr = layout.exportHeader;
   const titleText = input.title?.trim() || sheet.name || "Mood Board";
+  const logoImg = hdr?.logoDataUrl ? readImageSrc(hdr.logoDataUrl) : null;
+  const logoOffset = logoImg ? 34 : 0;
+  if (logoImg && hdr?.logoDataUrl) {
+    const ratio = logoImg.width / Math.max(1, logoImg.height);
+    const drawH = 26;
+    const drawW = Math.min(60, Math.max(18, drawH * ratio));
+    ops.push({
+      op: "image",
+      x: margin,
+      y: margin + 2,
+      w: drawW,
+      h: drawH,
+      src: hdr.logoDataUrl,
+      layer: "chrome",
+    });
+  }
   const titleY = margin + 18;
   ops.push({
     op: "text",
-    x: margin,
+    x: margin + logoOffset,
     y: titleY,
-    text: fitText(titleText, 18, g.widthPx - margin * 2 - 140, measure, true),
+    text: fitText(titleText, 18, g.widthPx - margin * 2 - 140 - logoOffset, measure, true),
     size: 18,
     family: style.family,
     fill: C.text,
@@ -178,12 +197,13 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
   });
 
   const subY = titleY + 14;
-  const provenance = [sheet.name, input.snapshotName ?? "Mood Board Canvas"].filter(Boolean).join(" · ");
+  const provenanceParts = [hdr?.clientName, hdr?.subtitle, sheet.name, input.snapshotName ?? "Mood Board Canvas"].filter(Boolean);
+  const provenance = provenanceParts.join(" · ");
   ops.push({
     op: "text",
-    x: margin,
+    x: margin + logoOffset,
     y: subY,
-    text: fitText(provenance, 9.5, g.widthPx - margin * 2, measure),
+    text: fitText(provenance, 9.5, g.widthPx - margin * 2 - logoOffset, measure),
     size: 9.5,
     family: style.family,
     fill: C.dim,
@@ -525,7 +545,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
     for (const sw of layout.swatches) {
       const x = tx(sw.x);
       const y = ty(sw.y);
-      const w = ts(128);
+      const w = ts(sw.width ? Math.round(sw.width * 0.65) : 136);
       const h = ts(68);
       const chipH = Math.max(12, h * 0.54);
       ops.push({
@@ -541,6 +561,7 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         layer: "bars",
         from: `swatch:${sw.id}`,
       });
+      const texImg = sw.textureUrl ? readImageSrc(sw.textureUrl) : null;
       ops.push({
         op: "rect",
         x: x + 2,
@@ -552,6 +573,17 @@ export function moodboardPage(input: MoodboardPlotInput): PlottedPage {
         layer: "bars",
         from: `swatch:${sw.id}`,
       });
+      if (texImg && sw.textureUrl) {
+        ops.push({
+          op: "image",
+          x: x + 2,
+          y: y + 2,
+          w: w - 4,
+          h: chipH,
+          src: sw.textureUrl,
+          layer: "bars",
+        });
+      }
       const labelSize = Math.max(6, Math.min(9.5, 9 * scale));
       ops.push({
         op: "text",

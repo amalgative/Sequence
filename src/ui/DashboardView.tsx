@@ -24,6 +24,43 @@ import { useT } from "../i18n";
 
 type CrossFilter = { column: string; value: string; sourceWidgetId: string };
 
+function dashCsvCell(v: string | number | null | undefined): string {
+  const raw = String(v ?? "");
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function widgetDataToCsv(title: string, data: WidgetData): string | null {
+  switch (data.kind) {
+    case "metric":
+      return ["Label,Value,Status", [dashCsvCell(data.label || title), dashCsvCell(data.value), dashCsvCell(data.status)].join(",")].join("\n");
+    case "chart": {
+      if (data.points.length > 0 && data.labels.length === 0) {
+        return ["Label,X,Y", ...data.points.map((p) => [dashCsvCell(p.label), dashCsvCell(p.x), dashCsvCell(p.y)].join(","))].join("\n");
+      }
+      const headers = ["Label", ...data.series.map((s) => dashCsvCell(s.name))];
+      const rows = data.labels.map((lbl, i) => [dashCsvCell(lbl), ...data.series.map((s) => dashCsvCell(s.values[i] ?? ""))].join(","));
+      return [headers.join(","), ...rows].join("\n");
+    }
+    case "costSummary":
+      if (!data.figures) return null;
+      return ["Metric,Value", ...data.figures.map((f) => [dashCsvCell(f.label), dashCsvCell(f.value)].join(","))].join("\n");
+    case "quality":
+      if (!data.summary) return null;
+      return ["Check,Status,Detail", ...data.summary.checks.map((c) => [dashCsvCell(c.name), dashCsvCell(c.status), dashCsvCell(c.detail ?? "")].join(","))].join("\n");
+    case "sCurve": {
+      const sc = data.data;
+      if (!sc?.periods.length) return null;
+      return [
+        "Period,End,Planned,Baseline",
+        ...sc.periods.map((p, i) => [dashCsvCell(p.label), dashCsvCell(p.end), dashCsvCell(sc.planned[i] ?? ""), dashCsvCell(sc.baseline[i] ?? "")].join(",")),
+      ].join("\n");
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * §12.2 — a dashboard, open. Every number comes from `engine/dashboard.ts` through the same inputs
  * the `dashboard.data` action and the printed page use (`conductor/dashboardInputs.ts`).
@@ -241,6 +278,22 @@ export function DashboardView() {
                     options={["1", "2", "3", "4"].map((c) => ({ value: c, label: `${c} col${c === "1" ? "" : "s"}` }))}
                     onChange={(c) => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(c))}
                   />
+                  {[
+                    [2, "Executive 2×"],
+                    [3, "Balanced 3×"],
+                    [4, "Dense 4×"],
+                  ].map(([cols, label]) => (
+                    <button
+                      key={String(cols)}
+                      type="button"
+                      className={dashboard.columns === cols ? "btn" : "tool"}
+                      data-dashboard-layout-preset={cols}
+                      aria-pressed={dashboard.columns === cols}
+                      onClick={() => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(cols))}
+                    >
+                      {label}
+                    </button>
+                  ))}
                   <button className="btn" aria-expanded={showGallery} onClick={() => setShowGallery((v) => !v)}>
                     + Add widget
                   </button>
@@ -533,6 +586,22 @@ export function DashboardView() {
                       ))}
                       <span style={{ flex: 1 }} />
                       <button
+                        type="button"
+                        className="tool"
+                        data-widget-duplicate={idx}
+                        aria-label={`Duplicate widget ${idx + 1}`}
+                        onClick={() => {
+                          const raw = dashboard.widgets[idx] as unknown as Record<string, unknown> | undefined;
+                          if (!raw) return;
+                          const copy = { ...JSON.parse(JSON.stringify(raw)), id: `w_${Date.now().toString(36)}_${idx}` };
+                          const next = [...(dashboard.widgets as unknown as Record<string, unknown>[])];
+                          next.splice(idx + 1, 0, copy);
+                          void mutateWidgets(next);
+                        }}
+                      >
+                        Duplicate
+                      </button>
+                      <button
                         className={isConfigOpen ? "btn" : "tool"}
                         aria-label={`Configure widget ${idx + 1}`}
                         aria-expanded={isConfigOpen}
@@ -566,7 +635,33 @@ export function DashboardView() {
                     />
                   )}
 
-                  {w.title && <h3 style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600 }}>{w.title}</h3>}
+                  {(w.title || widgetDataToCsv(w.title, w.data)) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "0 0 8px" }}>
+                      {w.title && <h3 style={{ margin: 0, fontSize: 12, fontWeight: 600, flex: 1 }}>{w.title}</h3>}
+                      {widgetDataToCsv(w.title, w.data) && (
+                        <button
+                          type="button"
+                          className="tool"
+                          data-widget-export-csv={idx}
+                          style={{ fontSize: 10, padding: "1px 6px" }}
+                          onClick={async () => {
+                            const csv = widgetDataToCsv(w.title, w.data);
+                            if (!csv) return;
+                            const written = await saveArtifact({
+                              defaultName: `${fileStem(w.title || `widget-${idx + 1}`)}.csv`,
+                              data: csv,
+                              mime: "text/csv;charset=utf-8",
+                              format: ARTIFACT_FORMATS.csv,
+                              title: "Export widget CSV",
+                            });
+                            setNote(written ? { text: `Exported ${w.title || "widget"} CSV.` } : { text: "Export cancelled." });
+                          }}
+                        >
+                          CSV
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <WidgetBody
                     data={w.data}
                     onChartElementClick={w.data.kind === "chart" ? (label) => toggleCrossFilter(w.id, rawWidget, label) : undefined}

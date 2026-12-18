@@ -8,6 +8,7 @@ export interface QuickFilterState {
   readonly milestonesOnly: boolean;
   readonly incompleteOnly: boolean;
   readonly overdueOnly: boolean;
+  readonly slippedOnly: boolean;
   readonly dueIn7DaysOnly: boolean;
   readonly thisWeekOnly: boolean;
   readonly inProgressOnly: boolean;
@@ -20,6 +21,7 @@ export const EMPTY_QUICK_FILTER: QuickFilterState = {
   milestonesOnly: false,
   incompleteOnly: false,
   overdueOnly: false,
+  slippedOnly: false,
   dueIn7DaysOnly: false,
   thisWeekOnly: false,
   inProgressOnly: false,
@@ -34,6 +36,7 @@ export function isQuickFilterActive(f: QuickFilterState): boolean {
     f.milestonesOnly ||
     f.incompleteOnly ||
     f.overdueOnly ||
+    f.slippedOnly ||
     f.dueIn7DaysOnly ||
     f.thisWeekOnly ||
     f.inProgressOnly ||
@@ -53,6 +56,7 @@ export function matchesQuickFilter(args: {
   readonly startDay?: number;
   readonly finishDay?: number;
   readonly deadlineMissed?: boolean;
+  readonly slipped?: boolean;
   readonly todayDay?: number;
   readonly hasAssignee?: boolean;
 }): boolean {
@@ -99,6 +103,7 @@ export function matchesQuickFilter(args: {
       args.finishDay < args.todayDay;
     if (!args.deadlineMissed && !pastToday) return false;
   }
+  if (filter.slippedOnly && !args.slipped) return false;
   if (filter.dueIn7DaysOnly) {
     if (pct >= 100) return false;
     if (

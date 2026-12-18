@@ -8,14 +8,14 @@ import { THEME_PRESETS, type ThemePreset } from "../theme/themes";
  * Dark / Light / OLED apply instantly; a "Custom" palette (edited in Settings ▸
  * Theme) shows as its own read-only entry until a preset is picked.
  */
-const LABELS: Record<ThemePreset, string> = { dark: "Dark", light: "Light", oled: "OLED" };
+const LABELS: Record<ThemePreset, string> = { dark: "Dark", light: "Light", studio: "Warm Studio", oled: "OLED" };
 
 export function ThemeSelect() {
   const preset = useSettingsStore((s) => s.settings.theme.preset);
   const setPreset = (p: ThemePreset) =>
     useSettingsStore.getState().update((s) => ({ ...s, theme: { ...s.theme, preset: p, colors: THEME_PRESETS[p] } }));
 
-  const options = (["dark", "light", "oled"] as ThemePreset[]).map((p) => ({ value: p, label: LABELS[p] }));
+  const options = (["dark", "light", "studio", "oled"] as ThemePreset[]).map((p) => ({ value: p, label: LABELS[p] }));
   // Keep "Custom" selectable-display only (picking a real preset leaves custom).
   if (preset === "custom") options.push({ value: "custom" as ThemePreset, label: "Custom" });
 

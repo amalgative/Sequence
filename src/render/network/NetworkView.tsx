@@ -427,8 +427,22 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     setZoom(Math.max(0.35, Math.min(1.5, Math.round(ratio * 100) / 100)));
   };
 
-  const themeKind = (): "dark" | "light" =>
-    useSettingsStore.getState().settings.theme.preset === "light" ? "light" : "dark";
+  const didInitialFitRef = useRef(false);
+  useEffect(() => {
+    if (didInitialFitRef.current || layout.nodes.length === 0) return;
+    const el = scrollRef.current;
+    if (!el || el.clientWidth < 120 || el.clientHeight < 100) return;
+    didInitialFitRef.current = true;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    const ratio = Math.min((w - 32) / Math.max(1, layout.width), (h - 32) / Math.max(1, layout.height));
+    setZoom(Math.max(0.45, Math.min(1.2, Math.round(ratio * 100) / 100)));
+  }, [layout.nodes.length, layout.width, layout.height]);
+
+  const themeKind = (): "dark" | "light" => {
+    const p = useSettingsStore.getState().settings.theme.preset;
+    return p === "light" || p === "studio" ? "light" : "dark";
+  };
 
   const exportSvg = () => {
     const svg = buildNetworkSvg(layout, {

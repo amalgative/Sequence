@@ -206,6 +206,19 @@ export function NotificationsPanel() {
             >
               {tr("Export CSV…")}
             </button>
+            <button
+              type="button"
+              className="rail-btn"
+              data-notif-mark-filtered-read
+              disabled={filtered.every((n) => n.read)}
+              onClick={() => {
+                for (const n of filtered) {
+                  if (!n.read) markRead(n.id, true);
+                }
+              }}
+            >
+              {tr("Mark filtered read")}
+            </button>
             <button type="button" className="rail-btn" onClick={() => markAllRead()} disabled={unread === 0}>
               {tr("Mark all read")}
             </button>

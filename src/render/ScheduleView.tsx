@@ -542,6 +542,7 @@ export function ScheduleView() {
     const barFractionOf = barFractionReader(sheet, read, view.activeViewId);
     const activeQuick = isQuickFilterActive(quickFilter);
     const todayDay = toDayIndex(todayLocal());
+    const activeBase = activeQuick ? activeBaseline(sheet, view.compareBaselineId) : undefined;
     const rowById = activeQuick ? new Map(sheet.rows.map((r) => [String(r.id), r])) : null;
     const quickMatch =
       activeQuick && rowById
@@ -549,6 +550,8 @@ export function ScheduleView() {
             const row = rowById.get(rowId);
             if (!row) return false;
             const task = derived?.tasks.get(rowId);
+            const bv = activeBase && task ? varianceFor(activeBase, rowId, { start: task.start, finish: task.finish, durationDays: Math.max(0, task.finishDay - task.startDay + 1) }) : undefined;
+            const slipped = Boolean(bv && ((bv.finishDays ?? 0) > 0 || (bv.startDays ?? 0) > 0));
             const hasAssignee =
               (sheet.assignments[row.id]?.length ?? 0) > 0 ||
               sheet.columns.some((c) => {
@@ -568,6 +571,7 @@ export function ScheduleView() {
               startDay: task?.startDay,
               finishDay: task?.finishDay,
               deadlineMissed: Boolean(task?.explanation.deadlineMissed),
+              slipped,
               todayDay,
               hasAssignee,
             });

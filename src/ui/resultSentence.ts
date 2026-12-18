@@ -296,6 +296,17 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   // §18.4's schedule templates. Creating one puts the schedule on screen, which is its own feedback.
   "file.newFromTemplate": () => ({ kind: "quiet" }),
   "file.openDemo": () => ({ kind: "quiet" }), // the worked example is on screen
+  "file.openImportWizard": () => ({ kind: "quiet" }),
+  "file.previewImport": () => ({ kind: "quiet" }),
+  "view.presentDeck": () => ({ kind: "quiet" }),
+  "view.exportPresentationDeck": (r) => ({
+    kind: "message",
+    text: `Exported presentation deck${str(r.filename) ? ` (${str(r.filename)})` : ""}.`,
+  }),
+  "moodboard.setExportHeader": () => ({
+    kind: "message",
+    text: "Updated Mood Board export cover header.",
+  }),
   "file.forgetRecent": (r) => ({
     kind: "message",
     text: `Removed from recent files${num(r.remaining) !== undefined ? ` — ${num(r.remaining)} left` : ""}.`,

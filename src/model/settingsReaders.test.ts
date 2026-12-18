@@ -176,6 +176,10 @@ const READERS: Record<string, readonly Link[]> = {
     ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
     ["render/gantt/Gantt.tsx", /ganttLook\.neckCollapsedSummaries/],
   ],
+  "gantt.studioBarFinish": [
+    ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
+    ["render/gantt/Gantt.tsx", /ganttLook\.studioBarFinish/],
+  ],
   "gantt.showProgressLine": [
     ["render/gantt/Gantt.tsx", /const ganttLook = useSettingsStore\(\(s\) => s\.settings\.gantt\)/],
     ["render/gantt/Gantt.tsx", /ganttLook\.showProgressLine/],

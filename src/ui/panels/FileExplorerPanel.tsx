@@ -96,6 +96,7 @@ export function FileExplorerPanel() {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [pinningAll, setPinningAll] = useState(false);
   const webkitInputRef = useRef<HTMLInputElement>(null);
 
   const desktop = isDesktopExplorer();
@@ -618,6 +619,37 @@ export function FileExplorerPanel() {
             {sortDir === "asc" ? "↑" : "↓"}
           </button>
         </div>
+        {session && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span data-explorer-count style={{ fontSize: 10, color: "var(--text-dim)", flex: 1 }}>
+              {filteredEntries.filter((e) => !e.isDir).length}{" "}
+              {filteredEntries.filter((e) => !e.isDir).length === 1 ? tr("file") : tr("files")}
+            </span>
+            <button
+              type="button"
+              className="tool"
+              data-explorer-pin-all
+              disabled={pinningAll || filteredEntries.every((e) => e.isDir)}
+              onClick={async () => {
+                const batch = filteredEntries.filter((e) => !e.isDir).slice(0, 20);
+                if (batch.length === 0) return;
+                setPinningAll(true);
+                try {
+                  for (const entry of batch) {
+                    await pinToMoodboard(entry);
+                  }
+                  useNoticeStore.getState().show(`Pinned ${batch.length} ${batch.length === 1 ? "file" : "files"} to Mood Board.`);
+                } finally {
+                  setPinningAll(false);
+                }
+              }}
+              title={tr("Pin up to 20 visible files to the active Mood Board")}
+              style={{ fontSize: 10, padding: "1px 6px" }}
+            >
+              {pinningAll ? tr("Pinning…") : tr("Pin visible")}
+            </button>
+          </div>
+        )}
       </div>
 
       {error && (

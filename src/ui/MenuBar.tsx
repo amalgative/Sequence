@@ -221,6 +221,8 @@ export const MENUS: Menu[] = [
         action: null,
         label: "Import",
         items: [
+          { action: "file.openImportWizard", label: "Import with preview…" },
+          { action: null },
           {
             action: "file.importDelimited",
             label: "CSV or TSV…",
@@ -1038,6 +1040,7 @@ export const MENUS: Menu[] = [
       { action: "view.milestoneMap", label: "Milestone map" },
       // §6.5's presentation mode — the map without its controls. Toggles; Esc in the map also leaves it.
       { action: "map.present", label: "Present milestone map" },
+      { action: "view.presentDeck", label: "Present client deck…" },
       // ⚠ Stays greyed on purpose — §12.2's dashboards are genuinely unbuilt,
       // which is what a disabled item is FOR (`panels.ts`, `menuActions.test.ts`).
       { action: "view.dashboard", label: "Dashboard" },

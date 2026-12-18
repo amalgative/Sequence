@@ -19,6 +19,7 @@ import { instantiateTemplate } from "./scheduleTemplate";
 import type { ProjectCalendar } from "./scheduleSettings";
 import { SheetSchema, type Sheet } from "./sheet";
 import { STARTER_ANCHOR } from "./starterTemplates";
+import { applyStudioThemeToSheet } from "./studioThemes";
 
 export type PresetCategory = "system" | "design" | "board" | "network" | "dashboard";
 export type PresetInitialView = "grid" | "board" | "network" | "calendar" | "dashboard";
@@ -129,11 +130,11 @@ function buildDesignScheduleSheet(start: string, customName?: string, allProject
     },
   });
   const disciplineCol = createColumn("Discipline", "dropdown", {
-    width: 120,
+    width: 148,
     options: { values: disciplines },
   });
   const statusCol = createColumn("Status", "dropdown", {
-    width: 110,
+    width: 118,
     options: {
       values: statuses,
       colors: {
@@ -1158,6 +1159,132 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
       ],
       activeIndex: 0,
     }),
+  },
+  {
+    id: "preset-studio-interior",
+    name: "Boutique Interior Design Studio",
+    category: "design",
+    tagline: "Warm Editorial palette, paper material board & FF&E schedule",
+    description:
+      "Presentation-grade interior architecture project pre-styled with the Warm Editorial Studio theme, paper Mood Board material swatches, FF&E milestones, and Executive Summary dashboard.",
+    defaultView: "board",
+    defaultBoardMode: "moodboard",
+    scheduleEnabled: false,
+    sheetCount: 2,
+    badges: ["Showcase", "Warm Editorial", "Mood Board", "Schedule"],
+    build: ({ start, name }) => {
+      const mb = buildDesignMoodboardSheet(name?.trim() ? `${name.trim()} — Finish Board` : "Material & Finish Studio Board");
+      const styledBoard = SheetSchema.parse({
+        ...mb,
+        moodboard: {
+          ...(mb.moodboard ?? MoodboardLayoutSchema.parse({})),
+          background: "paper",
+          exportHeader: {
+            clientName: "Atelier Solis",
+            subtitle: "60% Design Development · Material Direction",
+          },
+          swatches: [
+            { id: newId("mbSwatch"), label: "Honed Travertine", hex: "#DDD4C4", spec: "Stone Slab · 20mm Matte", width: 224, x: 656, y: 80 },
+            { id: newId("mbSwatch"), label: "Rift White Oak", hex: "#B98D63", spec: "Millwork · Bona Natural", width: 224, x: 656, y: 176 },
+            { id: newId("mbSwatch"), label: "Aged Brass", hex: "#B08D57", spec: "Hardware · Unlacquered Satin", width: 224, x: 656, y: 272 },
+            { id: newId("mbSwatch"), label: "Belgian Boucle", hex: "#E8E2D7", spec: "Upholstery · Heavy Rub Grade A", width: 224, x: 656, y: 368 },
+          ],
+          shapes: [
+            {
+              id: newId("mbShape"),
+              kind: "text",
+              x: 32,
+              y: 8,
+              w: 500,
+              h: 32,
+              text: "MATERIAL DIRECTION & FINISH PALETTE",
+              color: "#3f3830",
+              fill: null,
+              fontSize: 16,
+              fontFamily: "serif",
+              letterSpacing: 1.5,
+            },
+          ],
+        },
+      });
+      const schedRaw = buildDesignScheduleSheet(start, name?.trim() || "Interior Architecture & FF&E Schedule", true);
+      const barOverrides = applyStudioThemeToSheet(schedRaw, "warm-editorial");
+      const styledSchedule = SheetSchema.parse({ ...schedRaw, barOverrides });
+      return { sheets: [styledBoard, styledSchedule], activeIndex: 0 };
+    },
+  },
+  {
+    id: "preset-residential-renovation",
+    name: "Residential Renovation & Permit Track",
+    category: "design",
+    tagline: "Architectural Slate theme, AHJ permit gates & site CA",
+    description:
+      "Pre-styled residential remodel schedule featuring Architectural Slate colors, AHJ permitting milestones, subcontractor handoffs, and executive schedule health KPIs.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 2,
+    badges: ["Showcase", "Arch Slate", "Permits", "Dashboard"],
+    build: ({ start, name }) => {
+      const schedRaw = buildPlainScheduleSheet(
+        start,
+        name?.trim() || "Residential Renovation Programme",
+        [
+          { key: "k", name: "Existing Conditions Survey", duration: "0", owner: "Architect", status: "Done" },
+          { key: "sd", name: "Schematic Concept & Massing", duration: "8d", after: ["k"], owner: "Designer", status: "Done" },
+          { key: "dd", name: "Kitchen, Bath & Millwork DD", duration: "10d", after: ["sd"], owner: "Interiors", status: "In Progress" },
+          { key: "ahj", name: "City Permit Submittal & Plan Check", duration: "15d", after: ["dd"], owner: "Expediter", status: "To Do" },
+          { key: "bid", name: "GC Bidding & Trade Buyout", duration: "7d", after: ["dd"], owner: "PM", status: "To Do" },
+          { key: "demo", name: "Demolition & Structural Framing", duration: "12d", after: ["ahj", "bid"], owner: "Contractor", status: "To Do" },
+          { key: "finish", name: "MEP Trim, Stone & Finishes", duration: "14d", after: ["demo"], owner: "Site Super", status: "To Do" },
+          { key: "co", name: "Final Sign-Off & Handover", duration: "0", after: ["finish"], owner: "Architect", status: "To Do" },
+        ],
+        "executive",
+      );
+      const barOverrides = applyStudioThemeToSheet(schedRaw, "architectural-slate");
+      const styledSched = SheetSchema.parse({ ...schedRaw, barOverrides });
+      return {
+        sheets: [styledSched, buildDesignPhaseBoardSheet("Trade & Submittal Board")],
+        activeIndex: 0,
+      };
+    },
+  },
+  {
+    id: "preset-creative-campaign",
+    name: "Creative Campaign & Brand Launch",
+    category: "design",
+    tagline: "Sage & Terracotta theme, Linen Mood Board & launch schedule",
+    description:
+      "Editorial launch calendar and Linen canvas mood board styled with the Sage & Terracotta theme for creative direction, art production, and client sign-off.",
+    defaultView: "grid",
+    scheduleEnabled: true,
+    sheetCount: 2,
+    badges: ["Showcase", "Sage & Terracotta", "Linen", "Launch"],
+    build: ({ start, name }) => {
+      const schedRaw = buildPlainScheduleSheet(
+        start,
+        name?.trim() || "Campaign Launch Schedule",
+        [
+          { key: "brief", name: "Creative Brief & Visual Audit", duration: "4d", owner: "Creative Dir.", status: "Done" },
+          { key: "dir", name: "Art Direction & Shoot Prep", duration: "6d", after: ["brief"], owner: "Art Lead", status: "In Progress" },
+          { key: "prod", name: "Photography & Motion Capture", duration: "5d", after: ["dir"], owner: "Producer", status: "To Do" },
+          { key: "retouch", name: "Color Grade, Copy & Layout", duration: "7d", after: ["prod"], owner: "Studio", status: "To Do" },
+          { key: "approve", name: "Client Sign-Off Gate", duration: "0", after: ["retouch"], owner: "Account Lead", status: "To Do" },
+          { key: "live", name: "Omnichannel Campaign Launch", duration: "3d", after: ["approve"], owner: "Marketing", status: "To Do" },
+        ],
+        "executive",
+      );
+      const barOverrides = applyStudioThemeToSheet(schedRaw, "sage-terracotta");
+      const styledSched = SheetSchema.parse({ ...schedRaw, barOverrides });
+      const mb = buildDesignMoodboardSheet("Visual Direction Board");
+      const linenBoard = SheetSchema.parse({
+        ...mb,
+        moodboard: {
+          ...(mb.moodboard ?? MoodboardLayoutSchema.parse({})),
+          background: "linen",
+        },
+      });
+      return { sheets: [styledSched, linenBoard], activeIndex: 0 };
+    },
   },
 ];
 

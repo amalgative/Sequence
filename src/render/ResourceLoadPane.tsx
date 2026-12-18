@@ -23,15 +23,18 @@ import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { autoUnit, useResourceLoadStore, type LoadUnitChoice } from "../state/resourceLoadStore";
 import { peopleCalendarsOf, scheduleProject } from "../engine/bridge";
-import { bucketLabel, loadBlocker, pct, projectLoadBlocker, projectResourceLoad, resourceLoad, type LoadBucket, type LoadScope, type LoadUnit, type ProjectResourceLoadResult } from "../engine/resourceLoad";
+import { bucketLabel, loadBlocker, pct, projectLoadBlocker, projectResourceLoad, resourceLoad, resourceLoadToCsv, type LoadBucket, type LoadScope, type LoadUnit, type ProjectResourceLoadResult } from "../engine/resourceLoad";
 import { fromDayIndex, toDayIndex } from "../model/dates";
+import type { RowId } from "../model";
 import { timelineWindow } from "./gantt/viewport";
 import { bucketAt, bucketRect, chartMax, overPeriods, overPeriodWords, stackSegments, yOf, type LoadViewport } from "./resourceLoadGeometry";
 import { useLevellingReviewStore } from "../state/levellingReviewStore";
+import { saveAttachedFile } from "../state/fileExplorerStore";
 import { conductor } from "../conductor/actions";
 import { Select } from "../common/Select";
 import { jumpTo } from "../conductor/search";
 import { timelineReveal } from "../model/timelineSurface";
+import { useT } from "../i18n";
 
 /** Days the chart runs on past the timeline window, to cover the Gantt's label room. */
 const RUN_ON_DAYS = 120;
@@ -374,8 +377,53 @@ export function ResourceLoadPane({
     }
   }, [series, nowSeries, proposing, viewport?.fromDay, pxPerDay, scrollLeft, size, mode, max, hover, pinned, rowOrder]);
 
+  const { tr } = useT();
+  const [resourceQuery, setResourceQuery] = useState("");
+  const [overOnly, setOverOnly] = useState(false);
+
+  const filteredSeries = useMemo(() => {
+    const all = load?.series ?? [];
+    const q = resourceQuery.trim().toLowerCase();
+    return all.filter((s) => {
+      if (overOnly && s.overDays <= 0) return false;
+      if (q && !(s.name ?? "Unknown resource").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [load?.series, resourceQuery, overOnly]);
+
   const shownBucket: LoadBucket | null = series ? (series.buckets[pinned >= 0 ? pinned : hover] ?? null) : null;
   const shownRect = shownBucket && viewport ? bucketRect(shownBucket, viewport) : null;
+
+  const exportSeriesCsv = async () => {
+    if (!series) return;
+    const csv = resourceLoadToCsv(series, series.name);
+    const bytes = new TextEncoder().encode(csv);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    const safeName = (series.name ?? series.resourceId).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-|-$/g, "") || "resource";
+    await saveAttachedFile(`resource-load-${safeName}.csv`, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv;charset=utf-8");
+  };
+
+  const selectBucketTasks = () => {
+    if (!shownBucket || shownBucket.rows.length === 0) return;
+    const store = useSheetStore.getState();
+    const rowSet = new Set(store.sheet.rows.map((r) => String(r.id)));
+    const activeIds = shownBucket.rows.map((r) => r.rowId).filter((id) => rowSet.has(id));
+    if (activeIds.length > 0) {
+      const firstId = activeIds[0]! as RowId;
+      const colId = store.selection.columnId ?? store.sheet.columns[0]?.id ?? null;
+      store.setSelection({
+        rowId: firstId,
+        columnId: colId,
+        anchorRowId: firstId,
+        anchorColumnId: colId,
+        rows: activeIds as RowId[],
+      });
+      requestAnimationFrame(() => void timelineReveal(firstId));
+      return;
+    }
+    goTo(shownBucket.rows[0]!.rowId);
+  };
 
   const goTo = (rowId: string) => {
     const targetSheetId = projectRowMeta?.get(rowId)?.sheetId;
@@ -414,15 +462,74 @@ export function ResourceLoadPane({
       )}
       {load && load.series.length > 0 && (
         <>
+          <input
+            type="search"
+            data-load-resource-search
+            aria-label={tr("Filter resources")}
+            placeholder={tr("Filter resources…")}
+            value={resourceQuery}
+            onChange={(e) => {
+              const nextQ = e.target.value;
+              setResourceQuery(nextQ);
+              const q = nextQ.trim().toLowerCase();
+              const nextList = load.series.filter((s) => (!overOnly || s.overDays > 0) && (!q || (s.name ?? "Unknown resource").toLowerCase().includes(q)));
+              if (nextList.length > 0 && !nextList.some((s) => s.resourceId === series?.resourceId)) {
+                setResource(nextList[0]!.resourceId);
+              }
+            }}
+            style={{
+              width: 120,
+              fontSize: 11,
+              padding: "2px 6px",
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg-app)",
+              color: "var(--text)",
+            }}
+          />
+          <button
+            type="button"
+            className="tool"
+            data-load-over-only
+            aria-pressed={overOnly}
+            onClick={() => {
+              const next = !overOnly;
+              setOverOnly(next);
+              const q = resourceQuery.trim().toLowerCase();
+              const nextList = load.series.filter((s) => (!next || s.overDays > 0) && (!q || (s.name ?? "Unknown resource").toLowerCase().includes(q)));
+              if (nextList.length > 0 && !nextList.some((s) => s.resourceId === series?.resourceId)) {
+                setResource(nextList[0]!.resourceId);
+              }
+            }}
+            style={overOnly ? { borderColor: "var(--danger)", color: "var(--danger)", fontWeight: 600 } : undefined}
+          >
+            {tr("Over-allocated only")}
+          </button>
           <Select
             ariaLabel="Resource to chart"
-            value={series?.resourceId ?? ""}
-            options={load.series.map((s) => ({
-              value: s.resourceId,
-              label: `${s.name ?? "Unknown resource"}${s.overDays ? ` — ${s.overDays} over-allocated day${s.overDays === 1 ? "" : "s"}` : ""}`,
-            }))}
-            onChange={(v) => setResource(v)}
+            value={filteredSeries.some((s) => s.resourceId === series?.resourceId) ? (series?.resourceId ?? "") : (filteredSeries[0]?.resourceId ?? "")}
+            options={
+              filteredSeries.length > 0
+                ? filteredSeries.map((s) => ({
+                    value: s.resourceId,
+                    label: `${s.name ?? "Unknown resource"}${s.overDays ? ` — ${s.overDays} over-allocated day${s.overDays === 1 ? "" : "s"}` : ""}`,
+                  }))
+                : [{ value: "", label: tr("No matching resources") }]
+            }
+            onChange={(v) => {
+              if (v) setResource(v);
+            }}
           />
+          <button
+            type="button"
+            className="tool"
+            data-load-export-csv
+            disabled={!series}
+            onClick={() => void exportSeriesCsv()}
+            title={tr("Export resource load buckets as CSV")}
+          >
+            {tr("Export CSV…")}
+          </button>
           <Select
             ariaLabel="Load bucket size"
             value={unitChoice}
@@ -797,6 +904,18 @@ export function ResourceLoadPane({
                   <span style={{ color: "var(--text-dim)" }}>{r.atPeak > 0 ? pct(r.atPeak) : ""} {round(r.personDays)}d</span>
                 </button>
               ))}
+              {shownBucket.rows.length > 0 && (
+                <div style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="tool"
+                    data-load-select-bucket-tasks
+                    onClick={selectBucketTasks}
+                  >
+                    {tr("Select tasks")} ({shownBucket.rows.length})
+                  </button>
+                </div>
+              )}
               {pinned < 0 && <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 3 }}>Click to keep this open.</div>}
               {pinned >= 0 && (
                 <button className="tool" style={{ marginTop: 4 }} onClick={() => setPinned(-1)}>

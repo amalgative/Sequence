@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.23 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.24 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,17 +210,17 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">575</span><span class="l">actions</span></div>
+  <div><span class="n">580</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
-  <div><span class="n">67</span><span class="l">settings</span></div>
+  <div><span class="n">68</span><span class="l">settings</span></div>
   <div><span class="n">15</span><span class="l">specified, unwired</span></div>
   <div><span class="n">27</span><span class="l">handled elsewhere</span></div>
   <div><span class="n">0</span><span class="l">buildable now</span></div>
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>221 read</strong> / <strong>354 mutate</strong>. Consent guards: 563 none, 10 proposal,
+<p class="meta">Actions split <strong>225 read</strong> / <strong>355 mutate</strong>. Consent guards: 568 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -256,7 +256,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tbody>
 <tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">69</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.exportPdf</code> <span class="none">+63 more</span></td></tr>
 <tr><td>Set durations</td><td class="chord"><span class="tag tag-read">32</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+26 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">57</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <code>file.exportIcs</code> <span class="none">+51 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">59</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <code>file.exportIcs</code> <span class="none">+53 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.exportCompressionCsv</code> <code>schedule.forensicCollapsedAsBuilt</code> <code>schedule.scenario.compare</code> <span class="none">+7 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.describe</code> <code>board.setHideDates</code> <code>board.setLanes</code> <code>pack.save</code> <code>portfolio.exportCsv</code> <code>project.syncConventions</code> <span class="none">+15 more</span></td></tr>
@@ -264,23 +264,23 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Calendars and working days</td><td class="chord"><span class="tag tag-read">49</span></td><td class="desc"><code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.applyFromLibrary</code> <code>calendar.exportLibraryJson</code> <code>calendar.exportPdf</code> <code>calendar.importLibraryJson</code> <span class="none">+43 more</span></td></tr>
 <tr><td>Constraints</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>board.setLanes</code> <code>column.setValues</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>project.cloneSheetStructure</code> <span class="none">+18 more</span></td></tr>
 <tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">4</span></td><td class="desc"><code>schedule.deadline</code> <code>taskTemplate.insert</code> <code>taskTemplate.save</code> <code>template.save</code></td></tr>
-<tr><td>Milestones</td><td class="chord"><span class="tag tag-read">36</span></td><td class="desc"><code>calendar.exportPdf</code> <code>file.exportIcs</code> <code>format.setRowStyle</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <span class="none">+30 more</span></td></tr>
+<tr><td>Milestones</td><td class="chord"><span class="tag tag-read">38</span></td><td class="desc"><code>calendar.exportPdf</code> <code>file.exportIcs</code> <code>format.setRowStyle</code> <code>map.annotate</code> <code>map.connect</code> <code>map.delete</code> <span class="none">+32 more</span></td></tr>
 <tr><td>Outline hierarchy / WBS</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>cost.byCode</code> <code>file.exportCsv</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importProjectXlsx</code> <span class="none">+14 more</span></td></tr>
 <tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>baseline.exportVariancePdf</code> <code>panel.baselines</code> <span class="none">+16 more</span></td></tr>
 <tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>format.setRowStyle</code> <span class="none">+19 more</span></td></tr>
 <tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>project.syncConventions</code> <code>row.markComplete</code> <span class="none">+14 more</span></td></tr>
-<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">52</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+46 more</span></td></tr>
+<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">54</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+48 more</span></td></tr>
 <tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <span class="none">+20 more</span></td></tr>
 <tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+24 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
 <tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">49</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.exportCsv</code> <code>board.setHideDates</code> <code>board.setMode</code> <span class="none">+43 more</span></td></tr>
-<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">85</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+79 more</span></td></tr>
+<tr><td>Saved views</td><td class="chord"><span class="tag tag-read">87</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+81 more</span></td></tr>
 <tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">42</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+36 more</span></td></tr>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">35</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+29 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">37</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>dashboard.data</code> <code>dashboard.exportPdf</code> <span class="none">+31 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">38</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>dashboard.data</code> <code>dashboard.exportPdf</code> <span class="none">+32 more</span></td></tr>
 <tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">93</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+87 more</span></td></tr>
 <tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">85</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+79 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 575, grouped by namespace, with the chord that reaches each one where there is
+<p>All 580, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-540 are reached by menu, panel or agent only.</strong></p>
+545 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1272,7 +1272,7 @@ one. <strong>35 have a chord;
 <td class="desc">Step back one change.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-file"><code>file</code> <span class="count">19</span></h3>
+<h3 id="ns-file"><code>file</code> <span class="count">21</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1389,11 +1389,25 @@ one. <strong>35 have a chord;
 <td class="desc">Open the worked example schedule. &#9888;&#9888; Until 2026-09-14 this WAS the startup state: every launch opened it and closing a document dropped you back into it. It is now a door you choose, reached from the start screen, so the worked example is available without being what you land on. &#9888; It replaces the current sheet like `file.new` does.</td>
 </tr>
 <tr>
+<td><code>file.openImportWizard</code></td>
+<td>Import with preview&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Opens the pre-import wizard to inspect rows, dependencies, resources, and warnings before committing an import.</td>
+</tr>
+<tr>
 <td><code>file.openRecent</code></td>
 <td>Open a recent schedule</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Open a remembered path with no dialog. On the web the &quot;path&quot; is a kept File System Access handle's key (Chrome and Edge), and the browser may ask permission first; a plain path is refused there rather than quietly showing a file picker. A path that has moved is forgotten instead of failing forever.</td>
+</tr>
+<tr>
+<td><code>file.previewImport</code></td>
+<td>Inspect import file&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parses a base64-encoded schedule file cleanly to return sheet count, row count, dependency/resource counts, warnings, and sample rows.</td>
 </tr>
 <tr>
 <td><code>file.save</code></td>
@@ -1914,7 +1928,7 @@ one. <strong>35 have a chord;
 <td class="desc">Update a row picture's Gantt offset (ganttOffsetX, ganttOffsetY) or height (ganttHeight), or reset them back to default. One undo step.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">30</span></h3>
+<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">31</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2092,6 +2106,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Configure Mood Board backdrop style and grid snapping.</td>
+</tr>
+<tr>
+<td><code>moodboard.setExportHeader</code></td>
+<td>Set mood board export header</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Stores optional export cover header details on the active Mood Board.</td>
 </tr>
 <tr>
 <td><code>moodboard.summary</code></td>
@@ -4287,7 +4308,7 @@ one. <strong>35 have a chord;
 <td class="desc">Show or hide the app toolbar. Omit `shown` to toggle. &#9888; Recorded in the workspace layout, so a workspace profile captures it beside the rail and the menus &#8212; and like them it HIDES rather than removes: every toolbar button is a registered action, reachable from the menus, the palette and its chord whatever this says.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-view"><code>view</code> <span class="count">51</span></h3>
+<h3 id="ns-view"><code>view</code> <span class="count">53</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -4432,6 +4453,13 @@ one. <strong>35 have a chord;
 <td class="desc">Export saved views (or a single view when viewId is supplied) from this sheet as portable JSON definitions.</td>
 </tr>
 <tr>
+<td><code>view.exportPresentationDeck</code></td>
+<td>Export Client Presentation Deck</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Renders cover page and enabled presentation deck views (Mood Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.</td>
+</tr>
+<tr>
 <td><code>view.filter</code></td>
 <td>Filter rows&#8230;</td>
 <td><span class="tag tag-mutate">mutate</span></td>
@@ -4514,6 +4542,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Toggle the PDM / PERT network diagram view showing tasks and milestones layered topologically left-to-right with predecessor links, float, and critical-path emphasis.</td>
+</tr>
+<tr>
+<td><code>view.presentDeck</code></td>
+<td>Present client deck&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Steps smoothly across Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.</td>
 </tr>
 <tr>
 <td><code>view.removeUnderlay</code></td>
@@ -5041,7 +5076,7 @@ a chord that vanishes tells you nothing about what the product will be.</p>
 </tbody></table></div>
 
 <h2>Settings</h2>
-<p>67 settings across 8 groups.
+<p>68 settings across 8 groups.
 <strong>0 are authored and read by nothing</strong>, and
 say so on screen. A further 0 sections are specified and not built.</p>
 <div class="scroll"><table>
@@ -5087,6 +5122,8 @@ say so on screen. A further 0 sections are specified and not built.</p>
 <td>user</td><td class="desc">Colour critical tasks and driving critical links in the warning/danger colour.</td></tr>
 <tr><td><code>gantt.neckCollapsedSummaries</code></td><td>Interface &#9656; Theme</td><td>Neck collapsed summaries</td>
 <td>user</td><td class="desc">Show thinned gaps on collapsed summary bars for periods without child activity.</td></tr>
+<tr><td><code>gantt.studioBarFinish</code></td><td>Interface &#9656; Theme</td><td>Studio bar finish</td>
+<td>user</td><td class="desc">Softly elevate Gantt bars with subtle studio shadow and smooth corners for client presentations.</td></tr>
 <tr><td><code>gantt.showProgressLine</code></td><td>Interface &#9656; Theme</td><td>Show progress line</td>
 <td>user</td><td class="desc">Draw the jagged progress line anchored at the data date across rows.</td></tr>
 <tr><td><code>gantt.progressLineColor</code></td><td>Interface &#9656; Theme</td><td>Progress line colour</td>

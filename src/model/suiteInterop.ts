@@ -460,3 +460,22 @@ export function companionAppFor(ref: {
 
   return null;
 }
+
+export interface DrawingRevisionBadge {
+  sheetNo: string | null;
+  rev: string | null;
+}
+
+/**
+ * Extract AEC sheet numbers (e.g. `A101`, `ID-204`, `S-01`) and revision suffixes
+ * (`Rev C`, `Rev 2`, `R3`, `v4`) from attached drawing/PDF filenames for companion badges.
+ */
+export function parseDrawingRevisionBadge(fileName: string): DrawingRevisionBadge {
+  const base = fileName.replace(/\.[^.]+$/, "");
+  const sheetMatch = /(?:^|[\s_-])([A-Z]{1,3}[-_.]?\d{2,4}(?:\.\d+)?)(?=$|[\s_-])/i.exec(base);
+  const revMatch = /(?:^|[\s_-])(?:rev|r|v)[\s._-]?([A-Z0-9]{1,3})(?=$|[\s_-])/i.exec(base);
+  return {
+    sheetNo: sheetMatch ? sheetMatch[1]!.toUpperCase() : null,
+    rev: revMatch ? `Rev ${revMatch[1]!.toUpperCase()}` : null,
+  };
+}

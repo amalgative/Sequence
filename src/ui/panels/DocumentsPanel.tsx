@@ -4,8 +4,9 @@ import { conductor } from "../../conductor/actions";
 import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interopBridge";
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
-import { companionAppFor } from "../../model/suiteInterop";
+import { companionAppFor, parseDrawingRevisionBadge } from "../../model/suiteInterop";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
+import { formatDocumentsSummaryMarkdown } from "../../model/panelSummaries";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { rowLabel } from "../../model/rowLabel";
 import { specRef } from "../../specRef";
@@ -296,6 +297,29 @@ export function DocumentsPanel() {
           onClick={() => void exportDocumentIndex()}
         >
           {tr("Export CSV…")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-docs-copy-md
+          onClick={async () => {
+            const md = formatDocumentsSummaryMarkdown({
+              sheetName: sheet.name,
+              asOf,
+              entries: filtered,
+              attachmentsCount: attachmentsList.length,
+              linkMetaById,
+            });
+            try {
+              if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+              await navigator.clipboard.writeText(md);
+              setMessage({ text: `Copied Markdown summary (${filtered.length} document${filtered.length === 1 ? "" : "s"}).` });
+            } catch {
+              setMessage({ text: "Could not access system clipboard — try Export CSV instead.", error: true });
+            }
+          }}
+        >
+          {tr("Copy summary (MD)")}
         </button>
       </div>
 
@@ -628,7 +652,9 @@ export function DocumentsPanel() {
               : tr("No attachments match the active filter.")}
           </p>
         ) : (
-          attachmentsList.map(({ att, cat, rLabel }) => (
+          attachmentsList.map(({ att, cat, rLabel }) => {
+            const revBadge = parseDrawingRevisionBadge(att.name);
+            return (
             <div
               key={att.id}
               style={{
@@ -644,6 +670,21 @@ export function DocumentsPanel() {
                 <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>
                   {att.name}
                 </strong>
+                {(revBadge.sheetNo || revBadge.rev) && (
+                  <span
+                    data-doc-rev-badge={att.id}
+                    style={{
+                      fontSize: 9,
+                      padding: "1px 5px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border)",
+                      color: "var(--accent)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {[revBadge.sheetNo, revBadge.rev].filter(Boolean).join(" · ")}
+                  </span>
+                )}
                 <span style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>
                   {cat} · {formatAttachmentBytes(att.bytes)}
                 </span>
@@ -661,7 +702,8 @@ export function DocumentsPanel() {
                 </button>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

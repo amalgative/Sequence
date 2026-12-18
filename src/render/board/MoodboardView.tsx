@@ -21,6 +21,7 @@ import {
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
+  MOODBOARD_FONT_FAMILIES,
   MOODBOARD_FRAMES,
   MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
@@ -43,7 +44,7 @@ import {
   parseMoodboardPalette,
   serializeMoodboardPalette,
 } from "../../model/moodboardPalette";
-import { companionAppFor } from "../../model/suiteInterop";
+import { companionAppFor, parseDrawingRevisionBadge } from "../../model/suiteInterop";
 import { formatAttachmentBytes } from "../../model/attachment";
 import { useSheetStore } from "../../store/sheetStore";
 import { useCommentsStore } from "../../state/commentsStore";
@@ -60,6 +61,7 @@ import { Select } from "../../common/Select";
 import { openPanel } from "../../model/viewSurfaces";
 import { isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
 import { isDesktopSurface } from "../../state/surface";
+import { useStudioModeStore } from "../../state/studioModeStore";
 import { useT } from "../../i18n";
 
 const SWATCH_PRESETS = ["#2E7D32", "#0EA5E9", "#C79B6B", "#64748B", "#D97706", "#DC2626", "#7C3AED", "#1E293B"];
@@ -133,6 +135,20 @@ function canvasBackgroundStyle(bg: MoodboardBackground, zoom: number): React.CSS
       backgroundSize: `${Math.max(10, Math.round(14 * zoom))}px ${Math.max(10, Math.round(14 * zoom))}px`,
     };
   }
+  if (bg === "paper") {
+    return {
+      backgroundColor: "#f7f4ee",
+      backgroundImage: "radial-gradient(color-mix(in srgb, #7c6750 12%, transparent) 1px, transparent 1px)",
+      backgroundSize: `${Math.max(12, Math.round(20 * zoom))}px ${Math.max(12, Math.round(20 * zoom))}px`,
+    };
+  }
+  if (bg === "linen") {
+    return {
+      backgroundColor: "#f3efe7",
+      backgroundImage:
+        "repeating-linear-gradient(90deg, color-mix(in srgb, #7c6750 7%, transparent) 0 1px, transparent 1px 14px), repeating-linear-gradient(0deg, color-mix(in srgb, #7c6750 6%, transparent) 0 1px, transparent 1px 14px)",
+    };
+  }
   return { backgroundColor: "var(--bg-app)" };
 }
 
@@ -148,6 +164,8 @@ export function MoodboardView({
   const selection = useSheetStore((s) => s.selection);
   const select = useSheetStore((s) => s.select);
   const setCell = useSheetStore((s) => s.setCell);
+  const canUndo = useSheetStore((s) => s.past.length > 0);
+  const canRedo = useSheetStore((s) => s.future.length > 0);
   const comments = useCommentsStore((s) => s.comments);
 
   const [dragPreview, setDragPreview] = useState<MoodboardLayout | null>(null);
@@ -189,6 +207,13 @@ export function MoodboardView({
   const [layersOpen, setLayersOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
+  const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
+  const toggleCompactToolbar = useStudioModeStore((s) => s.toggleCompactToolbar);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [headerDialogOpen, setHeaderDialogOpen] = useState(false);
+  const [headerClientDraft, setHeaderClientDraft] = useState("");
+  const [headerSubtitleDraft, setHeaderSubtitleDraft] = useState("");
+  const [headerLogoDraft, setHeaderLogoDraft] = useState<string>("");
   const [shapeTextDraft, setShapeTextDraft] = useState("");
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "svg" | "png" | "pptx" | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState({ scrollLeft: 0, scrollTop: 0, width: 1400, height: 900 });
@@ -217,6 +242,9 @@ export function MoodboardView({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const ammbInputRef = useRef<HTMLInputElement>(null);
   const paletteInputRef = useRef<HTMLInputElement>(null);
+  const swatchTextureInputRef = useRef<HTMLInputElement>(null);
+  const swatchTextureTargetRef = useRef<string | null>(null);
+  const headerLogoInputRef = useRef<HTMLInputElement>(null);
   const replaceFileRowRef = useRef<string | null>(null);
   const dragOpRef = useRef<
     | { kind: "pan"; startX: number; startY: number; origPanX: number; origPanY: number }
@@ -462,7 +490,7 @@ export function MoodboardView({
         return;
       }
 
-      const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy);
+      const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy, { preserveAspect: e.shiftKey });
       dragPreviewRef.current = { layout: step.layout, changed: step.changed };
       setDragPreview(step.layout);
       setSnapGuides(step.guides);
@@ -1163,6 +1191,25 @@ export function MoodboardView({
         <button
           type="button"
           className="tool"
+          data-moodboard-add-heading
+          onClick={() =>
+            void conductor.dispatch("moodboard.addShape", {
+              kind: "text",
+              x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
+              y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
+              w: 360,
+              h: 52,
+              fontSize: 22,
+              text: tr("Section Heading"),
+            })
+          }
+          title={tr("Add large editorial section heading to canvas")}
+        >
+          {tr("+ Heading")}
+        </button>
+        <button
+          type="button"
+          className="tool"
           data-moodboard-connect-mode
           aria-pressed={connectMode}
           onClick={() => {
@@ -1333,81 +1380,6 @@ export function MoodboardView({
           </span>
         )}
 
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export="pdf"
-          disabled={exportingFormat !== null}
-          onClick={() => void exportMoodboard("pdf")}
-          title={tr("Export Mood Board as vector PDF")}
-        >
-          {tr("Export PDF")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export="png"
-          disabled={exportingFormat !== null}
-          onClick={() => void exportMoodboard("png")}
-          title={tr("Export Mood Board as PNG image")}
-        >
-          PNG
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export="svg"
-          disabled={exportingFormat !== null}
-          onClick={() => void exportMoodboard("svg")}
-          title={tr("Export Mood Board as vector SVG")}
-        >
-          SVG
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export="pptx"
-          disabled={exportingFormat !== null}
-          onClick={() => void exportMoodboard("pptx")}
-          title={tr("Export Mood Board as PPTX")}
-        >
-          PPTX
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export-ammb
-          onClick={() => {
-            void (async () => {
-              const res = await conductor.dispatch("moodboard.exportTemplate", {});
-              if (!res.ok) return;
-              const payload = res.result as { filename: string; json: string };
-              const bytes = new TextEncoder().encode(payload.json);
-              let bin = "";
-              bytes.forEach((b) => {
-                bin += String.fromCharCode(b);
-              });
-              await saveAttachedFile(
-                payload.filename,
-                `data:application/json;base64,${btoa(bin)}`,
-                "application/json",
-              );
-              useNoticeStore.getState().show(`Exported Mood Board template (${payload.filename}).`);
-            })();
-          }}
-          title={tr("Export frames, swatches, and shapes as .ammb template")}
-        >
-          .ammb ↗
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-import-ammb
-          onClick={() => ammbInputRef.current?.click()}
-          title={tr("Import a .ammb Mood Board template")}
-        >
-          .ammb ↙
-        </button>
         <input
           ref={ammbInputRef}
           type="file"
@@ -1424,41 +1396,6 @@ export function MoodboardView({
             });
           }}
         />
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-palette-export
-          disabled={layout.swatches.length === 0}
-          onClick={() => {
-            void (async () => {
-              const json = serializeMoodboardPalette(sheet.name, layout.swatches, new Date().toISOString());
-              const bytes = new TextEncoder().encode(json);
-              let bin = "";
-              bytes.forEach((b) => {
-                bin += String.fromCharCode(b);
-              });
-              const stem = (sheet.name || "moodboard").replace(/[^\w-]+/g, "_") || "moodboard";
-              await saveAttachedFile(
-                `${stem}-palette.json`,
-                `data:application/json;base64,${btoa(bin)}`,
-                "application/json",
-              );
-              useNoticeStore.getState().show(`Exported ${layout.swatches.length} palette swatches (${stem}-palette.json).`);
-            })();
-          }}
-          title={tr("Export swatches and material finish specs as reusable JSON palette")}
-        >
-          {tr("Palette ↗")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-palette-import
-          onClick={() => paletteInputRef.current?.click()}
-          title={tr("Import a material color palette (.json)")}
-        >
-          {tr("Palette ↙")}
-        </button>
         <input
           ref={paletteInputRef}
           type="file"
@@ -1484,26 +1421,212 @@ export function MoodboardView({
             });
           }}
         />
+        <input
+          ref={swatchTextureInputRef}
+          type="file"
+          accept="image/*"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            const targetId = swatchTextureTargetRef.current;
+            e.target.value = "";
+            swatchTextureTargetRef.current = null;
+            if (!f || !targetId) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === "string") {
+                void conductor.dispatch("moodboard.updateSwatch", { swatchId: targetId, textureUrl: reader.result });
+              }
+            };
+            reader.readAsDataURL(f);
+          }}
+        />
         <button
           type="button"
           className="tool"
-          data-moodboard-palette-copy
-          disabled={layout.swatches.length === 0}
-          onClick={() => {
-            const md = formatPaletteSpecMarkdown(sheet.name, layout.swatches);
-            void (async () => {
-              try {
-                await navigator.clipboard?.writeText(md);
-                useNoticeStore.getState().show("Copied palette specs (Markdown + CSS variables).");
-              } catch {
-                useNoticeStore.getState().show("Could not access clipboard — use Palette ↗ to export.", { tone: "refusal", undoAfter: null });
-              }
-            })();
-          }}
-          title={tr("Copy palette table and CSS custom properties to clipboard")}
+          data-moodboard-export="pdf"
+          disabled={exportingFormat !== null}
+          onClick={() => void exportMoodboard("pdf")}
+          title={tr("Export Mood Board as vector PDF")}
         >
-          {tr("Copy specs")}
+          {tr("Export PDF")}
         </button>
+        {(() => {
+          const exportIoButtons = (
+            <>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export="png"
+                disabled={exportingFormat !== null}
+                onClick={() => void exportMoodboard("png")}
+                title={tr("Export Mood Board as PNG image")}
+              >
+                PNG
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export="svg"
+                disabled={exportingFormat !== null}
+                onClick={() => void exportMoodboard("svg")}
+                title={tr("Export Mood Board as vector SVG")}
+              >
+                SVG
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export="pptx"
+                disabled={exportingFormat !== null}
+                onClick={() => void exportMoodboard("pptx")}
+                title={tr("Export Mood Board as PPTX")}
+              >
+                PPTX
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-ammb
+                onClick={() => {
+                  void (async () => {
+                    const res = await conductor.dispatch("moodboard.exportTemplate", {});
+                    if (!res.ok) return;
+                    const payload = res.result as { filename: string; json: string };
+                    const bytes = new TextEncoder().encode(payload.json);
+                    let bin = "";
+                    bytes.forEach((b) => {
+                      bin += String.fromCharCode(b);
+                    });
+                    await saveAttachedFile(
+                      payload.filename,
+                      `data:application/json;base64,${btoa(bin)}`,
+                      "application/json",
+                    );
+                    useNoticeStore.getState().show(`Exported Mood Board template (${payload.filename}).`);
+                  })();
+                }}
+                title={tr("Export frames, swatches, and shapes as .ammb template")}
+              >
+                .ammb ↗
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-import-ammb
+                onClick={() => ammbInputRef.current?.click()}
+                title={tr("Import a .ammb Mood Board template")}
+              >
+                .ammb ↙
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-palette-export
+                disabled={layout.swatches.length === 0}
+                onClick={() => {
+                  void (async () => {
+                    const json = serializeMoodboardPalette(sheet.name, layout.swatches, new Date().toISOString());
+                    const bytes = new TextEncoder().encode(json);
+                    let bin = "";
+                    bytes.forEach((b) => {
+                      bin += String.fromCharCode(b);
+                    });
+                    const stem = (sheet.name || "moodboard").replace(/[^\w-]+/g, "_") || "moodboard";
+                    await saveAttachedFile(
+                      `${stem}-palette.json`,
+                      `data:application/json;base64,${btoa(bin)}`,
+                      "application/json",
+                    );
+                    useNoticeStore.getState().show(`Exported ${layout.swatches.length} palette swatches (${stem}-palette.json).`);
+                  })();
+                }}
+                title={tr("Export swatches and material finish specs as reusable JSON palette")}
+              >
+                {tr("Palette ↗")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-palette-import
+                onClick={() => paletteInputRef.current?.click()}
+                title={tr("Import a material color palette (.json)")}
+              >
+                {tr("Palette ↙")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-palette-copy
+                disabled={layout.swatches.length === 0}
+                onClick={() => {
+                  const md = formatPaletteSpecMarkdown(sheet.name, layout.swatches);
+                  void (async () => {
+                    try {
+                      await navigator.clipboard?.writeText(md);
+                      useNoticeStore.getState().show("Copied palette specs (Markdown + CSS variables).");
+                    } catch {
+                      useNoticeStore.getState().show("Could not access clipboard — use Palette ↗ to export.", { tone: "refusal", undoAfter: null });
+                    }
+                  })();
+                }}
+                title={tr("Copy palette table and CSS custom properties to clipboard")}
+              >
+                {tr("Copy specs")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-header-btn
+                onClick={() => {
+                  setHeaderClientDraft(layout.exportHeader?.clientName ?? "");
+                  setHeaderSubtitleDraft(layout.exportHeader?.subtitle ?? "");
+                  setHeaderLogoDraft(layout.exportHeader?.logoDataUrl ?? "");
+                  setHeaderDialogOpen(true);
+                }}
+                style={
+                  layout.exportHeader
+                    ? { borderColor: "var(--accent)", color: "var(--accent)" }
+                    : undefined
+                }
+                title={tr("Set client name, subtitle, and studio logo for exported PDF/PPTX cover headers")}
+              >
+                {tr("Cover…")}
+              </button>
+            </>
+          );
+          return compactToolbar ? (
+            <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-menu-toggle
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((v) => !v)}
+                style={
+                  exportMenuOpen
+                    ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+                    : undefined
+                }
+                title={tr("Export image/vector/templates and import/copy palettes")}
+              >
+                {tr("Export & I/O ▾")}
+              </button>
+              {exportMenuOpen && (
+                <div
+                  className="toolbar-more-menu"
+                  data-moodboard-export-menu
+                  role="region"
+                  aria-label={tr("Mood Board export and templates")}
+                >
+                  {exportIoButtons}
+                </div>
+              )}
+            </div>
+          ) : (
+            exportIoButtons
+          );
+        })()}
 
         {selectedIds.length >= 2 && (
           <div data-moodboard-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -1581,6 +1704,31 @@ export function MoodboardView({
 
         <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
 
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-undo
+          disabled={!canUndo}
+          onClick={() => useSheetStore.getState().undo()}
+          title={tr("Undo last Mood Board change")}
+          style={{ opacity: canUndo ? 1 : 0.45 }}
+        >
+          ↺ {tr("Undo")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-redo
+          disabled={!canRedo}
+          onClick={() => useSheetStore.getState().redo()}
+          title={tr("Redo last undone Mood Board change")}
+          style={{ opacity: canRedo ? 1 : 0.45 }}
+        >
+          ↻ {tr("Redo")}
+        </button>
+
+        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
+
         <button type="button" className="tool" onClick={() => setZoom((z) => Math.max(0.4, Math.round((z - 0.15) * 100) / 100))}>
           −
         </button>
@@ -1607,6 +1755,24 @@ export function MoodboardView({
           title={tr("Show or hide Mood Board layers drawer")}
         >
           {tr("Layers")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-compact-toggle
+          aria-pressed={compactToolbar}
+          onClick={() => {
+            setExportMenuOpen(false);
+            toggleCompactToolbar();
+          }}
+          style={
+            compactToolbar
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Collapse export and palette tools into compact Studio menu")}
+        >
+          {tr("Studio")}
         </button>
         <button
           type="button"
@@ -1999,7 +2165,7 @@ export function MoodboardView({
                   justifyContent: "space-between",
                   padding: "6px 10px",
                   cursor: "grab",
-                  color: "var(--text)",
+                  color: layout.background === "paper" || layout.background === "linen" ? "#1f1d1a" : "var(--text)",
                   fontSize: 12,
                   fontWeight: 600,
                 }}
@@ -2053,7 +2219,7 @@ export function MoodboardView({
                   style={{
                     border: "none",
                     background: "transparent",
-                    color: "var(--text-dim)",
+                    color: layout.background === "paper" || layout.background === "linen" ? "#5d584f" : "var(--text-dim)",
                     cursor: "pointer",
                     fontSize: 12,
                     padding: "0 2px",
@@ -2279,6 +2445,13 @@ export function MoodboardView({
                   justifyContent: isTextOnly ? "flex-start" : "center",
                   textAlign: isTextOnly ? "left" : "center",
                   fontSize: sh.fontSize,
+                  fontFamily:
+                    sh.fontFamily === "serif"
+                      ? 'Georgia, "Times New Roman", serif'
+                      : sh.fontFamily === "mono"
+                        ? "ui-monospace, monospace"
+                        : "inherit",
+                  letterSpacing: sh.letterSpacing ? `${sh.letterSpacing}px` : undefined,
                   fontWeight: 500,
                   cursor: sh.locked ? "default" : "grab",
                   outline: isShapeSelected ? "2px solid var(--accent)" : undefined,
@@ -2319,7 +2492,40 @@ export function MoodboardView({
                     {sh.text || (isTextOnly ? tr("Canvas note") : "")}
                   </span>
                 )}
-                <div style={{ position: "absolute", top: 2, right: 2, display: "flex", gap: 2 }}>
+                {isShapeSelected && (
+                <div style={{ position: "absolute", top: -22, right: 0, display: "flex", gap: 3, background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 4, padding: "1px 4px", boxShadow: "0 2px 6px rgba(0,0,0,0.18)" }}>
+                  <button
+                    type="button"
+                    data-moodboard-shape-font
+                    aria-label={tr("Cycle font family")}
+                    title={tr("Switch font style (Sans / Serif / Mono)")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const cur = sh.fontFamily ?? "sans";
+                      const nextFam =
+                        MOODBOARD_FONT_FAMILIES[(MOODBOARD_FONT_FAMILIES.indexOf(cur) + 1) % MOODBOARD_FONT_FAMILIES.length]!;
+                      void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, fontFamily: nextFam });
+                    }}
+                    style={{ fontSize: 9, border: "none", background: "transparent", color: "var(--text-dim)", cursor: "pointer", padding: "0 3px" }}
+                  >
+                    Aa
+                  </button>
+                  <button
+                    type="button"
+                    data-moodboard-shape-tracking
+                    aria-label={tr("Toggle wide tracking")}
+                    title={tr("Toggle editorial letter spacing")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void conductor.dispatch("moodboard.updateShape", {
+                        shapeId: sh.id,
+                        letterSpacing: (sh.letterSpacing ?? 0) > 0 ? 0 : 2,
+                      });
+                    }}
+                    style={{ fontSize: 9, border: "none", background: "transparent", color: (sh.letterSpacing ?? 0) > 0 ? "var(--accent)" : "var(--text-dim)", cursor: "pointer", padding: "0 3px" }}
+                  >
+                    AV
+                  </button>
                   <button
                     type="button"
                     aria-label={tr("Cycle shape kind")}
@@ -2345,6 +2551,7 @@ export function MoodboardView({
                     ✕
                   </button>
                 </div>
+                )}
                 <div
                   title={tr("Resize shape")}
                   onMouseDown={(e) => {
@@ -2790,6 +2997,99 @@ export function MoodboardView({
                         ↓ {fileExtensionBadge(primaryFile.name)}
                       </button>
                     )}
+                    {(() => {
+                      const fname = primaryFile?.name ?? primaryMedia?.name ?? "";
+                      const revInfo = fname ? parseDrawingRevisionBadge(fname) : null;
+                      const cardCompanion = companionAppFor({
+                        name: fname || undefined,
+                        url: primaryFile?.blobRef?.url,
+                        mime: primaryFile?.mime ?? primaryMedia?.original?.type,
+                      });
+                      const isPdfOrDwg = fname ? isPdfFileName(fname, primaryFile?.mime ?? "") || isDrawingFileName(fname) : false;
+                      return (
+                        <>
+                          {revInfo && (revInfo.sheetNo || revInfo.rev) && (
+                            <span
+                              data-moodboard-rev-badge={rowId}
+                              style={{
+                                fontSize: 9,
+                                padding: "1px 5px",
+                                borderRadius: 999,
+                                border: "1px solid var(--border)",
+                                color: "var(--accent)",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {[revInfo.sheetNo, revInfo.rev].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                          {cardCompanion && (
+                            <button
+                              type="button"
+                              data-moodboard-open-companion={rowId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const targetUrl =
+                                  isDesktopSurface() && cardCompanion.desktopUrl
+                                    ? cardCompanion.desktopUrl
+                                    : cardCompanion.url;
+                                window.open(targetUrl, "_blank", "noopener,noreferrer");
+                              }}
+                              title={tr(cardCompanion.label)}
+                              style={{
+                                fontSize: 9,
+                                padding: "1px 5px",
+                                borderRadius: 3,
+                                border: "1px solid var(--border)",
+                                background: "transparent",
+                                color: "var(--accent)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {cardCompanion.app === "draft" ? "Draft ↗" : "Redline ↗"}
+                            </button>
+                          )}
+                          {isPdfOrDwg && (
+                            <button
+                              type="button"
+                              data-moodboard-refresh-preview={rowId}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (primaryFile?.dataUrl && isPdfFileName(fname, primaryFile.mime)) {
+                                  void pinSingleEntry(
+                                    {
+                                      name: primaryFile.name,
+                                      mime: primaryFile.mime,
+                                      bytes: primaryFile.bytes,
+                                      dataUrl: primaryFile.dataUrl,
+                                    },
+                                    box.x,
+                                    box.y,
+                                    rowId,
+                                    1,
+                                  );
+                                } else {
+                                  replaceFileRowRef.current = rowId;
+                                  fileInputRef.current?.click();
+                                }
+                              }}
+                              title={tr("Refresh drawing snapshot or upload revised revision")}
+                              style={{
+                                fontSize: 9,
+                                padding: "1px 4px",
+                                borderRadius: 3,
+                                border: "1px solid var(--border)",
+                                background: "transparent",
+                                color: cardDim,
+                                cursor: "pointer",
+                              }}
+                            >
+                              ↻
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                     {rowFiles.length > 0 && (
                       <span style={{ fontSize: 9, color: cardDim }} title={`${rowFiles.length} file(s)`}>
                         📎{rowFiles.length}
@@ -2870,7 +3170,26 @@ export function MoodboardView({
             <div
               key={sw.id}
               data-moodboard-swatch={sw.id}
-                onMouseDown={(e) => {
+              onDragOver={(e) => {
+                if ((e.dataTransfer?.files?.length ?? 0) > 0) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              onDrop={(e) => {
+                const file = e.dataTransfer?.files?.[0];
+                if (!file || !file.type.startsWith("image/")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === "string") {
+                    void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, textureUrl: reader.result });
+                  }
+                };
+                reader.readAsDataURL(file);
+              }}
+              onMouseDown={(e) => {
                   if (e.button !== 0) return;
                   if ((e.target as HTMLElement).closest("input, button")) return;
                   e.stopPropagation();
@@ -2886,12 +3205,12 @@ export function MoodboardView({
                 position: "absolute",
                 left: sw.x,
                 top: sw.y,
-                width: 152,
+                width: sw.width ?? 216,
                 zIndex: 5,
                 display: "flex",
-                alignItems: "center",
+                alignItems: "flex-start",
                 gap: 8,
-                padding: 7,
+                padding: 8,
                 borderRadius: 8,
                 background: "var(--bg-panel)",
                 border: "1px solid var(--border)",
@@ -2903,15 +3222,30 @@ export function MoodboardView({
                 title={tr("Pick swatch color")}
                 style={{
                   position: "relative",
-                  width: 34,
-                  height: 34,
+                  width: 38,
+                  height: 38,
                   borderRadius: 6,
                   background: swatchHexDrafts[sw.id] ?? sw.hex,
                   border: "1px solid var(--border)",
                   flex: "0 0 auto",
+                  overflow: "hidden",
                   cursor: "pointer",
                 }}
               >
+                {sw.textureUrl && (
+                  <img
+                    src={sw.textureUrl}
+                    alt={sw.label}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      borderRadius: 5,
+                      pointerEvents: "none",
+                      display: "block",
+                    }}
+                  />
+                )}
                 <input
                   type="color"
                   aria-label={`${tr("Color")} ${sw.label}`}
@@ -2983,9 +3317,9 @@ export function MoodboardView({
                       fontSize: 11,
                       fontWeight: 600,
                       color: "var(--text)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      lineHeight: 1.25,
+                      whiteSpace: "normal",
+                      overflowWrap: "anywhere",
                       cursor: "text",
                     }}
                   >
@@ -3059,35 +3393,111 @@ export function MoodboardView({
                     }}
                     title={tr("Click to set material / finish specification")}
                     style={{
-                      fontSize: 9,
+                      fontSize: 10,
                       color: "var(--text-dim)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      lineHeight: 1.25,
+                      whiteSpace: "normal",
+                      overflowWrap: "anywhere",
                       cursor: "text",
-                      marginTop: 1,
+                      marginTop: 2,
                     }}
                   >
                     {sw.spec || tr("Add spec…")}
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                aria-label={`${tr("Remove swatch")} ${sw.label}`}
-                onClick={() => void conductor.dispatch("moodboard.removeSwatch", { swatchId: sw.id })}
+              <div
                 style={{
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-dim)",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  padding: "0 2px",
-                  alignSelf: "flex-start",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 2,
+                  alignItems: "flex-end",
+                  flex: "0 0 auto",
                 }}
               >
-                ×
-              </button>
+                <div style={{ display: "flex", gap: 2, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    data-moodboard-swatch-texture={sw.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      swatchTextureTargetRef.current = sw.id;
+                      swatchTextureInputRef.current?.click();
+                    }}
+                    title={tr("Attach material texture photo to swatch (or drop image onto swatch)")}
+                    style={{
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      background: "transparent",
+                      color: sw.textureUrl ? "var(--accent)" : "var(--text-dim)",
+                      cursor: "pointer",
+                      fontSize: 9,
+                      padding: "0 4px",
+                    }}
+                  >
+                    {sw.textureUrl ? tr("Tex ✓") : tr("+ Tex")}
+                  </button>
+                  {sw.textureUrl && (
+                    <button
+                      type="button"
+                      data-moodboard-swatch-texture-clear={sw.id}
+                      aria-label={tr("Clear swatch texture")}
+                      title={tr("Remove texture image")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, textureUrl: null });
+                      }}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--text-dim)",
+                        cursor: "pointer",
+                        fontSize: 10,
+                        padding: "0 2px",
+                      }}
+                    >
+                      ⌫
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`${tr("Remove swatch")} ${sw.label}`}
+                    onClick={() => void conductor.dispatch("moodboard.removeSwatch", { swatchId: sw.id })}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--text-dim)",
+                      cursor: "pointer",
+                      fontSize: 12,
+                      padding: "0 2px",
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div
+                  data-moodboard-swatch-resize={sw.id}
+                  title={tr("Drag horizontally to resize swatch card")}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    dragOpRef.current = {
+                      kind: "layoutDrag",
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                      stepOp: { kind: "swatchResize", swatchId: sw.id, origW: sw.width ?? 216 },
+                    };
+                  }}
+                  style={{
+                    width: 10,
+                    height: 14,
+                    cursor: "ew-resize",
+                    marginTop: 6,
+                    borderRight: "2px solid var(--border)",
+                  }}
+                />
+              </div>
             </div>
           ))}
         </div>
@@ -3301,6 +3711,72 @@ export function MoodboardView({
             >
               {tr("Pin first")} {Math.min(pdfPicker.pages, 10)} {tr("pages as cards")}
             </button>
+          </div>
+        </Dialog>
+      )}
+      {headerDialogOpen && (
+        <Dialog
+          title={tr("Studio export cover header")}
+          confirmLabel={tr("Save header")}
+          onConfirm={() => {
+            setHeaderDialogOpen(false);
+            void conductor.dispatch("moodboard.setExportHeader", {
+              clientName: headerClientDraft,
+              subtitle: headerSubtitleDraft,
+              logoDataUrl: headerLogoDraft || null,
+            });
+          }}
+          onCancel={() => setHeaderDialogOpen(false)}
+        >
+          <p style={{ margin: "0 0 10px", fontSize: 12, color: "var(--text-dim)" }}>
+            {tr("Optional project & client branding shown across exported Mood Board PDF, SVG, and PPTX sheets.")}
+          </p>
+          <DialogField label={tr("Client or studio name")}>
+            <input
+              type="text"
+              data-moodboard-header-client
+              value={headerClientDraft}
+              onChange={(e) => setHeaderClientDraft(e.target.value)}
+              placeholder={tr("e.g. Atelier Solis · Westward Residence")}
+            />
+          </DialogField>
+          <DialogField label={tr("Issue subtitle / revision note")}>
+            <input
+              type="text"
+              data-moodboard-header-subtitle
+              value={headerSubtitleDraft}
+              onChange={(e) => setHeaderSubtitleDraft(e.target.value)}
+              placeholder={tr("e.g. 60% Design Development Presentation")}
+            />
+          </DialogField>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+            <input
+              ref={headerLogoInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === "string") setHeaderLogoDraft(reader.result);
+                };
+                reader.readAsDataURL(f);
+              }}
+            />
+            <button type="button" className="tool" onClick={() => headerLogoInputRef.current?.click()}>
+              {tr("Upload logo…")}
+            </button>
+            {headerLogoDraft && (
+              <>
+                <img src={headerLogoDraft} alt="Logo" style={{ height: 26, borderRadius: 4, border: "1px solid var(--border)" }} />
+                <button type="button" className="tool" onClick={() => setHeaderLogoDraft("")}>
+                  {tr("Clear")}
+                </button>
+              </>
+            )}
           </div>
         </Dialog>
       )}

@@ -2,6 +2,7 @@ import type { Column, Row, Sheet } from ".";
 import { arrange } from "./arrange";
 import { formatCell } from "./coerce";
 import { GROUPABLE_COLUMN_TYPES, isDerived, isDerivedColumn, isGroupable } from "./column";
+import { parseDuration } from "./duration";
 
 /** The groupable types as a person reads them — "single-choice, contact, symbol and date". */
 export function groupableWords(): string {
@@ -177,29 +178,57 @@ const empty = (v: unknown) => v === null || v === undefined || v === "";
  * slack, so the worst is the smallest — negative float is the one a scheduler must see first.
  * Any other column has no "worst", and says so rather than guessing a direction.
  */
+export function numericSummaryValues(column: Pick<Column, "type">, present: unknown[]): number[] {
+  const out: number[] = [];
+  for (const v of present) {
+    if (column.type === "duration") {
+      if (typeof v === "number" && Number.isFinite(v)) {
+        out.push(v);
+        continue;
+      }
+      if (typeof v === "string") {
+        try {
+          out.push(parseDuration(v).days);
+          continue;
+        } catch {
+          // ignore unparseable duration cell
+        }
+      }
+    }
+    const n = Number(v);
+    if (Number.isFinite(n)) out.push(n);
+  }
+  return out;
+}
+
+function formatNumberSummary(n: number, col: Column): string {
+  const rounded = Math.round(n * 100) / 100;
+  return col.type === "duration" ? formatCell(`${rounded}d` as never, col) : formatCell(n as never, col);
+}
+
 export function summarise(fn: ReportSummaryFn, column: Pick<Column, "type" | "system">, values: unknown[]): string {
   const present = values.filter((v) => !empty(v));
   if (fn === "count") return String(present.length);
   const col = column as Column;
   const dates = present.filter((v): v is string => typeof v === "string" && ISO_DATE.test(v)).sort();
-  const nums = present.map(Number).filter((n) => Number.isFinite(n));
+  const nums = numericSummaryValues(col, present);
   switch (fn) {
     case "earliest":
       return dates.length ? formatCell(dates[0] as never, col) : "";
     case "latest":
       return dates.length ? formatCell(dates[dates.length - 1] as never, col) : "";
     case "sum":
-      return nums.length ? formatCell(nums.reduce((a, b) => a + b, 0) as never, col) : "";
+      return nums.length ? formatNumberSummary(nums.reduce((a, b) => a + b, 0), col) : "";
     case "average":
-      return nums.length ? formatCell((nums.reduce((a, b) => a + b, 0) / nums.length) as never, col) : "";
+      return nums.length ? formatNumberSummary(nums.reduce((a, b) => a + b, 0) / nums.length, col) : "";
     case "min":
-      return dates.length ? formatCell(dates[0] as never, col) : nums.length ? formatCell(Math.min(...nums) as never, col) : "";
+      return dates.length ? formatCell(dates[0] as never, col) : nums.length ? formatNumberSummary(Math.min(...nums), col) : "";
     case "max":
-      return dates.length ? formatCell(dates[dates.length - 1] as never, col) : nums.length ? formatCell(Math.max(...nums) as never, col) : "";
+      return dates.length ? formatCell(dates[dates.length - 1] as never, col) : nums.length ? formatNumberSummary(Math.max(...nums), col) : "";
     case "worst": {
       if (!nums.length) return "";
-      if (column.system === "totalFloat" || column.system === "freeFloat") return formatCell(Math.min(...nums) as never, col);
-      if (column.system === "startVariance" || column.system === "finishVariance") return formatCell(Math.max(...nums) as never, col);
+      if (column.system === "totalFloat" || column.system === "freeFloat") return formatNumberSummary(Math.min(...nums), col);
+      if (column.system === "startVariance" || column.system === "finishVariance") return formatNumberSummary(Math.max(...nums), col);
       return "";
     }
   }

@@ -4,6 +4,7 @@ import type { Column, ColumnId, RowId, Sheet } from "../../model";
 import { CREATABLE_COLUMN_TYPES, type ColumnType, isGroupable } from "../../model/column";
 import { canGroupBy, planCardMove } from "../../model/boardLanes";
 import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
+import { usePresentationDeckStore } from "../../state/presentationDeckStore";
 import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -975,6 +976,27 @@ register({
     const ctx = buildBoardExportContext(params);
     const out = boardToCsv(ctx);
     return { name: ctx.sheet.name, ...out };
+  },
+});
+
+register({
+  name: "view.presentDeck",
+  title: "Present client deck…",
+  summary: "Start or stop full-screen multi-view client presentation mode",
+  description: "Steps smoothly across Mood Board, Design Schedule, Kanban Board, Milestone Map, and Executive Dashboard without editing chrome.",
+  kind: "read",
+  params: z
+    .object({
+      on: z.boolean().optional(),
+      startAt: z.number().int().min(0).max(4).optional(),
+    })
+    .optional(),
+  handler: (params) => {
+    const deck = usePresentationDeckStore.getState();
+    const next = params?.on ?? !deck.active;
+    if (next) deck.start(undefined, params?.startAt ?? 0);
+    else deck.stop();
+    return { presenting: next };
   },
 });
 

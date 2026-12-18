@@ -122,6 +122,7 @@ export function CalendarView() {
   const [taskMenu, setTaskMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
   const [showShading, setShowShading] = useState(true);
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [milestonesOnly, setMilestonesOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState("");
@@ -205,6 +206,8 @@ export function CalendarView() {
       const next = useSheetStore.getState();
       const titleCol = next.sheet.columns[0];
       next.select(createdId, titleCol?.id ?? next.selection.columnId);
+      setEditingRowId(String(createdId));
+      setEditingTitleDraft("New task");
     }
   };
   const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
@@ -359,12 +362,15 @@ export function CalendarView() {
     if (overdueOnly) {
       base = base.filter((id) => overdueRowIds.has(String(id)));
     }
+    if (milestonesOnly) {
+      base = base.filter((id) => derived.tasks.get(id)?.role === "milestone");
+    }
     const q = search.trim().toLowerCase();
     if (q) {
       base = base.filter((id) => nameOf(String(id)).toLowerCase().includes(q));
     }
     return base;
-  }, [derived, sheet, lens, person, criticalOnly, overdueOnly, overdueRowIds, search]);
+  }, [derived, sheet, lens, person, criticalOnly, overdueOnly, overdueRowIds, milestonesOnly, search]);
 
   const grid = useMemo(() => {
     if (!derived) return null;
@@ -497,13 +503,34 @@ export function CalendarView() {
         <strong style={{ fontSize: 13, color: "var(--text)" }}>{title}</strong>
         {showing && <span style={{ fontSize: 11, color: "var(--text)" }}>· {showing}</span>}
         {!lens && (
-          <button
-            type="button"
-            onClick={() => setAnchor(todayLocal())}
-            style={btn}
-          >
-            {t("calendar.today")}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setAnchor(todayLocal())}
+              style={btn}
+            >
+              {t("calendar.today")}
+            </button>
+            <input
+              type="date"
+              data-cal-jump-date
+              aria-label={tr("Jump to date")}
+              title={tr("Jump to date")}
+              value={anchor}
+              onChange={(e) => {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setAnchor(e.target.value);
+              }}
+              style={{
+                background: "var(--bg-app)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                color: "var(--text)",
+                font: "inherit",
+                fontSize: 11,
+                padding: "1px 6px",
+              }}
+            />
+          </>
         )}
         {sheet.schedule.projectCalendar && (
           <span
@@ -583,6 +610,21 @@ export function CalendarView() {
           }}
         >
           {tr("Overdue")} ({overdueRowIds.size})
+        </button>
+        <button
+          type="button"
+          data-cal-milestones-toggle
+          aria-pressed={milestonesOnly}
+          onClick={() => setMilestonesOnly((v) => !v)}
+          title={tr("Show only milestone rows")}
+          style={{
+            ...btn,
+            opacity: milestonesOnly ? 1 : 0.72,
+            borderColor: milestonesOnly ? "var(--accent)" : undefined,
+            color: milestonesOnly ? "var(--accent)" : undefined,
+          }}
+        >
+          {tr("Milestones")}
         </button>
         {!lens && (<>
         <button

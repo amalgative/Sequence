@@ -1209,3 +1209,112 @@ register({
     return { defaultViewId: store().sheet.defaultViewId };
   },
 });
+
+register({
+  name: "view.exportPresentationDeck",
+  title: "Export Client Presentation Deck",
+  summary: "Compile the active Client Presentation Deck slides into a unified PDF or PPTX handout",
+  description:
+    "Renders cover page and enabled presentation deck views (Mood Board, Schedule, Milestone Map, Dashboard) to a multi-page PDF or PPTX deck.",
+  kind: "read",
+  params: z.object({
+    format: z.enum(["pdf", "pptx"]).default("pdf"),
+    slides: z.array(z.string()).optional(),
+    title: z.string().optional(),
+  }),
+  handler: async ({ format, slides, title }) => {
+    const s = store();
+    const sheet = s.sheet;
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const measurer = faceMeasurer(SHIPPED_FAMILY) ?? undefined;
+    const style = { size: "A3 landscape" as const, family: SHIPPED_FAMILY, measure: measurer };
+    const chosenSlides = slides && slides.length > 0 ? slides : ["moodboard", "schedule", "milestoneMap", "dashboard"];
+    const deckTitle = title?.trim() || sheet.name || "Client Presentation";
+
+    const [
+      { moodboardPage },
+      { coverPage },
+      { dashboardPages },
+      { layoutMap, resolveMap },
+      { plot },
+      { boardToPdfPages },
+    ] = await Promise.all([
+      import("../../output/moodboard"),
+      import("../../output/packPages"),
+      import("../../output/dashboardPage"),
+      import("../milestoneMap"),
+      import("../../output/plot"),
+      import("../../output/boardExport"),
+    ]);
+
+    const pages: PlottedPage[] = [];
+    pages.push(
+      coverPage({
+        title: deckTitle,
+        subtitle: sheet.moodboard?.exportHeader?.subtitle ?? `${chosenSlides.length} sections`,
+        organisation: sheet.moodboard?.exportHeader?.clientName ?? "Amalgative Sequence",
+        logo: sheet.moodboard?.exportHeader?.logoDataUrl ?? null,
+        dataDate: sheet.schedule.dataDate ?? null,
+        snapshotName: new Date().toISOString().slice(0, 10),
+        style,
+      }),
+    );
+
+    for (const slideId of chosenSlides) {
+      if (slideId === "moodboard") {
+        pages.push(moodboardPage({ sheet, style, title: `${deckTitle} — Mood Board`, embedSvg: false }));
+      } else if (slideId === "schedule" && sheet.scheduleEnabled) {
+        const ctx = await readyPlotContext();
+        if (!("error" in ctx)) {
+          pages.push(...plot(ctx.input).pages);
+        }
+      } else if (slideId === "board") {
+        const out = boardToPdfPages(
+          { sheet, derived: s.derived },
+          { family: SHIPPED_FAMILY, measure: measurer, size: "A3 landscape" },
+        );
+        pages.push(...out.pages);
+      } else if (slideId === "milestoneMap" && (sheet.media?.length ?? 0) > 0) {
+        const mapCfg = resolveMap(sheet, undefined, null);
+        if (mapCfg) {
+          pages.push(layoutMap(sheet, s.derived, mapCfg, SHIPPED_FAMILY, measurer, deckTitle).page);
+        }
+      } else if (slideId === "dashboard" && (sheet.dashboards?.length ?? 0) > 0) {
+        const dash = sheet.dashboards![0]!;
+        const inputs = dashboardInputsFor(sheet, s.derived, dash.id, s.sheets);
+        const data = dashboardData(dash, inputs);
+        pages.push(
+          ...dashboardPages({
+            data,
+            family: SHIPPED_FAMILY,
+            gantt: new Map(),
+            measure: measurer,
+          }),
+        );
+      }
+    }
+
+    const stem = deckTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "presentation-deck";
+    if (format === "pptx") {
+      const { pagesToPptx } = await import("../../output/pptx");
+      const bytes = pagesToPptx(pages, { title: deckTitle });
+      return {
+        filename: `${stem}-deck.pptx`,
+        mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        pageCount: pages.length,
+        bytes: bytes.length,
+        base64: bytesToBase64(bytes),
+      };
+    }
+
+    const { pagesToPdf } = await import("../../output/pdf");
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    return {
+      filename: `${stem}-deck.pdf`,
+      mime: "application/pdf",
+      pageCount: pages.length,
+      bytes: bytes.length,
+      base64: bytesToBase64(bytes),
+    };
+  },
+});

@@ -130,6 +130,56 @@ export const BUILTIN_NAMED_STYLES: readonly NamedStyle[] = [
       barLabelColor: "#ede9fe",
     },
   },
+  {
+    id: "style_studio_slate",
+    name: "Studio Slate",
+    description: "Restrained architectural steel blue bar with clean rounded caps",
+    category: "Studio",
+    format: {
+      barFill: "#4a6fa5",
+      barStroke: "#324f7a",
+      barCornerRadius: 4,
+      barProgressColor: "#93b4e0",
+    },
+  },
+  {
+    id: "style_studio_sage",
+    name: "Studio Sage",
+    description: "Muted botanical sage tone suited for client review timelines",
+    category: "Studio",
+    format: {
+      barFill: "#5a7d6a",
+      barStroke: "#3e594a",
+      barCornerRadius: 4,
+      barProgressColor: "#a7c4b3",
+    },
+  },
+  {
+    id: "style_studio_terracotta",
+    name: "Studio Terracotta",
+    description: "Warm terracotta emphasis for critical deliverables and handoffs",
+    category: "Studio",
+    format: {
+      barFill: "#c06c52",
+      barStroke: "#8f4933",
+      barCornerRadius: 4,
+      barShadow: true,
+      bold: true,
+    },
+  },
+  {
+    id: "style_studio_monochrome",
+    name: "Studio Monochrome",
+    description: "Editorial charcoal graphite for clean black-and-white printouts",
+    category: "Studio",
+    format: {
+      barFill: "#374151",
+      barStroke: "#111827",
+      barCornerRadius: 2,
+      barProgressColor: "#d1d5db",
+      bold: true,
+    },
+  },
 ];
 
 export function mergeNamedStyles(custom: readonly NamedStyle[]): NamedStyle[] {

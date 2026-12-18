@@ -8,6 +8,7 @@ import { useSearchStore } from "../../state/searchStore";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
 import { formatBytes } from "../../engine/backupRetention";
+import { formatBackupsSummaryMarkdown } from "../../model/panelSummaries";
 import { useT } from "../../i18n";
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -46,6 +47,7 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
   const policy = useSettingsStore((s) => s.settings.backups);
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState("");
+  const [checkpointNote, setCheckpointNote] = useState("");
   const [list, setList] = useState<Row[] | null>(null);
   const [where, setWhere] = useState<string>("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -165,9 +167,69 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
           <button type="button" className="rail-btn" data-backup-export-copy disabled={!documentOpen || busy} onClick={() => void exportCopy()} title="Save a copy of this schedule backup as an .amsq file">
             {tr("Export copy…")}
           </button>
+          <button
+            type="button"
+            className="rail-btn"
+            data-backups-copy-md
+            disabled={!list || list.length === 0}
+            onClick={async () => {
+              const md = formatBackupsSummaryMarkdown({
+                sheetName: useSheetStore.getState().sheet.name,
+                where,
+                backups: filtered,
+              });
+              try {
+                if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+                await navigator.clipboard.writeText(md);
+                setMessage({ text: `Copied backup inventory Markdown (${filtered.length} entries).` });
+              } catch {
+                setMessage({ text: "Could not access system clipboard.", error: true });
+              }
+            }}
+          >
+            {tr("Copy list (MD)")}
+          </button>
           <label style={{ display: "flex", gap: 4, alignItems: "center", color: "var(--text-dim)", fontSize: 11 }}>
             <input type="checkbox" aria-label="Every schedule's backups" checked={all || !documentOpen} disabled={!documentOpen} onChange={(e) => setAll(e.target.checked)} /> Every schedule
           </label>
+        </div>
+        <div className="rail-row" style={{ marginTop: 4, gap: 4 }}>
+          <input
+            type="text"
+            data-backup-checkpoint-label
+            aria-label={tr("Checkpoint label")}
+            placeholder={tr("Checkpoint label (optional)…")}
+            value={checkpointNote}
+            onChange={(e) => setCheckpointNote(e.target.value)}
+            className="rail-input"
+            style={{ flex: 1 }}
+          />
+          <button
+            type="button"
+            className="rail-btn"
+            data-backup-checkpoint-btn
+            disabled={busy}
+            onClick={async () => {
+              if (!documentOpen) {
+                await exportCopy();
+                return;
+              }
+              setBusy(true);
+              const r = await conductor.dispatch("backup.now", {});
+              setBusy(false);
+              const res = r.ok ? r.result : { error: r.error };
+              const err = (res as { error?: string }).error;
+              if (err) {
+                setMessage({ text: err, error: true });
+                return;
+              }
+              const lbl = checkpointNote.trim();
+              setMessage({ text: lbl ? `Checkpoint saved (${lbl}).` : "Checkpoint saved." });
+              setCheckpointNote("");
+            }}
+          >
+            {tr("Save checkpoint")}
+          </button>
         </div>
         {(list?.length ?? 0) > 0 && (
           <input

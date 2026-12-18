@@ -25,6 +25,7 @@ import { GanttSchema } from "../../engine/settings/schema";
 import { activeBaseline } from "../../model/baseline";
 import { RULE_RECIPES, buildRulePatchFromRecipe, formatRuleSentence } from "../../model/formattingRecipes";
 import { cloneFormat, type NamedStyle } from "../../model/namedStyle";
+import { STUDIO_VISUAL_THEMES, applyStudioThemeToSheet, type StudioThemeId } from "../../model/studioThemes";
 import {
   FormatRuleSchema,
   makeValueReader,
@@ -1228,6 +1229,12 @@ function ScheduleLookSection() {
           />
           <Toggle
             inline
+            label="Studio bar finish"
+            checked={ganttLook.studioBarFinish}
+            onChange={(v) => setGantt("studioBarFinish", v)}
+          />
+          <Toggle
+            inline
             label="Progress line"
             checked={ganttLook.showProgressLine}
             onChange={(v) => setGantt("showProgressLine", v)}
@@ -1411,7 +1418,9 @@ function StandardsSection() {
 }
 
 function NamedStylesSection() {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
+  const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const setBarOverrides = useSheetStore((s) => s.setBarOverrides);
   const addRule = useSheetStore((s) => s.addRule);
@@ -1443,6 +1452,77 @@ function NamedStylesSection() {
 
   return (
     <div>
+      <div
+        data-studio-themes
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: 5,
+          padding: 8,
+          marginBottom: 12,
+          background: "var(--bg-app)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+          <strong style={{ fontSize: 12, color: "var(--text)" }}>{tr("Studio visual themes")}</strong>
+          <button
+            type="button"
+            data-studio-theme-clear
+            onClick={() => {
+              setBarOverrides({});
+              useNoticeStore.getState().show("Cleared sheet visual theme overrides.");
+            }}
+            style={{ ...btn, fontSize: 10 }}
+          >
+            {tr("Clear")}
+          </button>
+        </div>
+        <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 6, lineHeight: 1.4 }}>
+          {tr("Apply a cohesive palette across summary bars, milestones, critical path, and tasks in one undoable step.")}
+        </div>
+        <div style={{ display: "grid", gap: 5 }}>
+          {STUDIO_VISUAL_THEMES.map((theme) => (
+            <button
+              key={theme.id}
+              type="button"
+              data-studio-theme={theme.id}
+              onClick={() => {
+                const overrides = applyStudioThemeToSheet(sheet, theme.id as StudioThemeId, derived);
+                setBarOverrides(overrides);
+                useNoticeStore.getState().show(`Applied “${theme.name}” visual theme.`);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "5px 7px",
+                textAlign: "left",
+                background: "var(--bg-panel)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                color: "var(--text)",
+                cursor: "pointer",
+              }}
+              title={theme.description}
+            >
+              <span style={{ display: "inline-flex", gap: 2, flexShrink: 0 }} aria-hidden>
+                {theme.swatches.map((hex, i) => (
+                  <span
+                    key={i}
+                    style={{ width: 9, height: 14, borderRadius: 2, background: hex }}
+                  />
+                ))}
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 11, fontWeight: 600 }}>{theme.name}</div>
+                <div style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {theme.description}
+                </div>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
         <div style={{ color: "var(--text)", fontSize: 13 }}>Styles studio</div>
         <button

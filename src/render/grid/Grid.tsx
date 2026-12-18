@@ -2832,6 +2832,31 @@ export function Grid({
               separatorBefore: true,
               onClick: () => void conductor.dispatch("panel.rules", {}),
             },
+            ...(() => {
+              const order = rows.map((r) => String(r.id));
+              const picked = selectedRowIds(selection, order);
+              const targets = picked.length > 1 && picked.includes(String(rowMenu.rowId)) ? picked : [String(rowMenu.rowId)];
+              const setRowBg = (bg: string | undefined) => {
+                const next = { ...sheet.barOverrides };
+                for (const id of targets) {
+                  const cur = { ...(next[id] ?? {}) };
+                  if (bg) cur.background = bg;
+                  else delete cur.background;
+                  if (Object.keys(cur).length === 0) delete next[id];
+                  else next[id] = cur;
+                }
+                store.setBarOverrides(next);
+              };
+              const hasAnyBg = targets.some((id) => Boolean(sheet.barOverrides[id]?.background));
+              return [
+                { label: tr("Quick highlight"), caption: true, separatorBefore: true, onClick: () => {} },
+                { label: "Amber tint", onClick: () => setRowBg("rgba(245, 158, 11, 0.16)") },
+                { label: "Mint tint", onClick: () => setRowBg("rgba(34, 197, 94, 0.15)") },
+                { label: "Sky tint", onClick: () => setRowBg("rgba(59, 130, 246, 0.16)") },
+                { label: "Rose tint", onClick: () => setRowBg("rgba(244, 63, 94, 0.16)") },
+                ...(hasAnyBg ? [{ label: tr("Clear highlight"), onClick: () => setRowBg(undefined) }] : []),
+              ];
+            })(),
             {
               label: tr("Copy formatting"),
               onClick: () =>
@@ -2856,15 +2881,24 @@ export function Grid({
               ? [{ label: "Paste formatting", onClick: () => void paintRows([rowMenu.rowId as string]) }]
               : []),
             {
-              // The right-click selected this row; a summary brings its whole subtree. The action
-              // says what it did in the notice; a refusal is said there too.
-              label: "Duplicate",
+              // The right-click selected this row; a summary brings its whole subtree. When multiple
+              // rows are selected including this one, duplicate all selected rows together.
+              label: (() => {
+                const order = rows.map((r) => String(r.id));
+                const picked = selectedRowIds(selection, order);
+                const count = picked.length > 1 && picked.includes(String(rowMenu.rowId)) ? picked.length : 1;
+                return count > 1 ? `Duplicate ${count} rows` : "Duplicate";
+              })(),
               separatorBefore: true,
-              onClick: () =>
-                void conductor.dispatch("rows.duplicate", { rows: [rowMenu.rowId] }).then((r) => {
+              onClick: () => {
+                const order = rows.map((r) => String(r.id));
+                const picked = selectedRowIds(selection, order);
+                const targets = picked.length > 1 && picked.includes(String(rowMenu.rowId)) ? picked : [rowMenu.rowId];
+                void conductor.dispatch("rows.duplicate", { rows: targets }).then((r) => {
                   const error = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
                   if (error) useNoticeStore.getState().show(error, { tone: "refusal", undoAfter: null });
-                }),
+                });
+              },
             },
             {
               label: "Save as task template…",
@@ -2958,6 +2992,47 @@ export function Grid({
               onClick: act[e.key],
             }));
             const visibleIdx = columns.findIndex((c) => c.id === columnId);
+            const sortFilterItems = [
+              {
+                label: tr("Sort ascending"),
+                separatorBefore: true,
+                onClick: () => store.setSort([{ columnId, dir: "asc" }]),
+              },
+              {
+                label: tr("Sort descending"),
+                onClick: () => store.setSort([{ columnId, dir: "desc" }]),
+              },
+              ...(view.sort.length > 0
+                ? [
+                    {
+                      label: tr("Clear sort"),
+                      onClick: () => store.setSort([]),
+                    },
+                  ]
+                : []),
+              {
+                label: tr("Filter this column…"),
+                onClick: () => {
+                  const existing = view.filter?.conditions.find((c) => c.columnId === columnId)?.value;
+                  const q = window.prompt(
+                    `Filter “${col?.name ?? "column"}” contains (leave blank to clear):`,
+                    typeof existing === "string" ? existing : "",
+                  );
+                  if (q === null) return;
+                  const trimmed = q.trim();
+                  if (!trimmed) {
+                    const remaining = (view.filter?.conditions ?? []).filter((c) => c.columnId !== columnId);
+                    store.setFilter(remaining.length > 0 ? { combinator: view.filter?.combinator ?? "and", conditions: remaining } : undefined);
+                  } else {
+                    const others = (view.filter?.conditions ?? []).filter((c) => c.columnId !== columnId);
+                    store.setFilter({
+                      combinator: "and",
+                      conditions: [...others, { columnId, op: "contains", value: trimmed }],
+                    });
+                  }
+                },
+              },
+            ];
             const autoFitItems = [
               {
                 label: "Auto-fit column",
@@ -3012,6 +3087,7 @@ export function Grid({
             });
             return [
               ...structure,
+              ...sortFilterItems,
               ...autoFitItems,
               ...freezeItems,
               { ...toggle("required", "Required"), separatorBefore: true },

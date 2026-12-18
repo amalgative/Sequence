@@ -171,4 +171,14 @@ test("matchesQuickFilter evaluates text, critical, milestone, incomplete, and ov
     matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, unassignedOnly: true }, hasAssignee: true }),
     false,
   );
+
+  // slippedOnly keeps only tasks slipped past baseline
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, slippedOnly: true }, slipped: true }),
+    true,
+  );
+  assert.equal(
+    matchesQuickFilter({ row: taskRow, columns: sheet.columns, read, filter: { ...EMPTY_QUICK_FILTER, slippedOnly: true }, slipped: false }),
+    false,
+  );
 });

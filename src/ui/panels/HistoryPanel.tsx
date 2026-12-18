@@ -72,6 +72,7 @@ export function HistoryPanel() {
   const [search, setSearch] = useState<string>("");
   const [rangePreset, setRangePreset] = useState<"all" | "today" | "7d" | "30d" | "custom">("all");
   const [note, setNote] = useState<string | null>(null);
+  const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null);
   const [fromDay, setFromDay] = useState("");
   const [toDay, setToDay] = useState("");
 
@@ -398,25 +399,66 @@ export function HistoryPanel() {
                   {new Date(e.at).toLocaleString()} · {describeAuthor(e)}
                 </span>
                 {canRestore && (
-                  <button
-                    type="button"
-                    data-testid="history-restore-btn"
-                    onClick={() => void restoreCellPoint(String(e.rowId), e.at)}
-                    style={{
-                      fontSize: 10,
-                      padding: "1px 6px",
-                      border: "1px solid var(--border)",
-                      borderRadius: 3,
-                      background: "var(--bg-app)",
-                      color: "var(--text)",
-                      cursor: "pointer",
-                      flexShrink: 0,
-                    }}
-                  >
-                    Restore
-                  </button>
+                  <div style={{ display: "flex", gap: 4, alignItems: "center", flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      data-history-diff-toggle={e.id}
+                      aria-expanded={expandedDiffId === e.id}
+                      onClick={() => setExpandedDiffId((prev) => (prev === e.id ? null : e.id))}
+                      style={{
+                        fontSize: 10,
+                        padding: "1px 6px",
+                        border: "1px solid var(--border)",
+                        borderRadius: 3,
+                        background: "var(--bg-app)",
+                        color: "var(--text-dim)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {expandedDiffId === e.id ? tr("Hide diff") : tr("Diff")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="history-restore-btn"
+                      onClick={() => void restoreCellPoint(String(e.rowId), e.at)}
+                      style={{
+                        fontSize: 10,
+                        padding: "1px 6px",
+                        border: "1px solid var(--border)",
+                        borderRadius: 3,
+                        background: "var(--bg-app)",
+                        color: "var(--text)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Restore
+                    </button>
+                  </div>
                 )}
               </div>
+              {canRestore && expandedDiffId === e.id && (() => {
+                const liveRow = sheet.rows.find((r) => String(r.id) === String(e.rowId));
+                const liveVal = e.columnId && liveRow ? liveRow.cells[e.columnId] : undefined;
+                const fmt = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : Array.isArray(v) ? `${v.length} item(s)` : String(v));
+                return (
+                  <div
+                    data-history-diff-panel={e.id}
+                    style={{
+                      marginTop: 4,
+                      padding: "4px 6px",
+                      borderRadius: 3,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-app)",
+                      fontSize: 10,
+                      color: "var(--text-dim)",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div>Recorded: {fmt(e.before)} → {fmt(e.after)}</div>
+                    <div>Current live value: <strong style={{ color: "var(--text)" }}>{fmt(liveVal)}</strong></div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })

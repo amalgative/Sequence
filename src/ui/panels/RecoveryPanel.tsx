@@ -589,6 +589,24 @@ export function RecoveryPanel() {
                 </button>
                 <button
                   type="button"
+                  data-forensic-export-md
+                  onClick={async () => {
+                    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+                    const written = await saveArtifact({
+                      defaultName: `${stem}-forensic-delay.md`,
+                      data: forensicDelayToMarkdown(report),
+                      mime: "text/markdown;charset=utf-8",
+                      format: { label: "Markdown (.md)", extensions: ["md"] },
+                      title: tr("Export delay report (MD)"),
+                    });
+                    setExportStatus(written ? "Exported Markdown" : "Export cancelled");
+                  }}
+                  style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
+                >
+                  {tr("Export MD…")}
+                </button>
+                <button
+                  type="button"
                   data-forensic-export-csv
                   onClick={async () => {
                     const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
@@ -641,8 +659,26 @@ export function RecoveryPanel() {
                 </select>
               </div>
               {tia && (
-                <div data-forensic-tia-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
-                  Pre: {tia.preImpactFinish ?? "—"} → Post: {tia.postImpactFinish ?? "—"} · Impact: {tia.totalImpactDays}d
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div data-forensic-tia-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    Pre: {tia.preImpactFinish ?? "—"} → Post: {tia.postImpactFinish ?? "—"} · Impact: {tia.totalImpactDays}d
+                  </div>
+                  <button
+                    type="button"
+                    data-forensic-tia-copy-md
+                    onClick={() => {
+                      const md = [
+                        `# Time Impact Analysis — ${sheet.name || "Schedule"}`,
+                        `Target row: ${nameOf(targetId)} · Added delay: ${tiaDays}d (${tiaCategory})`,
+                        `Pre-impact finish: ${tia.preImpactFinish ?? "—"} → Post-impact finish: ${tia.postImpactFinish ?? "—"} · Net impact: ${tia.totalImpactDays}d`,
+                      ].join("\n");
+                      void navigator.clipboard?.writeText(md);
+                      setExportStatus("Copied TIA summary");
+                    }}
+                    style={{ ...field, width: "auto", alignSelf: "flex-start", cursor: "pointer", fontSize: 10 }}
+                  >
+                    {tr("Copy TIA summary (MD)")}
+                  </button>
                 </div>
               )}
             </div>
@@ -679,8 +715,26 @@ export function RecoveryPanel() {
                 </select>
               </div>
               {cab && (
-                <div data-forensic-collapsed-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
-                  Current: {cab.currentFinish ?? "—"} → But-for: {cab.butForFinish ?? "—"} · Recoverable: {cab.recoverableDays}d
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div data-forensic-collapsed-result style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    Current: {cab.currentFinish ?? "—"} → But-for: {cab.butForFinish ?? "—"} · Recoverable: {cab.recoverableDays}d
+                  </div>
+                  <button
+                    type="button"
+                    data-forensic-collapsed-copy-md
+                    onClick={() => {
+                      const md = [
+                        `# Collapsed As-Built — ${sheet.name || "Schedule"}`,
+                        `Extracted row: ${nameOf(targetId)} · Subtracted delay: ${collapsedDays}d (${collapsedCategory})`,
+                        `Current finish: ${cab.currentFinish ?? "—"} → But-for finish: ${cab.butForFinish ?? "—"} · Recoverable: ${cab.recoverableDays}d`,
+                      ].join("\n");
+                      void navigator.clipboard?.writeText(md);
+                      setExportStatus("Copied Collapsed summary");
+                    }}
+                    style={{ ...field, width: "auto", alignSelf: "flex-start", cursor: "pointer", fontSize: 10 }}
+                  >
+                    {tr("Copy collapsed summary (MD)")}
+                  </button>
                 </div>
               )}
             </div>

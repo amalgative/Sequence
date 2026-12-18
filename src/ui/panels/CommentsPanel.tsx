@@ -95,6 +95,7 @@ export function Conversation({
   const [quickName, setQuickName] = useState("");
   const [search, setSearch] = useState("");
   const [authorFilter, setAuthorFilter] = useState("");
+  const [mentionsOnly, setMentionsOnly] = useState(false);
 
   /**
    * ⚠ `null` is the honest actor for somebody with no identity set — the same
@@ -142,6 +143,7 @@ export function Conversation({
   const matchesFilter = (root: Comment) => {
     const thread = [root, ...repliesTo(comments, root.id)];
     if (authorFilter && !thread.some((c) => c.deletedAt === null && c.author === authorFilter)) return false;
+    if (mentionsOnly && !thread.some((c) => c.deletedAt === null && /@[A-Za-z0-9_.-]+/.test(c.body))) return false;
     if (query && !thread.some((c) => c.deletedAt === null && `${c.author} ${c.body}`.toLowerCase().includes(query))) return false;
     return true;
   };
@@ -266,6 +268,20 @@ export function Conversation({
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            data-comments-mentions-only
+            aria-pressed={mentionsOnly}
+            onClick={() => setMentionsOnly((v) => !v)}
+            className="rail-btn"
+            style={{
+              flex: "0 0 auto",
+              fontSize: 11,
+              ...(mentionsOnly ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : {}),
+            }}
+          >
+            {tr("Mentions only (@)")}
+          </button>
           <button
             type="button"
             data-comments-export-csv

@@ -1334,7 +1334,7 @@ export function Gantt({
           stroke: fmt.barStroke,
           strokeWidth: fmt.barStrokeWidth,
           dash: fmt.barDash,
-          shadow: fmt.barShadow,
+          shadow: fmt.barShadow || ganttLook.studioBarFinish,
         });
       } else if (r.role === "summary" && recurring.has(a.row.id)) {
         // A recurring task: a hairline across its span and a mark on each occurrence, so a weekly
@@ -1535,7 +1535,7 @@ export function Gantt({
         const radius =
           poly || hair
             ? 0
-            : (fmt.barCornerRadius ?? (shape === "rounded" ? Math.min(barH / 2, 5) : ganttLook.barRadius));
+            : (fmt.barCornerRadius ?? (shape === "rounded" ? Math.min(barH / 2, 5) : ganttLook.studioBarFinish ? Math.max(4, ganttLook.barRadius) : ganttLook.barRadius));
 
         // The path the fill is clipped to — a chevron or rounded bar fills its own outline
         // rather than the bounding box it happens to sit in.
@@ -1563,7 +1563,7 @@ export function Gantt({
           }
         };
 
-        paintFillInPath(c, fill, barRect, pathOf, rowAlpha * 0.55 * (fmt.barOpacity ?? 1), fmt.barShadow);
+        paintFillInPath(c, fill, barRect, pathOf, rowAlpha * 0.55 * (fmt.barOpacity ?? 1), fmt.barShadow || ganttLook.studioBarFinish);
 
         // §12.7's second band, drawn at the same reduced emphasis the plotter uses
         // when a template supplies no second colour. Never left empty: page

@@ -51,7 +51,7 @@ import { DEFAULT_RETENTION } from "../backupRetention";
  * TYPE lives in `theme/themes.ts`, which owns the palette; this only persists
  * the values.
  */
-export const ThemePresetSchema = z.enum(["dark", "light", "oled", "custom"]);
+export const ThemePresetSchema = z.enum(["dark", "light", "studio", "oled", "custom"]);
 
 const ThemeColorsObject = z.object({
   bgApp: z.string().catch("#0f1013"),
@@ -729,6 +729,7 @@ export const GanttSchema = z
     progressLineColor: z.string().catch(""),
     criticalHighlight: z.boolean().catch(true),
     neckCollapsedSummaries: z.boolean().catch(true),
+    studioBarFinish: z.boolean().catch(false),
   })
   .default({});
 export type GanttConfig = z.infer<typeof GanttSchema>;

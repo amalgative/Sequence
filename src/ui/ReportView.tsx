@@ -4,6 +4,7 @@ import { useSheetStore } from "../store/sheetStore";
 import { useReportViewStore } from "../state/reportViewStore";
 import { runProjectReport } from "../engine/projectReport";
 import { isEditableInReport, type ReportColumn, type ReportLine } from "../model/reportRun";
+import { formatReportMarkdown } from "../model/panelSummaries";
 import { coerce } from "../model/coerce";
 import type { ColumnId, RowId } from "../model";
 import { TakeSnapshot } from "./SnapshotView";
@@ -255,7 +256,20 @@ export function ReportView() {
       <div style={sheetBox} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
           <strong style={{ fontSize: 14 }}>{report?.name ?? "Report"}</strong>
-          {result?.ok && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{result.rowCount} rows · {result.scope}</span>}
+          {result?.ok && (
+            <span
+              data-report-live-badge
+              style={{
+                color: "var(--accent)",
+                fontSize: 10,
+                padding: "1px 6px",
+                borderRadius: 999,
+                border: "1px solid var(--border)",
+              }}
+            >
+              Live · {displayedLines.filter((l) => l.kind === "row").length} / {result.rowCount} rows · {result.scope}
+            </span>
+          )}
           <span style={{ flex: 1 }} />
           {result?.ok && (
             <input
@@ -284,6 +298,31 @@ export function ReportView() {
           )}
           {report && result?.ok && (
             <>
+              <button
+                type="button"
+                className="tool"
+                data-report-copy-md
+                onClick={async () => {
+                  const md = formatReportMarkdown(
+                    report.name,
+                    result.columns,
+                    displayedLines.map((l) =>
+                      l.kind === "group"
+                        ? { kind: "group", label: l.label }
+                        : { kind: l.kind, text: l.text },
+                    ),
+                  );
+                  try {
+                    if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+                    await navigator.clipboard.writeText(md);
+                    setExportNote({ text: `Copied Markdown report (${displayedLines.filter((l) => l.kind === "row").length} rows).` });
+                  } catch {
+                    setExportNote({ text: "Could not access system clipboard — try CSV instead.", error: true });
+                  }
+                }}
+              >
+                Copy MD
+              </button>
               <button type="button" className="tool" data-report-export="csv" onClick={() => void exportReport("csv")}>
                 CSV…
               </button>

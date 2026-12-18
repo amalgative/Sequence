@@ -76,6 +76,9 @@ import { setShowUpdatePanel } from "./updatePanelSurface";
 import { UpdatePanel } from "./UpdatePanel";
 import { panelById, type PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
+import { useStudioModeStore } from "../state/studioModeStore";
+import { usePresentationDeckStore } from "../state/presentationDeckStore";
+import { PresentationDeckBar } from "./PresentationDeckBar";
 
 const FileDialog = lazy(() => import("./FileDialog").then((m) => ({ default: m.FileDialog })));
 const ColumnDialogHost = lazy(() => import("./ColumnDialog").then((m) => ({ default: m.ColumnDialogHost })));
@@ -88,6 +91,7 @@ const FindReplacePanel = lazy(() => import("./FindReplacePanel").then((m) => ({ 
 const UnsavedCloseDialog = lazy(() => import("./UnsavedCloseDialog").then((m) => ({ default: m.UnsavedCloseDialog })));
 const RowCommentsDialog = lazy(() => import("./RowCommentsDialog").then((m) => ({ default: m.RowCommentsDialog })));
 const WorkflowRequestDialog = lazy(() => import("./WorkflowRequestDialog").then((m) => ({ default: m.WorkflowRequestDialog })));
+const ImportWizardDialog = lazy(() => import("./ImportWizardDialog").then((m) => ({ default: m.ImportWizardDialog })));
 const RailPanelContent = lazy(() => import("./RailPanelContent").then((m) => ({ default: m.RailPanelContent })));
 
 const CalendarView = lazy(() => import("../render/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
@@ -314,6 +318,8 @@ export default function App() {
   const myWorkOpen = useMyWorkViewStore((s) => s.open);
   const snapshotViewOpen = useSnapshotViewStore((s) => s.openId !== null || s.compare !== null);
   const mediaModalOpen = useMilestoneMapViewStore((s) => s.mediaId !== null);
+  const focusMode = useStudioModeStore((s) => s.focusMode);
+  const deckActive = usePresentationDeckStore((s) => s.active);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
    * theme and profile pickers. Keyed on INSTALLED rather than the platform, for the reason
@@ -1689,7 +1695,7 @@ export default function App() {
       <div
         className="menubar"
         style={{
-          display: "flex",
+          display: deckActive ? "none" : "flex",
           height: "calc(var(--topbar-h) * var(--chrome-zoom, 1))",
           background: "var(--bg-panel)",
           borderBottom: "1px solid var(--border)",
@@ -1724,8 +1730,8 @@ export default function App() {
 
       {/* ROADMAP 3.5.3 — the app toolbar. Outside the menubar's `!nativeMenuBar` guard
           on purpose: macOS moves the MENUS to the system bar, not the everyday verbs.
-          It renders nothing when the workspace hides it. */}
-      <AppToolbar onResult={showResult} />
+          It renders nothing when the workspace hides it or a client deck is playing. */}
+      {!deckActive && <AppToolbar onResult={showResult} />}
       <Suspense fallback={null}>
         {/* The add-a-column dialog, mounted ONCE: Insert ▸ Column…, the toolbar, the column
             header's menu and the "+" after the last header all open it (`columnDialogStore.ts`). */}
@@ -1765,31 +1771,33 @@ export default function App() {
       </Suspense>
 
       <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", display: "flex" }}>
-        <ActivityBar
-          active={panel}
-          onSelect={(id) => {
-            // Schedule and Detail are DOCK panels, not drawer panels — the
-            // drawer below excludes them. Their rail icons used to only light
-            // up, which is the "greyed promise" failure: an icon that looks
-            // live and does nothing.
-            if (id === "schedule" || id === "detail") toggleDockPanel(id);
-            const next = panel === id ? null : id;
-            setPanel(next);
-            /**
-             * D11 — so a profile can restore the drawer that was open. Recorded
-             * here rather than derived at save time, because `panel` is React
-             * state and the store is what a profile snapshots.
-             *
-             * ⚠ In the HANDLER, never inside the `setPanel` updater. It was
-             * inside it, and React said so on every click: "Cannot update a
-             * component (ActivityBar) while rendering a different component
-             * (App)". An updater runs during render and must be pure — React
-             * may call it twice — so a store write in there is a render-phase
-             * side effect that happens to work until it does not.
-             */
-            useWorkspaceStore.getState().setRailOpen(next);
-          }}
-        />
+        {!focusMode && !deckActive && (
+          <ActivityBar
+            active={panel}
+            onSelect={(id) => {
+              // Schedule and Detail are DOCK panels, not drawer panels — the
+              // drawer below excludes them. Their rail icons used to only light
+              // up, which is the "greyed promise" failure: an icon that looks
+              // live and does nothing.
+              if (id === "schedule" || id === "detail") toggleDockPanel(id);
+              const next = panel === id ? null : id;
+              setPanel(next);
+              /**
+               * D11 — so a profile can restore the drawer that was open. Recorded
+               * here rather than derived at save time, because `panel` is React
+               * state and the store is what a profile snapshots.
+               *
+               * ⚠ In the HANDLER, never inside the `setPanel` updater. It was
+               * inside it, and React said so on every click: "Cannot update a
+               * component (ActivityBar) while rendering a different component
+               * (App)". An updater runs during render and must be pure — React
+               * may call it twice — so a store write in there is a render-phase
+               * side effect that happens to work until it does not.
+               */
+              useWorkspaceStore.getState().setRailOpen(next);
+            }}
+          />
+        )}
         {/*
           ⚠⚠ **`settings` is excluded here and rendered as a MODAL below** — see
           `SettingsPanel`'s docblock. Without this clause the rail would still
@@ -1800,7 +1808,7 @@ export default function App() {
           ⚠ `schedule` and `detail` are excluded for the older reason — they
           live in the dock, not the drawer.
         */}
-        {panel && panel !== "schedule" && panel !== "detail" && panel !== "settings" && (
+        {!focusMode && !deckActive && panel && panel !== "schedule" && panel !== "detail" && panel !== "settings" && (
           <>
             <div
               className={UI_SCALE_CLASS}
@@ -1956,6 +1964,7 @@ export default function App() {
         {/* Compare scenarios — what-if versions side by side, with Adopt. */}
         <ScenarioCompareView />
         <LevellingReview />
+        <ImportWizardDialog />
       </Suspense>
 
       {/*
@@ -1978,8 +1987,9 @@ export default function App() {
           />
         </Suspense>
       )}
-      <SheetTabs />
-      <StatusBar />
+      {!focusMode && !deckActive && <SheetTabs />}
+      {!focusMode && !deckActive && <StatusBar />}
+      <PresentationDeckBar />
     </div>
   );
 }

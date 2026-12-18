@@ -36,6 +36,8 @@ export interface BoardChoice {
   swimlanesBy: string;
   hideDates?: boolean;
   mode?: BoardMode;
+  cardWidth?: number | null;
+  cardHeights?: Record<string, number>;
 }
 
 /**
@@ -59,6 +61,12 @@ export function boardSettingsToSave(sheet: Sheet, choice: BoardChoice): BoardVie
   const groupable = sheet.columns.filter(canGroupBy);
   const lanes = groupable.some((c) => c.id === choice.lanesBy) ? (choice.lanesBy as ColumnId) : null;
   const { swimlanes } = boardAxes(sheet, choice);
+  const validRows = new Set(sheet.rows.map((r) => String(r.id)));
+  const cleanHeights = choice.cardHeights
+    ? Object.fromEntries(
+        Object.entries(choice.cardHeights).filter(([id, h]) => validRows.has(id) && Number.isFinite(h)),
+      )
+    : {};
   return {
     lanes,
     swimlanes:
@@ -69,6 +77,8 @@ export function boardSettingsToSave(sheet: Sheet, choice: BoardChoice): BoardVie
           : { by: "column", columnId: swimlanes as ColumnId },
     ...(choice.hideDates ? { hideDates: true } : {}),
     ...(choice.mode && choice.mode !== "kanban" ? { mode: choice.mode } : {}),
+    ...(choice.cardWidth !== undefined && choice.cardWidth !== null ? { cardWidth: choice.cardWidth } : {}),
+    ...(Object.keys(cleanHeights).length > 0 ? { cardHeights: cleanHeights } : {}),
   };
 }
 
@@ -89,12 +99,22 @@ export function boardChoiceFromView(sheet: Sheet, settings: BoardViewSettings | 
   const wanted = sw === undefined ? current.swimlanesBy : sw.by === "people" ? PEOPLE_SWIMLANES : sw.by === "column" ? sw.columnId : "";
   const hideDates = settings.hideDates === undefined ? current.hideDates : Boolean(settings.hideDates);
   const mode = settings.mode === undefined ? current.mode : settings.mode;
+  const cardWidth = settings.cardWidth === undefined ? current.cardWidth : settings.cardWidth;
+  const validRows = new Set(sheet.rows.map((r) => String(r.id)));
+  const cardHeights =
+    settings.cardHeights === undefined
+      ? current.cardHeights
+      : Object.fromEntries(
+          Object.entries(settings.cardHeights).filter(([id, h]) => validRows.has(id) && Number.isFinite(h)),
+        );
   // `boardAxes` drops a swimlane column that is gone, cannot group, or is the lane column.
   return {
     lanesBy,
     swimlanesBy: boardAxes(sheet, { lanesBy, swimlanesBy: wanted }).swimlanes,
     ...(hideDates !== undefined ? { hideDates } : {}),
     ...(mode !== undefined ? { mode } : {}),
+    ...(cardWidth !== undefined ? { cardWidth } : {}),
+    ...(cardHeights !== undefined ? { cardHeights } : {}),
   };
 }
 
@@ -167,6 +187,9 @@ export function savedViewWords(
   if (sw?.by === "people") board.push("swimlanes by person");
   else if (sw?.by === "column") board.push(`swimlanes by ${column(sw.columnId)}`);
   if (view.board?.hideDates) board.push("dates hidden");
+  if (view.board?.cardWidth) board.push(`card width ${view.board.cardWidth}px`);
+  const heightCount = view.board?.cardHeights ? Object.keys(view.board.cardHeights).length : 0;
+  if (heightCount > 0) board.push(`${heightCount} resized card${heightCount === 1 ? "" : "s"}`);
   if (board.length) out.push(`board ${board.join(", ")}`);
   const p = view.calendar?.person;
   if (p?.show === "nobody") out.push("calendar shows tasks nobody is assigned to");

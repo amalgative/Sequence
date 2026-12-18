@@ -420,6 +420,44 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
         >
           {tr("Critical only")}
         </button>
+        <button
+          type="button"
+          className="tool"
+          data-map-distribute
+          disabled={layout.markers.length === 0}
+          title={tr("Evenly space visible milestone pins vertically")}
+          onClick={() => {
+            const q = search.trim().toLowerCase();
+            const visible = [...layout.markers]
+              .filter((m) => (!criticalOnly || m.critical) && (!q || m.name.toLowerCase().includes(q)))
+              .sort((a, b) => a.fraction - b.fraction);
+            if (visible.length === 0) return;
+            const markers = { ...map.markers };
+            visible.forEach((m, i) => {
+              const existing = markers[m.rowId];
+              const y = visible.length === 1 ? 0.5 : Math.round((0.12 + (i / (visible.length - 1)) * 0.76) * 1000) / 1000;
+              markers[m.rowId] = existing ? { ...existing, y } : { y };
+            });
+            useSheetStore.getState().saveMilestoneMap({ ...map, markers });
+          }}
+        >
+          {tr("Distribute")}
+        </button>
+        <div data-map-milestone-jump>
+          <Select
+            ariaLabel={tr("Jump to milestone")}
+            value=""
+            options={[
+              { value: "", label: tr("Jump to…") },
+              ...layout.markers
+                .filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase())))
+                .map((m) => ({ value: m.rowId, label: m.name })),
+            ]}
+            onChange={(rowId) => {
+              if (rowId) select(rowId as never, selection.columnId);
+            }}
+          />
+        </div>
         {(search.trim() || criticalOnly) && (
           <span data-map-match-count style={{ fontSize: 10, color: "var(--text-dim)" }}>
             {layout.markers.filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase()))).length} / {layout.markers.length}

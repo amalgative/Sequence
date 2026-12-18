@@ -5,7 +5,7 @@ import { currencySymbol } from "../model/costSettings";
 import { isMultiSelectDropdown, parseMultiDropdown } from "../model/dropdownValues";
 import type { ChartFn, ChartType, Dashboard, Widget } from "../model/dashboard";
 import { makeValueReader, type ValueReader } from "../model/formatting";
-import { columnByName, runReport, summarise, type ReportResult } from "../model/reportRun";
+import { columnByName, numericSummaryValues, runReport, summarise, type ReportResult } from "../model/reportRun";
 import type { CostCode } from "../model/costCode";
 import type { ReportSummaryFn } from "../model/report";
 import { activeBaseline } from "../model/baseline";
@@ -861,7 +861,7 @@ function labelOf(fn: ReportSummaryFn, column: string): string {
 function rawSummary(fn: ReportSummaryFn, col: Column, values: unknown[]): number | null {
   const present = values.filter((v) => v !== null && v !== undefined && v !== "");
   if (fn === "count") return present.length;
-  const nums = present.map(Number).filter((n) => Number.isFinite(n));
+  const nums = numericSummaryValues(col, present);
   if (!nums.length || fn === "earliest" || fn === "latest") return null;
   switch (fn) {
     case "sum":

@@ -13,7 +13,7 @@
  * stacks, and there is no two-column form.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useCostCodeStore } from "../../state/costCodeStore";
@@ -22,6 +22,9 @@ import { conductor } from "../../conductor/actions";
 import { costReadersFor, currencyExposureSummary, rowCosts } from "../../engine/cost";
 import { projectEarnedValue } from "../../engine/earnedValue";
 import { evaluateBudgetRevision, evaluateChangeControl, exportChangeControlCsv } from "../../engine/changeControl";
+import { classifyCostVariance, formatCostSummaryMarkdown, type CostVarianceCategory } from "../../model/panelSummaries";
+import { findSystemColumn } from "../../model";
+import { rowLabel } from "../../model/rowLabel";
 import { SovSection } from "./SovSection";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { allocationProblem, rollUpByCostCode } from "../../model/costCode";
@@ -46,6 +49,7 @@ export function CostPanel() {
   const [fxCurrency, setFxCurrency] = useState<string>("EUR");
   const [fxRate, setFxRate] = useState<string>("");
   const [fxFrom, setFxFrom] = useState<string>("");
+  const [varianceFilter, setVarianceFilter] = useState<"all" | "over" | "under" | "unbudgeted">("all");
 
   const baseCurrency = sheet.cost?.baseCurrency ?? "USD";
   const exchangeRates = sheet.cost?.exchangeRates ?? [];
@@ -75,9 +79,10 @@ export function CostPanel() {
   const parsedFxRate = Number(fxRate);
   const canSetFx = fxRate.trim() !== "" && Number.isFinite(parsedFxRate) && parsedFxRate > 0;
   const changeSummary = evaluateChangeControl(sheets, baseCurrency, exchangeRates, asOfDate);
-  const originalBac = derived && sheet.costingEnabled
-    ? (projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi").project.bac ?? 0)
-    : 0;
+  const evProject = derived && sheet.costingEnabled
+    ? projectEarnedValue(sheet, sheet.cost?.eacFormula ?? "cpi")
+    : null;
+  const originalBac = evProject ? (evProject.project.bac ?? 0) : 0;
   const budgetRevision = evaluateBudgetRevision(originalBac, changeSummary);
 
   const exportChangeCsv = () => {
@@ -136,6 +141,63 @@ export function CostPanel() {
       : [];
   const exposure = currencyExposureSummary(sheet, derived, pool);
   const { totals, uncoded, unknownCode } = rollUpByCostCode(costs, sheet.costAllocations, codes);
+
+  const varianceRows = useMemo(() => {
+    if (!sheet.costingEnabled) return [] as { rowId: string; rowLabel: string; planned: number; actual: number; variance: number; category: CostVarianceCategory }[];
+    const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter((p): p is NonNullable<typeof p> => Boolean(p)).map(String));
+    const plannedMap = new Map(costs.map((c) => [c.rowId, c.total]));
+    const evMap = new Map((evProject?.rows ?? []).map((r) => [r.rowId, r]));
+    const actualCol = findSystemColumn(sheet.columns, "actualCost");
+    return sheet.rows
+      .filter((r) => !parentIds.has(String(r.id)))
+      .map((r) => {
+        const id = String(r.id);
+        const evRow = evMap.get(id);
+        const rawActual = actualCol ? r.cells[actualCol.id] : null;
+        const parsedActual = typeof rawActual === "number" ? rawActual : typeof rawActual === "string" && rawActual.trim() ? Number(rawActual) : 0;
+        const actual = evRow?.ac ?? (Number.isFinite(parsedActual) ? parsedActual : 0);
+        const planned = evRow?.bac ?? plannedMap.get(id) ?? 0;
+        const variance = actual - planned;
+        return {
+          rowId: id,
+          rowLabel: rowLabel(sheet.rows, sheet.columns, id),
+          planned,
+          actual,
+          variance,
+          category: classifyCostVariance(planned, actual),
+        };
+      });
+  }, [sheet.costingEnabled, sheet.rows, sheet.columns, costs, evProject]);
+
+  const filteredVarianceRows = useMemo(() => {
+    const matching =
+      varianceFilter === "all"
+        ? varianceRows.filter((r) => r.planned > 0 || r.actual > 0)
+        : varianceRows.filter((r) => r.category === varianceFilter);
+    return [...matching].sort((a, b) => Math.abs(b.variance) - Math.abs(a.variance)).slice(0, 10);
+  }, [varianceRows, varianceFilter]);
+
+  const copyCostSummaryMd = async () => {
+    const plannedTotal = costs.reduce((s, c) => s + c.total, 0);
+    const md = formatCostSummaryMarkdown({
+      sheetName: sheet.name,
+      baseCurrency,
+      asOf: asOfDate || "—",
+      plannedTotal,
+      revisedBac: budgetRevision.revisedBac,
+      ev: evProject?.project.ev ?? null,
+      ac: evProject?.project.ac ?? null,
+      cpi: evProject?.project.cpi ?? null,
+      rows: filteredVarianceRows,
+    });
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(md);
+      useNoticeStore.getState().show(`Copied cost summary Markdown (${filteredVarianceRows.length} rows).`);
+    } catch {
+      useNoticeStore.getState().show("Could not access system clipboard — try Export CSV instead.", { tone: "refusal", undoAfter: null });
+    }
+  };
 
   const split = selectedRowId ? (sheet.costAllocations[selectedRowId] ?? []) : [];
   const problem = allocationProblem(split);
@@ -350,7 +412,7 @@ export function CostPanel() {
       )}
 
       {/* The chart of accounts. */}
-      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 4 }}>
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 4, flexWrap: "wrap" }}>
         <button
           type="button"
           data-cost-export-csv
@@ -367,7 +429,91 @@ export function CostPanel() {
         >
           {tr("XLSX…")}
         </button>
+        <button
+          type="button"
+          data-cost-copy-md
+          onClick={() => void copyCostSummaryMd()}
+          style={{ ...field, flex: "1 1 100%", cursor: "pointer" }}
+        >
+          {tr("Copy summary (MD)")}
+        </button>
       </div>
+      {sheet.costingEnabled && (
+        <div className="rail-card" data-cost-variance-card style={{ gap: 6 }}>
+          <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+            {tr("Budget vs. Actual")}
+          </div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {([
+              ["all", "All"],
+              ["over", "Over budget"],
+              ["under", "Under budget"],
+              ["unbudgeted", "Unbudgeted"],
+            ] as const).map(([key, label]) => {
+              const active = varianceFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-cost-variance-filter={key}
+                  aria-pressed={active}
+                  onClick={() => setVarianceFilter(key)}
+                  style={{
+                    ...ghost,
+                    borderColor: active ? "var(--accent)" : "var(--border)",
+                    color: active ? "var(--accent)" : "var(--text-dim)",
+                    fontWeight: active ? 600 : 400,
+                  }}
+                >
+                  {tr(label)}
+                </button>
+              );
+            })}
+          </div>
+          {filteredVarianceRows.length === 0 ? (
+            <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{tr("No matching cost rows.")}</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              {filteredVarianceRows.map((vr) => (
+                <button
+                  key={vr.rowId}
+                  type="button"
+                  data-cost-variance-row={vr.rowId}
+                  onClick={() => useSheetStore.getState().select(vr.rowId as RowId, sheet.columns[0]?.id ?? null)}
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    gap: 6,
+                    width: "100%",
+                    textAlign: "left",
+                    background: "transparent",
+                    border: "1px solid var(--border)",
+                    borderRadius: 3,
+                    padding: "3px 6px",
+                    fontSize: 10,
+                    color: "var(--text)",
+                    cursor: "pointer",
+                  }}
+                  title={tr("Jump to this task in the grid")}
+                >
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {vr.rowLabel}
+                  </span>
+                  <span
+                    style={{
+                      color: vr.variance > 0 ? "var(--danger)" : vr.variance < 0 ? "var(--accent)" : "var(--text-dim)",
+                      fontWeight: 600,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {vr.variance > 0 ? `+${money(vr.variance)}` : money(vr.variance)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <div style={{ color: "var(--text-dim)", fontSize: 10, marginBottom: 6 }}>
           COST CODES · SHARED ACROSS THE WORKSPACE

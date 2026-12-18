@@ -19,6 +19,7 @@ export function QuickFilterBar({
       | "milestonesOnly"
       | "incompleteOnly"
       | "overdueOnly"
+      | "slippedOnly"
       | "dueIn7DaysOnly"
       | "thisWeekOnly"
       | "inProgressOnly"
@@ -85,6 +86,7 @@ export function QuickFilterBar({
       {chipBtn("inProgressOnly", "In progress")}
       {chipBtn("incompleteOnly", "Incomplete")}
       {chipBtn("overdueOnly", "Overdue")}
+      {chipBtn("slippedOnly", "Slipped")}
       {chipBtn("unassignedOnly", "Unassigned")}
       {chipBtn("dueIn7DaysOnly", "Due in 7d")}
       {chipBtn("thisWeekOnly", "This week")}

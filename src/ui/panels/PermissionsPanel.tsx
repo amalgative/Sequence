@@ -33,6 +33,7 @@ import {
   type Scope,
 } from "../../model/permissions";
 import { matchesFilter } from "../../model/arrange";
+import { formatPermissionsAuditMarkdown } from "../../model/panelSummaries";
 import { SpecRef, specRef } from "../specRef";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
@@ -121,15 +122,54 @@ export function PermissionsPanel() {
 
       <div style={{ ...groupTitle, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
         <span>{tr("Role assignments")}<SpecRef style="dot">§14.1</SpecRef></span>
-        <button
-          type="button"
-          data-permissions-export-csv
-          onClick={() => void exportMatrixCsv()}
-          className="rail-btn"
-          style={{ fontSize: 10 }}
-        >
-          {tr("Export matrix CSV…")}
-        </button>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            data-permissions-copy-audit
+            onClick={async () => {
+              const rowsMap = new Map(sheet.rows.map((r) => [String(r.id), r]));
+              const dynamicSummary = visibleDynamicViews.map((v) => {
+                const exp = viewExposure(sheet, v, (rowId) => {
+                  const r = rowsMap.get(rowId);
+                  return r ? matchesFilter(sheet, r, { filter: v.rows }) : false;
+                });
+                return {
+                  name: v.name,
+                  rows: exp.rows,
+                  totalRows: exp.totalRows,
+                  columns: exp.columns,
+                  totalColumns: exp.totalColumns,
+                  editableColumns: v.editableColumnIds.length,
+                };
+              });
+              const md = formatPermissionsAuditMarkdown({
+                sheetName: sheet.name,
+                assignments: visibleAssignments,
+                dynamicViews: dynamicSummary,
+              });
+              try {
+                if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+                await navigator.clipboard.writeText(md);
+                setExportNote(`Copied permissions audit (${visibleAssignments.length} assignments, ${dynamicSummary.length} views).`);
+              } catch {
+                setExportNote("Could not access system clipboard — try Export matrix CSV instead.");
+              }
+            }}
+            className="rail-btn"
+            style={{ fontSize: 10 }}
+          >
+            {tr("Copy audit (MD)")}
+          </button>
+          <button
+            type="button"
+            data-permissions-export-csv
+            onClick={() => void exportMatrixCsv()}
+            className="rail-btn"
+            style={{ fontSize: 10 }}
+          >
+            {tr("Export matrix CSV…")}
+          </button>
+        </div>
       </div>
       <div style={{ padding: "0 12px 6px" }}>
         <input

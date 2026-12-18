@@ -12,7 +12,7 @@ import { idSchema } from "./ids";
 /** Reserved `resourceId` carrying the room's shared Mood Board layout over wire 1.4.0. */
 export const MOODBOARD_SYNC_RESOURCE_ID = "__moodboard__";
 
-export const MOODBOARD_BACKGROUNDS = ["dots", "grid", "plain", "cork"] as const;
+export const MOODBOARD_BACKGROUNDS = ["dots", "grid", "plain", "cork", "paper", "linen"] as const;
 export type MoodboardBackground = (typeof MOODBOARD_BACKGROUNDS)[number];
 
 export const MOODBOARD_FRAMES = ["card", "frameless", "polaroid", "blueprint", "sticky"] as const;
@@ -33,6 +33,9 @@ export type MoodboardStrokeMode = (typeof MOODBOARD_STROKE_MODES)[number];
 export const MOODBOARD_SHAPE_KINDS = ["rect", "circle", "callout", "text"] as const;
 export type MoodboardShapeKind = (typeof MOODBOARD_SHAPE_KINDS)[number];
 
+export const MOODBOARD_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
+export type MoodboardFontFamily = (typeof MOODBOARD_FONT_FAMILIES)[number];
+
 export const MoodboardShapeSchema = z
   .object({
     id: idSchema("mbShape"),
@@ -45,6 +48,8 @@ export const MoodboardShapeSchema = z
     color: z.string().min(1).default("#1f2937"),
     fill: z.string().nullable().default(null),
     fontSize: z.number().min(9).max(48).default(13),
+    fontFamily: z.enum(MOODBOARD_FONT_FAMILIES).optional(),
+    letterSpacing: z.number().min(0).max(8).optional(),
     locked: z.boolean().optional(),
     hidden: z.boolean().optional(),
   })
@@ -110,11 +115,22 @@ export const MoodboardSwatchSchema = z
     label: z.string().default("Swatch"),
     hex: z.string().min(1).default("#2E7D32"),
     spec: z.string().optional(),
+    textureUrl: z.string().optional(),
+    width: z.number().min(160).max(360).optional(),
     x: z.number().finite(),
     y: z.number().finite(),
   })
   .strict();
 export type MoodboardSwatch = z.infer<typeof MoodboardSwatchSchema>;
+
+export const MoodboardExportHeaderSchema = z
+  .object({
+    clientName: z.string().optional(),
+    subtitle: z.string().optional(),
+    logoDataUrl: z.string().optional(),
+  })
+  .strict();
+export type MoodboardExportHeader = z.infer<typeof MoodboardExportHeaderSchema>;
 
 export const MoodboardLayoutSchema = z
   .object({
@@ -126,6 +142,7 @@ export const MoodboardLayoutSchema = z
     connectors: z.array(MoodboardConnectorSchema).default([]),
     strokes: z.array(MoodboardStrokeSchema).default([]),
     shapes: z.array(MoodboardShapeSchema).default([]),
+    exportHeader: MoodboardExportHeaderSchema.optional(),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;
@@ -541,6 +558,7 @@ export type MoodboardDragOp =
   | { kind: "frameMove"; frameId: string; origX: number; origY: number }
   | { kind: "frameResize"; frameId: string; origW: number; origH: number }
   | { kind: "swatchMove"; swatchId: string; origX: number; origY: number }
+  | { kind: "swatchResize"; swatchId: string; origW: number }
   | { kind: "shapeMove"; shapeId: string; origX: number; origY: number }
   | { kind: "shapeResize"; shapeId: string; origW: number; origH: number };
 
@@ -555,6 +573,7 @@ export function applyMoodboardDragStep(
   op: MoodboardDragOp,
   dx: number,
   dy: number,
+  opts?: { preserveAspect?: boolean },
 ): { layout: MoodboardLayout; guides: MoodboardSnapGuide[]; changed: boolean } {
   if (op.kind === "cardMove") {
     const entryIds = Object.keys(op.origins);
@@ -597,8 +616,30 @@ export function applyMoodboardDragStep(
   }
 
   if (op.kind === "cardResize") {
-    const nw = Math.max(150, Math.min(960, Math.round(op.origBox.w + dx)));
-    const nh = Math.max(120, Math.min(960, Math.round(op.origBox.h + dy)));
+    let nw = Math.max(150, Math.min(960, Math.round(op.origBox.w + dx)));
+    let nh = Math.max(120, Math.min(960, Math.round(op.origBox.h + dy)));
+    if (opts?.preserveAspect && op.origBox.w > 0 && op.origBox.h > 0) {
+      const ratio = op.origBox.w / op.origBox.h;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        nh = Math.round(nw / ratio);
+      } else {
+        nw = Math.round(nh * ratio);
+      }
+      if (nh < 120) {
+        nh = 120;
+        nw = Math.min(960, Math.round(nh * ratio));
+      } else if (nh > 960) {
+        nh = 960;
+        nw = Math.max(150, Math.round(nh * ratio));
+      }
+      if (nw < 150) {
+        nw = 150;
+        nh = Math.min(960, Math.max(120, Math.round(nw / ratio)));
+      } else if (nw > 960) {
+        nw = 960;
+        nh = Math.max(120, Math.min(960, Math.round(nw / ratio)));
+      }
+    }
     if (nw === op.origBox.w && nh === op.origBox.h) {
       return { layout: baseLayout, guides: [], changed: false };
     }
@@ -663,6 +704,21 @@ export function applyMoodboardDragStep(
     };
   }
 
+  if (op.kind === "swatchResize") {
+    const target = baseLayout.swatches.find((sw) => sw.id === op.swatchId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nw = Math.max(160, Math.min(360, Math.round(op.origW + dx)));
+    if (nw === (target.width ?? 216)) return { layout: baseLayout, guides: [], changed: false };
+    return {
+      layout: {
+        ...baseLayout,
+        swatches: baseLayout.swatches.map((sw) => (sw.id === op.swatchId ? { ...sw, width: nw } : sw)),
+      },
+      guides: [],
+      changed: true,
+    };
+  }
+
   if (op.kind === "shapeMove") {
     const curShapes = baseLayout.shapes ?? [];
     const target = curShapes.find((s) => s.id === op.shapeId);
@@ -694,8 +750,15 @@ export function applyMoodboardDragStep(
   const curShapes = baseLayout.shapes ?? [];
   const target = curShapes.find((s) => s.id === op.shapeId);
   if (!target) return { layout: baseLayout, guides: [], changed: false };
-  const nw = Math.max(48, Math.min(1600, Math.round(op.origW + dx)));
-  const nh = Math.max(32, Math.min(1600, Math.round(op.origH + dy)));
+  let nw = Math.max(48, Math.min(1600, Math.round(op.origW + dx)));
+  let nh = Math.max(32, Math.min(1600, Math.round(op.origH + dy)));
+  if (opts?.preserveAspect && op.origW > 0 && op.origH > 0) {
+    const ratio = op.origW / op.origH;
+    if (Math.abs(dx) >= Math.abs(dy)) nh = Math.round(nw / ratio);
+    else nw = Math.round(nh * ratio);
+    nw = Math.max(48, Math.min(1600, nw));
+    nh = Math.max(32, Math.min(1600, Math.round(nw / ratio)));
+  }
   if (nw === target.w && nh === target.h) return { layout: baseLayout, guides: [], changed: false };
   return {
     layout: {

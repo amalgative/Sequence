@@ -342,6 +342,7 @@ export const SETTINGS_TREE: SettingGroup[] = [
               options: [
                 { value: "dark", label: "Dark" },
                 { value: "light", label: "Light" },
+                { value: "studio", label: "Warm Studio" },
                 { value: "oled", label: "OLED black" },
                 { value: "custom", label: "Custom" },
               ],
@@ -444,6 +445,13 @@ export const SETTINGS_TREE: SettingGroup[] = [
             path: "gantt.neckCollapsedSummaries",
             label: "Neck collapsed summaries",
             hint: "Show thinned gaps on collapsed summary bars for periods without child activity.",
+            scope: "user",
+            type: { kind: "boolean" },
+          },
+          {
+            path: "gantt.studioBarFinish",
+            label: "Studio bar finish",
+            hint: "Softly elevate Gantt bars with subtle studio shadow and smooth corners for client presentations.",
             scope: "user",
             type: { kind: "boolean" },
           },

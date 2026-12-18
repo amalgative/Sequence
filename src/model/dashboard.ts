@@ -168,18 +168,27 @@ export function uniqueDashboardName(base: string, existingNames: readonly string
 
 export interface StarterSheetHint {
   scheduleEnabled?: boolean;
-  columns: readonly { name: string; type: string; system?: string; options?: Record<string, unknown> }[];
+  columns: readonly { name: string; type: string; system?: string; hidden?: boolean; options?: Record<string, unknown> }[];
 }
+
+const INTERNAL_CATEGORY_SYSTEM_COLS = new Set(["durationType", "constraintType", "lagType", "percentCompleteType"]);
 
 function pickCategoryCol(sheet: StarterSheetHint): string {
   // Inline check avoids a module cycle: sheet -> dashboard -> dropdownValues -> sheet.
-  const dropdown = sheet.columns.find((c) => c.type === "dropdown" && c.options?.multiSelect !== true);
+  const isCandidate = (c: StarterSheetHint["columns"][number]) =>
+    !c.hidden && (!c.system || !INTERNAL_CATEGORY_SYSTEM_COLS.has(c.system));
+  const preferred = ["phase", "status", "discipline", "priority", "stage", "category", "assignee", "owner"];
+  for (const want of preferred) {
+    const hit = sheet.columns.find((c) => isCandidate(c) && c.type === "dropdown" && c.name.trim().toLowerCase() === want);
+    if (hit) return hit.name;
+  }
+  const dropdown = sheet.columns.find((c) => isCandidate(c) && c.type === "dropdown" && c.options?.multiSelect !== true);
   if (dropdown) return dropdown.name;
-  const tag = sheet.columns.find((c) => c.type === "dropdown");
+  const tag = sheet.columns.find((c) => isCandidate(c) && c.type === "dropdown");
   if (tag) return tag.name;
-  const contact = sheet.columns.find((c) => c.type === "contact");
+  const contact = sheet.columns.find((c) => isCandidate(c) && c.type === "contact");
   if (contact) return contact.name;
-  const sym = sheet.columns.find((c) => c.type === "symbol");
+  const sym = sheet.columns.find((c) => isCandidate(c) && c.type === "symbol");
   if (sym) return sym.name;
   return sheet.columns[0]?.name ?? "Task Name";
 }

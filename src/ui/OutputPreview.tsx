@@ -29,7 +29,7 @@ import { zipFiles } from "../output/zip";
 import { inflate, unionBox, type Box } from "./output/selection";
 import { moveAnchor, pageScale, DRAG_THRESHOLD } from "./output/drag";
 import { regionHandles, moveRegion, type RegionId } from "./output/regions";
-import { isTemplateLocked, type OutputTemplate } from "../output/template";
+import { isTemplateLocked, PAGE_SIZES, type OutputTemplate } from "../output/template";
 import {
   alignPageAnnotations,
   createAnnotation,
@@ -787,9 +787,31 @@ export function OutputPreview() {
             options={templates.map((t) => ({ value: t.id, label: t.name }))}
           />
 
+          <span data-output-quick-size>
+            <Select
+              ariaLabel="Quick page size"
+              value={template.page.sizeId}
+              onChange={(sizeId) => {
+                const targetId = ensureEditableTemplate();
+                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+                updateTemplate(targetId, {
+                  page: {
+                    ...cur.page,
+                    sizeId,
+                  },
+                });
+              }}
+              options={[
+                ...PAGE_SIZES.map((p) => ({ value: p.id, label: p.label })),
+                ...(PAGE_SIZES.some((p) => p.id === template.page.sizeId)
+                  ? []
+                  : [{ value: template.page.sizeId, label: template.page.sizeId.toUpperCase() }]),
+              ]}
+            />
+          </span>
+
           <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-            {template.page.sizeId.toUpperCase()} {template.page.orientation}
-            {current ? ` · ${current.widthMm}×${current.heightMm}mm` : ""}
+            {current ? `${current.widthMm}×${current.heightMm}mm` : ""}
           </span>
 
           <Tooltip content="Toggle page orientation between Landscape and Portrait">

@@ -14,6 +14,7 @@ import {
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
+  MOODBOARD_FONT_FAMILIES,
   MOODBOARD_FRAMES,
   MOODBOARD_IMAGE_FITS,
   MOODBOARD_SHAPE_KINDS,
@@ -300,22 +301,28 @@ register({
     label: z.string().optional(),
     hex: z.string().optional(),
     spec: z.string().optional(),
+    textureUrl: z.string().nullable().optional(),
+    width: z.number().min(160).max(360).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
   }),
-  handler: ({ swatchId, label, hex, spec, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, textureUrl, width, x, y }) => {
     store().setMoodboardLayout((prev) => {
       const sw = prev.swatches.find((item) => item.id === swatchId);
       if (!sw) return prev;
       const nextLabel = label !== undefined ? label.trim() || sw.label : sw.label;
       const nextHex = hex ?? sw.hex;
       const nextSpec = spec !== undefined ? spec.trim() || undefined : sw.spec;
+      const nextTexture = textureUrl !== undefined ? (textureUrl?.trim() ? textureUrl.trim() : undefined) : sw.textureUrl;
+      const nextWidth = width !== undefined ? Math.max(160, Math.min(360, Math.round(width))) : sw.width;
       const nextX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x;
       const nextY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y;
       if (
         nextLabel === sw.label &&
         nextHex === sw.hex &&
         nextSpec === sw.spec &&
+        nextTexture === sw.textureUrl &&
+        nextWidth === sw.width &&
         nextX === sw.x &&
         nextY === sw.y
       ) {
@@ -330,6 +337,8 @@ register({
                 label: nextLabel,
                 hex: nextHex,
                 ...(spec !== undefined ? { spec: nextSpec } : {}),
+                ...(textureUrl !== undefined ? { textureUrl: nextTexture } : {}),
+                ...(width !== undefined ? { width: nextWidth } : {}),
                 x: nextX,
                 y: nextY,
               }
@@ -978,8 +987,10 @@ register({
     color: z.string().default("#1f2937"),
     fill: z.string().nullable().default(null),
     fontSize: z.number().min(9).max(48).default(13),
+    fontFamily: z.enum(MOODBOARD_FONT_FAMILIES).optional(),
+    letterSpacing: z.number().min(0).max(8).optional(),
   }),
-  handler: ({ kind, x, y, w, h, text, color, fill, fontSize }) => {
+  handler: ({ kind, x, y, w, h, text, color, fill, fontSize, fontFamily, letterSpacing }) => {
     const layout = currentMoodboard();
     const shape = MoodboardShapeSchema.parse({
       id: newId("mbShape"),
@@ -992,6 +1003,8 @@ register({
       color,
       fill: fill ?? (kind === "callout" ? "#fef9c3" : null),
       fontSize,
+      ...(fontFamily ? { fontFamily } : {}),
+      ...(letterSpacing !== undefined ? { letterSpacing } : {}),
     });
     store().setMoodboardLayout((prev) => ({
       ...prev,
@@ -1018,10 +1031,12 @@ register({
     color: z.string().optional(),
     fill: z.string().nullable().optional(),
     fontSize: z.number().min(9).max(48).optional(),
+    fontFamily: z.enum(MOODBOARD_FONT_FAMILIES).optional(),
+    letterSpacing: z.number().min(0).max(8).optional(),
     locked: z.boolean().optional(),
     hidden: z.boolean().optional(),
   }),
-  handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, locked, hidden }) => {
+  handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, fontFamily, letterSpacing, locked, hidden }) => {
     const exists = (currentMoodboard().shapes ?? []).some((s) => s.id === shapeId);
     if (!exists) return { error: `No shape "${shapeId}" on the Mood Board.` };
     store().setMoodboardLayout((prev) => {
@@ -1039,6 +1054,8 @@ register({
         ...(color !== undefined ? { color } : {}),
         ...(fill !== undefined ? { fill } : {}),
         ...(fontSize !== undefined ? { fontSize } : {}),
+        ...(fontFamily !== undefined ? { fontFamily } : {}),
+        ...(letterSpacing !== undefined ? { letterSpacing } : {}),
         ...(locked !== undefined ? { locked: locked || undefined } : {}),
         ...(hidden !== undefined ? { hidden: hidden || undefined } : {}),
       };
@@ -1052,6 +1069,8 @@ register({
         nextShape.color === curShape.color &&
         nextShape.fill === curShape.fill &&
         nextShape.fontSize === curShape.fontSize &&
+        nextShape.fontFamily === curShape.fontFamily &&
+        nextShape.letterSpacing === curShape.letterSpacing &&
         nextShape.locked === curShape.locked &&
         nextShape.hidden === curShape.hidden
       ) {
@@ -1123,5 +1142,38 @@ register({
       swatches: parsed.layout.swatches.length,
       shapes: (parsed.layout.shapes ?? []).length,
     };
+  },
+});
+
+register({
+  name: "moodboard.setExportHeader",
+  title: "Set mood board export header",
+  summary: "Configure client name, subtitle, and optional studio logo shown on exported PDF/SVG/PPTX sheets",
+  description: "Stores optional export cover header details on the active Mood Board.",
+  kind: "mutate",
+  params: z.object({
+    clientName: z.string().optional(),
+    subtitle: z.string().optional(),
+    logoDataUrl: z.string().nullable().optional(),
+  }),
+  handler: ({ clientName, subtitle, logoDataUrl }) => {
+    store().setMoodboardLayout((prev) => {
+      const cur = prev.exportHeader ?? {};
+      const nextClient = clientName !== undefined ? (clientName.trim() || undefined) : cur.clientName;
+      const nextSub = subtitle !== undefined ? (subtitle.trim() || undefined) : cur.subtitle;
+      const nextLogo = logoDataUrl !== undefined ? (logoDataUrl?.trim() || undefined) : cur.logoDataUrl;
+      const hasAny = Boolean(nextClient || nextSub || nextLogo);
+      return {
+        ...prev,
+        exportHeader: hasAny
+          ? {
+              ...(nextClient ? { clientName: nextClient } : {}),
+              ...(nextSub ? { subtitle: nextSub } : {}),
+              ...(nextLogo ? { logoDataUrl: nextLogo } : {}),
+            }
+          : undefined,
+      };
+    });
+    return { updated: true };
   },
 });

@@ -546,3 +546,30 @@ export function bucketLabel(unit: LoadUnit, start: DateStr): string {
 
 /** A percentage as the chart writes it — whole numbers, since a load is never read to a decimal. */
 export const pct = (n: number) => `${Math.round(n)}%`;
+
+function csvCell(v: string | number): string {
+  const raw = String(v);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Serialize one resource's bucketed load series to CSV (formula-injection safe). */
+export function resourceLoadToCsv(series: ResourceLoadSeries, resourceName?: string | null): string {
+  const name = resourceName ?? series.name ?? series.resourceId;
+  const header = ["Resource", "BucketStart", "BucketEnd", "PeakPercent", "CapacityPercent", "PersonDays", "OverAllocated", "OverDays", "LeaveDays", "TaskCount"];
+  const rows = series.buckets.map((b) =>
+    [
+      csvCell(name),
+      csvCell(b.start),
+      csvCell(b.end),
+      csvCell(Math.round(b.peak)),
+      csvCell(Math.round(b.capacity)),
+      csvCell(Math.round(b.personDays * 10) / 10),
+      csvCell(b.over ? "yes" : "no"),
+      csvCell(b.overDays.length),
+      csvCell(b.leaveDays.length),
+      csvCell(b.rows.length),
+    ].join(","),
+  );
+  return [header.join(","), ...rows].join("\n");
+}
