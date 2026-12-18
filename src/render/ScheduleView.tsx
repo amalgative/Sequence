@@ -25,6 +25,7 @@
  */
 
 import { activeBaseline, varianceFor } from "../model/baseline";
+import { useT } from "../i18n";
 import { comparisonBars } from "../engine/scenarioCompare";
 import { reviewGhostFor, useLevellingReviewStore } from "../state/levellingReviewStore";
 import { describePattern } from "../model/recurrence";
@@ -89,7 +90,9 @@ export function ScheduleView() {
   const split = useSheetStore((s) => s.view.splitRatio) ?? DEFAULT_SPLIT_RATIO;
   const setSplit = useSheetStore((s) => s.setSplitRatio);
   const [pxPerDay, setPxPerDay] = useState(14);
+  const { tr } = useT();
   const [quickFilterOpen, setQuickFilterOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(true);
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(EMPTY_QUICK_FILTER);
 
   /**
@@ -1002,6 +1005,43 @@ export function ScheduleView() {
     window.addEventListener("mouseup", onUp);
   };
 
+  const summaryStrip = useMemo(() => {
+    if (!legendOpen || !sheet.scheduleEnabled || !derived) return null;
+    const span = programmeSpan(derived);
+    if (!span) return null;
+    let leafCount = 0;
+    let criticalCount = 0;
+    const base = activeBaseline(sheet);
+    let endRowFinishVar: number | null = null;
+    let maxSlipDays: number | null = null;
+    for (const [id, t] of derived.tasks) {
+      if (t.role === "summary") continue;
+      leafCount++;
+      if (t.critical) criticalCount++;
+      if (base) {
+        const v = varianceFor(base, id, { start: t.start, finish: t.finish, durationDays: t.finishDay - t.startDay + 1 });
+        if (v.finishDays !== null && (maxSlipDays === null || v.finishDays > maxSlipDays)) {
+          maxSlipDays = v.finishDays;
+        }
+        if (t.finishDay === span.finishDay && v.finishDays !== null) {
+          if (endRowFinishVar === null || v.finishDays > endRowFinishVar) {
+            endRowFinishVar = v.finishDays;
+          }
+        }
+      }
+    }
+    const projectVarianceDays = endRowFinishVar ?? maxSlipDays;
+    return {
+      start: fromDayIndex(span.startDay),
+      finish: fromDayIndex(span.finishDay),
+      spanDays: Math.max(1, span.finishDay - span.startDay + 1),
+      leafCount,
+      criticalCount,
+      baselineName: base?.name ?? null,
+      projectVarianceDays,
+    };
+  }, [legendOpen, sheet, derived]);
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
       {lens && <LookAheadBanner lens={lens} />}
@@ -1019,6 +1059,8 @@ export function ScheduleView() {
         onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
         onFitSchedule={handleFitSchedule}
         onJumpToday={handleJumpToday}
+        legendOpen={legendOpen}
+        onToggleLegend={() => setLegendOpen((v) => !v)}
       />
       {quickFilterOpen && (
         <QuickFilterBar
@@ -1116,6 +1158,84 @@ export function ScheduleView() {
         </div>
       </div>
       {loadShown && <ResourceLoadPane pxPerDay={pxPerDay} split={split} divider={DIVIDER} ganttScroll={getGanttScroll} />}
+      {summaryStrip && (
+        <div
+          data-gantt-summary-strip
+          role="region"
+          aria-label={tr("Schedule summary and legend")}
+          style={{
+            flex: "0 0 auto",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+            padding: "4px 10px",
+            borderTop: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            fontSize: 11,
+            color: "var(--text-dim)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ color: "var(--text)", fontWeight: 600 }}>
+              {summaryStrip.start} → {summaryStrip.finish}
+            </span>
+            <span>
+              {summaryStrip.spanDays}d {tr("span")}
+            </span>
+            <span>
+              {summaryStrip.leafCount} {tr("tasks")}
+            </span>
+            <span style={{ color: summaryStrip.criticalCount > 0 ? "var(--danger)" : "var(--text-dim)", fontWeight: 500 }}>
+              {summaryStrip.criticalCount} {tr("critical")}
+            </span>
+            {summaryStrip.baselineName && summaryStrip.projectVarianceDays !== null && (
+              <span
+                style={{
+                  color:
+                    summaryStrip.projectVarianceDays > 0
+                      ? "var(--danger)"
+                      : summaryStrip.projectVarianceDays < 0
+                        ? "var(--accent)"
+                        : "var(--text-dim)",
+                  fontWeight: 500,
+                }}
+              >
+                {summaryStrip.projectVarianceDays === 0
+                  ? tr("On baseline")
+                  : `${summaryStrip.projectVarianceDays > 0 ? `+${summaryStrip.projectVarianceDays}` : summaryStrip.projectVarianceDays}d vs ${summaryStrip.baselineName}`}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            {(
+              [
+                ["var(--danger, #e05252)", tr("Critical"), false],
+                ["var(--accent, #3ea86c)", tr("Normal"), false],
+                ["var(--text-dim, #8a94a6)", tr("Summary"), false],
+                ["var(--accent, #3ea86c)", tr("Milestone"), true],
+                ["var(--border, #64748b)", tr("Baseline"), false],
+              ] as const
+            ).map(([color, label, diamond]) => (
+              <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10 }}>
+                <span
+                  aria-hidden
+                  style={{
+                    width: diamond ? 7 : 10,
+                    height: diamond ? 7 : 6,
+                    borderRadius: diamond ? 1 : 2,
+                    transform: diamond ? "rotate(45deg)" : undefined,
+                    background: color,
+                    display: "inline-block",
+                  }}
+                />
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

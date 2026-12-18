@@ -5,7 +5,8 @@ import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interop
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
 import { companionAppFor } from "../../model/suiteInterop";
-import { saveArtifact } from "../../platform/exportFile";
+import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { rowLabel } from "../../model/rowLabel";
 import { specRef } from "../../specRef";
 import { useTodayIso } from "../../state/useTodayIso";
@@ -21,6 +22,14 @@ import { useT } from "../../i18n";
  */
 
 type FilterChip = "all" | "late" | "atRisk" | "unissued" | "selected";
+type AttCategory = "all" | "image" | "pdf" | "drawing" | "doc";
+
+function attachmentCategory(name: string, mime = ""): Exclude<AttCategory, "all"> {
+  if (isImageAttachment({ name, mime })) return "image";
+  if (/\.pdf$/i.test(name) || mime.toLowerCase().includes("pdf")) return "pdf";
+  if (/\.(amdr|dxf|dwg|amdpub|step|stp|igs|iges|rvt)$/i.test(name)) return "drawing";
+  return "doc";
+}
 
 const STATUS_BADGE: Record<DaysOfCoverStatus, { label: string; bg: string; fg: string }> = {
   late: { label: "Late", bg: "rgba(210, 75, 75, 0.16)", fg: "var(--danger, #d24b4b)" },
@@ -40,6 +49,8 @@ export function DocumentsPanel() {
   const asOf = sheet.schedule.dataDate ?? todayIso;
 
   const [filter, setFilter] = useState<FilterChip>("all");
+  const [docSearch, setDocSearch] = useState("");
+  const [attCategory, setAttCategory] = useState<AttCategory>("all");
   const [adding, setAdding] = useState(false);
   const [targetRowId, setTargetRowId] = useState<string>("");
   const [title, setTitle] = useState("");
@@ -77,15 +88,60 @@ export function DocumentsPanel() {
     return { all: entries.length, late, atRisk, unissued };
   }, [entries, linkMetaById]);
 
+  const searchQuery = docSearch.trim().toLowerCase();
+
   const filtered = useMemo(() => {
     return entries.filter((e) => {
-      if (filter === "late") return e.status === "late";
-      if (filter === "atRisk") return e.status === "atRisk";
-      if (filter === "unissued") return !linkMetaById.get(e.linkId)?.issuedDate;
-      if (filter === "selected") return selection.rowId !== null && e.rowId === String(selection.rowId);
+      if (filter === "late" && e.status !== "late") return false;
+      if (filter === "atRisk" && e.status !== "atRisk") return false;
+      if (filter === "unissued" && linkMetaById.get(e.linkId)?.issuedDate) return false;
+      if (filter === "selected" && !(selection.rowId !== null && e.rowId === String(selection.rowId))) return false;
+      if (searchQuery) {
+        const meta = linkMetaById.get(e.linkId);
+        const hay = `${e.title} ${e.rowLabel} ${e.url ?? ""} ${meta?.revision ?? ""} ${e.recordDocumentId ?? ""}`.toLowerCase();
+        if (!hay.includes(searchQuery)) return false;
+      }
       return true;
     });
-  }, [entries, filter, linkMetaById, selection.rowId]);
+  }, [entries, filter, linkMetaById, selection.rowId, searchQuery]);
+
+  const attachmentsList = useMemo(() => {
+    return (sheet.attachments ?? [])
+      .map((att) => ({
+        att,
+        cat: attachmentCategory(att.name, att.mime),
+        rLabel: rowLabel(sheet.rows, sheet.columns, att.rowId),
+      }))
+      .filter(({ att, cat, rLabel }) => {
+        if (attCategory !== "all" && cat !== attCategory) return false;
+        if (searchQuery) {
+          const hay = `${att.name} ${rLabel} ${att.caption}`.toLowerCase();
+          if (!hay.includes(searchQuery)) return false;
+        }
+        return true;
+      });
+  }, [sheet.attachments, sheet.rows, sheet.columns, attCategory, searchQuery]);
+
+  const exportDocumentIndex = async () => {
+    const r = await conductor.dispatch("documents.exportIndexCsv", {
+      search: docSearch.trim() || undefined,
+      category: attCategory === "all" ? "all" : attCategory,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; name?: string; error?: string };
+    if (!res.csv) {
+      setMessage({ text: res.error ?? "Document index export failed.", error: true });
+      return;
+    }
+    const stem = (sheet.name || "documents").replace(/[^\w-]+/g, "_") || "documents";
+    await saveArtifact({
+      defaultName: `${stem}-documents-register.csv`,
+      data: res.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: "Export documents register CSV",
+    });
+    setMessage({ text: `Exported ${stem}-documents-register.csv.` });
+  };
 
   const rowOptions = useMemo(
     () =>
@@ -233,6 +289,26 @@ export function DocumentsPanel() {
             + {tr("Add document")}
           </button>
         )}
+        <button
+          type="button"
+          className="tool"
+          data-documents-export-csv
+          onClick={() => void exportDocumentIndex()}
+        >
+          {tr("Export CSV…")}
+        </button>
+      </div>
+
+      <div style={{ padding: "0 12px 6px" }}>
+        <input
+          type="search"
+          data-documents-search
+          aria-label={tr("Search documents & files")}
+          placeholder={tr("Search documents & files…")}
+          value={docSearch}
+          onChange={(e) => setDocSearch(e.target.value)}
+          style={field}
+        />
       </div>
 
       <div
@@ -389,10 +465,10 @@ export function DocumentsPanel() {
             </label>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button className="btn" disabled={!title.trim() || !targetRowId} onClick={() => void submitLink()}>
+            <button type="button" className="btn" disabled={!title.trim() || !targetRowId} onClick={() => void submitLink()}>
               Save link
             </button>
-            <button className="tool" onClick={() => setAdding(false)}>
+            <button type="button" className="tool" onClick={() => setAdding(false)}>
               Cancel
             </button>
           </div>
@@ -400,19 +476,19 @@ export function DocumentsPanel() {
       )}
 
       <div style={{ padding: "2px 12px 6px", display: "flex", gap: 4, flexWrap: "wrap" }}>
-        <button type="button" style={chipStyle(filter === "all")} onClick={() => setFilter("all")}>
+        <button type="button" aria-pressed={filter === "all"} style={chipStyle(filter === "all")} onClick={() => setFilter("all")}>
           All ({counts.all})
         </button>
-        <button type="button" style={chipStyle(filter === "late")} onClick={() => setFilter("late")}>
+        <button type="button" aria-pressed={filter === "late"} style={chipStyle(filter === "late")} onClick={() => setFilter("late")}>
           Late ({counts.late})
         </button>
-        <button type="button" style={chipStyle(filter === "atRisk")} onClick={() => setFilter("atRisk")}>
+        <button type="button" aria-pressed={filter === "atRisk"} style={chipStyle(filter === "atRisk")} onClick={() => setFilter("atRisk")}>
           At risk ({counts.atRisk})
         </button>
-        <button type="button" style={chipStyle(filter === "unissued")} onClick={() => setFilter("unissued")}>
+        <button type="button" aria-pressed={filter === "unissued"} style={chipStyle(filter === "unissued")} onClick={() => setFilter("unissued")}>
           Unissued ({counts.unissued})
         </button>
-        <button type="button" style={chipStyle(filter === "selected")} onClick={() => setFilter("selected")}>
+        <button type="button" aria-pressed={filter === "selected"} style={chipStyle(filter === "selected")} onClick={() => setFilter("selected")}>
           Selected row
         </button>
       </div>
@@ -467,7 +543,7 @@ export function DocumentsPanel() {
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               {!meta?.issuedDate && (
-                <button className="tool" onClick={() => void markIssued(e.rowId, e.linkId)}>
+                <button type="button" className="tool" onClick={() => void markIssued(e.rowId, e.linkId)}>
                   Mark issued
                 </button>
               )}
@@ -494,10 +570,11 @@ export function DocumentsPanel() {
                   {companion.label}
                 </a>
               )}
-              <button className="tool" onClick={() => select(e.rowId as RowId, firstVisibleColId)}>
+              <button type="button" className="tool" onClick={() => select(e.rowId as RowId, firstVisibleColId)}>
                 Select row
               </button>
               <button
+                type="button"
                 className="tool"
                 aria-label={`Remove ${e.title}`}
                 onClick={() => void removeLink(e.rowId, e.linkId)}
@@ -508,6 +585,85 @@ export function DocumentsPanel() {
           </div>
         );
       })}
+
+      <div
+        data-documents-attachments-section
+        style={{
+          margin: "10px 12px 12px",
+          paddingTop: 8,
+          borderTop: "1px solid var(--border)",
+          display: "grid",
+          gap: 6,
+        }}
+      >
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text)" }}>
+          {tr("Attachments register")} ({(sheet.attachments ?? []).length})
+        </div>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {(
+            [
+              ["all", tr("All")],
+              ["image", tr("Images")],
+              ["pdf", tr("PDFs")],
+              ["drawing", tr("Drawings")],
+              ["doc", tr("Docs")],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              data-documents-att-type={id}
+              aria-pressed={attCategory === id}
+              style={chipStyle(attCategory === id)}
+              onClick={() => setAttCategory(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {attachmentsList.length === 0 ? (
+          <p style={{ ...note, padding: 0 }}>
+            {(sheet.attachments ?? []).length === 0
+              ? tr("No row attachments on this sheet yet.")
+              : tr("No attachments match the active filter.")}
+          </p>
+        ) : (
+          attachmentsList.map(({ att, cat, rLabel }) => (
+            <div
+              key={att.id}
+              style={{
+                padding: "6px 8px",
+                border: "1px solid var(--border)",
+                borderRadius: 6,
+                background: "var(--bg-elev)",
+                display: "grid",
+                gap: 4,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>
+                  {att.name}
+                </strong>
+                <span style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>
+                  {cat} · {formatAttachmentBytes(att.bytes)}
+                </span>
+              </div>
+              <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                Row: {rLabel}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="tool"
+                  onClick={() => select(att.rowId as RowId, firstVisibleColId)}
+                >
+                  {tr("Select row")}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
 }

@@ -5,8 +5,17 @@ import { useBackupStore } from "../../store/backups";
 import { useSettingsStore } from "../../state/settingsStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { useSearchStore } from "../../state/searchStore";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
 import { formatBytes } from "../../engine/backupRetention";
+import { useT } from "../../i18n";
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 
 /**
  * §19 — the restore list, and "Back up now".
@@ -29,12 +38,14 @@ interface Row {
 }
 
 export function BackupsPanel({ onResult }: { onResult?: (title: string, result: unknown, action: string) => void }) {
+  const { tr } = useT();
   const sheetId = useSheetStore((s) => s.sheet.id);
   const documentOpen = useSheetStore((s) => s.documentOpen);
   const version = useBackupStore((s) => s.version);
   const last = useBackupStore((s) => s.last);
   const policy = useSettingsStore((s) => s.settings.backups);
   const [all, setAll] = useState(false);
+  const [search, setSearch] = useState("");
   const [list, setList] = useState<Row[] | null>(null);
   const [where, setWhere] = useState<string>("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -81,9 +92,37 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
     onResult?.("Back up now", res, "backup.now");
   };
 
+  const exportCopy = async () => {
+    setBusy(true);
+    setMessage({ text: "Preparing backup copy…" });
+    const r = await conductor.dispatch("backup.now", {});
+    setBusy(false);
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { error?: string; filename?: string; base64?: string };
+    if (res.error || typeof res.base64 !== "string") {
+      return setMessage({ text: res.error ?? "Could not prepare backup copy.", error: true });
+    }
+    const name = res.filename ?? "schedule-backup.amsq";
+    const written = await saveArtifact({
+      defaultName: name,
+      data: base64ToBytes(res.base64),
+      mime: "application/octet-stream",
+      format: ARTIFACT_FORMATS.amsq,
+      title: tr("Export backup copy"),
+    });
+    setMessage({ text: written ? `Saved backup copy “${name}”.` : "Export cancelled." });
+  };
+
+  const query = search.trim().toLowerCase();
+  const filtered = (list ?? []).filter((b) => {
+    if (!query) return true;
+    const hay = `${b.when} ${b.name ?? ""} ${b.id}`.toLowerCase();
+    return hay.includes(query);
+  });
+  const totalBytes = (list ?? []).reduce((sum, b) => sum + (Number.isFinite(b.size) ? b.size : 0), 0);
+
   // Grouped by schedule when listing every schedule's.
   const groups = new Map<string, Row[]>();
-  for (const b of list ?? []) groups.set(b.key, [...(groups.get(b.key) ?? []), b]);
+  for (const b of filtered) groups.set(b.key, [...(groups.get(b.key) ?? []), b]);
 
   return (
     // ⚠ Scrolls itself, like every rail panel.
@@ -92,6 +131,7 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
         <div className="rail-card-head">
           <span>Automatic backups{specRef("§19")}</span>
           <button
+            type="button"
             className="rail-btn"
             onClick={() => {
               // Settings, opened on the backup rows rather than wherever it last was.
@@ -113,14 +153,34 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
             Kept in {where}.{where.includes("browser") ? " A browser can clear its storage, so keep a copy of anything you cannot lose." : ""}
           </div>
         )}
-        <div className="rail-row">
-          <button className="rail-btn rail-btn-primary" disabled={!documentOpen || busy} onClick={() => void now()} title="Back up the schedule as it is on screen, and save a copy">
+        {list !== null && (
+          <div data-backups-summary style={{ color: "var(--text-dim)", fontSize: 10 }}>
+            {list.length} backup{list.length === 1 ? "" : "s"} · {formatBytes(totalBytes)}
+          </div>
+        )}
+        <div className="rail-row" style={{ flexWrap: "wrap" }}>
+          <button type="button" className="rail-btn rail-btn-primary" disabled={!documentOpen || busy} onClick={() => void now()} title="Back up the schedule as it is on screen, and save a copy">
             {busy ? "Backing up…" : "Back up now"}
+          </button>
+          <button type="button" className="rail-btn" data-backup-export-copy disabled={!documentOpen || busy} onClick={() => void exportCopy()} title="Save a copy of this schedule backup as an .amsq file">
+            {tr("Export copy…")}
           </button>
           <label style={{ display: "flex", gap: 4, alignItems: "center", color: "var(--text-dim)", fontSize: 11 }}>
             <input type="checkbox" aria-label="Every schedule's backups" checked={all || !documentOpen} disabled={!documentOpen} onChange={(e) => setAll(e.target.checked)} /> Every schedule
           </label>
         </div>
+        {(list?.length ?? 0) > 0 && (
+          <input
+            type="search"
+            data-backups-search
+            aria-label={tr("Search backups")}
+            placeholder={tr("Search backups…")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="rail-input"
+            style={{ marginTop: 4 }}
+          />
+        )}
       </div>
       {last?.error && (
         <div className="rail-card" role="alert" style={{ color: "var(--danger)", fontSize: 11 }}>
@@ -128,16 +188,20 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
         </div>
       )}
       {message && (
-        <div className="rail-card" role={message.error ? "alert" : "status"} style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
+        <div className="rail-card" role={message.error ? "alert" : "status"} aria-live="polite" style={{ color: message.error ? "var(--danger)" : "var(--text)", fontSize: 11 }}>
           {message.text}
         </div>
       )}
 
-      {list && list.length === 0 && (
+      {list && list.length === 0 ? (
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>
           {all || !documentOpen ? "No backups yet." : "No backups of this schedule yet. One is taken each time it is saved."}
         </div>
-      )}
+      ) : list && filtered.length === 0 ? (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>
+          {tr("No backups match search.")}
+        </div>
+      ) : null}
       {[...groups.entries()].map(([key, rows]) => (
         <div key={key} className="rail-card" style={{ gap: 6 }}>
           {(all || !documentOpen) && (
@@ -153,7 +217,7 @@ export function BackupsPanel({ onResult }: { onResult?: (title: string, result: 
                   {b.rows === null ? "could not be read" : `${b.rows} row${b.rows === 1 ? "" : "s"}`} · {formatBytes(b.size)}
                 </div>
               </div>
-              <button className="rail-btn" disabled={b.rows === null} onClick={() => void restore(b)} title="Open this backup as a new, unsaved schedule">
+              <button type="button" className="rail-btn" disabled={b.rows === null} onClick={() => void restore(b)} title="Open this backup as a new, unsaved schedule">
                 Restore
               </button>
             </div>

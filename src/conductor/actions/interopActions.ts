@@ -23,6 +23,21 @@ import {
   computeDaysOfCover,
   planRecordTimeFeed,
 } from "../../engine/interopBridge";
+import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
+import { rowLabel } from "../../model/rowLabel";
+
+function docCsvCell(v: string): string {
+  const s = String(v ?? "");
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[,"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function classifyFileKind(name: string, mime = ""): "image" | "pdf" | "drawing" | "doc" {
+  if (isImageAttachment({ name, mime })) return "image";
+  if (/\.pdf$/i.test(name) || mime.toLowerCase().includes("pdf")) return "pdf";
+  if (/\.(amdr|dxf|dwg|amdpub|step|stp|igs|iges|rvt)$/i.test(name)) return "drawing";
+  return "doc";
+}
 import { isSovSheet } from "../../engine/scheduleOfValues";
 import { useCostCodeStore } from "../../state/costCodeStore";
 
@@ -811,6 +826,92 @@ register({
       filename: `${slug}.amdpub`,
       content,
       count: entries.length,
+    };
+  },
+});
+
+register({
+  name: "documents.exportIndexCsv",
+  title: "Export documents & attachments register (CSV)…",
+  summary: "Export all linked documents, drawings, submittals, and row file attachments as RFC-4180 CSV",
+  description:
+    "Builds a project document and attachment register combining linked documents (with days-of-cover status) and row file attachments. Supports optional `search` and `category` filters.",
+  kind: "read",
+  params: z.object({
+    search: z.string().optional(),
+    category: z.enum(["all", "image", "pdf", "drawing", "doc", "link"]).default("all"),
+  }),
+  handler: ({ search, category }) => {
+    const { sheet, derived } = store();
+    const asOf = sheet.schedule.dataDate ?? new Date().toISOString().slice(0, 10);
+    const links = computeDaysOfCover(sheet, derived, asOf);
+    const linkMetaById = new Map<string, { revision?: string; requiredByDate?: string | null; issuedDate?: string | null }>();
+    for (const rowLinks of Object.values(sheet.documentLinks ?? {})) {
+      for (const l of rowLinks) linkMetaById.set(l.id, l);
+    }
+    const q = (search ?? "").trim().toLowerCase();
+    const lines: string[] = [
+      ["Kind", "Category", "Title / Filename", "Row", "Revision / Type", "Required By / Size", "Issued / Added", "Status", "Reference / URL"]
+        .map(docCsvCell)
+        .join(","),
+    ];
+    let count = 0;
+
+    for (const e of links) {
+      if (category !== "all" && category !== "link") continue;
+      if (q && !`${e.title} ${e.rowLabel} ${e.url ?? ""} ${e.recordDocumentId ?? ""}`.toLowerCase().includes(q)) {
+        continue;
+      }
+      const meta = linkMetaById.get(e.linkId);
+      const statusText =
+        e.daysOfCover === null
+          ? e.status
+          : `${e.status} (${e.daysOfCover >= 0 ? `+${e.daysOfCover}` : e.daysOfCover}d)`;
+      lines.push(
+        [
+          "Document link",
+          "link",
+          e.title,
+          e.rowLabel,
+          meta?.revision ?? "",
+          meta?.requiredByDate ?? "",
+          meta?.issuedDate ?? "",
+          statusText,
+          e.recordDocumentId || e.url || "",
+        ]
+          .map(docCsvCell)
+          .join(","),
+      );
+      count++;
+    }
+
+    for (const att of sheet.attachments ?? []) {
+      const cat = classifyFileKind(att.name, att.mime);
+      if (category !== "all" && category !== cat) continue;
+      const rLabel = rowLabel(sheet.rows, sheet.columns, att.rowId);
+      if (q && !`${att.name} ${rLabel} ${att.caption}`.toLowerCase().includes(q)) continue;
+      lines.push(
+        [
+          "Attachment",
+          cat,
+          att.name,
+          rLabel,
+          att.mime,
+          formatAttachmentBytes(att.bytes),
+          att.addedAt ? att.addedAt.slice(0, 10) : "",
+          "Attached",
+          att.caption || att.blobRef?.url || "",
+        ]
+          .map(docCsvCell)
+          .join(","),
+      );
+      count++;
+    }
+
+    return {
+      name: sheet.name || "documents",
+      count,
+      csv: lines.join("\r\n"),
     };
   },
 });

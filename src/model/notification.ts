@@ -478,3 +478,30 @@ export function pendingDigest(
 ): Notification[] {
   return notifications.filter((n) => n.recipient === recipient && n.heldFor !== null);
 }
+
+function csvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+/** Serialize notification centre entries as RFC 4180 CSV (pure, clock-free). */
+export function notificationsToCsv(
+  notifications: readonly Notification[],
+  resolveRowName: (rowId: string) => string,
+): string {
+  const header = ["At", "Kind", "Read", "Actor", "Row", "Cause", "HeldFor"].join(",");
+  const rows = notifications.map((n) =>
+    [
+      new Date(n.at).toISOString(),
+      n.kind,
+      n.read ? "yes" : "no",
+      n.actor ?? "",
+      n.rowId ? resolveRowName(n.rowId) : "",
+      n.cause,
+      n.heldFor ?? "",
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [header, ...rows].join("\r\n");
+}

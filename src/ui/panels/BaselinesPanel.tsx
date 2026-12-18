@@ -9,8 +9,11 @@
 import { useMemo } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { conductor } from "../../conductor/actions";
-import { coverage } from "../../model/baseline";
+import { activeBaseline, coverage } from "../../model/baseline";
 import { computeBaselineTrend } from "../../engine/baselineTrend";
+import { extractBaselineVariance } from "../../output/baselineReport";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { useNoticeStore } from "../../state/noticeStore";
 import { useT } from "../../i18n";
 
 export function BaselinesPanel() {
@@ -26,12 +29,61 @@ export function BaselinesPanel() {
   const scenarioOpen = useSheetStore((s) => s.scenarioEdit !== null);
   const rowIds = sheet.rows.map((r) => r.id as string);
   const trend = useMemo(() => computeBaselineTrend(sheet, derived), [sheet, derived]);
+  const primaryBase = activeBaseline(sheet);
+  const scorecard = useMemo(
+    () => (primaryBase ? extractBaselineVariance(sheet, derived, primaryBase.id) : null),
+    [sheet, derived, primaryBase],
+  );
+  const topSlipping = useMemo(
+    () =>
+      (scorecard?.rows ?? [])
+        .filter((r) => r.finishVarDays !== null && r.finishVarDays > 0)
+        .sort((a, b) => (b.finishVarDays ?? 0) - (a.finishVarDays ?? 0) || a.rowNumber - b.rowNumber)
+        .slice(0, 5),
+    [scorecard],
+  );
+
+  const exportVariance = async (fmt: "csv" | "pdf") => {
+    const stem = (sheet.name || "baseline").replace(/[^\w-]+/g, "_") || "baseline";
+    const r = await conductor.dispatch(
+      fmt === "csv" ? "baseline.exportVarianceCsv" : "baseline.exportVariancePdf",
+      {},
+    );
+    const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; pdfBase64?: string; error?: string };
+    if (fmt === "csv" && res.csv) {
+      await saveArtifact({
+        defaultName: `${stem}-variance.csv`,
+        data: res.csv,
+        mime: "text/csv;charset=utf-8",
+        format: ARTIFACT_FORMATS.csv,
+        title: "Export baseline variance CSV",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-variance.csv`);
+      return;
+    }
+    if (fmt === "pdf" && res.pdfBase64) {
+      const bin = atob(res.pdfBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      await saveArtifact({
+        defaultName: `${stem}-variance.pdf`,
+        data: bytes,
+        mime: "application/pdf",
+        format: ARTIFACT_FORMATS.pdf,
+        title: "Export baseline variance PDF",
+      });
+      useNoticeStore.getState().show(`Saved ${stem}-variance.pdf`);
+      return;
+    }
+    useNoticeStore.getState().show(res.error ?? "Baseline export failed.", { tone: "refusal", undoAfter: null });
+  };
 
   return (
     <div className="rail-panel-body">
       <div className="rail-card">
         <div className="rail-row">
           <button
+            type="button"
             className="rail-btn rail-btn-primary"
             disabled={scenarioOpen}
             title={scenarioOpen ? "A scenario is open for editing. Return to the live schedule to take a baseline of it." : undefined}
@@ -47,6 +99,7 @@ export function BaselinesPanel() {
           </button>
           {sheets.length > 1 && (
             <button
+              type="button"
               className="rail-btn"
               disabled={scenarioOpen}
               title={scenarioOpen ? "Return to the live schedule first." : "Take the same named baseline across every scheduled sheet in this project"}
@@ -65,6 +118,7 @@ export function BaselinesPanel() {
         {sheets.length > 1 && (
           <div className="rail-row">
             <button
+              type="button"
               className="rail-btn"
               title="Copy this sheet's calendar, data date, start, and rules to all other scheduled sheets"
               onClick={() => void conductor.dispatch("project.syncConventions", {})}
@@ -79,6 +133,91 @@ export function BaselinesPanel() {
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.55 }}>
           No baselines yet. Until one exists, variance is unmeasurable and DCMA
           checks 11 and 14 report <em>not applicable</em> rather than passing.
+        </div>
+      )}
+
+      {scorecard && scorecard.baselineId && (
+        <div className="rail-card" data-baseline-scorecard style={{ gap: 6 }}>
+          <div className="rail-card-head">
+            <strong style={{ fontSize: 11, color: "var(--text)" }}>
+              {tr("Variance scorecard")}
+            </strong>
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{scorecard.baselineName}</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 8px", fontSize: 10, color: "var(--text-dim)" }}>
+            <span>
+              {tr("Slipped")}: <strong style={{ color: scorecard.slipped > 0 ? "var(--danger)" : "var(--text)" }}>{scorecard.slipped}</strong>
+            </span>
+            <span>
+              {tr("On time")}: <strong style={{ color: "var(--text)" }}>{scorecard.onTime}</strong>
+            </span>
+            <span>
+              {tr("Early")}: <strong style={{ color: "var(--accent)" }}>{scorecard.early}</strong>
+            </span>
+            <span>
+              {tr("Max slip")}: <strong style={{ color: scorecard.maxFinishSlipDays > 0 ? "var(--danger)" : "var(--text)" }}>+{scorecard.maxFinishSlipDays}d</strong>
+            </span>
+            <span>
+              {tr("Critical slipped")}: <strong style={{ color: scorecard.criticalSlipped > 0 ? "var(--danger)" : "var(--text)" }}>{scorecard.criticalSlipped}</strong>
+            </span>
+            <span>
+              {tr("Baselined")}: <strong style={{ color: "var(--text)" }}>{scorecard.baselined}/{scorecard.total}</strong>
+            </span>
+          </div>
+          {topSlipping.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 3, borderTop: "1px solid var(--border)", paddingTop: 5 }}>
+              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{tr("Top slipping tasks")}</span>
+              {topSlipping.map((item) => (
+                <button
+                  key={item.rowId}
+                  type="button"
+                  onClick={() => useSheetStore.getState().select(item.rowId as never, null)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 6,
+                    width: "100%",
+                    background: "transparent",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    padding: "2px 6px",
+                    color: "var(--text)",
+                    fontSize: 10,
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    #{item.rowNumber} {item.name}
+                  </span>
+                  <span style={{ color: "var(--danger)", fontWeight: 600, flex: "0 0 auto" }}>
+                    +{item.finishVarDays}d
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 4 }}>
+            <button
+              type="button"
+              data-baseline-export-csv
+              onClick={() => void exportVariance("csv")}
+              className="rail-btn"
+              style={{ flex: 1 }}
+            >
+              {tr("CSV…")}
+            </button>
+            <button
+              type="button"
+              data-baseline-export-pdf
+              onClick={() => void exportVariance("pdf")}
+              className="rail-btn"
+              style={{ flex: 1 }}
+            >
+              {tr("PDF…")}
+            </button>
+          </div>
         </div>
       )}
 
@@ -174,6 +313,7 @@ export function BaselinesPanel() {
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={() => setPrimary(b.id)}
                     className="rail-btn"
                     style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}

@@ -10,7 +10,7 @@ import { useBoardViewStore } from "../../state/boardViewStore";
 import { useCalendarViewStore } from "../../state/calendarViewStore";
 import { boardChoiceFromView, boardSettingsToSave, calendarPersonFromView, calendarSettingsToSave } from "../../state/savedViewSettings";
 import { planCreateRecurring, planEditRecurrence, planStopRecurrence } from "../../model/recurrence";
-import { ViewSchema } from "../../model/view";
+import { ViewSchema, type View } from "../../model/view";
 import { timelineGetZoom, timelineSetZoom } from "../../model/timelineSurface";
 import { FormatRuleSchema } from "../../model/formatting";
 import { applyRuleSet as addRuleSet } from "../../model/ruleSet";
@@ -36,9 +36,11 @@ type ArtifactsSlice = Pick<
   | "duplicateRule"
   | "saveView"
   | "updateView"
+  | "renameView"
   | "applyView"
   | "setColumnHidden"
   | "duplicateView"
+  | "importViews"
   | "deleteView"
   | "saveReport"
   | "saveDashboard"
@@ -374,6 +376,33 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
       const id = newId("view");
       commit((s2) => ({ ...s2, views: [...s2.views, { ...from, id, name }] }));
       return id;
+    },
+
+    renameView: (viewId, name) => {
+      const nextName = name.trim();
+      if (!nextName) return false;
+      const from = get().sheet.views.find((x) => x.id === viewId);
+      if (!from) return false;
+      commit((s2) => ({
+        ...s2,
+        views: s2.views.map((v) => (v.id === viewId ? { ...v, name: nextName } : v)),
+      }));
+      return true;
+    },
+
+    importViews: (views) => {
+      if (views.length === 0) return 0;
+      commit((s2) => {
+        const stamped: View[] = views.map((v) =>
+          ViewSchema.parse({
+            ...v,
+            id: newId("view"),
+            sheetId: s2.id,
+          }),
+        );
+        return { ...s2, views: [...s2.views, ...stamped] };
+      });
+      return views.length;
     },
 
     deleteView: (viewId) => {

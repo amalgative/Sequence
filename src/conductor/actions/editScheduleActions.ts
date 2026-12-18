@@ -21,6 +21,7 @@ import { qualityChecksFor } from "../../engine/schedule/qualityFor";
 import { proposeDataDate } from "../../engine/proposal";
 import { useSettingsStore } from "../../state/settingsStore";
 import { qualityChecksToCsv, qualityChecksToPdfPages } from "../../output/qualityReport";
+import { baselineVarianceToCsv, baselineVarianceToPdfPages } from "../../output/baselineReport";
 import { pagesToPdf } from "../../output/pdf";
 import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 import { bytesToBase64 } from "../../sync/publish";
@@ -359,6 +360,58 @@ register({
     });
     const bytes = pagesToPdf(pages, { library: faceLibrary() });
     return { name: sheet.name, pages: pages.length, bytes: bytes.length, base64: bytesToBase64(bytes) };
+  },
+});
+
+register({
+  name: "baseline.exportVarianceCsv",
+  title: "Export baseline variance scorecard (CSV)…",
+  summary: "Export task-by-task variances against the active or selected baseline as CSV",
+  description:
+    "Computes baseline start/finish variance across non-summary tasks against the active primary baseline (or `baselineId`) and formats the scorecard as RFC-4180 CSV.",
+  kind: "read",
+  params: z.object({ baselineId: z.string().optional() }),
+  handler: ({ baselineId }) => {
+    const { sheet, derived } = store();
+    if (!sheet.baselines.length) return { error: "Take a baseline first to export variances." };
+    const { csv, summary } = baselineVarianceToCsv(sheet, derived, baselineId);
+    if (!summary.baselineId) return { error: "No active baseline selected to compare against." };
+    return {
+      name: sheet.name,
+      baselineName: summary.baselineName,
+      slipped: summary.slipped,
+      rowCount: summary.baselined,
+      csv,
+    };
+  },
+});
+
+register({
+  name: "baseline.exportVariancePdf",
+  title: "Export baseline variance scorecard (PDF)…",
+  summary: "Export the baseline variance scorecard and slipping tasks as a paginated vector PDF",
+  description:
+    "Computes baseline start/finish variance against the active primary baseline (or `baselineId`) and renders a paginated vector PDF report (base64-encoded).",
+  kind: "read",
+  params: z.object({ baselineId: z.string().optional() }),
+  handler: async ({ baselineId }) => {
+    const { sheet, derived } = store();
+    if (!sheet.baselines.length) return { error: "Take a baseline first to export variances." };
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const { pages, summary } = baselineVarianceToPdfPages(sheet, derived, {
+      baselineId,
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    if (!summary.baselineId) return { error: "No active baseline selected to compare against." };
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    return {
+      name: sheet.name,
+      baselineName: summary.baselineName,
+      slipped: summary.slipped,
+      pageCount: pages.length,
+      pdfBase64: bytesToBase64(bytes),
+    };
   },
 });
 

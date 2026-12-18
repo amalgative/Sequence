@@ -1247,9 +1247,23 @@ html[data-format-painter] [data-surface="timeline"] * {
   right: 18px;
 }
 
-/* Keep spatial timeline hit-testing and formulas LTR in RTL sessions. */
+[dir="rtl"] .setting {
+  padding-left: 0;
+  padding-right: 8px;
+  border-left: 0;
+  border-right: 1px solid var(--border);
+}
+
+[dir="rtl"] .rail-drawer-head {
+  padding: 0 12px 0 10px;
+}
+
+/* Keep spatial timeline, diagram, moodboard, output page hit-testing and formulas LTR in RTL sessions. */
 [dir="rtl"] [data-surface="timeline"],
 [dir="rtl"] [data-surface="network-canvas"] svg,
+[dir="rtl"] [data-moodboard-canvas],
+[dir="rtl"] [data-map-page],
+[dir="rtl"] [data-testid="output-page"],
 [dir="rtl"] input[data-formula-input] {
   direction: ltr;
 }

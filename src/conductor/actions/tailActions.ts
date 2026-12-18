@@ -18,7 +18,10 @@ import { useNotificationsStore } from "../../state/notificationsStore";
 import { useKeybindingsStore } from "../../state/keybindingsStore";
 import { useWorkspaceSettingsStore } from "../../state/workspaceSettingsStore";
 import { LADDER, explainScope, resolveScope } from "../../model/settingScope";
-import { unreadCount, DIGEST_CADENCES } from "../../model/notification";
+import { unreadCount, DIGEST_CADENCES, notificationsToCsv } from "../../model/notification";
+import { scenarioThreadOf } from "../../model/scenarioShare";
+import { rowLabel } from "../../model/rowLabel";
+import { scenariosSheet } from "../../store/sheetStore";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { parseChord, keys } from "../../keys";
 import { bindRefusal, chordConflicts, moveKey, resetKeys } from "../../state/keybindingsEdit";
@@ -189,6 +192,53 @@ register({
       unread: unreadCount(s.notifications, me),
       total: s.notifications.length,
       notifications: rows,
+    };
+  },
+});
+
+register({
+  name: "notifications.exportCsv",
+  title: "Export notifications CSV",
+  summary: "Serialize notifications (newest first, optionally filtered) to CSV text",
+  description:
+    "Export notifications from the in-app notification centre to CSV (timestamp, kind, read status, actor, target row/scenario, cause, and digest hold reason).",
+  kind: "read",
+  params: z
+    .object({
+      unreadOnly: z.boolean().optional(),
+      kind: z.enum(["all", "mention", "alert"]).optional(),
+      query: z.string().optional(),
+    })
+    .strict(),
+  handler: ({ unreadOnly, kind, query }) => {
+    const notifStore = useNotificationsStore.getState();
+    const state = store();
+    const sheet = state.sheet;
+    const scenarioNames = new Map(scenariosSheet(state).scenarios.map((x) => [x.id, x.name]));
+    const resolveRowName = (rowId: string) => {
+      const thread = scenarioThreadOf(rowId);
+      if (thread) {
+        const named = scenarioNames.get(thread.scenarioId);
+        return named ? `scenario ${named}` : "scenario conversation";
+      }
+      return rowLabel(sheet.rows, sheet.columns, rowId);
+    };
+    const q = (query ?? "").trim().toLowerCase();
+    const filtered = [...notifStore.notifications].reverse().filter((n) => {
+      if (unreadOnly && n.read) return false;
+      if (kind === "mention" && n.kind !== "mention") return false;
+      if (kind === "alert" && n.kind !== "alert") return false;
+      if (q) {
+        const hay = `${n.cause} ${n.actor ?? ""} ${n.kind} ${n.rowId ? resolveRowName(n.rowId) : ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-notifications.csv`,
+      csv: notificationsToCsv(filtered, resolveRowName),
+      count: filtered.length,
     };
   },
 });

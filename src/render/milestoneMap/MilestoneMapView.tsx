@@ -31,6 +31,7 @@ import { Select } from "../../common/Select";
 import { specRef } from "../../specRef";
 import { PICTURE_ACCEPT, usePictureChooser } from "./usePictureChooser";
 import { activeUnderlay, underlayLabels } from "../../model/underlay";
+import { useT } from "../../i18n";
 
 type Note = { text: string; error?: boolean } | null;
 
@@ -69,6 +70,7 @@ function fromBase64(b64: string): Uint8Array {
 export type SaveExport = (kind: "pdf" | "svg" | "pptx" | "png", defaultName: string, data: Uint8Array | string, mime: string) => Promise<string | null>;
 
 export function MilestoneMapView({ save }: { save: SaveExport }) {
+  const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
@@ -95,6 +97,8 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [snapLineY, setSnapLineY] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [search, setSearch] = useState("");
+  const [criticalOnly, setCriticalOnly] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const [noteText, setNoteText] = useState("");
   const [newName, setNewName] = useState("");
@@ -382,29 +386,62 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
         <button
           type="button"
           className="tool"
+          data-map-zoom-fit
+          onClick={() => setZoom(1)}
+          title={tr("Fit milestone map to pane")}
+        >
+          {tr("Fit")}
+        </button>
+        <button
+          type="button"
+          className="tool"
           data-map-zoom-in
           onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.25) * 100) / 100))}
           title="Zoom in milestone map"
         >
           +
         </button>
+        <input
+          type="search"
+          data-map-search
+          aria-label={tr("Search milestones")}
+          placeholder={tr("Search milestones…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ ...field, width: 120 }}
+        />
+        <button
+          type="button"
+          className="tool"
+          data-map-critical-only
+          aria-pressed={criticalOnly}
+          onClick={() => setCriticalOnly((v) => !v)}
+          style={criticalOnly ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : undefined}
+        >
+          {tr("Critical only")}
+        </button>
+        {(search.trim() || criticalOnly) && (
+          <span data-map-match-count style={{ fontSize: 10, color: "var(--text-dim)" }}>
+            {layout.markers.filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase()))).length} / {layout.markers.length}
+          </span>
+        )}
         <span style={{ flex: 1 }} />
-        <button className="tool" title="Show the map without these controls. Esc brings them back." onClick={() => void conductor.dispatch("map.present", { on: true })}>
+        <button type="button" className="tool" title="Show the map without these controls. Esc brings them back." onClick={() => void conductor.dispatch("map.present", { on: true })}>
           Present
         </button>
-        <button className="tool" onClick={() => void exportAs("pdf")}>
+        <button type="button" className="tool" onClick={() => void exportAs("pdf")}>
           Export PDF…
         </button>
-        <button className="tool" onClick={() => void exportAs("pptx")} title="Editable presentation slide deck (.pptx)">
+        <button type="button" className="tool" data-map-export-pptx onClick={() => void exportAs("pptx")} title="Editable presentation slide deck (.pptx)">
           PPTX…
         </button>
-        <button className="tool" onClick={() => void exportAs("svg")}>
+        <button type="button" className="tool" onClick={() => void exportAs("svg")}>
           SVG…
         </button>
-        <button className="tool" onClick={() => void exportAs("layeredSvg")} title="SVG grouped into semantic vector layers for illustration and page-layout tools">
+        <button type="button" className="tool" onClick={() => void exportAs("layeredSvg")} title="SVG grouped into semantic vector layers for illustration and page-layout tools">
           Layered SVG…
         </button>
-        <button className="tool" onClick={() => void exportAs("png")}>
+        <button type="button" className="tool" onClick={() => void exportAs("png")}>
           PNG…
         </button>
       </div>
@@ -425,27 +462,27 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
           <span style={{ color: "var(--text-dim)" }}>
             {selected.start === selected.finish ? selected.start : `${selected.start} – ${selected.finish}`} · {selected.auto ? "placed automatically" : "placed by hand"} · ↑/↓ to move
           </span>
-          <button className="tool" onClick={() => attachRef.current?.click()}>
+          <button type="button" className="tool" onClick={() => attachRef.current?.click()}>
             Attach picture…
           </button>
           <span style={{ display: "inline-flex", gap: 3, alignItems: "center" }} aria-label="Align marker lane vertically">
-            <button className="tool" title="Snap marker to upper lane" onClick={() => place(selected.rowId, 0.15)}>
+            <button type="button" className="tool" title="Snap marker to upper lane" onClick={() => place(selected.rowId, 0.15)}>
               Lane Top
             </button>
-            <button className="tool" title="Center marker in lane band" onClick={() => place(selected.rowId, 0.5)}>
+            <button type="button" className="tool" title="Center marker in lane band" onClick={() => place(selected.rowId, 0.5)}>
               Lane Mid
             </button>
-            <button className="tool" title="Snap marker to lower lane" onClick={() => place(selected.rowId, 0.85)}>
+            <button type="button" className="tool" title="Snap marker to lower lane" onClick={() => place(selected.rowId, 0.85)}>
               Lane Bot
             </button>
           </span>
           <input ref={attachRef} type="file" accept={PICTURE_ACCEPT} hidden aria-label="Choose a picture to attach" onChange={(e) => void attach(e)} />
           {!selected.auto && (
-            <button className="tool" onClick={() => void run("map.resetMarker", { ...mapParam, rowId: selected.rowId }, setNote)}>
+            <button type="button" className="tool" onClick={() => void run("map.resetMarker", { ...mapParam, rowId: selected.rowId }, setNote)}>
               Auto position
             </button>
           )}
-          <button className="tool" onClick={() => void run("map.hideMarker", { ...mapParam, rowId: selected.rowId, hidden: true }, setNote)}>
+          <button type="button" className="tool" onClick={() => void run("map.hideMarker", { ...mapParam, rowId: selected.rowId, hidden: true }, setNote)}>
             Hide
           </button>
           {others.length > 0 && (
@@ -459,6 +496,7 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
           )}
           <input aria-label="Note text" placeholder="Note on this marker" value={noteText} onChange={(e) => setNoteText(e.target.value)} style={{ ...field, width: 160 }} />
           <button
+            type="button"
             className="tool"
             disabled={!noteText.trim()}
             onClick={async () => {
@@ -473,7 +511,7 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
             Add note
           </button>
           {mediaForRow(sheet.media, selected.rowId).map((m) => (
-            <button key={m.id} className="tool" onClick={() => openMedia(m.id)} title="Open full size">
+            <button key={m.id} type="button" className="tool" onClick={() => openMedia(m.id)} title="Open full size">
               🖼 {m.name || "picture"}
             </button>
           ))}
@@ -624,6 +662,36 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
               pointerEvents="none"
             />
           )}
+          {(search.trim() || criticalOnly) &&
+            layout.markers
+              .filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase())))
+              .map((m) =>
+                m.kind === "milestone" ? (
+                  <circle
+                    key={`hl-${m.rowId}`}
+                    cx={m.x}
+                    cy={m.y}
+                    r={11}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth={2}
+                    pointerEvents="none"
+                  />
+                ) : (
+                  <rect
+                    key={`hl-${m.rowId}`}
+                    x={Math.min(m.x0, m.x1) - 4}
+                    y={m.y - 8}
+                    width={Math.max(12, Math.abs(m.x1 - m.x0) + 8)}
+                    height={16}
+                    rx={4}
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth={2}
+                    pointerEvents="none"
+                  />
+                ),
+              )}
         </svg>
       </div>
     </div>

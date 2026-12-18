@@ -13,7 +13,7 @@
  * place the author ever finds out.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { selectedRowIds } from "../../store/rowSelection";
 import { useRuleSetsStore } from "../../state/ruleSetsStore";
@@ -26,6 +26,7 @@ import { activeBaseline } from "../../model/baseline";
 import { RULE_RECIPES, buildRulePatchFromRecipe, formatRuleSentence } from "../../model/formattingRecipes";
 import { cloneFormat, type NamedStyle } from "../../model/namedStyle";
 import {
+  FormatRuleSchema,
   makeValueReader,
   matchCounts,
   resolveFormat,
@@ -37,6 +38,8 @@ import {
   type FormatRule,
   type RowFormat,
 } from "../../model/formatting";
+import { saveArtifact } from "../../platform/exportFile";
+import { useNoticeStore } from "../../state/noticeStore";
 import { BAR_LABEL_SLOTS, NAME_COLUMN } from "../../model/view";
 import { Select } from "../../common/Select";
 import { Toggle } from "../../common/Toggle";
@@ -147,6 +150,9 @@ export function RulesPanel() {
   const duplicateRule = useSheetStore((s) => s.duplicateRule);
   const [dragRuleId, setDragRuleId] = useState<string | null>(null);
   const [dropRuleIndex, setDropRuleIndex] = useState<number | null>(null);
+  const [rulesSearch, setRulesSearch] = useState("");
+  const [rulesFilter, setRulesFilter] = useState<"all" | "enabled" | "disabled">("all");
+  const rulesImportRef = useRef<HTMLInputElement | null>(null);
 
   const read = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet), todayIso);
   const rowIds = sheet.rows.map((r) => r.id);
@@ -211,6 +217,63 @@ export function RulesPanel() {
 
   const setCombinator = (rule: FormatRule, combinator: "and" | "or") =>
     updateRule(rule.id, { condition: { ...rule.condition, combinator } });
+
+  const rulesQuery = rulesSearch.trim().toLowerCase();
+  const visibleFormatRules = sheet.formatRules
+    .map((rule, i) => ({ rule, i }))
+    .filter(({ rule }) => {
+      if (rulesFilter === "enabled" && !rule.enabled) return false;
+      if (rulesFilter === "disabled" && rule.enabled) return false;
+      if (rulesQuery) {
+        const hay = `${rule.name} ${formatRuleSentence(rule, colNameOf)}`.toLowerCase();
+        if (!hay.includes(rulesQuery)) return false;
+      }
+      return true;
+    });
+
+  const exportFormatRulesJson = async () => {
+    const stem = (sheet.name || "rules").replace(/[^\w-]+/g, "_") || "rules";
+    await saveArtifact({
+      defaultName: `${stem}-format-rules.json`,
+      data: JSON.stringify(sheet.formatRules, null, 2),
+      mime: "application/json",
+      format: { label: "Sequence Format Rules (.json)", extensions: ["json"] },
+      title: "Export conditional formatting rules JSON",
+    });
+    useNoticeStore.getState().show(`Exported ${sheet.formatRules.length} formatting rule${sheet.formatRules.length === 1 ? "" : "s"}.`);
+  };
+
+  const importFormatRulesJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsedJson = JSON.parse(await file.text());
+      const items = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
+      let added = 0;
+      useSheetStore.getState().runAsOneStep(() => {
+        for (const item of items) {
+          const parsed = FormatRuleSchema.safeParse({
+            ...(typeof item === "object" && item ? item : {}),
+            id: "rule_import_tmp",
+          });
+          if (!parsed.success) continue;
+          const id = addRule();
+          const { id: _ignored, ...rest } = parsed.data;
+          updateRule(id, rest);
+          added++;
+        }
+      });
+      useNoticeStore.getState().show(
+        added > 0
+          ? `Imported ${added} formatting rule${added === 1 ? "" : "s"}.`
+          : "No valid formatting rules found in JSON.",
+      );
+    } catch (e) {
+      useNoticeStore.getState().show(
+        e instanceof Error ? e.message : "Could not parse formatting rules JSON.",
+        { tone: "refusal", undoAfter: null },
+      );
+    }
+  };
 
   return (
     <div style={{ padding: "10px 12px", overflow: "auto", height: "100%", fontSize: 12 }}>
@@ -283,7 +346,81 @@ export function RulesPanel() {
             </p>
           )}
 
-          {sheet.formatRules.map((rule, i) => {
+          <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 8 }}>
+            <input
+              type="search"
+              data-rules-search
+              aria-label={tr("Search rules")}
+              placeholder={tr("Search rules…")}
+              value={rulesSearch}
+              onChange={(e) => setRulesSearch(e.target.value)}
+              style={{ ...field, width: "100%", boxSizing: "border-box" }}
+            />
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+              {(
+                [
+                  ["all", tr("All")],
+                  ["enabled", tr("Enabled")],
+                  ["disabled", tr("Disabled")],
+                ] as const
+              ).map(([key, label]) => {
+                const active = rulesFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    data-rules-filter={key}
+                    aria-pressed={active}
+                    onClick={() => setRulesFilter(key)}
+                    style={{
+                      ...btn,
+                      fontSize: 10,
+                      borderColor: active ? "var(--accent)" : "var(--border)",
+                      color: active ? "var(--accent)" : "var(--text)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              <span style={{ flex: 1 }} />
+              <button
+                type="button"
+                data-rules-export-json
+                onClick={() => void exportFormatRulesJson()}
+                style={{ ...btn, fontSize: 10 }}
+              >
+                {tr("Export JSON…")}
+              </button>
+              <button
+                type="button"
+                data-rules-import-json
+                onClick={() => rulesImportRef.current?.click()}
+                style={{ ...btn, fontSize: 10 }}
+              >
+                {tr("Import JSON…")}
+              </button>
+              <input
+                ref={rulesImportRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                aria-label={tr("Import conditional rules JSON")}
+                onChange={(e) => {
+                  void importFormatRulesJson(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          </div>
+
+          {sheet.formatRules.length > 0 && visibleFormatRules.length === 0 && (
+            <p style={{ color: "var(--text-dim)", fontSize: 11 }}>
+              {tr("No rules match the active filter.")}
+            </p>
+          )}
+
+          {visibleFormatRules.map(({ rule, i }) => {
               const count = counts.get(rule.id) ?? 0;
               const shadowedEntries = [...(shadow.get(rule.id) ?? [])];
               const winningIndices = shadowedEntries
@@ -420,6 +557,7 @@ export function RulesPanel() {
                   </button>
                   <button
                     aria-label={`Duplicate rule ${i + 1}`}
+                    data-rule-duplicate={rule.id}
                     title="Copy this rule directly below, disabled and ready to edit"
                     onClick={() => duplicateRule(rule.id)}
                     style={btn}

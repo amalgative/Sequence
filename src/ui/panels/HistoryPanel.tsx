@@ -49,6 +49,10 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
 import { useT } from "../../i18n";
 
+function isoDayOffset(daysAgo: number): string {
+  return new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+}
+
 export function HistoryPanel() {
   const { tr } = useT();
   const sheet = useSheetStore((s) => s.sheet);
@@ -65,6 +69,8 @@ export function HistoryPanel() {
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [author, setAuthor] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [rangePreset, setRangePreset] = useState<"all" | "today" | "7d" | "30d" | "custom">("all");
   const [note, setNote] = useState<string | null>(null);
   const [fromDay, setFromDay] = useState("");
   const [toDay, setToDay] = useState("");
@@ -99,18 +105,47 @@ export function HistoryPanel() {
    * history", which is a worse answer than showing everything and refusing at
    * the export.
    */
+  const names = useMemo(
+    () => ({
+      // ⚠ §1.4's row NUMBER, null when the row is gone — `history.export`'s rule.
+      rowNumber: (rowId: string) => {
+        const i = sheet.rows.findIndex((r) => r.id === rowId);
+        return i === -1 ? null : i + 1;
+      },
+      columnName: (columnId: string) =>
+        sheet.columns.find((c) => c.id === columnId)?.name ?? columnId,
+    }),
+    [sheet],
+  );
+
   const range = useMemo(() => parseDateRange(fromDay, toDay), [fromDay, toDay]);
 
   const shown = useMemo(() => {
     const byAuthor = author ? source.filter((e) => matchesAuthor(e, author)) : source;
     const dated = range.ok ? byAuthor.filter((e) => inRange(e, range)) : byAuthor;
-    return newestFirst(byKind(dated, kind));
-  }, [source, kind, author, range]);
+    const q = search.trim().toLowerCase();
+    const searched = q
+      ? dated.filter((e) => `${describeEntry(e, names)} ${describeAuthor(e)}`.toLowerCase().includes(q))
+      : dated;
+    return newestFirst(byKind(searched, kind));
+  }, [source, kind, author, range, search, names]);
 
   const counts = useMemo(() => countsByKind(source), [source]);
   const people = useMemo(() => authorsIn(source), [source]);
 
   const existingRows = useMemo(() => new Set(sheet.rows.map((r) => String(r.id))), [sheet.rows]);
+
+  const applyRangePreset = (preset: "all" | "today" | "7d" | "30d") => {
+    setRangePreset(preset);
+    if (preset === "all") {
+      setFromDay("");
+      setToDay("");
+      return;
+    }
+    const today = isoDayOffset(0);
+    setToDay(today);
+    setFromDay(preset === "today" ? today : preset === "7d" ? isoDayOffset(7) : isoDayOffset(30));
+  };
 
   const restoreCellPoint = async (rowId: string, at: number) => {
     const res = (await conductor.dispatch("history.restoreRow", { rowId, at })) as {
@@ -131,19 +166,6 @@ export function HistoryPanel() {
       `Restored ${res.result?.changes ?? 1} cell(s)${rowNo ? ` on Row ${rowNo}` : ""} to ${new Date(at).toLocaleString()}.`,
     );
   };
-
-  const names = useMemo(
-    () => ({
-      // ⚠ §1.4's row NUMBER, null when the row is gone — `history.export`'s rule.
-      rowNumber: (rowId: string) => {
-        const i = sheet.rows.findIndex((r) => r.id === rowId);
-        return i === -1 ? null : i + 1;
-      },
-      columnName: (columnId: string) =>
-        sheet.columns.find((c) => c.id === columnId)?.name ?? columnId,
-    }),
-    [sheet],
-  );
 
   const exportLog = async (format: "csv" | "json" = "csv") => {
     if (!range.ok) {
@@ -238,6 +260,40 @@ export function HistoryPanel() {
       </div>
 
       <div className="rail-card" style={{ gap: 6 }}>
+        <input
+          type="search"
+          data-history-search
+          aria-label={tr("Search history")}
+          placeholder={tr("Search history…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="rail-input"
+        />
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {(
+            [
+              ["all", tr("All")],
+              ["today", tr("Today")],
+              ["7d", tr("7d")],
+              ["30d", tr("30d")],
+            ] as const
+          ).map(([preset, label]) => (
+            <button
+              key={preset}
+              type="button"
+              className="rail-btn"
+              data-history-range={preset}
+              aria-pressed={rangePreset === preset}
+              onClick={() => applyRangePreset(preset)}
+              style={{
+                borderColor: rangePreset === preset ? "var(--accent)" : undefined,
+                color: rangePreset === preset ? "var(--accent)" : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <select
           value={kind}
           onChange={(e) => setKind(e.target.value as KindFilter)}
@@ -274,14 +330,20 @@ export function HistoryPanel() {
             220px and a native date input collapses in it. */}
         <input
           value={fromDay}
-          onChange={(e) => setFromDay(e.target.value)}
+          onChange={(e) => {
+            setRangePreset("custom");
+            setFromDay(e.target.value);
+          }}
           placeholder="From (YYYY-MM-DD)"
           aria-label="From date"
           style={{ ...field, marginTop: 4 }}
         />
         <input
           value={toDay}
-          onChange={(e) => setToDay(e.target.value)}
+          onChange={(e) => {
+            setRangePreset("custom");
+            setToDay(e.target.value);
+          }}
           placeholder="To (YYYY-MM-DD)"
           aria-label="To date"
           style={{ ...field, marginTop: 2 }}
@@ -291,15 +353,15 @@ export function HistoryPanel() {
         )}
 
         <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
-          <button onClick={() => void exportLog("csv")} style={{ ...field, flex: 1, cursor: "pointer" }}>
+          <button type="button" onClick={() => void exportLog("csv")} style={{ ...field, flex: 1, cursor: "pointer" }}>
             {tr("Export CSV…")}
           </button>
-          <button onClick={() => void exportLog("json")} style={{ ...field, flex: 1, cursor: "pointer" }}>
+          <button type="button" onClick={() => void exportLog("json")} style={{ ...field, flex: 1, cursor: "pointer" }}>
             {tr("Export JSON audit…")}
           </button>
         </div>
         {note && (
-          <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
+          <div role="status" aria-live="polite" style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 4, lineHeight: 1.5 }}>
             {note}
           </div>
         )}

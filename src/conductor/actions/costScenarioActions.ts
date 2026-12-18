@@ -2,7 +2,7 @@ import { localToday, NO_ARGS, register, store } from "./context";
 import { rowLabel } from "../../model/rowLabel";
 import { z } from "zod";
 import { costMapFor, costReadersFor, rowCosts } from "../../engine/cost";
-import { compressionCandidates } from "../../engine/compression";
+import { compressionCandidates, compressionReportToCsv } from "../../engine/compression";
 import { compareBaselines } from "../../engine/windows";
 import { delayWindowsForSheet } from "../../engine/delayWindows";
 import {
@@ -314,6 +314,33 @@ register({
     }
     const created = s.forkScenario(name, at, by);
     return { id: created.id, name: created.name, rows: created.rows.length };
+  },
+});
+
+register({
+  name: "schedule.scenario.duplicate",
+  title: "Duplicate a scenario",
+  summary: "Copy an existing scenario into a new independent scenario on this sheet",
+  description:
+    "Duplicate an existing scenario (or one shared with the room) into a new independent sandbox on this sheet, preserving its tasks, columns, schedule settings, and recurring patterns.",
+  kind: "mutate",
+  params: z.object({
+    scenarioId: z.string().min(1).describe("A scenario id or name."),
+    name: z.string().optional().describe("Optional name for the copy; defaults to '<source> (copy)'."),
+    at: z.string().optional().describe("ISO instant. Defaults to current ISO time."),
+    by: z.string().optional(),
+  }),
+  handler: ({ scenarioId, name, at, by }) => {
+    const s = store();
+    if (!s.sheet.scheduleEnabled) {
+      return { error: "This sheet has no schedule enabled, so there is nothing to duplicate." };
+    }
+    const all = scenariosSheet(s).scenarios;
+    const found = all.find((x) => x.id === scenarioId) ?? all.find((x) => x.name === scenarioId);
+    if (!found) return { error: `No scenario called "${scenarioId}" on this schedule.` };
+    const created = s.duplicateScenario(found.id, name ?? `${found.name} (copy)`, at ?? new Date().toISOString(), by);
+    if (!created) return { error: `Could not duplicate scenario "${scenarioId}".` };
+    return { id: created.id, name: created.name, sourceId: found.id, rows: created.rows.length };
   },
 });
 
@@ -815,6 +842,37 @@ register({
       useResourcePoolStore.getState().pool,
       costs,
     );
+  },
+});
+
+register({
+  name: "schedule.exportCompressionCsv",
+  title: "Export compression candidates CSV",
+  summary: "Serialize ranked critical-path compression candidates and daily costs to CSV",
+  description:
+    "Export the critical-path schedule compression candidate list (row id, task name, remaining duration in working days, assigned resources, total cost, and daily rate) as CSV text.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet, derived } = store();
+    if (!derived) return { error: "This sheet has no schedule enabled." };
+    const costs = sheet.costingEnabled
+      ? costMapFor(derived, sheet.assignments, useResourcePoolStore.getState().pool, costReadersFor(sheet))
+      : new Map();
+    const report = compressionCandidates(
+      derived,
+      (rowId) => rowLabel(sheet.rows, sheet.columns, rowId),
+      sheet.assignments,
+      useResourcePoolStore.getState().pool,
+      costs,
+    );
+    if (report.blocked) return { error: report.blocked };
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-compression.csv`,
+      csv: compressionReportToCsv(report),
+      count: report.candidates.length,
+    };
   },
 });
 

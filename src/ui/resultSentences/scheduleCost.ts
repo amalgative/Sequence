@@ -31,6 +31,10 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     str(r.base64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "schedule")}-quality.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
       : null,
+  "schedule.exportCompressionCsv": (r) =>
+    typeof r.csv === "string"
+      ? { kind: "files", files: [{ filename: str(r.filename) ?? "compression.csv", mime: "text/csv", artifact: "csv", text: r.csv }] }
+      : null,
   "schedule.lookAhead": () => ({ kind: "panel", panel: "lookahead" }),
   // The window it set is what the panel shows, anchor and step included.
   "schedule.setLookAhead": () => ({ kind: "panel", panel: "lookahead" }),
@@ -50,6 +54,7 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   // The review dialog opening is the feedback.
   "schedule.levelReview": () => ({ kind: "quiet" }),
   "schedule.scenario.new": () => ({ kind: "panel", panel: "scenarios" }),
+  "schedule.scenario.duplicate": () => ({ kind: "panel", panel: "scenarios" }),
   "schedule.scenario.merge": (r) =>
     r.applied === true
       ? { kind: "message", text: `Merged ${plural(num(r.merged) ?? 0, "change")} from the scenario into the schedule.` }
@@ -811,6 +816,14 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "cost.exportSummaryCsv": (r) =>
     str(r.csv)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "cost-summary")}-cost-summary.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+  "baseline.exportVarianceCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "baseline")}-variance.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
+  "baseline.exportVariancePdf": (r) =>
+    str(r.pdfBase64)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "baseline")}-variance.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.pdfBase64) }] }
       : null,
   "cost.exportSummaryXlsx": (r) =>
     str(r.xlsxBase64)

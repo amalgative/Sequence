@@ -15,7 +15,7 @@ import { useSettingsStore } from "../../state/settingsStore";
 import { useSecretsStore } from "../../state/secretsStore";
 import { createAnnotation } from "../../model/annotation";
 import { useMilestoneMapViewStore } from "../../state/milestoneMapViewStore";
-import { TimescalePairSchema } from "../../model/view";
+import { TimescalePairSchema, ViewSchema, type View } from "../../model/view";
 
 // ---------------------------------------------------------------------------
 // §6.5 Milestone Map and §6.6 media on the timeline
@@ -1054,6 +1054,81 @@ register({
   handler: ({ viewId, name }) => {
     const id = store().duplicateView(viewId, name);
     return id ? { id } : { error: `No view "${viewId}"` };
+  },
+});
+
+register({
+  name: "view.rename",
+  title: "Rename a saved view",
+  summary: "Rename an existing saved view on this sheet",
+  description: "Rename a saved view on this sheet without changing its filter, sort, grouping, or layout.",
+  kind: "mutate",
+  params: z.object({ viewId: z.string().min(1), name: z.string().min(1) }),
+  handler: ({ viewId, name }) => {
+    const ok = store().renameView(viewId, name);
+    return ok ? { renamed: viewId, name: name.trim() } : { error: `No view "${viewId}"` };
+  },
+});
+
+register({
+  name: "view.exportJson",
+  title: "Export saved views JSON",
+  summary: "Serialize one or all saved views on this sheet as JSON for sharing across sheets",
+  description:
+    "Export saved views (or a single view when viewId is supplied) from this sheet as portable JSON definitions.",
+  kind: "read",
+  params: z.object({ viewId: z.string().optional() }),
+  handler: ({ viewId }) => {
+    const { sheet } = store();
+    const list = viewId ? sheet.views.filter((v) => v.id === viewId) : sheet.views;
+    if (viewId && list.length === 0) return { error: `No view "${viewId}"` };
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-views.json`,
+      json: JSON.stringify({ version: 1, views: list }, null, 2),
+      count: list.length,
+    };
+  },
+});
+
+register({
+  name: "view.importJson",
+  title: "Import saved views JSON",
+  summary: "Validate and import saved view definitions from JSON onto this sheet",
+  description:
+    "Parse a JSON view export ({ views: [...] }, an array of views, or a single view object) and add valid saved views to this sheet with fresh ids.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid view JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { views?: unknown }).views)
+        ? (parsedRaw as { views: unknown[] }).views
+        : [parsedRaw];
+    const sheetId = store().sheet.id;
+    const valid: View[] = [];
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const res = ViewSchema.safeParse({
+        ...(item as Record<string, unknown>),
+        id: newId("view"),
+        sheetId,
+      });
+      if (res.success) valid.push(res.data);
+      else skipped++;
+    }
+    const imported = store().importViews(valid);
+    return { imported, skipped };
   },
 });
 

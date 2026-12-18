@@ -52,6 +52,7 @@ export function FindReplacePanel() {
   /** The selection "Selection only" means — CAPTURED, because Find next moves the selection. */
   const [block, setBlock] = useState<{ rowIds: string[]; columnIds: string[] } | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
+  const [docked, setDocked] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -254,6 +255,7 @@ export function FindReplacePanel() {
             : "";
   const failing = !!plan?.error || !!where.problem;
   const canReplace = !!plan && !plan.error && plan.matches > 0;
+  const activeIdx = current ? keys.indexOf(current) : -1;
 
   return (
     <div
@@ -271,21 +273,41 @@ export function FindReplacePanel() {
       style={{
         position: "fixed",
         // Below the app toolbar and the timeline's own control row, so neither is covered.
-        top: 112,
-        right: 24,
+        top: docked ? 78 : 112,
+        ...(docked
+          ? { left: "50%", transform: "translateX(-50%)", width: "min(760px, 94vw)" }
+          : { right: 24, width: 460, maxWidth: "92vw" }),
         // Below the menu bar (50) and any modal (100): see `theme/popupStacking.test.ts`.
         zIndex: 30,
-        width: 460,
-        maxWidth: "92vw",
         background: "var(--bg-panel)",
         border: "1px solid var(--border)",
         boxShadow: "0 12px 40px rgba(0,0,0,0.5)",
         fontSize: 12,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--border)" }}>
         <strong style={{ flex: "1 1 auto" }}>{tr("Find and replace")}</strong>
-        <button className="tool" aria-label="Close Find and replace" onClick={close}>
+        <span
+          data-find-replace-counter
+          style={{
+            fontSize: 11,
+            color: "var(--text-dim)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {hits.length > 0 ? `${activeIdx >= 0 ? activeIdx + 1 : 0} / ${hits.length}` : "0 / 0"}
+        </span>
+        <button
+          type="button"
+          className="tool"
+          data-find-replace-dock
+          aria-pressed={docked}
+          onClick={() => setDocked((v) => !v)}
+          title={tr("Switch between inline bar and floating card")}
+        >
+          {docked ? tr("Floating") : tr("Inline")}
+        </button>
+        <button type="button" className="tool" aria-label="Close Find and replace" onClick={close}>
           ✕
         </button>
       </div>
@@ -311,6 +333,26 @@ export function FindReplacePanel() {
             }}
             style={field}
           />
+          <button
+            type="button"
+            className="tool"
+            data-find-replace-prev
+            aria-label={tr("Previous match")}
+            disabled={!canReplace}
+            onClick={() => findNext(-1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-find-replace-next
+            aria-label={tr("Next match")}
+            disabled={!canReplace}
+            onClick={() => findNext(1)}
+          >
+            ›
+          </button>
         </label>
         <label style={row}>
           <span style={label}>{tr("Replace with")}</span>
@@ -373,6 +415,7 @@ export function FindReplacePanel() {
                   <span style={{ color: "var(--text-dim)" }}>
                     — {plural(block.rowIds.length, "row")} × {plural(block.columnIds.length, "column")}{" "}
                     <button
+                      type="button"
                       className="tool"
                       style={{ height: 20, padding: "0 6px", fontSize: 10 }}
                       onClick={(e) => {
@@ -428,16 +471,16 @@ export function FindReplacePanel() {
       </div>
 
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
-        <button className="tool" disabled={!canReplace} onClick={() => findNext(-1)}>
+        <button type="button" className="tool" disabled={!canReplace} onClick={() => findNext(-1)}>
           Find previous
         </button>
-        <button className="tool" disabled={!canReplace} onClick={() => findNext(1)}>
+        <button type="button" className="tool" disabled={!canReplace} onClick={() => findNext(1)}>
           {tr("Find next")}
         </button>
-        <button className="tool" disabled={!canReplace} onClick={() => void replaceOne()}>
+        <button type="button" className="tool" disabled={!canReplace} onClick={() => void replaceOne()}>
           {tr("Replace")}
         </button>
-        <button className="btn" disabled={!canReplace} onClick={() => void replaceAll()}>
+        <button type="button" className="btn" disabled={!canReplace} onClick={() => void replaceAll()}>
           {tr("Replace all")}
         </button>
       </div>

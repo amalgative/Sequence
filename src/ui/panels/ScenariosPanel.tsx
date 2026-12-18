@@ -14,7 +14,7 @@
  * ⚠ Laid out for the rail's 220px floor, like the Resources and Cost panels.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { liveSheet, sameIdSharedByColleague, sameIdWords, scenariosSheet, useSheetStore, type RoomScenario } from "../../store/sheetStore";
 import { useCollabStore } from "../../state/collabStore";
 import { shareSaidNow } from "../../state/offlineChanges";
@@ -27,6 +27,8 @@ import { describe } from "../resultSentence";
 import { rescueFocusSoon } from "../focusRescue";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { diffScenario } from "../../engine/scenarioDiff";
+import { scheduleSheet } from "../../engine/bridge";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import type { RowDelta } from "../../model/scenario";
 import { hasTauri } from "../../ipc/commands";
 import { confirmApply } from "../webApply";
@@ -35,6 +37,13 @@ import { specRef } from "../specRef";
 import { useScenarioCompareStore } from "../../state/scenarioCompareStore";
 import { conductor } from "../../conductor/actions";
 import { returnToLive } from "../ScenarioEditBanner";
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 
 export function ScenariosPanel() {
   /**
@@ -57,6 +66,7 @@ export function ScenariosPanel() {
   const comments = useCommentsStore((s) => s.comments);
 
   const [name, setName] = useState("");
+  const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   /**
@@ -75,8 +85,89 @@ export function ScenariosPanel() {
   const isShared = (id: string) => id in shares || colleagues.some((r) => r.scenario.id === id);
   const talk = (id: string) => comments.filter((c) => c.rowId === scenarioThreadId(id) && c.deletedAt === null).length;
 
+  const scenarioQuery = search.trim().toLowerCase();
+  const filteredOwn = scenarioQuery
+    ? sheet.scenarios.filter((s) => s.name.toLowerCase().includes(scenarioQuery))
+    : sheet.scenarios;
+  const filteredColleagues = scenarioQuery
+    ? colleagues.filter(
+        (r) =>
+          r.scenario.name.toLowerCase().includes(scenarioQuery) ||
+          (r.sharedByName || r.sharedBy || "").toLowerCase().includes(scenarioQuery),
+      )
+    : colleagues;
+
+  const deltaByScenario = useMemo(() => {
+    const out = new Map<string, { finishDeltaDays: number; criticalCount: number; criticalDelta: number }>();
+    if (!sheet.scheduleEnabled) return out;
+    const baseSched = scheduleSheet(sheet);
+    if (!baseSched || baseSched.cycles.length > 0) return out;
+    let baseCrit = 0;
+    for (const t of baseSched.tasks.values()) if (t.critical) baseCrit++;
+    for (const s of every.scenarios.slice(0, 24)) {
+      const sSched = scheduleSheet({ ...sheet, columns: s.columns, rows: s.rows, schedule: s.schedule });
+      if (!sSched || sSched.cycles.length > 0) continue;
+      let sCrit = 0;
+      for (const t of sSched.tasks.values()) if (t.critical) sCrit++;
+      out.set(s.id, {
+        finishDeltaDays: sSched.projectFinishDay - baseSched.projectFinishDay,
+        criticalCount: sCrit,
+        criticalDelta: sCrit - baseCrit,
+      });
+    }
+    return out;
+  }, [sheet, every.scenarios]);
+
   const open = every.scenarios.find((s) => s.id === openId) ?? null;
   const diff = open ? diffScenario(sheet, open, pool) : null;
+
+  const duplicateOne = async (scenarioId: string) => {
+    const r = await conductor.dispatch("schedule.scenario.duplicate", { scenarioId });
+    const res = r.ok ? (r.result as { id?: string; name?: string; error?: string }) : { error: String(r.error) };
+    if (res.error) {
+      setSaid({ text: res.error, error: true });
+      return;
+    }
+    if (res.id) {
+      setOpenId(res.id);
+      setAccepted(new Set());
+    }
+    if (res.name) setSaid({ text: `Duplicated scenario as “${res.name}”.` });
+  };
+
+  const exportComparison = async (format: "csv" | "xlsx") => {
+    const versions = ["current", ...every.scenarios.slice(0, 3).map((s) => s.id)];
+    const r = await conductor.dispatch("schedule.scenario.exportComparison", { versions, format });
+    const res = r.ok
+      ? (r.result as { filename?: string; mime?: string; text?: string; base64?: string; summary?: string; error?: string })
+      : { error: String(r.error) };
+    if (res.error) {
+      setSaid({ text: res.error, error: true });
+      return;
+    }
+    try {
+      if (format === "csv" && typeof res.text === "string") {
+        await saveArtifact({
+          defaultName: res.filename ?? "scenario-comparison.csv",
+          data: res.text,
+          mime: res.mime ?? "text/csv;charset=utf-8",
+          format: ARTIFACT_FORMATS.csv,
+          title: tr("Export scenario comparison CSV"),
+        });
+      } else if (format === "xlsx" && typeof res.base64 === "string") {
+        await saveArtifact({
+          defaultName: res.filename ?? "scenario-comparison.xlsx",
+          data: base64ToBytes(res.base64),
+          mime: res.mime ?? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          format: ARTIFACT_FORMATS.xlsx,
+          title: tr("Export scenario comparison XLSX"),
+        });
+      }
+      setSaid({ text: `Exported scenario comparison (${format.toUpperCase()}${res.summary ? ` · ${res.summary}` : ""}).` });
+    } catch (e) {
+      setSaid({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
 
   /** Run a share action and say what came of it — the action's own words (`resultSentence.ts`). */
   const run = async (action: string, scenarioId: string, extra: Record<string, unknown> = {}) => {
@@ -159,25 +250,43 @@ export function ScenariosPanel() {
             <input
               value={name}
               placeholder="Recovery — 6 week pull…"
+              aria-label={tr("New scenario name")}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") fork();
               }}
               className="rail-input"
             />
-            <button onClick={fork} className="rail-btn rail-btn-primary">
+            <button type="button" onClick={fork} className="rail-btn rail-btn-primary">
               {editingId ? "Fork this scenario" : "Fork this schedule"}
             </button>
           </>
         )}
       </div>
 
+      {every.scenarios.length > 0 && (
+        <div style={{ padding: "0 12px 6px" }}>
+          <input
+            type="search"
+            data-scenario-search
+            aria-label={tr("Search scenarios")}
+            placeholder={tr("Search scenarios…")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="rail-input"
+          />
+        </div>
+      )}
+
       {sheet.scenarios.length === 0 ? (
         <Note>No scenarios. A fork reschedules independently and changes nothing here.</Note>
+      ) : filteredOwn.length === 0 && filteredColleagues.length === 0 ? (
+        <Note>{tr("No scenarios match search.")}</Note>
       ) : (
-        sheet.scenarios.map((s) => {
+        filteredOwn.map((s) => {
           const shared = s.id in shares;
           const problem = problems[s.id];
+          const delta = deltaByScenario.get(s.id);
           /**
            * ⚠ A colleague already shares this id (0.6.6) — two copies of one schedule carry the same
            * scenario ids, and the room keeps the first one shared and refuses the other (`not-sharer`).
@@ -186,14 +295,15 @@ export function ScenariosPanel() {
           const clash = shared ? null : sameIdSharedByColleague({ sheet, scenarioEdit: null, sharedScenarios: roomScenarios }, s.id);
           return (
             <div key={s.id} data-scenario-row={s.id} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
-              <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+              <div style={{ display: "flex", gap: 4, alignItems: "baseline", flexWrap: "wrap" }}>
                 <button
+                  type="button"
                   aria-expanded={openId === s.id}
                   onClick={() => {
                     setOpenId(openId === s.id ? null : s.id);
                     setAccepted(new Set());
                   }}
-                  style={{ ...ghost, flex: 1, textAlign: "left" }}
+                  style={{ ...ghost, flex: 1, minWidth: 80, textAlign: "left" }}
                 >
                   {openId === s.id ? "▾" : "▸"} {s.name}
                 </button>
@@ -204,6 +314,7 @@ export function ScenariosPanel() {
                 */}
                 {(inRoom || shared) && (
                   <button
+                    type="button"
                     data-scenario-share={s.id}
                     data-scenario-share-copy={clash ? s.id : undefined}
                     // ⚠ A label naming the action and the scenario, not `aria-pressed`: the words already
@@ -232,6 +343,7 @@ export function ScenariosPanel() {
                 {/* Edit its tasks on the grid and the Gantt — or, for the one open, go back. */}
                 {editingId === s.id ? (
                   <button
+                    type="button"
                     data-scenario-return={s.id}
                     onClick={() => void returnToLive()}
                     title="Stop editing this scenario and put the live schedule back. The scenario keeps its edits."
@@ -241,6 +353,7 @@ export function ScenariosPanel() {
                   </button>
                 ) : (
                   <button
+                    type="button"
                     data-scenario-edit={s.id}
                     onClick={() => void conductor.dispatch("schedule.scenario.edit", { scenarioId: s.id })}
                     title={
@@ -254,6 +367,16 @@ export function ScenariosPanel() {
                   </button>
                 )}
                 <button
+                  type="button"
+                  data-scenario-duplicate={s.id}
+                  onClick={() => void duplicateOne(s.id)}
+                  title={tr("Duplicate this scenario into a new independent copy")}
+                  style={ghost}
+                >
+                  {tr("Duplicate")}
+                </button>
+                <button
+                  type="button"
                   aria-label={`Discard scenario ${s.name}`}
                   onClick={() => {
                     // ⚠ Its row goes with it (0.6.6 accessibility walk): focus on to the next scenario's
@@ -271,15 +394,31 @@ export function ScenariosPanel() {
                   ✕
                 </button>
               </div>
-              <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
-                {s.rows.length} rows · forked {s.createdAt.slice(0, 10)}
-                {editingId === s.id && <span style={{ color: "var(--accent)" }}> · editing now</span>}
-                {shared && (
-                  <span data-scenario-shared-badge={s.id} style={{ color: "var(--accent)" }}>
-                    {" "}· shared with the room
+              <div style={{ color: "var(--text-dim)", fontSize: 10, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 }}>
+                <span>
+                  {s.rows.length} rows · forked {s.createdAt.slice(0, 10)}
+                  {editingId === s.id && <span style={{ color: "var(--accent)" }}> · editing now</span>}
+                  {shared && (
+                    <span data-scenario-shared-badge={s.id} style={{ color: "var(--accent)" }}>
+                      {" "}· shared with the room
+                    </span>
+                  )}
+                  {shared && talk(s.id) > 0 && <span> · {talk(s.id)} comment{talk(s.id) === 1 ? "" : "s"}</span>}
+                </span>
+                {delta && (
+                  <span
+                    data-scenario-delta={s.id}
+                    style={{
+                      padding: "0 4px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 3,
+                      color: delta.finishDeltaDays > 0 ? "var(--danger)" : delta.finishDeltaDays < 0 ? "var(--accent)" : "var(--text-dim)",
+                    }}
+                  >
+                    {delta.finishDeltaDays > 0 ? `+${delta.finishDeltaDays}d` : `${delta.finishDeltaDays}d`} · {delta.criticalCount} crit
+                    {delta.criticalDelta !== 0 ? ` (${delta.criticalDelta > 0 ? "+" : ""}${delta.criticalDelta})` : ""}
                   </span>
                 )}
-                {shared && talk(s.id) > 0 && <span> · {talk(s.id)} comment{talk(s.id) === 1 ? "" : "s"}</span>}
               </div>
               {clash && (
                 <div data-scenario-same-id={s.id} style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.5 }}>
@@ -299,16 +438,17 @@ export function ScenariosPanel() {
         Shared with the room by colleagues (0.6.6) — theirs to change; here to look at, compare, comment
         on and adopt. ⚠ Only someone who sees the whole schedule is ever sent one (§14.2).
       */}
-      {colleagues.length > 0 && (
+      {filteredColleagues.length > 0 && (
         <div data-room-scenarios>
           <div style={{ padding: "8px 12px 2px", color: "var(--text-dim)", fontSize: 10 }}>SHARED WITH THE ROOM</div>
-          {colleagues.map((r) => (
+          {filteredColleagues.map((r) => (
             <SharedRow
               key={r.scenario.id}
               room={r}
               open={openId === r.scenario.id}
               looking={editingId === r.scenario.id}
               comments={talk(r.scenario.id)}
+              delta={deltaByScenario.get(r.scenario.id)}
               onToggle={() => {
                 setOpenId(openId === r.scenario.id ? null : r.scenario.id);
                 setAccepted(new Set());
@@ -326,15 +466,32 @@ export function ScenariosPanel() {
       )}
 
       {every.scenarios.length > 0 && (
-        <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 4, flexWrap: "wrap" }}>
           <button
+            type="button"
             onClick={() =>
               useScenarioCompareStore.getState().show(["current", ...every.scenarios.slice(0, 3).map((s) => s.id)])
             }
             title="The current schedule beside up to three scenarios — yours, or ones shared with the room: finish, critical path, cost and every task that differs — and Adopt."
-            style={{ ...field, cursor: "pointer" }}
+            style={{ ...field, flex: 1, minWidth: 110, cursor: "pointer" }}
           >
             {tr("Compare scenarios")}…
+          </button>
+          <button
+            type="button"
+            data-scenario-export-csv
+            onClick={() => void exportComparison("csv")}
+            style={{ ...field, width: "auto", cursor: "pointer" }}
+          >
+            {tr("CSV…")}
+          </button>
+          <button
+            type="button"
+            data-scenario-export-xlsx
+            onClick={() => void exportComparison("xlsx")}
+            style={{ ...field, width: "auto", cursor: "pointer" }}
+          >
+            {tr("XLSX…")}
           </button>
         </div>
       )}
@@ -391,6 +548,7 @@ export function ScenariosPanel() {
 
               {/* ⛔ Allowed on the web behind confirmation since 2026-09-23 — it asks first. */}
               <button
+                type="button"
                 disabled={accepted.size === 0}
                 onClick={() => {
                   if (!confirmApply("merge", accepted.size, { web: !hasTauri(), confirm: (m) => window.confirm(m) })) return;
@@ -447,6 +605,7 @@ function SharedRow({
   open,
   looking,
   comments,
+  delta,
   onToggle,
   onLook,
   onUnshare,
@@ -455,6 +614,7 @@ function SharedRow({
   open: boolean;
   looking: boolean;
   comments: number;
+  delta?: { finishDeltaDays: number; criticalCount: number; criticalDelta: number };
   onToggle: () => void;
   onLook: () => void;
   onUnshare: () => void;
@@ -464,11 +624,12 @@ function SharedRow({
   return (
     <div data-room-scenario={s.id} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
       <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
-        <button aria-expanded={open} onClick={onToggle} style={{ ...ghost, flex: 1, textAlign: "left" }}>
+        <button type="button" aria-expanded={open} onClick={onToggle} style={{ ...ghost, flex: 1, textAlign: "left" }}>
           {open ? "▾" : "▸"} {s.name}
         </button>
         {looking ? (
           <button
+            type="button"
             data-scenario-return={s.id}
             onClick={() => void returnToLive()}
             title="Stop looking at this scenario and put the live schedule back."
@@ -478,6 +639,7 @@ function SharedRow({
           </button>
         ) : (
           <button
+            type="button"
             data-scenario-view={s.id}
             aria-label={`Look at ${s.name}, shared by ${who}`}
             onClick={onLook}
@@ -488,15 +650,31 @@ function SharedRow({
           </button>
         )}
         {room.mine && (
-          <button data-scenario-share={s.id} aria-label={shareButtonLabel(s.name, "unshare")} onClick={onUnshare} title="Stop sharing this scenario." style={ghost}>
+          <button type="button" data-scenario-share={s.id} aria-label={shareButtonLabel(s.name, "unshare")} onClick={onUnshare} title="Stop sharing this scenario." style={ghost}>
             Unshare
           </button>
         )}
       </div>
-      <div style={{ color: "var(--text-dim)", fontSize: 10 }}>
-        <span data-scenario-shared-by={s.id}>shared by {who}</span> · {s.rows.length} rows · {new Date(room.sharedAt).toLocaleDateString()}
-        {looking && <span style={{ color: "var(--accent)" }}> · open to look at</span>}
-        {comments > 0 && <span> · {comments} comment{comments === 1 ? "" : "s"}</span>}
+      <div style={{ color: "var(--text-dim)", fontSize: 10, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 }}>
+        <span>
+          <span data-scenario-shared-by={s.id}>shared by {who}</span> · {s.rows.length} rows · {new Date(room.sharedAt).toLocaleDateString()}
+          {looking && <span style={{ color: "var(--accent)" }}> · open to look at</span>}
+          {comments > 0 && <span> · {comments} comment{comments === 1 ? "" : "s"}</span>}
+        </span>
+        {delta && (
+          <span
+            data-scenario-delta={s.id}
+            style={{
+              padding: "0 4px",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: delta.finishDeltaDays > 0 ? "var(--danger)" : delta.finishDeltaDays < 0 ? "var(--accent)" : "var(--text-dim)",
+            }}
+          >
+            {delta.finishDeltaDays > 0 ? `+${delta.finishDeltaDays}d` : `${delta.finishDeltaDays}d`} · {delta.criticalCount} crit
+            {delta.criticalDelta !== 0 ? ` (${delta.criticalDelta > 0 ? "+" : ""}${delta.criticalDelta})` : ""}
+          </span>
+        )}
       </div>
     </div>
   );

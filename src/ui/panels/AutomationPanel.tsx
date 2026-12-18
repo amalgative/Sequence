@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { conductor } from "../../conductor/actions";
 import { sentenceNames } from "../../conductor/automation";
 import type { AutomationDryRunResult } from "../../engine/automation";
+import { saveArtifact } from "../../platform/exportFile";
 import { Select } from "../../common/Select";
 import { useT } from "../../i18n";
 import {
@@ -116,6 +117,9 @@ export function AutomationPanel() {
   const [dryRunResult, setDryRunResult] = useState<AutomationDryRunResult | null>(null);
   const [historyOf, setHistoryOf] = useState<string | "all" | null>(null);
   const [showRequests, setShowRequests] = useState(false);
+  const [autoSearch, setAutoSearch] = useState("");
+  const [autoFilter, setAutoFilter] = useState<"all" | "enabled" | "paused">("all");
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const rules = sheet.automations ?? [];
   const requests = sheet.workflowRequests ?? [];
   const pendingCount = requests.filter((r) => r.status === "pending").length;
@@ -153,6 +157,57 @@ export function AutomationPanel() {
   const setAction = (i: number, patch: Record<string, unknown>) => draft && setDraft({ ...draft, actions: draft.actions.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
   const setGroups = (groups: Draft["conditions"]["groups"]) => draft && setDraft({ ...draft, conditions: { ...draft.conditions, groups } });
 
+  const autoQuery = autoSearch.trim().toLowerCase();
+  const visibleRules = rules
+    .map((rule, idx) => ({ rule, idx }))
+    .filter(({ rule }) => {
+      if (autoFilter === "enabled" && !rule.enabled) return false;
+      if (autoFilter === "paused" && rule.enabled) return false;
+      if (autoQuery) {
+        const hay = `${rule.name} ${ruleSentence(rule, names)}`.toLowerCase();
+        if (!hay.includes(autoQuery)) return false;
+      }
+      return true;
+    });
+
+  const exportAutomationsJson = async () => {
+    const stem = (sheet.name || "automations").replace(/[^\w-]+/g, "_") || "automations";
+    const json = JSON.stringify(rules, null, 2);
+    await saveArtifact({
+      defaultName: `${stem}-automations.json`,
+      data: json,
+      mime: "application/json",
+      format: { label: "Sequence Automation Rules (.json)", extensions: ["json"] },
+      title: "Export automation rules JSON",
+    });
+    setMessage({ text: `Exported ${rules.length} automation rule${rules.length === 1 ? "" : "s"}.` });
+  };
+
+  const importAutomationsJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsedJson = JSON.parse(await file.text());
+      const items = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
+      let added = 0;
+      for (const item of items) {
+        const res = AutomationRuleSchema.safeParse({
+          ...(typeof item === "object" && item ? item : {}),
+          id: "aut_import_tmp",
+        });
+        if (!res.success) continue;
+        const { id: _ignored, ...rest } = res.data;
+        const saved = await dispatch("automation.save", rest as Record<string, unknown>);
+        if (!saved.error) added++;
+      }
+      setMessage({
+        text: added > 0 ? `Imported ${added} automation rule${added === 1 ? "" : "s"}.` : "No valid automation rules found in file.",
+        error: added === 0,
+      });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : "Could not parse automation JSON.", error: true });
+    }
+  };
+
   return (
     <div className="rail-panel-body">
       <div className="rail-card" style={{ gap: 6 }}>
@@ -161,17 +216,90 @@ export function AutomationPanel() {
           Each rule is a trigger, conditions and actions, read back as a sentence. Rules run top to bottom; what a rule does is an ordinary edit — one undo step, in the history — and a rule that would act on many rows at once asks first.
         </div>
         {!draft && historyOf === null && !showRequests && (
-          <div className="rail-row">
-            <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
-              {tr("New rule")}
-            </button>
-            <button className="rail-btn" onClick={() => setHistoryOf("all")}>
-              {tr("History")}
-            </button>
-            <button className="rail-btn" data-automation-requests-tab onClick={() => setShowRequests(true)}>
-              {tr("Workflow requests")}{pendingCount > 0 ? ` (${pendingCount})` : ""}
-            </button>
-          </div>
+          <>
+            <div className="rail-row">
+              <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
+                {tr("New rule")}
+              </button>
+              <button className="rail-btn" onClick={() => setHistoryOf("all")}>
+                {tr("History")}
+              </button>
+              <button className="rail-btn" data-automation-requests-tab onClick={() => setShowRequests(true)}>
+                {tr("Workflow requests")}{pendingCount > 0 ? ` (${pendingCount})` : ""}
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 2 }}>
+              <input
+                type="search"
+                data-automation-search
+                aria-label={tr("Search automations")}
+                placeholder={tr("Search automations…")}
+                value={autoSearch}
+                onChange={(e) => setAutoSearch(e.target.value)}
+                className="rail-input"
+              />
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                {(
+                  [
+                    ["all", tr("All")],
+                    ["enabled", tr("Enabled")],
+                    ["paused", tr("Paused")],
+                  ] as const
+                ).map(([key, label]) => {
+                  const active = autoFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      data-automation-filter={key}
+                      aria-pressed={active}
+                      onClick={() => setAutoFilter(key)}
+                      className="rail-btn"
+                      style={{
+                        fontSize: 10,
+                        padding: "2px 7px",
+                        minHeight: 22,
+                        borderColor: active ? "var(--accent)" : undefined,
+                        color: active ? "var(--accent)" : undefined,
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                <span style={{ flex: 1 }} />
+                <button
+                  type="button"
+                  data-automation-export-json
+                  onClick={() => void exportAutomationsJson()}
+                  className="rail-btn"
+                  style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}
+                >
+                  {tr("Export JSON…")}
+                </button>
+                <button
+                  type="button"
+                  data-automation-import-json
+                  onClick={() => importInputRef.current?.click()}
+                  className="rail-btn"
+                  style={{ fontSize: 10, padding: "2px 7px", minHeight: 22 }}
+                >
+                  {tr("Import JSON…")}
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  aria-label={tr("Import automation rules JSON")}
+                  onChange={(e) => {
+                    void importAutomationsJson(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+            </div>
+          </>
         )}
       </div>
       {message && (
@@ -221,7 +349,7 @@ export function AutomationPanel() {
       )}
 
       {!draft && historyOf === null && !showRequests &&
-        rules.map((rule, i) => (
+        visibleRules.map(({ rule, idx: i }) => (
           <div key={rule.id} data-automation-rule={rule.name} className="rail-card" style={{ gap: 6 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <span style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
@@ -264,6 +392,22 @@ export function AutomationPanel() {
               <button className="rail-btn" onClick={() => (setDraft({ ...(rule as unknown as Draft), id: rule.id }), setMessage(null))}>
                 Edit
               </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-automation-duplicate={rule.id}
+                onClick={async () => {
+                  const { id: _ignored, ...rest } = rule;
+                  const res = await dispatch("automation.save", {
+                    ...rest,
+                    name: `${rule.name} (copy)`,
+                    enabled: false,
+                  } as Record<string, unknown>);
+                  if (!res.error) setMessage({ text: `Duplicated “${rule.name}”.` });
+                }}
+              >
+                {tr("Duplicate")}
+              </button>
               <button className="rail-btn" onClick={() => setHistoryOf(rule.id)}>
                 History
               </button>
@@ -282,6 +426,11 @@ export function AutomationPanel() {
         ))}
       {!draft && historyOf === null && !showRequests && rules.length === 0 && (
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No rules on this sheet yet.</div>
+      )}
+      {!draft && historyOf === null && !showRequests && rules.length > 0 && visibleRules.length === 0 && (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>
+          {tr("No automations match the active filter.")}
+        </div>
       )}
 
       {!draft && showRequests && (

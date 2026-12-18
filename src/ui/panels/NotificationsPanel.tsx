@@ -21,6 +21,8 @@ import { useNotificationsStore } from "../../state/notificationsStore";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { scenariosSheet, useSheetStore } from "../../store/sheetStore";
+import { conductor } from "../../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import type { RowId } from "../../model";
 import { openPanel } from "../../model/viewSurfaces";
 import { scenarioThreadOf } from "../../model/scenarioShare";
@@ -85,12 +87,31 @@ export function NotificationsPanel() {
   const comments = useCommentsStore((s) => s.comments);
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [kindFilter, setKindFilter] = useState<"all" | "unread" | "mention" | "alert" | "workflow">("all");
+  const [search, setSearch] = useState("");
+  const [exportNote, setExportNote] = useState<string | null>(null);
+
+  const rowName = (id: string) => {
+    // A shared scenario's conversation (0.6.6) is not a row of this schedule, and says which scenario.
+    const thread = scenarioThreadOf(id);
+    if (thread) {
+      const named = scenarioNames.get(thread.scenarioId);
+      return `scenario ${named ? `“${named}”` : "conversation"}`;
+    }
+    const row = sheet.rows.find((r) => String(r.id) === id);
+    return row ? String(row.cells?.["__name"] ?? "(unnamed row)") : "(row not in this sheet)";
+  };
 
   const unread = unreadCount(notifications, identity || "");
   const mentionCount = notifications.filter((n) => n.kind === "mention").length;
   const alertCount = notifications.filter((n) => n.kind === "alert").length;
-  const pendingWorkflowRequests = (sheet.workflowRequests ?? []).filter((r) => r.status === "pending");
-  const workflowCount = pendingWorkflowRequests.length;
+  const notifQuery = search.trim().toLowerCase();
+  const pendingWorkflowRequests = (sheet.workflowRequests ?? []).filter((r) => {
+    if (r.status !== "pending") return false;
+    if (!notifQuery) return true;
+    const hay = `${r.kind} ${r.message} ${rowName(String(r.rowId))}`.toLowerCase();
+    return hay.includes(notifQuery);
+  });
+  const workflowCount = (sheet.workflowRequests ?? []).filter((r) => r.status === "pending").length;
   const digestSummary = summarizeHeldDigest({
     notifications,
     recipient: identity || "",
@@ -104,23 +125,37 @@ export function NotificationsPanel() {
   });
   const newestFirst = [...notifications].reverse();
   const filtered = newestFirst.filter((n) => {
-    if (kindFilter === "unread") return !n.read;
-    if (kindFilter === "mention") return n.kind === "mention";
-    if (kindFilter === "alert") return n.kind === "alert";
+    if (kindFilter === "unread" && n.read) return false;
+    if (kindFilter === "mention" && n.kind !== "mention") return false;
+    if (kindFilter === "alert" && n.kind !== "alert") return false;
     if (kindFilter === "workflow") return false;
+    if (notifQuery) {
+      const hay = `${n.cause} ${n.actor ?? ""} ${n.kind} ${n.rowId ? rowName(n.rowId) : ""}`.toLowerCase();
+      if (!hay.includes(notifQuery)) return false;
+    }
     return true;
   });
   const followingSheet = subscriptions.some((s) => s.target.kind === "sheet");
 
-  const rowName = (id: string) => {
-    // A shared scenario's conversation (0.6.6) is not a row of this schedule, and says which scenario.
-    const thread = scenarioThreadOf(id);
-    if (thread) {
-      const named = scenarioNames.get(thread.scenarioId);
-      return `scenario ${named ? `“${named}”` : "conversation"}`;
+  const exportCsv = async () => {
+    const r = await conductor.dispatch("notifications.exportCsv", {
+      unreadOnly: kindFilter === "unread",
+      kind: kindFilter === "mention" || kindFilter === "alert" ? kindFilter : "all",
+      query: search.trim() || undefined,
+    });
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; csv?: string; count?: number; error?: string };
+    if (res.error || typeof res.csv !== "string") {
+      setExportNote(res.error ?? "Could not export notifications.");
+      return;
     }
-    const row = sheet.rows.find((r) => String(r.id) === id);
-    return row ? String(row.cells?.["__name"] ?? "(unnamed row)") : "(row not in this sheet)";
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "notifications.csv",
+      data: res.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: tr("Export notifications CSV"),
+    });
+    setExportNote(written ? `Exported ${res.count ?? 0} notification${res.count === 1 ? "" : "s"}.` : "Export cancelled.");
   };
 
   return (
@@ -158,14 +193,34 @@ export function NotificationsPanel() {
       )}
 
       <div className="rail-card">
-        <div className="rail-card-head">
+        <div className="rail-card-head" style={{ gap: 4, flexWrap: "wrap" }}>
           <span>
             {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
           </span>
-          <button className="rail-btn" onClick={() => markAllRead()} disabled={unread === 0}>
-            {tr("Mark all read")}
-          </button>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="rail-btn"
+              data-notif-export-csv
+              onClick={() => void exportCsv()}
+            >
+              {tr("Export CSV…")}
+            </button>
+            <button type="button" className="rail-btn" onClick={() => markAllRead()} disabled={unread === 0}>
+              {tr("Mark all read")}
+            </button>
+          </div>
         </div>
+        <input
+          type="search"
+          data-notif-search
+          aria-label={tr("Search notifications")}
+          placeholder={tr("Search notifications…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="rail-input"
+          style={{ marginTop: 4 }}
+        />
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
           {(
             [
@@ -192,6 +247,11 @@ export function NotificationsPanel() {
             </button>
           ))}
         </div>
+        {exportNote && (
+          <div role="status" aria-live="polite" style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 4 }}>
+            {exportNote}
+          </div>
+        )}
       </div>
 
       <div className="rail-card" data-digest-preview>
@@ -298,7 +358,7 @@ export function NotificationsPanel() {
           style={{
             padding: "8px 12px",
             borderBottom: "1px solid var(--border)",
-            borderLeft: n.read ? "2px solid transparent" : "2px solid var(--accent)",
+            borderInlineStart: n.read ? "2px solid transparent" : "2px solid var(--accent)",
             background: n.read ? "transparent" : "var(--bg-panel)",
           }}
         >
@@ -351,7 +411,7 @@ export function NotificationsPanel() {
                 {tr("Jump")}
               </button>
             )}
-            <button style={{ ...btn, fontSize: 10 }} onClick={() => markRead(n.id, !n.read)}>
+            <button type="button" style={{ ...btn, fontSize: 10 }} onClick={() => markRead(n.id, !n.read)}>
               {n.read ? "Unread" : "Read"}
             </button>
           </div>
@@ -413,14 +473,14 @@ export function NotificationsPanel() {
               </option>
             ))}
           </select>
-          <button style={{ ...btn, fontSize: 10 }} onClick={() => unsubscribe(s.id)} aria-label="Unfollow">
+          <button type="button" style={{ ...btn, fontSize: 10 }} onClick={() => unsubscribe(s.id)} aria-label="Unfollow">
             ✕
           </button>
         </div>
       ))}
 
       <div style={{ padding: "8px 12px" }}>
-        <button style={btn} onClick={() => subscribe({ kind: "sheet" })} disabled={followingSheet}>
+        <button type="button" style={btn} onClick={() => subscribe({ kind: "sheet" })} disabled={followingSheet}>
           {followingSheet ? "Following this schedule" : "Follow this schedule"}
         </button>
       </div>

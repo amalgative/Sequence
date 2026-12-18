@@ -1,6 +1,6 @@
 import type { ProjectCalendar } from "../model/scheduleSettings";
 import type { DateFormat } from "../model/displayFormat";
-import type { TimescalePair, BarLabels, BarLabelSlot, Filter, LinkMode } from "../model/view";
+import type { TimescalePair, BarLabels, BarLabelSlot, Filter, LinkMode, View } from "../model/view";
 import type { Report } from "../model/report";
 import type { Dashboard } from "../model/dashboard";
 import type { Snapshot } from "../model/snapshot";
@@ -680,6 +680,8 @@ export interface SheetState {
   setCostAllocation: (rowId: RowId, allocations: CostAllocation[]) => void;
   /** §4.10 — fork the live programme. Returns the new scenario. */
   forkScenario: (name: string, createdAt: string, createdBy?: string) => Scenario;
+  /** Duplicate an existing own or shared scenario into a new independent scenario on this sheet. */
+  duplicateScenario: (scenarioId: string, name: string, createdAt: string, createdBy?: string) => Scenario | null;
   /** §4.10's "or discarded". */
   removeScenario: (scenarioId: string) => void;
   /**
@@ -995,8 +997,10 @@ export interface SheetState {
    */
   saveView: (name: string, opts?: { description?: string; owner?: string; shared?: boolean }) => string;
   updateView: (viewId: string) => boolean;
+  renameView: (viewId: string, name: string) => boolean;
   applyView: (viewId: string) => void;
   duplicateView: (viewId: string, name: string) => string | null;
+  importViews: (views: View[]) => number;
   deleteView: (viewId: string) => void;
   /**
    * §12.1 — reports, saved WITH the sheet like views. Each change is one undo step (`commit`).

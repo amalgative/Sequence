@@ -1,7 +1,7 @@
 import { newId, orderAtEnd, type RowId, type Sheet } from "../../model";
 import { type Assignment } from "../../model/assignment";
 import { ImpactRecordSchema, insertFragnet as insertFragnetRows, type Fragnet } from "../../model/fragnet";
-import { forkScenario as forkScenarioOf } from "../../model/scenario";
+import { forkScenario as forkScenarioOf, type Scenario } from "../../model/scenario";
 import { recompute } from "../sheetHelpers";
 import { type SheetState } from "../sheetTypes";
 import { type SheetCommit, type SheetGet } from "./artifactsSlice";
@@ -11,6 +11,7 @@ type ResourceScenarioSlice = Pick<
   | "setResourcingEnabled"
   | "setCostingEnabled"
   | "forkScenario"
+  | "duplicateScenario"
   | "saveFragnet"
   | "insertFragnet"
   | "setCostAllocation"
@@ -63,6 +64,27 @@ export function createResourceScenarioSlice(
       });
       commit((sheet) => ({ ...sheet, scenarios: [...sheet.scenarios, created] }));
       return created;
+    },
+
+    duplicateScenario: (scenarioId, name, createdAt, createdBy) => {
+      const state = get();
+      const src =
+        state.sheet.scenarios.find((s) => s.id === scenarioId) ??
+        state.sharedScenarios.find((r) => r.scenario.id === scenarioId)?.scenario;
+      if (!src) return null;
+      const cloned: Scenario = {
+        id: newId("scenario"),
+        name: name.trim() || `${src.name} (copy)`,
+        createdAt,
+        createdBy: createdBy ?? src.createdBy ?? "",
+        note: src.note ?? "",
+        columns: structuredClone(src.columns),
+        rows: structuredClone(src.rows),
+        schedule: structuredClone(src.schedule),
+        recurrences: src.recurrences ? structuredClone(src.recurrences) : {},
+      };
+      commit((sheet) => ({ ...sheet, scenarios: [...sheet.scenarios, cloned] }));
+      return cloned;
     },
 
     saveFragnet: (fragnet: Fragnet) => {

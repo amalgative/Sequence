@@ -237,6 +237,10 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     str(r.csv)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "comments")}-comments.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
       : null,
+  "documents.exportIndexCsv": (r) =>
+    str(r.csv)
+      ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "documents")}-register.csv`, mime: "text/csv;charset=utf-8", artifact: "csv", text: str(r.csv) }] }
+      : null,
 
   /* ---- §12.10 packs ------------------------------------------------------- */
   "pack.save": (r) => (str(r.saved) ? { kind: "message", text: `${r.created ? "Created" : "Saved"} the pack “${str(r.name)}” (${plural(num(r.parts) ?? 0, "part")}). Produce it to make the document.` } : null),
@@ -437,6 +441,26 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
   "view.clearSort": nothingDone,
   "view.clearGroupBy": nothingDone,
   "view.collapseToLevel": nothingDone,
+  "view.rename": (r) =>
+    str(r.renamed) ? { kind: "message", text: `Renamed view to "${str(r.name) ?? ""}".` } : null,
+  "view.exportJson": (r) =>
+    str(r.json)
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: str(r.filename) ?? "views.json",
+              mime: "application/json",
+              artifact: "json",
+              text: str(r.json)!,
+            },
+          ],
+        }
+      : null,
+  "view.importJson": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "saved view")}${num(r.skipped) ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
 
   "rules.delete": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the rule "${str(r.deleted)}".` } : null),
   "rules.deleteSet": (r) => (str(r.deleted) ? { kind: "message", text: `Deleted the standard "${str(r.deleted)}".` } : null),
@@ -658,6 +682,21 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Imported ${plural(num(r.added) ?? 0, "swatch", "swatches")} (${plural(num(r.total) ?? 0, "swatch", "swatches")} on board).`,
   }),
+  "notifications.exportCsv": (r) =>
+    typeof r.csv === "string"
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: str(r.filename) ?? "notifications.csv",
+              mime: "text/csv",
+              artifact: "csv",
+              text: r.csv,
+            },
+          ],
+        }
+      : null,
+
   "moodboard.summary": (r) => ({
     kind: "message",
     text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,

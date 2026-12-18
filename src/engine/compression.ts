@@ -146,3 +146,26 @@ export function compressionCandidates(
   candidates.sort((a, b) => b.durationDays - a.durationDays || a.rowId.localeCompare(b.rowId));
   return { candidates, costToCrashNote: CRASH_NOTE };
 }
+
+function csvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+/** Serialize critical-path compression candidates to RFC 4180 CSV. */
+export function compressionReportToCsv(report: CompressionReport): string {
+  const header = ["RowId", "Task", "DurationDays", "Resources", "Cost", "DailyCost"].join(",");
+  const rows = report.candidates.map((c) =>
+    [
+      c.rowId,
+      c.name,
+      String(c.durationDays),
+      c.resources.join("; "),
+      c.cost === null ? "" : c.cost.toFixed(2),
+      c.dailyCost === null ? "" : c.dailyCost.toFixed(2),
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [header, ...rows].join("\r\n");
+}

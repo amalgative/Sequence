@@ -21,6 +21,28 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.20 — 2026-12-17
+### Added
+- **Baselines Variance Scorecard & Exports (`BaselinesPanel`, `baselineReport`)**: Created `src/output/baselineReport.ts` (`extractBaselineVariance`, `baselineVarianceToCsv`, `baselineVarianceToPdfPages`), registered `baseline.exportVarianceCsv` and `baseline.exportVariancePdf`, and added an interactive **Variance scorecard** (`Slipped`, `On time`, `Early`, `Max slip`, `Critical slipped`, clickable top-slipping rows, and **CSV…** / **PDF…** export buttons) to `BaselinesPanel`.
+- **Documents & Attachments Register V2 (`DocumentsPanel`, `interopActions`)**: Registered `documents.exportIndexCsv`, added live document/file search (`[data-documents-search]`), **Export CSV…** (`[data-documents-export-csv]`), and a browsable **Attachments register** (`[data-documents-attachments-section]`) with `All` / `Images` / `PDFs` / `Drawings` / `Docs` filters and 1-click row selection.
+- **Automation & Conditional Rules Studio V2 (`AutomationPanel`, `RulesPanel`)**: Added live rule search, `All` / `Enabled` / `Paused`/`Disabled` status filters, 1-click **Duplicate** actions, and JSON rule set export/import controls across both workflow automation rules and conditional formatting rules.
+- **Milestone Map V2 (`MilestoneMapView`)**: Added live milestone/phase search (`[data-map-search]`), **Critical only** filter (`[data-map-critical-only]`) with on-canvas vector halo highlights, **Fit** button (`[data-map-zoom-fit]`), and `[data-map-export-pptx]` hook.
+- **Grid Find & Replace Dock & Match Counter (`FindReplacePanel`, `Toolbar`)**: Added a quick **Find & replace** toolbar trigger (`[data-toolbar-find-replace]`), **Inline** / **Floating** mode toggle (`[data-find-replace-dock]`), live `X / Y` match counter badge (`[data-find-replace-counter]`), and previous/next step buttons.
+- **Gantt Live Summary & Legend Strip (`ScheduleView`, `Toolbar`)**: Added toggleable `[data-gantt-legend-toggle]` / `[data-gantt-summary-strip]` footer displaying project span, task & critical counts, active baseline variance, and color key chips.
+- **Scenarios Studio V2 (`ScenariosPanel`, `costScenarioActions`)**: Added `duplicateScenario` / `schedule.scenario.duplicate` 1-click scenario duplication, live scenario search (`[data-scenario-search]`), memoized inline finish-date & critical-count delta pills (`[data-scenario-delta]`), and direct **CSV…** / **XLSX…** comparison exports right inside `ScenariosPanel`.
+- **Notifications & Activity Inbox V2 (`NotificationsPanel`, `HistoryPanel`, `tailActions`)**: Added `notificationsToCsv` / `notifications.exportCsv`, live search (`[data-notif-search]`), and **Export CSV…** in `NotificationsPanel`, plus quick date-window presets (`All` / `Today` / `7d` / `30d`) and live search (`[data-history-search]`) in `HistoryPanel`.
+- **Saved Views & Filters Manager V2 (`ViewsPanel`, `mapReportPackActions`)**: Added `renameView` / `importViews`, registered `view.rename`, `view.exportJson`, and `view.importJson`, and wired live view search (`[data-views-search]`), inline **Rename**, and **Export JSON…** / **Import JSON…** view portability in `ViewsPanel`.
+- **Backups & Recovery Polish (`BackupsPanel`, `RecoveryPanel`, `compression`)**: Added backup storage summary, search (`[data-backups-search]`), and 1-click **Export copy…** (`.amsq`) in `BackupsPanel`, plus `compressionReportToCsv` / `schedule.exportCompressionCsv`, inline critical-duration summary, clickable candidate row navigation, and direct CSV export in `RecoveryPanel`.
+- **Pre-1.0 Accessibility, RTL & 20-Locale Sync (`tokens.css`, `i18n`, `surface.json`)**: Extended `[dir="rtl"]` logical layout & spatial LTR canvas overrides (`[data-moodboard-canvas]`, `[data-map-page]`, `[data-testid="output-page"]`), swept button types and `aria-pressed` / `role="status"` attributes across panels, synced 76 total new phrases across all 20 locale bundles, and updated `surface.json` (`559` actions) and `COMMAND_REGISTER.html` (`557` actions).
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.19 — 2026-12-17
 ### Added
 - **Kanban Board V3 — Quick Filter Chips & CSV/PDF Exports (`BoardView`, `boardExport`)**: Created `src/output/boardExport.ts` (`extractBoardExportData`, `boardToCsv`, `boardToPdfPages`), registered `board.exportCsv` and `board.exportPdf`, added one-click **Critical**, **Overdue**, **Assigned**, and **Clear** chips beside Board search, and added direct **CSV…** and **PDF…** export buttons saving with active filters and lane WIP counts.

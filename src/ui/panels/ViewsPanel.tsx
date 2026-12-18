@@ -14,7 +14,7 @@
  * the badge below records what someone meant and protects nothing.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { savedViewWords } from "../../state/savedViewSettings";
@@ -28,6 +28,7 @@ import { describeConversion, previewConversion } from "../../model/convert";
 import { specRef } from "../../specRef";
 import { affirming } from "../buttonWeight";
 import { conductor } from "../../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { useColumnSetsStore } from "../../state/columnSetsStore";
 import { useT } from "../../i18n";
 
@@ -67,7 +68,12 @@ export function ViewsPanel() {
   const pool = useResourcePoolStore((s) => s.pool);
 
   const [name, setName] = useState("");
+  const [viewFilterText, setViewFilterText] = useState("");
   const [updatedId, setUpdatedId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [viewNote, setViewNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
   const describeCurrent = () =>
     describeViewSummary({
@@ -79,10 +85,111 @@ export function ViewsPanel() {
       columns: sheet.columns,
     });
 
+  const viewQuery = viewFilterText.trim().toLowerCase();
+  const visibleViews = sheet.views.filter((v) => {
+    if (!viewQuery) return true;
+    const summary = describeViewSummary({
+      search: v.search,
+      filter: v.filter,
+      sort: v.sort,
+      flatten: v.flatten,
+      groupBy: v.groupBy,
+      columns: sheet.columns,
+      emptyText: "no filter",
+    });
+    const hay = `${v.name} ${v.description ?? ""} ${summary}`.toLowerCase();
+    return hay.includes(viewQuery);
+  });
+
+  const exportViewsJson = async () => {
+    const r = await conductor.dispatch("view.exportJson", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; json?: string; count?: number; error?: string };
+    if (res.error || typeof res.json !== "string") {
+      setViewNote({ text: res.error ?? "Could not export views.", error: true });
+      return;
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "views.json",
+      data: res.json,
+      mime: "application/json;charset=utf-8",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export saved views JSON"),
+    });
+    setViewNote({
+      text: written ? `Exported ${res.count ?? 0} saved view${res.count === 1 ? "" : "s"}.` : "Export cancelled.",
+    });
+  };
+
+  const importViewsJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const json = await file.text();
+      const r = await conductor.dispatch("view.importJson", { json });
+      const res = (r.ok ? r.result : { error: String(r.error) }) as { imported?: number; skipped?: number; error?: string };
+      if (res.error) {
+        setViewNote({ text: res.error, error: true });
+        return;
+      }
+      const n = res.imported ?? 0;
+      setViewNote({
+        text: n > 0 ? `Imported ${n} saved view${n === 1 ? "" : "s"}.` : "No valid saved views found in file.",
+        error: n === 0,
+      });
+    } catch (e) {
+      setViewNote({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
+
+  const commitRename = async (viewId: string) => {
+    const trimmed = renameText.trim();
+    if (!trimmed) return;
+    const r = await conductor.dispatch("view.rename", { viewId, name: trimmed });
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { renamed?: string; error?: string };
+    if (res.error) {
+      setViewNote({ text: res.error, error: true });
+      return;
+    }
+    setRenamingId(null);
+    setRenameText("");
+    setViewNote({ text: `Renamed view to “${trimmed}”.` });
+  };
+
   return (
     <div className="rail-panel-body">
       <div className="rail-card">
-        <div className="rail-card-head">{tr("Save current view")}</div>
+        <div className="rail-card-head" style={{ gap: 4, flexWrap: "wrap" }}>
+          <span>{tr("Save current view")}</span>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              data-views-export-json
+              disabled={sheet.views.length === 0}
+              onClick={() => void exportViewsJson()}
+              className="rail-btn"
+            >
+              {tr("Export JSON…")}
+            </button>
+            <button
+              type="button"
+              data-views-import-json
+              onClick={() => importRef.current?.click()}
+              className="rail-btn"
+            >
+              {tr("Import JSON…")}
+            </button>
+            <input
+              ref={importRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.currentTarget.value = "";
+                void importViewsJson(file);
+              }}
+            />
+          </div>
+        </div>
         <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
           {describeCurrent()}
         </div>
@@ -102,6 +209,7 @@ export function ViewsPanel() {
             style={{ flex: 1 }}
           />
           <button
+            type="button"
             disabled={!name.trim()}
             onClick={() => {
               saveView(name.trim());
@@ -109,35 +217,103 @@ export function ViewsPanel() {
             }}
             className={name.trim() ? "rail-btn rail-btn-primary" : "rail-btn"}
           >
-            Save
+            {tr("Save")}
           </button>
         </div>
+        {sheet.views.length > 0 && (
+          <input
+            type="search"
+            data-views-search
+            aria-label={tr("Search views")}
+            placeholder={tr("Search views…")}
+            value={viewFilterText}
+            onChange={(e) => setViewFilterText(e.target.value)}
+            className="rail-input"
+            style={{ marginTop: 4 }}
+          />
+        )}
+        {viewNote && (
+          <div
+            role={viewNote.error ? "alert" : "status"}
+            aria-live="polite"
+            style={{ color: viewNote.error ? "var(--danger)" : "var(--text-dim)", fontSize: 10, marginTop: 4 }}
+          >
+            {viewNote.text}
+          </div>
+        )}
       </div>
 
-      {sheet.views.length === 0 && (
+      {sheet.views.length === 0 ? (
         <div className="rail-card">
           <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
             No views yet. Filter or sort the sheet, then save it as one so it travels with the file.
           </div>
         </div>
-      )}
+      ) : visibleViews.length === 0 ? (
+        <div className="rail-card">
+          <div style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+            {tr("No saved views match search.")}
+          </div>
+        </div>
+      ) : null}
 
-      {sheet.views.map((v) => {
+      {visibleViews.map((v) => {
         const isDefault = sheet.defaultViewId === v.id;
+        const isRenaming = renamingId === v.id;
         return (
-          <div key={v.id} className="rail-card" style={{ gap: 5 }}>
+          <div key={v.id} data-saved-view-card={v.id} className="rail-card" style={{ gap: 5 }}>
             <div className="rail-card-head">
-              <div className="rail-row" style={{ gap: 6 }}>
-                <strong style={{ color: "var(--text)", fontSize: 12 }}>{v.name}</strong>
-                {isDefault && (
-                  <span style={{ color: "var(--accent, #22c55e)", fontSize: 10 }}>default</span>
-                )}
-                {/* Intent, not protection — see the file header. */}
-                <span style={{ color: "var(--text-dim)", fontSize: 10, fontWeight: 400 }}>
-                  {v.shared ? "shared" : "personal"}
-                </span>
-              </div>
+              {isRenaming ? (
+                <div className="rail-row" style={{ gap: 4, flex: 1 }}>
+                  <input
+                    data-view-rename-input={v.id}
+                    aria-label={tr("Rename view")}
+                    value={renameText}
+                    onChange={(e) => setRenameText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void commitRename(v.id);
+                      if (e.key === "Escape") {
+                        setRenamingId(null);
+                        setRenameText("");
+                      }
+                    }}
+                    className="rail-input"
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    data-view-rename-save={v.id}
+                    disabled={!renameText.trim()}
+                    onClick={() => void commitRename(v.id)}
+                    className="rail-btn rail-btn-primary"
+                  >
+                    {tr("Save")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingId(null);
+                      setRenameText("");
+                    }}
+                    className="rail-btn"
+                  >
+                    {tr("Cancel")}
+                  </button>
+                </div>
+              ) : (
+                <div className="rail-row" style={{ gap: 6 }}>
+                  <strong style={{ color: "var(--text)", fontSize: 12 }}>{v.name}</strong>
+                  {isDefault && (
+                    <span style={{ color: "var(--accent, #22c55e)", fontSize: 10 }}>default</span>
+                  )}
+                  {/* Intent, not protection — see the file header. */}
+                  <span style={{ color: "var(--text-dim)", fontSize: 10, fontWeight: 400 }}>
+                    {v.shared ? "shared" : "personal"}
+                  </span>
+                </div>
+              )}
               <button
+                type="button"
                 aria-label={`Delete view ${v.name}`}
                 onClick={() => deleteView(v.id)}
                 className="rail-btn"
@@ -162,8 +338,9 @@ export function ViewsPanel() {
               {/* The Board's axes and the Calendar's person (0.6.6) — only those the view carries. */}
               {savedViewWords(sheet, pool, v).map((w) => ` · ${w}`).join("")}
             </div>
-            <div className="rail-row">
+            <div className="rail-row" style={{ flexWrap: "wrap" }}>
               <button
+                type="button"
                 onClick={() => {
                   applyView(v.id);
                   // The grid reads `search` from the store's view state; keep the
@@ -175,6 +352,7 @@ export function ViewsPanel() {
                 Apply
               </button>
               <button
+                type="button"
                 data-view-update={v.id}
                 title="Overwrite this saved view with current filters, layout, and Gantt zoom"
                 onClick={() => {
@@ -186,10 +364,21 @@ export function ViewsPanel() {
               >
                 {updatedId === v.id ? "Updated" : "Update"}
               </button>
-              <button onClick={() => duplicateView(v.id, `${v.name} (copy)`)} className="rail-btn">
-                Duplicate
+              <button
+                type="button"
+                data-view-rename={v.id}
+                onClick={() => {
+                  setRenamingId(v.id);
+                  setRenameText(v.name);
+                }}
+                className="rail-btn"
+              >
+                {tr("Rename")}
               </button>
-              <button onClick={() => setDefaultView(isDefault ? null : v.id)} className="rail-btn">
+              <button type="button" onClick={() => duplicateView(v.id, `${v.name} (copy)`)} className="rail-btn">
+                {tr("Duplicate")}
+              </button>
+              <button type="button" onClick={() => setDefaultView(isDefault ? null : v.id)} className="rail-btn">
                 {isDefault ? "Unset default" : "Make default"}
               </button>
             </div>
@@ -827,6 +1016,7 @@ function ColumnSetsSection() {
           style={{ ...field, flex: 1, padding: "2px 6px" }}
         />
         <button
+          type="button"
           className="tool"
           disabled={!colSetName.trim()}
           onClick={async () => {
@@ -864,6 +1054,7 @@ function ColumnSetsSection() {
                 </div>
               </div>
               <button
+                type="button"
                 className="tool"
                 onClick={async () => {
                   const r = await conductor.dispatch("columnSet.apply", { setId: cs.id });
@@ -883,6 +1074,7 @@ function ColumnSetsSection() {
                 Apply
               </button>
               <button
+                type="button"
                 className="tool"
                 aria-label={`Delete column set ${cs.name}`}
                 onClick={() => void conductor.dispatch("columnSet.delete", { setId: cs.id })}

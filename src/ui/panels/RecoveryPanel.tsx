@@ -18,6 +18,9 @@
 import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import type { RowId } from "../../model";
+import { conductor } from "../../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { compressionCandidates } from "../../engine/compression";
 import { costMapFor, costReadersFor } from "../../engine/cost";
 import { compareBaselines } from "../../engine/windows";
@@ -56,6 +59,7 @@ export function RecoveryPanel() {
   const [collapsedDays, setCollapsedDays] = useState(3);
   const [collapsedCategory, setCollapsedCategory] = useState<DelayCategory>("non-excusable");
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [compressionNote, setCompressionNote] = useState<string | null>(null);
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
   const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
@@ -126,18 +130,69 @@ export function RecoveryPanel() {
       .insertFragnet(fragnetId, scenarioId, selectedRowId, "", new Date().toISOString());
   };
 
+  const exportCompressionCsv = async () => {
+    const r = await conductor.dispatch("schedule.exportCompressionCsv", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; csv?: string; count?: number; error?: string };
+    if (res.error || typeof res.csv !== "string") {
+      setCompressionNote(res.error ?? "Could not export compression candidates.");
+      return;
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "compression.csv",
+      data: res.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: tr("Export compression candidates CSV"),
+    });
+    setCompressionNote(written ? `Exported ${res.count ?? 0} candidate${res.count === 1 ? "" : "s"}.` : "Export cancelled.");
+  };
+
+  const totalCriticalDays = report?.candidates.reduce((sum, c) => sum + c.durationDays, 0) ?? 0;
+  const maxCandidateDays = report?.candidates.reduce((max, c) => Math.max(max, c.durationDays), 0) ?? 0;
+
   return (
     <div className="rail-panel-body">
       {/* ── §5.6's compression assistant ───────────────────────────────── */}
       <div className="rail-card" style={{ gap: 4 }}>
-        <div className="rail-card-head" style={{ fontSize: 11 }}>
-          Compression · critical path only
+        <div className="rail-card-head" style={{ fontSize: 11, gap: 4, flexWrap: "wrap" }}>
+          <span>Compression · critical path only</span>
+          <button
+            type="button"
+            className="rail-btn"
+            data-recovery-export-csv
+            disabled={!report || Boolean(report.blocked) || report.candidates.length === 0}
+            onClick={() => void exportCompressionCsv()}
+          >
+            {tr("Export CSV…")}
+          </button>
         </div>
         {/* ⚠ Says WHY the list is short. A compression list that silently omitted
             everything with float would read as "nothing can be shortened". */}
         <div style={{ color: "var(--text-dim)", fontSize: 10, lineHeight: 1.45 }}>
           Rows with float are not listed — shortening one moves nothing.
         </div>
+        {report && !report.blocked && report.candidates.length > 0 && (
+          <div
+            data-recovery-compression-summary
+            style={{
+              display: "flex",
+              gap: 6,
+              flexWrap: "wrap",
+              fontSize: 10,
+              color: "var(--text-dim)",
+              marginTop: 2,
+            }}
+          >
+            <span>{report.candidates.length} candidates</span>
+            <span>· {tr("Longest")}: {maxCandidateDays}d</span>
+            <span>· {tr("Total")}: {totalCriticalDays}d</span>
+          </div>
+        )}
+        {compressionNote && (
+          <div role="status" aria-live="polite" style={{ color: "var(--accent)", fontSize: 10 }}>
+            {compressionNote}
+          </div>
+        )}
       </div>
 
       {!report ? (
@@ -150,7 +205,23 @@ export function RecoveryPanel() {
         <Note>No critical rows with duration to shorten.</Note>
       ) : (
         report.candidates.map((c) => (
-          <div key={c.rowId} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)" }}>
+          <button
+            key={c.rowId}
+            type="button"
+            data-recovery-candidate={c.rowId}
+            onClick={() => useSheetStore.getState().select(c.rowId as RowId, sheet.columns[0]?.id ?? null)}
+            style={{
+              display: "block",
+              width: "100%",
+              textAlign: "left",
+              background: "transparent",
+              border: 0,
+              borderBottom: "1px solid var(--border)",
+              padding: "6px 12px",
+              font: "inherit",
+              cursor: "pointer",
+            }}
+          >
             <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
               <span style={{ color: "var(--text)", wordBreak: "break-word" }}>{c.name}</span>
               <span style={{ flex: 1 }} />
@@ -164,7 +235,7 @@ export function RecoveryPanel() {
                 </div>
               )}
             </div>
-          </div>
+          </button>
         ))
       )}
 
@@ -210,6 +281,7 @@ export function RecoveryPanel() {
               ))}
             </select>
             <button
+              type="button"
               onClick={insert}
               disabled={!fragnetId || !scenarioId || !selectedRowId}
               style={{ ...field, cursor: fragnetId && scenarioId && selectedRowId ? "pointer" : "default" }}
@@ -439,6 +511,7 @@ export function RecoveryPanel() {
                 key={k}
                 type="button"
                 data-forensic-tab={k}
+                aria-pressed={forensicTab === k}
                 onClick={() => setForensicTab(k)}
                 style={{
                   background: forensicTab === k ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "transparent",
@@ -514,8 +587,26 @@ export function RecoveryPanel() {
                 >
                   {tr("Copy CSV")}
                 </button>
+                <button
+                  type="button"
+                  data-forensic-export-csv
+                  onClick={async () => {
+                    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+                    const written = await saveArtifact({
+                      defaultName: `${stem}-forensic-delay.csv`,
+                      data: forensicDelayToCsv(report),
+                      mime: "text/csv;charset=utf-8",
+                      format: ARTIFACT_FORMATS.csv,
+                      title: tr("Export CSV…"),
+                    });
+                    setExportStatus(written ? "Exported CSV" : "Export cancelled");
+                  }}
+                  style={{ ...field, width: "auto", cursor: "pointer", fontSize: 10 }}
+                >
+                  {tr("Export CSV…")}
+                </button>
               </div>
-              {exportStatus && <div style={{ fontSize: 10, color: "var(--accent)" }}>{exportStatus}</div>}
+              {exportStatus && <div role="status" aria-live="polite" style={{ fontSize: 10, color: "var(--accent)" }}>{exportStatus}</div>}
             </div>
           );
         })()}
