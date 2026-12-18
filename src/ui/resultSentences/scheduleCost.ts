@@ -235,6 +235,25 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Built Draft publish list (${plural(num(r.count) ?? 0, "sheet")}).`,
   }),
+  "interop.exportRecordTimeCsv": (r) =>
+    typeof r.csv === "string"
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: str(r.filename) ?? "timesheet.csv",
+              mime: "text/csv;charset=utf-8",
+              artifact: "csv",
+              text: r.csv,
+            },
+          ],
+          text: `Prepared timesheet CSV (${num(r.rows) ?? 0} rows).`,
+        }
+      : { kind: "message", text: "Exported timesheet CSV." },
+  "row.bulkEdit": (r) => ({
+    kind: "message",
+    text: `Bulk edited ${num(r.updatedRows) ?? 0} row(s): ${Array.isArray(r.fields) ? r.fields.join(", ") : "updated"}.`,
+  }),
   "project.listPresets": (r) => ({
     kind: "message",
     text: `Listed ${plural(Array.isArray(r.presets) ? r.presets.length : 0, "project preset")}.`,
@@ -829,4 +848,20 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     str(r.xlsxBase64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "cost-summary")}-cost-summary.xlsx`, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", artifact: "xlsx", base64: str(r.xlsxBase64) }] }
       : null,
+  "resource.duplicate": (r) => ({
+    kind: "message",
+    text: `Duplicated resource "${str(r.name) ?? "resource"}".`,
+  }),
+  "resource.exportPoolJson": (r) =>
+    str(r.json)
+      ? {
+          kind: "files",
+          files: [{ filename: str(r.filename) ?? "amalgative-resource-pool.json", mime: "application/json", artifact: "json", text: str(r.json) }],
+          text: `Prepared JSON export (${num(r.count) ?? 0} resources).`,
+        }
+      : { kind: "message", text: `Exported ${num(r.count) ?? 0} resources.` },
+  "resource.importPoolJson": (r) => ({
+    kind: "message",
+    text: `Imported ${num(r.imported) ?? 0} resource(s)${(num(r.skipped) ?? 0) > 0 ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
 };

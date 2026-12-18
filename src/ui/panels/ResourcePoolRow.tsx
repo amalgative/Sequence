@@ -185,6 +185,16 @@ export function ResourceRow({
         <span style={{ color: "var(--text)", wordBreak: "break-word" }}>{resource.name}</span>
         <span style={{ flex: 1 }} />
         <button
+          type="button"
+          data-resource-duplicate={resource.id}
+          onClick={() => void useResourcePoolStore.getState().duplicate(resource.id)}
+          title="Duplicate this resource including rates and capacity steps"
+          style={ghost}
+        >
+          Dup
+        </button>
+        <button
+          type="button"
           onClick={() => useResourcePoolStore.getState().remove(resource.id)}
           title="Remove from the pool. Assignments naming it are kept and read “unknown resource”."
           style={ghost}

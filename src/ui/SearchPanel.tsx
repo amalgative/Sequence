@@ -251,7 +251,25 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
         />
 
         {result && (
-          <div role="tablist" aria-label="Kinds" style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "6px 10px", borderBottom: "1px solid var(--border)" }}>
+          <>
+            <div
+              data-search-summary=""
+              style={{
+                padding: "4px 12px",
+                fontSize: 11,
+                color: "var(--text-dim)",
+                borderBottom: "1px solid var(--border)",
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <span>
+                {result.total} {result.total === 1 ? "result" : "results"} across {facets.length} {facets.length === 1 ? "category" : "categories"}
+              </span>
+              {result.more > 0 && <span>{result.hits.length} shown</span>}
+            </div>
+            <div role="tablist" aria-label="Kinds" style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "6px 10px", borderBottom: "1px solid var(--border)" }}>
             {[null, ...facets].map((k) => {
               const n = k ? result.facets[k] : result.total;
               const on = k === facet;
@@ -284,6 +302,7 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
               );
             })}
           </div>
+          </>
         )}
 
         <div style={{ overflow: "auto", flex: "1 1 auto" }}>
@@ -368,7 +387,13 @@ export function SearchPanel({ onResult }: { onResult?: (title: string, result: u
             <span>↑ ↓ choose · Enter go · Tab type · Alt+S save · Esc close</span>
             <span style={{ flex: 1 }} />
             {!result && recent.length > 0 && (
-              <button className="tool" onMouseDown={(e) => e.preventDefault()} onClick={() => void conductor.dispatch("search.clearRecent", {})}>
+              <button
+                type="button"
+                data-search-clear-recent=""
+                className="tool"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void conductor.dispatch("search.clearRecent", {})}
+              >
                 Clear recent
               </button>
             )}

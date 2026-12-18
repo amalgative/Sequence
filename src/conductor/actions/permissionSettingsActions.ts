@@ -10,7 +10,8 @@ import { isResourceCalendarId } from "../../engine/resourceCalendar";
 import { useSheetStore } from "../../store/sheetStore";
 import { openPanel } from "../../model/viewSurfaces";
 import { PLANNED_SECTIONS, SETTINGS_TREE, provenanceOf, readSetting, searchSettings, validateSetting, writeSetting } from "../../model/settingsTree";
-import { DEFAULT_SETTINGS } from "../../engine/settings/schema";
+import { DEFAULT_SETTINGS, parseSettings } from "../../engine/settings/schema";
+import { useProfilesStore } from "../../state/profilesStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { matchesFilter } from "../../model/arrange";
@@ -376,6 +377,97 @@ register({
     const was = readSetting(store.settings, path);
     store.setSettings(writeSetting(store.settings, path, value));
     return { path, value: readSetting(useSettingsStore.getState().settings, path), was };
+  },
+});
+
+register({
+  name: "settings.exportJson",
+  title: "Export settings & profiles JSON",
+  summary: "Serialize user preferences and workspace profiles (never API keys or tokens) as JSON",
+  description:
+    "Export current user settings and saved workspace profiles as portable JSON. Local device secrets (API keys and session tokens) are never included.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const settings = useSettingsStore.getState().settings;
+    const profiles = useProfilesStore.getState().profiles;
+    return {
+      filename: "amalgative-sequence-settings.json",
+      json: JSON.stringify({ version: 1, settings, profiles }, null, 2),
+      profileCount: profiles.length,
+    };
+  },
+});
+
+register({
+  name: "settings.importJson",
+  title: "Import settings & profiles JSON",
+  summary: "Validate and apply user preferences and/or workspace profiles from JSON",
+  description:
+    "Parse a JSON settings bundle ({ settings, profiles }) and apply valid preferences and profiles safely via schema parsers.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid settings JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    if (typeof parsedRaw !== "object" || parsedRaw === null) {
+      return { error: "Settings JSON must be an object." };
+    }
+    const obj = parsedRaw as { settings?: unknown; profiles?: unknown };
+    let settingsApplied = false;
+    if (obj.settings && typeof obj.settings === "object") {
+      useSettingsStore.getState().setSettings(parseSettings(obj.settings));
+      settingsApplied = true;
+    }
+    let profilesImported = 0;
+    let profilesSkipped = 0;
+    if (Array.isArray(obj.profiles)) {
+      const imp = useProfilesStore.getState().importProfilesJson(JSON.stringify({ profiles: obj.profiles }));
+      profilesImported = imp.imported;
+      profilesSkipped = imp.skipped;
+    }
+    if (!settingsApplied && profilesImported === 0 && profilesSkipped === 0) {
+      return { error: "No settings or profiles found in JSON." };
+    }
+    return { settingsApplied, profilesImported, profilesSkipped };
+  },
+});
+
+register({
+  name: "settings.resetSection",
+  title: "Reset a settings section to defaults",
+  summary: "Restore all settings in a Settings section to shipped defaults",
+  description: "Reset every setting path in the specified Settings section id back to DEFAULT_SETTINGS.",
+  kind: "mutate",
+  params: z.object({ sectionId: z.string().min(1) }),
+  handler: ({ sectionId }) => {
+    let matchedSection: (typeof SETTINGS_TREE)[number]["sections"][number] | null = null;
+    for (const g of SETTINGS_TREE) {
+      const sec = g.sections.find((s) => s.id === sectionId);
+      if (sec) {
+        matchedSection = sec;
+        break;
+      }
+    }
+    if (!matchedSection) {
+      return { error: `No settings section "${sectionId}".` };
+    }
+    const storeState = useSettingsStore.getState();
+    let next = storeState.settings;
+    let resetCount = 0;
+    for (const st of matchedSection.settings) {
+      const defVal = readSetting(DEFAULT_SETTINGS, st.path);
+      if (provenanceOf(next, DEFAULT_SETTINGS, st.path) !== "default") {
+        resetCount++;
+      }
+      next = writeSetting(next, st.path, defVal);
+    }
+    storeState.setSettings(next);
+    return { sectionId, resetCount, total: matchedSection.settings.length };
   },
 });
 

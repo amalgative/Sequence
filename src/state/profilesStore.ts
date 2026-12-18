@@ -71,6 +71,8 @@ interface ProfilesStore {
   applyBuiltin: (id: string) => void;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
+  exportProfilesJson: () => string;
+  importProfilesJson: (json: string) => { imported: number; skipped: number; error?: string };
   /** Replace the whole store from a loaded file (boot hydrate). */
   hydrate: (file: ProfilesFile) => void;
 }
@@ -159,5 +161,57 @@ export const useProfilesStore = create<ProfilesStore>((set, get) => ({
       profiles: s.profiles.filter((p) => p.id !== id),
       activeProfileId: s.activeProfileId === id ? null : s.activeProfileId,
     })),
+  exportProfilesJson: () =>
+    JSON.stringify(
+      {
+        version: 1,
+        profiles: get().profiles,
+        activeProfileId: get().activeProfileId,
+      },
+      null,
+      2,
+    ),
+  importProfilesJson: (json) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return {
+        imported: 0,
+        skipped: 0,
+        error: `Invalid profiles JSON: ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { profiles?: unknown }).profiles)
+        ? (parsedRaw as { profiles: unknown[] }).profiles
+        : [parsedRaw];
+    const importedList: Profile[] = [];
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const raw = item as { name?: unknown; settings?: unknown; workspace?: unknown };
+      if (typeof raw.name !== "string" || !raw.name.trim() || typeof raw.settings !== "object" || raw.settings === null) {
+        skipped++;
+        continue;
+      }
+      const settings = parseSettings(raw.settings);
+      const workspace = raw.workspace ? parseWorkspace(raw.workspace) : defaultWorkspace();
+      importedList.push({
+        id: crypto.randomUUID(),
+        name: raw.name.trim(),
+        settings,
+        workspace,
+      });
+    }
+    if (importedList.length > 0) {
+      set((s) => ({ profiles: [...s.profiles, ...importedList] }));
+    }
+    return { imported: importedList.length, skipped };
+  },
   hydrate: (file) => set({ profiles: file.profiles ?? [], activeProfileId: file.activeProfileId ?? null }),
 }));

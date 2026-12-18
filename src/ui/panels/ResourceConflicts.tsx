@@ -163,9 +163,27 @@ export function Conflicts() {
                 <span style={{ flex: 1 }} />
                 <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{d.date}</span>
               </div>
-              <div style={{ color: "var(--text-dim)", fontSize: 10, paddingLeft: 6 }}>
-                {Math.round(d.allocated)}% of {Math.round(d.available)}% ·{" "}
-                {d.rowIds.map(nameOfRow).join(", ")}
+              <div style={{ color: "var(--text-dim)", fontSize: 10, paddingLeft: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                <span>{Math.round(d.allocated)}% of {Math.round(d.available)}% ·</span>
+                {d.rowIds.map((rowId, idx) => (
+                  <button
+                    key={rowId}
+                    type="button"
+                    data-conflict-row={rowId}
+                    onClick={() => useSheetStore.getState().select(rowId as never, null)}
+                    style={{
+                      background: "transparent",
+                      border: 0,
+                      padding: 0,
+                      font: "inherit",
+                      color: "var(--accent)",
+                      cursor: "pointer",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    {nameOfRow(rowId)}{idx < d.rowIds.length - 1 ? "," : ""}
+                  </button>
+                ))}
               </div>
             </div>
           ))}

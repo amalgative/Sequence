@@ -1,6 +1,8 @@
 import { localToday, register, selectedRowRange, store } from "./context";
 import { z } from "zod";
-import { RELATIONSHIP_TYPES, type ColumnId, type RowId } from "../../model";
+import { findSystemColumn, newId, RELATIONSHIP_TYPES, type ColumnId, type RowId } from "../../model";
+import { AssignmentSchema } from "../../model/assignment";
+import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { addLinkWrite, removeLinkWrite } from "../../model/linkEdit";
 import { moveBars, nudgeBar, resizeBar } from "../../model/barNudgeSurface";
 import { scenariosSheet } from "../../store/sheetStore";
@@ -698,5 +700,95 @@ register({
       count: filtered.length,
       csv: lines.join("\r\n"),
     };
+  },
+});
+
+register({
+  name: "row.bulkEdit",
+  title: "Bulk edit rows…",
+  summary: "Apply physical % complete, date shift, a cell value, or a resource assignment across multiple rows",
+  description:
+    "Update multiple rows at once: set physical % complete (0-100), shift bars by whole days (positive later, negative earlier), write a value to a chosen non-derived column, or assign a resource from the workspace pool.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string()).min(1).describe("Rows to update"),
+    percentComplete: z.number().min(0).max(100).optional().describe("Physical % complete (0-100)"),
+    shiftDays: z.number().int().optional().describe("Whole working days to shift rows"),
+    columnId: z.string().optional().describe("Target column id for cell fill"),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional().describe("Cell value to write when columnId is set"),
+    resourceId: z.string().optional().describe("Workspace resource id to assign to each row"),
+  }),
+  handler: ({
+    rowIds,
+    percentComplete,
+    shiftDays,
+    columnId,
+    value,
+    resourceId,
+  }: {
+    rowIds: string[];
+    percentComplete?: number;
+    shiftDays?: number;
+    columnId?: string;
+    value?: string | number | boolean | null;
+    resourceId?: string;
+  }) => {
+    const s = store();
+    const rowSet = new Set(s.sheet.rows.map((r) => String(r.id)));
+    const validRowIds = rowIds.filter((id) => rowSet.has(id));
+    if (validRowIds.length === 0) return { error: "None of the requested rows exist on this sheet." };
+
+    const fields: string[] = [];
+    const writes: { rowId: RowId; columnId: ColumnId; value: string | number | boolean | null }[] = [];
+
+    if (typeof percentComplete === "number") {
+      const pctCol = findSystemColumn(s.sheet.columns, "percentCompletePhysical");
+      if (!pctCol) return { error: "This sheet has no writable % Physical column." };
+      const fraction = Math.round((percentComplete / 100) * 1000) / 1000;
+      for (const rId of validRowIds) {
+        writes.push({ rowId: rId as RowId, columnId: pctCol.id, value: fraction });
+      }
+      fields.push("% Complete");
+    }
+
+    if (columnId !== undefined) {
+      const targetCol = s.sheet.columns.find((c) => c.id === columnId);
+      if (!targetCol) return { error: `No column ${columnId} on this sheet.` };
+      for (const rId of validRowIds) {
+        writes.push({ rowId: rId as RowId, columnId: targetCol.id, value: value ?? null });
+      }
+      fields.push(targetCol.name);
+    }
+
+    if (writes.length > 0) {
+      s.setCells(writes as never);
+    }
+
+    if (typeof shiftDays === "number" && shiftDays !== 0) {
+      moveBars(validRowIds, shiftDays);
+      fields.push(`shifted ${shiftDays > 0 ? `+${shiftDays}` : shiftDays}d`);
+    }
+
+    if (resourceId) {
+      const res = useResourcePoolStore.getState().pool.find((p) => p.id === resourceId);
+      if (!res) return { error: `No resource ${resourceId} in workspace pool.` };
+      if (!store().sheet.resourcingEnabled) {
+        return { error: "Resourcing is turned off on this project. Enable it in Resources first." };
+      }
+      for (const rId of validRowIds) {
+        const existing = store().sheet.assignments[rId as RowId] ?? [];
+        if (existing.some((a) => a.resourceId === resourceId)) continue;
+        store().assign(
+          rId as RowId,
+          AssignmentSchema.parse({ id: newId("assignment"), resourceId }),
+        );
+      }
+      fields.push(`assigned ${res.name}`);
+    }
+
+    if (fields.length === 0) {
+      return { error: "Choose at least one bulk edit change (progress, shift days, column value, or resource)." };
+    }
+    return { updatedRows: validRowIds.length, fields };
   },
 });

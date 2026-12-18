@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { register, store } from "./context";
+import { NO_ARGS, register, store } from "./context";
 import { findSystemColumn, newId, type ColumnId, type RowId } from "../../model";
 import { isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import {
@@ -21,6 +21,7 @@ import {
   auditInteropLinks,
   buildRecordSovHandoff,
   computeDaysOfCover,
+  exportRecordedTimesheetCsv,
   planRecordTimeFeed,
 } from "../../engine/interopBridge";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
@@ -56,6 +57,22 @@ register({
   handler: ({ mode }) => {
     store().setRecordTimeFeedMode(mode);
     return { mode };
+  },
+});
+
+register({
+  name: "interop.exportRecordTimeCsv",
+  title: "Export recorded timesheets CSV",
+  summary: "Export tasks with Units %, Physical %, Remaining Duration, and Actual Cost as CSV",
+  description:
+    "Serialize the active sheet's time-capture metrics (Units % Complete, Physical % Complete, Remaining Duration, and Actual Cost) into RFC 4180 CSV.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    const { csv, rowCount } = exportRecordedTimesheetCsv(sheet);
+    return { filename: `${stem}-timesheet.csv`, csv, rows: rowCount };
   },
 });
 

@@ -72,10 +72,12 @@ import { ColumnSetsSettings } from "./ColumnSetsSettings";
 import { useSecretsStore } from "../state/secretsStore";
 import { useCollabStore } from "../state/collabStore";
 import { deriveRemoteMcpUrl, probeRemoteMcp } from "../engine/remoteMcpClient";
-import { heading, hint, label, meta } from "./settingsType";
+import { heading, hint, label, meta, metaBtn } from "./settingsType";
 import { specRef } from "./specRef";
 import { takeSettingsSection } from "../state/settingsTarget";
 import { useT } from "../i18n";
+import { conductor } from "../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 
 /**
  * The bespoke sections — §18.2.1's rows that are not lists of settings.
@@ -389,6 +391,9 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [target] = useState(takeSettingsSection);
   const [groupId, setGroupId] = useState(target?.group ?? opening?.id ?? "");
   const [sectionId, setSectionId] = useState(target?.section ?? openingSection?.id ?? "");
+  const [modifiedOnly, setModifiedOnly] = useState(false);
+  const [portabilityNote, setPortabilityNote] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   // §19 — a search result that jumps to a setting leaves its query here, taken once after mount.
   const [query, setQuery] = useState(() => useSearchStore.getState().settingsQuery ?? "");
   useEffect(() => {
@@ -426,6 +431,52 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
+
+  const exportSettingsJson = async () => {
+    const res = await conductor.dispatch("settings.exportJson", {});
+    const out = (res.ok ? res.result : { error: res.error }) as { filename?: string; json?: string; profileCount?: number; error?: string };
+    if (out.error || !out.json) {
+      setPortabilityNote(out.error ?? tr("Failed to export settings."));
+      return;
+    }
+    const saved = await saveArtifact({
+      defaultName: out.filename ?? "amalgative-sequence-settings.json",
+      data: out.json,
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export settings JSON"),
+    });
+    if (saved) setPortabilityNote(tr("Exported settings & profiles JSON."));
+  };
+
+  const importSettingsFile = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const res = await conductor.dispatch("settings.importJson", { json: text });
+    const out = (res.ok ? res.result : { error: res.error }) as {
+      settingsApplied?: boolean;
+      profilesImported?: number;
+      error?: string;
+    };
+    if (out.error) {
+      setPortabilityNote(out.error);
+      return;
+    }
+    setPortabilityNote(
+      tr(`Imported ${out.settingsApplied ? "settings" : ""}${out.profilesImported ? ` + ${out.profilesImported} profile(s)` : ""}.`),
+    );
+  };
+
+  const resetCurrentSection = async () => {
+    if (!section) return;
+    const res = await conductor.dispatch("settings.resetSection", { sectionId: section.id });
+    const out = (res.ok ? res.result : { error: res.error }) as { resetCount?: number; error?: string };
+    if (out.error) {
+      setPortabilityNote(out.error);
+      return;
+    }
+    setPortabilityNote(tr(`Reset ${out.resetCount ?? 0} setting(s) to default.`));
+  };
 
   /**
    * ⚠ Focus moves IN on open (to the search box) and Tab stays in — `modalFocus.ts`. Until
@@ -688,6 +739,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
     // off `settings` would report a workspace default as "you changed this" and
     // offer a Reset that resets nothing they set.
     const from = provenanceOf(userSettings, DEFAULT_SETTINGS, s.path);
+    if (modifiedOnly && from === "default") return null;
     return (
       <div key={s.path} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -872,8 +924,21 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             placeholder={t("settings.searchPlaceholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ flex: "0 1 260px", font: "inherit", fontSize: 13, padding: "4px 9px" }}
+            style={{ flex: "0 1 240px", font: "inherit", fontSize: 13, padding: "4px 9px" }}
           />
+          <button
+            type="button"
+            data-settings-modified-only=""
+            aria-pressed={modifiedOnly}
+            onClick={() => setModifiedOnly((v) => !v)}
+            style={{
+              ...metaBtn,
+              borderColor: modifiedOnly ? "var(--accent)" : undefined,
+              color: modifiedOnly ? "var(--accent)" : undefined,
+            }}
+          >
+            {tr("Modified only")}
+          </button>
           <button onClick={onClose} aria-label={t("common.close")} style={{ font: "inherit" }}>
             ✕
           </button>
@@ -901,45 +966,52 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <div className="modal-body">
 
         {hits ? (
-          <>
-            <div style={{ ...hint, marginBottom: 6 }}>
-              {hits.length} {hits.length === 1 ? "setting" : "settings"}
-              {surfaceHits.length > 0 &&
-                ` and ${surfaceHits.length} ${surfaceHits.length === 1 ? "section" : "sections"}`}
-              {" matching “"}
-              {query}
-              {"”"}
-            </div>
-            {surfaceHits.map(({ group: g, section: sec }) => (
-              <button
-                key={`${g.id}-${sec.id}`}
-                onClick={() => {
-                  setGroupId(g.id);
-                  setSectionId(sec.id);
-                  setQuery("");
-                }}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  textAlign: "left",
-                  font: "inherit",
-                  fontSize: 12,
-                  padding: "10px 0",
-                  borderBottom: "1px solid var(--border)",
-                  background: "transparent",
-                  border: 0,
-                  color: "var(--text)",
-                  cursor: "pointer",
-                }}
-              >
-                {tr(sec.label)}
-                <span style={{ ...hint, marginLeft: 6 }}>{`· ${tr(g.label)} ▸ ${tr(sec.label)}`}</span>
-              </button>
-            ))}
-            {hits.map(({ group: g, section: sec, setting }) =>
-              settingRow(setting, `· ${tr(g.label)} ▸ ${tr(sec.label)}`),
-            )}
-          </>
+          (() => {
+            const visibleHits = modifiedOnly
+              ? hits.filter(({ setting }) => provenanceOf(userSettings, DEFAULT_SETTINGS, setting.path) !== "default")
+              : hits;
+            return (
+              <>
+                <div style={{ ...hint, marginBottom: 6 }}>
+                  {visibleHits.length} {visibleHits.length === 1 ? "setting" : "settings"}
+                  {!modifiedOnly && surfaceHits.length > 0 &&
+                    ` and ${surfaceHits.length} ${surfaceHits.length === 1 ? "section" : "sections"}`}
+                  {" matching “"}
+                  {query}
+                  {"”"}
+                </div>
+                {!modifiedOnly && surfaceHits.map(({ group: g, section: sec }) => (
+                  <button
+                    key={`${g.id}-${sec.id}`}
+                    onClick={() => {
+                      setGroupId(g.id);
+                      setSectionId(sec.id);
+                      setQuery("");
+                    }}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      textAlign: "left",
+                      font: "inherit",
+                      fontSize: 12,
+                      padding: "10px 0",
+                      borderBottom: "1px solid var(--border)",
+                      background: "transparent",
+                      border: 0,
+                      color: "var(--text)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {tr(sec.label)}
+                    <span style={{ ...hint, marginLeft: 6 }}>{`· ${tr(g.label)} ▸ ${tr(sec.label)}`}</span>
+                  </button>
+                ))}
+                {visibleHits.map(({ group: g, section: sec, setting }) =>
+                  settingRow(setting, `· ${tr(g.label)} ▸ ${tr(sec.label)}`),
+                )}
+              </>
+            );
+          })()
         ) : (
           <>
             {(group?.sections.length ?? 0) === 1 && section && (
@@ -961,6 +1033,27 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               </div>
             )}
             {/* ⚠ A surface AND its settings: Updates reports (the surface) and has one switch below it. */}
+            {section && section.settings.length > 0 && (() => {
+              const modifiedInSection = section.settings.filter(
+                (s) => provenanceOf(userSettings, DEFAULT_SETTINGS, s.path) !== "default",
+              ).length;
+              return (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 0" }}>
+                  <span style={hint}>
+                    {modifiedOnly && modifiedInSection === 0 ? tr("No modified settings in this section.") : ""}
+                  </span>
+                  <button
+                    type="button"
+                    data-settings-reset-section=""
+                    disabled={modifiedInSection === 0}
+                    onClick={() => void resetCurrentSection()}
+                    style={metaBtn}
+                  >
+                    {tr("Reset section")}
+                  </button>
+                </div>
+              );
+            })()}
             {section?.surface && surfaceFor(section.surface)}
             {section?.settings.map((s) => settingRow(s))}
           </>
@@ -1142,10 +1235,41 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         */}
         <div className="modal-foot">
           <span style={{ ...meta, flex: 1 }}>
-            {noResults
-              ? null
-              : "Every setting here is yours. Where a workspace standard applies, the row says so."}
+            {portabilityNote ? (
+              <span role="status" data-settings-portability-status="" style={{ color: "var(--accent)" }}>
+                {portabilityNote}
+              </span>
+            ) : noResults ? null : (
+              "Every setting here is yours. Where a workspace standard applies, the row says so."
+            )}
           </span>
+          <button
+            type="button"
+            className="tool"
+            data-settings-export-json=""
+            onClick={() => void exportSettingsJson()}
+          >
+            {tr("Export JSON…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-settings-import-json=""
+            onClick={() => importInputRef.current?.click()}
+          >
+            {tr("Import JSON…")}
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = "";
+              void importSettingsFile(file);
+            }}
+          />
           {/*
             ⚠ `tool`, the NEUTRAL class — the same vocabulary `Dialog`'s Cancel
             and the updater footer use. It was a bare `<button>` with no class

@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { RECORD_TIME_FEED_MODES, type RecordTimeFeedMode } from "../../model/interop";
-import { parseTimeCaptureInput } from "../../model/timeCaptureImport";
+import { parseTimeCaptureInput, timeCaptureTemplateCsv } from "../../model/timeCaptureImport";
 import { planRecordTimeFeed } from "../../engine/interopBridge";
 import { conductor } from "../../conductor/actions";
 import { useT } from "../../i18n";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { field } from "./resourcePanelStyles";
 
 /**
@@ -34,6 +35,36 @@ export function TimeCaptureSection() {
     const r = sheet.rows.find((x) => x.id === rowId);
     const col = sheet.columns.find((c) => c.type === "text") ?? sheet.columns[0];
     return (r && col ? String(r.cells[col.id] ?? "") : "") || rowId;
+  };
+
+  const downloadTemplate = async () => {
+    const csv = timeCaptureTemplateCsv(sheet);
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w-]+/g, "_") || "schedule";
+    const saved = await saveArtifact({
+      defaultName: `${stem}-time-capture-template.csv`,
+      data: csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: tr("Download time capture template"),
+    });
+    if (saved) setStatus(tr("Saved time capture CSV template."));
+  };
+
+  const exportTimesheet = async () => {
+    const res = await conductor.dispatch("interop.exportRecordTimeCsv", {});
+    const out = (res.ok ? res.result : { error: res.error }) as { filename?: string; csv?: string; rows?: number; error?: string };
+    if (out.error || !out.csv) {
+      setStatus(out.error ?? tr("Failed to export timesheet CSV."));
+      return;
+    }
+    const saved = await saveArtifact({
+      defaultName: out.filename ?? "timesheet.csv",
+      data: out.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: tr("Export recorded timesheet CSV"),
+    });
+    if (saved) setStatus(tr(`Exported ${out.rows ?? 0} row(s) to CSV.`));
   };
 
   const applyImport = async () => {
@@ -136,6 +167,27 @@ export function TimeCaptureSection() {
         </button>
       </div>
 
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          data-time-capture-template=""
+          className="tool"
+          onClick={() => void downloadTemplate()}
+          style={{ flex: 1, fontSize: 10, padding: "2px 6px" }}
+        >
+          {tr("Template CSV…")}
+        </button>
+        <button
+          type="button"
+          data-time-capture-export=""
+          className="tool"
+          onClick={() => void exportTimesheet()}
+          style={{ flex: 1, fontSize: 10, padding: "2px 6px" }}
+        >
+          {tr("Export CSV…")}
+        </button>
+      </div>
+
       <textarea
         aria-label="Approved hours input"
         rows={3}
@@ -150,6 +202,22 @@ export function TimeCaptureSection() {
 
       {parsed && !parsed.ok && (
         <div style={{ fontSize: 10, color: "var(--danger)" }}>{parsed.error}</div>
+      )}
+
+      {parsed && parsed.ok && (
+        <div
+          data-time-capture-validation=""
+          style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 10 }}
+        >
+          <span style={{ padding: "1px 6px", borderRadius: 10, border: "1px solid var(--border)", color: "var(--accent)" }}>
+            {tr("Matched")}: {parsed.payload.entries.length}
+          </span>
+          {parsed.unmatched.length > 0 && (
+            <span style={{ padding: "1px 6px", borderRadius: 10, border: "1px solid var(--border)", color: "var(--danger)" }}>
+              {tr("Unmatched")}: {parsed.unmatched.length}
+            </span>
+          )}
+        </div>
       )}
 
       {parsed && parsed.ok && parsed.unmatched.length > 0 && (

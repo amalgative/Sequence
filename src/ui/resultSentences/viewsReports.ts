@@ -739,4 +739,27 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Mood Board (${str(r.background) ?? "dots"}): ${plural(num(r.cardCount) ?? 0, "card")}, ${plural(num(r.frameCount) ?? 0, "frame")}, ${plural(num(r.swatchCount) ?? 0, "swatch")}.`,
   }),
+  "settings.exportJson": (r) =>
+    typeof r.json === "string"
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: str(r.filename) ?? "amalgative-sequence-settings.json",
+              mime: "application/json",
+              artifact: "json",
+              text: r.json,
+            },
+          ],
+          text: `Prepared settings & ${num(r.profileCount) ?? 0} profile(s) JSON export.`,
+        }
+      : { kind: "message", text: "Exported settings JSON." },
+  "settings.importJson": (r) => ({
+    kind: "message",
+    text: `${r.settingsApplied ? "Applied settings" : "Updated"}${num(r.profilesImported) ? `, imported ${num(r.profilesImported)} profile(s)` : ""}.`,
+  }),
+  "settings.resetSection": (r) => ({
+    kind: "message",
+    text: `Reset ${num(r.resetCount) ?? 0} modified setting(s) in "${str(r.sectionId) ?? "section"}".`,
+  }),
 };

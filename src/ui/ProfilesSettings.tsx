@@ -21,11 +21,13 @@
  * and layout) — `builtinProfiles.ts` records why those must stay separate.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useProfilesStore } from "../state/profilesStore";
 import { BUILTIN_PROFILES } from "../state/builtinProfiles";
 import { heading, hint, label, metaBtn } from "./settingsType";
 import { specRef } from "../specRef";
+import { useT } from "../i18n";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 
 /**
  * ⚠ `flexWrap` was load-bearing when Settings lived in the rail: the drawer was
@@ -57,9 +59,37 @@ export function ProfilesSettings() {
    * typed — and the store treats an empty name as "keep the old one", so the
    * field would fight the person editing it.
    */
+  const { tr } = useT();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<string | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const exportProfiles = async () => {
+    const json = useProfilesStore.getState().exportProfilesJson();
+    const ok = await saveArtifact({
+      defaultName: "amalgative-sequence-profiles.json",
+      data: json,
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export workspace profiles JSON"),
+    });
+    if (ok) setProfileStatus(tr("Exported profiles JSON."));
+  };
+
+  const importProfiles = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const res = useProfilesStore.getState().importProfilesJson(text);
+    if (res.error) {
+      setProfileStatus(res.error);
+      return;
+    }
+    setProfileStatus(
+      tr(`Imported ${res.imported} profile(s)${res.skipped > 0 ? ` (${res.skipped} skipped)` : ""}.`),
+    );
+  };
 
   const nameOf = (id: string, saved: string) => drafts[id] ?? saved;
 
@@ -202,6 +232,41 @@ export function ProfilesSettings() {
         >
           Save current setup
         </button>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+        <button
+          type="button"
+          style={btn}
+          data-profiles-export-json=""
+          disabled={profiles.length === 0}
+          onClick={() => void exportProfiles()}
+        >
+          {tr("Export profiles…")}
+        </button>
+        <button
+          type="button"
+          style={btn}
+          data-profiles-import-json=""
+          onClick={() => importRef.current?.click()}
+        >
+          {tr("Import profiles…")}
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.currentTarget.value = "";
+            void importProfiles(file);
+          }}
+        />
+        {profileStatus && (
+          <span role="status" data-profiles-status="" style={{ ...hint, color: "var(--accent)" }}>
+            {profileStatus}
+          </span>
+        )}
       </div>
       <div style={{ ...hint, marginTop: 4 }}>
         Saves your settings and your layout as they are right now. Everything

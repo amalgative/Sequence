@@ -373,6 +373,60 @@ register({
 });
 
 register({
+  name: "resource.duplicate",
+  title: "Duplicate resource",
+  summary: "Clone a workspace resource including its rates and capacity curve",
+  description: "Duplicate an existing resource in the workspace resource pool with fresh resource and rate ids.",
+  kind: "mutate",
+  params: z.object({ resourceId: z.string().min(1) }),
+  handler: ({ resourceId }) => {
+    const copy = useResourcePoolStore.getState().duplicate(resourceId);
+    if (!copy) return { error: `No resource ${resourceId} in the workspace pool.` };
+    return { duplicated: copy.id, name: copy.name, kind: copy.kind };
+  },
+});
+
+register({
+  name: "resource.exportPoolJson",
+  title: "Export resource pool JSON",
+  summary: "Serialize the workspace resource pool (names, kinds, rates, capacity) as portable JSON",
+  description: "Export all workspace resources, rates, and capacity curves as a portable JSON bundle.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const pool = useResourcePoolStore.getState().pool;
+    return {
+      filename: "amalgative-resource-pool.json",
+      json: JSON.stringify({ version: 1, resources: pool }, null, 2),
+      count: pool.length,
+    };
+  },
+});
+
+register({
+  name: "resource.importPoolJson",
+  title: "Import resource pool JSON",
+  summary: "Validate and append resources from JSON into the workspace pool",
+  description: "Parse a JSON resource pool export ({ resources: [...] }, an array, or a single resource object) and append valid resources with fresh ids.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid resource pool JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { resources?: unknown }).resources)
+        ? (parsedRaw as { resources: unknown[] }).resources
+        : [parsedRaw];
+    return useResourcePoolStore.getState().importResources(items);
+  },
+});
+
+register({
   name: "view.resourceLoad",
   title: "Show resource load under the Gantt",
   summary: "Show or hide the resource load chart under the Gantt, and choose the resource and period it shows",

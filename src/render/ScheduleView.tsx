@@ -35,6 +35,7 @@ import { progressCalendarFor } from "./gantt/progressCalendar";
 import { describeSelection, speakSelection, type SpokenSelection } from "./gantt/selectionSpeech";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Grid } from "./grid/Grid";
+import { BulkEditDialog } from "./grid/BulkEditDialog";
 import { Gantt } from "./gantt/Gantt";
 import { Toolbar } from "./Toolbar";
 import { QuickFilterBar } from "./QuickFilterBar";
@@ -93,6 +94,7 @@ export function ScheduleView() {
   const { tr } = useT();
   const [quickFilterOpen, setQuickFilterOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(true);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilterState>(EMPTY_QUICK_FILTER);
 
   /**
@@ -1061,6 +1063,16 @@ export function ScheduleView() {
         onJumpToday={handleJumpToday}
         legendOpen={legendOpen}
         onToggleLegend={() => setLegendOpen((v) => !v)}
+        onOpenBulkEdit={() => setBulkEditOpen(true)}
+      />
+      <BulkEditDialog
+        open={bulkEditOpen}
+        rowIds={(() => {
+          const order = sheet.rows.map((r) => String(r.id));
+          const picked = selectedRowIds(selection, order);
+          return picked.length > 0 ? picked : selection.rowId ? [String(selection.rowId)] : [];
+        })()}
+        onClose={() => setBulkEditOpen(false)}
       />
       {quickFilterOpen && (
         <QuickFilterBar

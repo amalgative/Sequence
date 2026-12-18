@@ -18,7 +18,7 @@
  * the button's target implicit.
  */
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import {
@@ -34,6 +34,8 @@ import type { RowId } from "../../model/ids";
 import { specRef } from "../../specRef";
 import { conductor } from "../../conductor/actions";
 import { evaluateMyWork } from "../../engine/myWork";
+import { peopleCalendarsOf } from "../../engine/bridge";
+import { overAllocations, scheduleLoad } from "../../engine/allocation";
 
 import { KIND_LABEL, field } from "./resourcePanelStyles";
 import { AssignmentRow } from "./ResourceAssignmentRow";
@@ -62,6 +64,64 @@ export function ResourcesPanel() {
 
   const [kind, setKind] = useState<ResourceKind>("person");
   const [name, setName] = useState("");
+  const [poolSearch, setPoolSearch] = useState("");
+  const [poolFilter, setPoolFilter] = useState<"all" | "over" | "unassigned">("all");
+  const poolImportRef = useRef<HTMLInputElement>(null);
+
+  const assignedResourceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const list of Object.values(sheet.assignments ?? {})) {
+      for (const a of list) ids.add(a.resourceId);
+    }
+    return ids;
+  }, [sheet.assignments]);
+
+  const overAllocatedResourceIds = useMemo(() => {
+    if (!derived || !sheet.resourcingEnabled || pool.length === 0) return new Set<string>();
+    const loads = scheduleLoad(derived, sheet.assignments, pool, peopleCalendarsOf(sheet));
+    return new Set(overAllocations(loads).map((o) => o.resourceId));
+  }, [derived, sheet, pool]);
+
+  const filteredPool = useMemo(() => {
+    const q = poolSearch.trim().toLowerCase();
+    return pool.filter((r) => {
+      if (poolFilter === "over" && !overAllocatedResourceIds.has(r.id)) return false;
+      if (poolFilter === "unassigned" && assignedResourceIds.has(r.id)) return false;
+      if (!q) return true;
+      return r.name.toLowerCase().includes(q) || KIND_LABEL[r.kind].toLowerCase().includes(q);
+    });
+  }, [pool, poolFilter, poolSearch, overAllocatedResourceIds, assignedResourceIds]);
+
+  const exportPoolJson = async () => {
+    const res = await conductor.dispatch("resource.exportPoolJson", {});
+    const out = (res.ok ? res.result : { error: res.error }) as { filename?: string; json?: string; count?: number; error?: string };
+    if (out.error || !out.json) {
+      useNoticeStore.getState().show(out.error ?? "Resource pool export failed.", { tone: "refusal", undoAfter: null });
+      return;
+    }
+    await saveArtifact({
+      defaultName: out.filename ?? "amalgative-resource-pool.json",
+      data: out.json,
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export resource pool JSON"),
+    });
+    useNoticeStore.getState().show(`Exported ${out.count ?? 0} resource(s).`);
+  };
+
+  const importPoolJson = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const res = await conductor.dispatch("resource.importPoolJson", { json: text });
+    const out = (res.ok ? res.result : { error: res.error }) as { imported?: number; skipped?: number; error?: string };
+    if (out.error) {
+      useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+      return;
+    }
+    useNoticeStore.getState().show(
+      `Imported ${out.imported ?? 0} resource(s)${(out.skipped ?? 0) > 0 ? ` (${out.skipped} skipped)` : ""}.`,
+    );
+  };
 
   const selectedRowId = selection.rowId;
   const selectedRow = sheet.rows.find((r) => r.id === selectedRowId);
@@ -199,9 +259,77 @@ export function ResourcesPanel() {
           }}
           className="rail-input"
         />
-        <button onClick={add} className="rail-btn rail-btn-primary">
+        <button type="button" onClick={add} className="rail-btn rail-btn-primary">
           {tr("Add resource")}
         </button>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            type="button"
+            data-resources-export-json
+            onClick={() => void exportPoolJson()}
+            disabled={pool.length === 0}
+            className="rail-btn"
+            style={{ flex: 1, fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Export JSON…")}
+          </button>
+          <button
+            type="button"
+            data-resources-import-json
+            onClick={() => poolImportRef.current?.click()}
+            className="rail-btn"
+            style={{ flex: 1, fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Import JSON…")}
+          </button>
+          <input
+            ref={poolImportRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = "";
+              void importPoolJson(file);
+            }}
+          />
+        </div>
+        <input
+          type="search"
+          data-resources-search
+          aria-label={tr("Search resources")}
+          placeholder={tr("Search resources…")}
+          value={poolSearch}
+          onChange={(e) => setPoolSearch(e.target.value)}
+          className="rail-input"
+        />
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          {(
+            [
+              ["all", "All"],
+              ["over", "Over-allocated"],
+              ["unassigned", "Unassigned"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              data-resources-filter={id}
+              aria-pressed={poolFilter === id}
+              onClick={() => setPoolFilter(id)}
+              className="rail-btn"
+              style={{
+                fontSize: 10,
+                padding: "1px 6px",
+                minHeight: 20,
+                borderColor: poolFilter === id ? "var(--accent)" : undefined,
+                color: poolFilter === id ? "var(--accent)" : undefined,
+              }}
+            >
+              {tr(label)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {pool.length === 0 ? (
@@ -209,8 +337,10 @@ export function ResourcesPanel() {
           No resources yet. Nothing is shipped seeded — there is no house crew we could
           guess at{specRef("§7.1")}.
         </Note>
+      ) : filteredPool.length === 0 ? (
+        <Note>{tr("No matching resources.")}</Note>
       ) : (
-        pool.map((r) => (
+        filteredPool.map((r) => (
           <ResourceRow
             key={r.id}
             resource={r}

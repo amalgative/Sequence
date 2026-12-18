@@ -1,6 +1,9 @@
+import { useState } from "react";
 import type React from "react";
 import { drivingPathForward, drivingPathSummary } from "../../engine/schedule/drivingPath";
+import { formatWhyExplanationJson, formatWhyExplanationMarkdown, type WhyExplanationExportInput } from "../../engine/schedule/explainExport";
 import { freeFloatConsumer, totalFloatConsumer } from "../../engine/schedule/floatConsumers";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { formatLag } from "../../model/predecessorCell";
 import { hasSubDayDuration } from "../../model/scheduleSettings";
 import { explainCalendar } from "../../engine/resourceCalendar";
@@ -46,6 +49,7 @@ function Placeholder({ title, note }: { title: string; note: string }) {
  */
 export function WhyPanel() {
   const { tr } = useT();
+  const [whyStatus, setWhyStatus] = useState<string | null>(null);
   const selection = useSheetStore((s) => s.selection);
   const derived = useSheetStore((s) => s.derived);
   const sheet = useSheetStore((s) => s.sheet);
@@ -148,8 +152,18 @@ export function WhyPanel() {
 
   /** §4.9 item 1: "Named, and clickable." A named row you cannot jump to is a
    *  reference the reader has to go and find by hand. */
-  const RowLink = ({ id, children }: { id: string; children: React.ReactNode }) => (
+  const RowLink = ({
+    id,
+    children,
+    otherPredId,
+  }: {
+    id: string;
+    children: React.ReactNode;
+    otherPredId?: string;
+  }) => (
     <button
+      type="button"
+      data-why-other-pred={otherPredId}
       onClick={() => select(id as never, selection.columnId)}
       style={{
         background: "transparent",
@@ -210,14 +224,159 @@ export function WhyPanel() {
       <div style={{ color: "var(--text)" }}>{children}</div>
     </div>
   );
+  const calendarText = explainCalendar(e.calendar, (id) => useResourcePoolStore.getState().pool.find((p) => p.id === id)?.name);
+  const assignedForCals = assignmentsFor(sheet.assignments, r.id);
+  const resCalsMap = sheet.resourceCalendars ?? {};
+  const poolSnapshot = useResourcePoolStore.getState().pool;
+  const calEntries = assignedForCals
+    .map((a) => {
+      const rc = resCalsMap[a.resourceId];
+      if (!rc) return null;
+      const res = poolSnapshot.find((p) => p.id === a.resourceId);
+      const parts: string[] = [];
+      if (rc.workdays?.length) parts.push(`${rc.workdays.length}d/wk`);
+      if (typeof rc.hoursPerDay === "number") parts.push(`${rc.hoursPerDay}h/d`);
+      if (rc.exceptions.length) parts.push(`${rc.exceptions.length} exception${rc.exceptions.length === 1 ? "" : "s"}`);
+      if (parts.length === 0 && rc.baseCalendarId) parts.push(`base ${rc.baseCalendarId}`);
+      return {
+        id: a.resourceId,
+        name: res?.name ?? a.resourceId,
+        driving: a.driving !== false,
+        summary: parts.length ? parts.join(", ") : "custom",
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+  const forwardPath = derived && selection.rowId ? drivingPathForward(derived, selection.rowId) : [];
+  const forwardSummary = drivingPathSummary(forwardPath);
+  const drivenByText = e.hammock
+    ? "Hammock row — driven by its endpoints, never driving or critical."
+    : e.drivingPredecessor
+      ? (() => {
+          const cross = crossRowRef(e.drivingPredecessor.id);
+          const lagStr = `${e.drivingPredecessor.type}${formatLag(e.drivingPredecessor.lagDays, e.drivingPredecessor.lagElapsed)}`;
+          return cross
+            ? `${cross.sheetName}:${cross.rowNum} — ${cross.label} (${lagStr})`
+            : `Row ${rowNumber(e.drivingPredecessor.id)} — ${name(e.drivingPredecessor.id)} (${lagStr})`;
+        })()
+      : "Nothing — this row starts as early as the project allows.";
+  const drivingKind = e.hammock ? "Hammock" : e.drivingPredecessor ? "Predecessor" : "Unconstrained";
+  const exportInput: WhyExplanationExportInput = {
+    sheetName: sheet.name,
+    rowId: String(r.id),
+    rowNumber: rowNumber(String(r.id)),
+    rowName: name(String(r.id)),
+    start: r.start,
+    finish: r.finish,
+    critical: r.critical,
+    totalFloat: r.totalFloat,
+    freeFloat: r.freeFloat,
+    drivenBy: drivenByText,
+    otherPredecessors: e.otherPredecessors.map((p) => ({
+      rowId: p.id,
+      label: `Row ${rowNumber(p.id)} — ${name(p.id)}`,
+      detail: `${p.slackDays}d slack`,
+    })),
+    constraint: e.bindingConstraint ? `${e.bindingConstraint.type} — ${e.bindingConstraint.effect}` : null,
+    calendar: calendarText,
+    resourceCalendars: calEntries.map((ce) => `${ce.name} (${ce.summary}${ce.driving ? "" : ", non-driving"})`),
+    pauseLines,
+    chainSummary:
+      forwardSummary.hops === 0
+        ? "Nothing is driven by this row — it is the end of its chain."
+        : `${forwardSummary.hops} hop${forwardSummary.hops === 1 ? "" : "s"} to ${forwardSummary.endDate}${forwardSummary.criticalThroughout ? " · critical throughout" : " · float present"}`,
+    chainHops: forwardPath.map((h) => ({
+      rowId: h.id,
+      label: `${rowNumber(h.id)} ${name(h.id)}`,
+      critical: h.critical,
+      link: h.type ? `→${h.type}${formatLag(h.lagDays ?? 0, h.lagElapsed)}→` : undefined,
+    })),
+  };
+
+  const copyExplanationMd = async () => {
+    const md = formatWhyExplanationMarkdown(exportInput);
+    try {
+      await navigator.clipboard?.writeText(md);
+      setWhyStatus(tr("Copied explanation Markdown."));
+    } catch {
+      setWhyStatus(tr("Clipboard unavailable; use Export JSON…"));
+    }
+  };
+
+  const exportExplanationJson = async () => {
+    const json = formatWhyExplanationJson(exportInput);
+    const stem = (name(String(r.id)) || `row-${rowNumber(String(r.id))}`).replace(/[^\w-]+/g, "_") || "why-trace";
+    const ok = await saveArtifact({
+      defaultName: `${stem}-explanation.json`,
+      data: json,
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export schedule explanation JSON"),
+    });
+    if (ok) setWhyStatus(tr("Exported explanation JSON."));
+  };
+
   return (
     <div style={{ padding: "10px 18px 14px", overflow: "auto", height: "100%", boxSizing: "border-box" }}>
       <DetailHeader />
       {/* §3.7's own first clause — every column, hidden ones marked. */}
       <RowDetailFields />
-      <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
-      <div style={{ fontSize: 14, marginBottom: 10, color: "var(--text)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <DetailSectionTitle>Why is this date?<SpecRef style="dot">§4.9</SpecRef></DetailSectionTitle>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button
+            type="button"
+            className="tool"
+            data-why-copy-md=""
+            onClick={() => void copyExplanationMd()}
+            style={{ fontSize: 10, padding: "2px 7px" }}
+          >
+            {tr("Copy MD")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-why-export-json=""
+            onClick={() => void exportExplanationJson()}
+            style={{ fontSize: 10, padding: "2px 7px" }}
+          >
+            {tr("Export JSON…")}
+          </button>
+        </div>
+      </div>
+      {whyStatus && (
+        <div role="status" data-why-status="" style={{ fontSize: 11, color: "var(--accent)", marginBottom: 6 }}>
+          {whyStatus}
+        </div>
+      )}
+      <div style={{ fontSize: 14, marginBottom: 6, color: "var(--text)" }}>
         {r.start} → {r.finish}
+      </div>
+      <div
+        data-why-summary-strip=""
+        style={{
+          display: "flex",
+          gap: 6,
+          flexWrap: "wrap",
+          marginBottom: 10,
+          fontSize: 11,
+        }}
+      >
+        <span
+          style={{
+            padding: "1px 7px",
+            borderRadius: 10,
+            border: "1px solid var(--border)",
+            color: r.critical ? "var(--danger)" : "var(--text)",
+          }}
+        >
+          {r.critical ? tr("Critical path") : `${r.totalFloat ?? "—"}d ${tr("total float")}`}
+        </span>
+        <span style={{ padding: "1px 7px", borderRadius: 10, border: "1px solid var(--border)", color: "var(--text-dim)" }}>
+          {tr("Driver")}: {tr(drivingKind)}
+        </span>
+        <span style={{ padding: "1px 7px", borderRadius: 10, border: "1px solid var(--border)", color: "var(--text-dim)" }}>
+          {tr("Forward chain")}: {forwardSummary.hops} {forwardSummary.hops === 1 ? tr("hop") : tr("hops")}
+        </span>
       </div>
       <Item label="Driven by">
         {e.hammock ? (
@@ -298,60 +457,40 @@ export function WhyPanel() {
       )}
       {e.otherPredecessors.length > 0 && (
         <Item label="Other predecessors">
-          {e.otherPredecessors.map((p) => `Row ${rowNumber(p.id)} (${p.slackDays}d slack)`).join(", ")}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {e.otherPredecessors.map((p) => (
+              <RowLink key={p.id} id={p.id} otherPredId={p.id}>
+                {`Row ${rowNumber(p.id)} — ${name(p.id)} (${p.slackDays}d slack)`}
+              </RowLink>
+            ))}
+          </div>
         </Item>
       )}
       {e.bindingConstraint && (
         <Item label="Constraint">{`${e.bindingConstraint.type} — ${e.bindingConstraint.effect}`}</Item>
       )}
-      <Item label="Calendar">
-        {explainCalendar(e.calendar, (id) => useResourcePoolStore.getState().pool.find((p) => p.id === id)?.name)}
-      </Item>
-      {(() => {
-        const assigned = assignmentsFor(sheet.assignments, r.id);
-        const resCals = sheet.resourceCalendars ?? {};
-        const pool = useResourcePoolStore.getState().pool;
-        const calEntries = assigned
-          .map((a) => {
-            const rc = resCals[a.resourceId];
-            if (!rc) return null;
-            const res = pool.find((p) => p.id === a.resourceId);
-            const parts: string[] = [];
-            if (rc.workdays?.length) parts.push(`${rc.workdays.length}d/wk`);
-            if (typeof rc.hoursPerDay === "number") parts.push(`${rc.hoursPerDay}h/d`);
-            if (rc.exceptions.length) parts.push(`${rc.exceptions.length} exception${rc.exceptions.length === 1 ? "" : "s"}`);
-            if (parts.length === 0 && rc.baseCalendarId) parts.push(`base ${rc.baseCalendarId}`);
-            return {
-              id: a.resourceId,
-              name: res?.name ?? a.resourceId,
-              driving: a.driving !== false,
-              summary: parts.length ? parts.join(", ") : "custom",
-            };
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null);
-        if (calEntries.length === 0) return null;
-        return (
-          <Item label="Resource calendars">
-            <div data-why-resource-calendars style={{ display: "grid", gap: 3 }}>
-              {calEntries.map((ce) => (
-                <div key={ce.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                  <span>
-                    {ce.name} ({ce.summary}{ce.driving ? "" : ", non-driving"})
-                  </span>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="rail-btn"
-                onClick={() => openPanel("resources")}
-                style={{ justifySelf: "start", fontSize: 10, padding: "1px 6px", minHeight: 20 }}
-              >
-                {tr("Open Resources")}
-              </button>
-            </div>
-          </Item>
-        );
-      })()}
+      <Item label="Calendar">{calendarText}</Item>
+      {calEntries.length > 0 && (
+        <Item label="Resource calendars">
+          <div data-why-resource-calendars style={{ display: "grid", gap: 3 }}>
+            {calEntries.map((ce) => (
+              <div key={ce.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <span>
+                  {ce.name} ({ce.summary}{ce.driving ? "" : ", non-driving"})
+                </span>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="rail-btn"
+              onClick={() => openPanel("resources")}
+              style={{ justifySelf: "start", fontSize: 10, padding: "1px 6px", minHeight: 20 }}
+            >
+              {tr("Open Resources")}
+            </button>
+          </div>
+        </Item>
+      )}
       {/*
         * §4.9 item 4 is "Total and free float, AND WHAT WOULD CONSUME THEM". The
         * two numbers alone were the least actionable lines in this panel: `7d`

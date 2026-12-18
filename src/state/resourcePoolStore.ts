@@ -49,6 +49,8 @@ interface ResourcePoolState {
    * rather than stored and rejected on next load. Returns whether it took.
    */
   update: (resource: Resource) => boolean;
+  duplicate: (id: string) => Resource | null;
+  importResources: (items: unknown[]) => { imported: number; skipped: number };
   remove: (id: string) => void;
   /** Read the workspace blob. Called once at startup. */
   hydrate: () => Promise<void>;
@@ -82,6 +84,50 @@ export const useResourcePoolStore = create<ResourcePoolState>((set, get) => ({
     set((s) => ({ pool: s.pool.map((r) => (r.id === parsed.data.id ? parsed.data : r)) }));
     void persist(get().pool);
     return true;
+  },
+
+  duplicate: (id) => {
+    const src = get().pool.find((r) => r.id === id);
+    if (!src) return null;
+    const copy = ResourceSchema.parse({
+      ...src,
+      id: newId("resource"),
+      name: `${src.name} (copy)`,
+      rates: src.rates.map((rt) => ({ ...rt, id: newId("rate") })),
+      capacity: src.capacity.map((c) => ({ ...c })),
+    });
+    set((s) => ({ pool: [...s.pool, copy] }));
+    void persist(get().pool);
+    return copy;
+  },
+
+  importResources: (items) => {
+    const valid: Resource[] = [];
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const raw = item as Record<string, unknown>;
+      const rates = Array.isArray(raw.rates)
+        ? raw.rates.map((rt) =>
+            typeof rt === "object" && rt !== null ? { ...(rt as Record<string, unknown>), id: newId("rate") } : rt,
+          )
+        : raw.rates;
+      const parsed = ResourceSchema.safeParse({
+        ...raw,
+        id: newId("resource"),
+        ...(rates !== undefined ? { rates } : {}),
+      });
+      if (parsed.success) valid.push(parsed.data);
+      else skipped++;
+    }
+    if (valid.length > 0) {
+      set((s) => ({ pool: [...s.pool, ...valid] }));
+      void persist(get().pool);
+    }
+    return { imported: valid.length, skipped };
   },
 
   remove: (id) => {

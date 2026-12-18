@@ -217,3 +217,28 @@ export function parseTimeCaptureInput(raw: string, sheet: Sheet): TimeCapturePar
   }
   return resolveEntries(items, sheet);
 }
+
+function escapeCsvCell(value: string): string {
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * Generate a ready-to-fill CSV template for approved hours using up to 5
+ * non-summary tasks from the active sheet.
+ */
+export function timeCaptureTemplateCsv(sheet: Sheet): string {
+  const nameColId = primaryTextColumnId(sheet);
+  const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+  const names = nameColId
+    ? sheet.rows
+        .filter((r) => !parentIds.has(r.id))
+        .map((r) => String(r.cells[nameColId] ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 5)
+    : [];
+  const rows = (names.length > 0 ? names : ["Foundation Pour", "Steel Erection"]).map((n) =>
+    [escapeCsvCell(n), "8", "2026-W12", "640"].join(","),
+  );
+  return ["taskName,approvedHours,period,actualCost", ...rows].join("\r\n");
+}

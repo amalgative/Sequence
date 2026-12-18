@@ -81,3 +81,25 @@ export function filterAndRankCommands<T extends CommandLike>(tools: readonly T[]
   scored.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index));
   return scored.map((s) => s.tool);
 }
+
+export const COMMAND_CATEGORIES = ["all", "schedule", "views", "exports", "panels"] as const;
+export type CommandCategory = (typeof COMMAND_CATEGORIES)[number];
+
+export function categoryOfCommand(name: string): Exclude<CommandCategory, "all"> {
+  if (/\.export|export[A-Z]|saveAs|pdf|xlsx|csv|pptx|json/i.test(name)) return "exports";
+  if (name.startsWith("view.") || name.startsWith("filter.") || name.startsWith("calendar.") || name.startsWith("network.") || name.startsWith("moodboard.") || name.startsWith("dashboard.") || name.startsWith("report.") || name.startsWith("pack.")) {
+    return "views";
+  }
+  if (name.startsWith("panel.") || name.startsWith("workspace.") || name.startsWith("settings.") || name.startsWith("help.") || name.startsWith("permission.") || name.startsWith("search.")) {
+    return "panels";
+  }
+  return "schedule";
+}
+
+export function filterCommandsByCategory<T extends CommandLike>(
+  tools: readonly T[],
+  category: CommandCategory,
+): T[] {
+  if (category === "all") return [...tools];
+  return tools.filter((t) => categoryOfCommand(t.name) === category);
+}

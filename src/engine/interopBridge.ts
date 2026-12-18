@@ -337,3 +337,56 @@ export function auditInteropLinks(
     recordTimeFeedMode: sheet.recordTimeFeedMode ?? "suggest",
   };
 }
+
+function escapeTimesheetCsvCell(value: string): string {
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * Export current sheet progress & recorded actual cost as RFC 4180 CSV so field
+ * teams can reconcile Units % Complete, Physical % Complete, Remaining Duration,
+ * and Actual Cost without altering physical progress.
+ */
+export function exportRecordedTimesheetCsv(sheet: Sheet): { csv: string; rowCount: number } {
+  const textCol =
+    sheet.columns.find((c) => {
+      const label = (c.name ?? "").toLowerCase();
+      return label === "task" || label === "name" || label === "task name";
+    }) ??
+    sheet.columns.find((c) => c.type === "text") ??
+    sheet.columns[0];
+  const nameColId = textCol?.id ?? null;
+  const unitsCol = sheet.columns.find((c) => c.system === "percentCompleteUnits")?.id ?? null;
+  const physCol = sheet.columns.find((c) => c.system === "percentCompletePhysical")?.id ?? null;
+  const remDurCol = sheet.columns.find((c) => c.system === "remainingDuration")?.id ?? null;
+  const actualCostCol = sheet.columns.find((c) => c.system === "actualCost")?.id ?? null;
+
+  const header = [
+    "RowId",
+    "TaskName",
+    "UnitsPercentComplete",
+    "PhysicalPercentComplete",
+    "RemainingDurationDays",
+    "ActualCost",
+  ].join(",");
+
+  const pctStr = (v: unknown): string => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return "";
+    const pct = v <= 1 ? Math.round(v * 1000) / 10 : Math.round(v * 10) / 10;
+    return String(pct);
+  };
+
+  const lines: string[] = [];
+  for (const row of sheet.rows) {
+    const taskName = nameColId ? String(row.cells[nameColId] ?? "").trim() : "";
+    const units = unitsCol ? pctStr(row.cells[unitsCol]) : "";
+    const phys = physCol ? pctStr(row.cells[physCol]) : "";
+    const rem = remDurCol && typeof row.cells[remDurCol] === "number" ? String(row.cells[remDurCol]) : "";
+    const cost = actualCostCol && typeof row.cells[actualCostCol] === "number" ? String(row.cells[actualCostCol]) : "";
+    lines.push(
+      [String(row.id), taskName || String(row.id), units, phys, rem, cost].map(escapeTimesheetCsvCell).join(","),
+    );
+  }
+  return { csv: [header, ...lines].join("\r\n"), rowCount: lines.length };
+}

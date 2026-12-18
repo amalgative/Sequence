@@ -196,8 +196,10 @@ test("⚠ the actions are UNGUARDED — assigning is authoring, not bulk movemen
    * drives because that is what the calendar MEANS — the answer states the finish before and after.
    * ⚠ 2026-12-17: `resource.exportLoadCsv` and `resource.exportLoadXlsx` (both `kind: "read"`) made
    * it 13 — UNGUARDED because exports change nothing.
+   * ⚠ 2026-12-17: `resource.duplicate`, `resource.exportPoolJson`, and `resource.importPoolJson`
+   * made it 16 — UNGUARDED because workspace pool authoring and JSON portability move no dates.
    */
-  assert.equal(listed.length, 13);
+  assert.equal(listed.length, 16);
   for (const a of listed) assert.equal(a.guard, "none", `${a.name} grew a guard`);
 });
 

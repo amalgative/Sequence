@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.22 — 2026-12-17
+### Added
+- **Schedule Explanation ("Why") Panel V2 (`WhyPanel`, `explainExport`)**: Added `formatWhyExplanationMarkdown` and `formatWhyExplanationJson` (`src/engine/schedule/explainExport.ts`), summary status strip (`Critical path` / `Total float`, `Driver`, `Forward chain` hops), clickable `Other predecessors` jump chips, and **Copy MD** / **Export JSON…** buttons.
+- **Resources & Conflicts Studio V2 (`ResourcesPanel`, `ResourcePoolRow`, `ResourceConflicts`, `resourcePoolStore`, `resourceAutomationActions`)**: Registered `resource.duplicate`, `resource.exportPoolJson`, and `resource.importPoolJson`, added live search (`[data-resources-search]`), `All` / `Over-allocated` / `Unassigned` filters, 1-click **Duplicate**, pool JSON portability, and clickable over-allocated row jump chips in `ResourceConflicts`.
+- **Settings & Workspace Profiles Portability (`SettingsPanel`, `ProfilesSettings`, `profilesStore`, `permissionSettingsActions`)**: Registered `settings.exportJson` (excluding device API secrets), `settings.importJson`, and `settings.resetSection`, added **Modified only** filter, **Reset section**, footer JSON export/import controls, and `exportProfilesJson` / `importProfilesJson` buttons in `ProfilesSettings`.
+- **Command Palette & Global Search V2 (`CommandPalette`, `commandPaletteStore`, `commandRank`, `SearchPanel`)**: Added category filter pills (`All`, `Schedule`, `Views`, `Exports`, `Panels`), persistent pinned (`★`/`☆`) & recent command prioritization, live result summary strip (`[data-search-summary]`), and accessible **Clear recent** button.
+- **Time Capture & Actuals V2 (`TimeCaptureSection`, `timeCaptureImport`, `interopActions`)**: Added `timeCaptureTemplateCsv`, `exportRecordedTimesheetCsv` / `interop.exportRecordTimeCsv`, **Template CSV…** / **Export CSV…** buttons, and `Matched` / `Unmatched` validation badges before applying hours.
+- **Multi-Row Bulk Edit & Grid Clipboard Polish (`BulkEditDialog`, `taskEditActions`, `Toolbar`, `ScheduleView`)**: Registered `row.bulkEdit` (multi-row physical % complete, working-day shift, column fill, and resource assignment), built `BulkEditDialog`, and added **Bulk edit** and **Copy TSV** buttons to the view `Toolbar`.
+- **20-Locale, Manifest & Roadmap Parity**: Synced 66 new UI phrases across `en` + 19 non-English locales (`i18n.test.ts` 7/7 pass), regenerated `surface.json` and `COMMAND_REGISTER.html`, and updated `ROADMAP.md` for `0.9.21` and `0.9.22`.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.21 — 2026-12-17
 ### Added
 - **AI Assistant Studio V2 (`AssistantPanel`, `aiAssistantLoop`)**: Added 3 construction/AEC quick-prompt templates (`"Check float erosion & baseline slip"`, `"Prepare 3-week look-ahead standup"`, `"Audit cost & earned value variances"`), live schedule context badge (`[data-ai-context-summary]`), **Copy MD**, **Export MD…**, **Export JSON…**, **Clear** transcript actions, and `role="status"` feedback.

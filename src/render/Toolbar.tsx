@@ -27,6 +27,7 @@ import type { RowFormat } from "../model/formatting";
 import { selectedRowIds } from "../store/rowSelection";
 import { useRulesPanelStore } from "../state/rulesPanelStore";
 import { conductor } from "../conductor/actions";
+import { useNoticeStore } from "../state/noticeStore";
 
 export function Toolbar({
   shown,
@@ -44,6 +45,7 @@ export function Toolbar({
   onJumpToday,
   legendOpen = false,
   onToggleLegend,
+  onOpenBulkEdit,
 }: {
   shown: number;
   matched: number;
@@ -60,6 +62,7 @@ export function Toolbar({
   onJumpToday?: () => void;
   legendOpen?: boolean;
   onToggleLegend?: () => void;
+  onOpenBulkEdit?: () => void;
 }) {
   const view = useSheetStore((s) => s.view);
   const ganttLook = useSettingsStore((s) => s.settings.gantt);
@@ -132,6 +135,28 @@ export function Toolbar({
   const quickBarHex = typeof primaryFmt.barFill === "string" && /^#[0-9a-fA-F]{6}$/.test(primaryFmt.barFill) ? primaryFmt.barFill : "#3ea86c";
   const quickRowHex = typeof primaryFmt.background === "string" && /^#[0-9a-fA-F]{6}$/.test(primaryFmt.background) ? primaryFmt.background : "#1f2937";
   const dim = { fontSize: 11, color: "var(--text-dim)" } as const;
+
+  const copySelectionTsv = async () => {
+    if (targetRowIds.length === 0) return;
+    const sheet = useSheetStore.getState().sheet;
+    const visibleCols = sheet.columns.filter((c) => !c.hidden);
+    const idSet = new Set(targetRowIds);
+    const targetRows = sheet.rows.filter((r) => idSet.has(String(r.id)));
+    const sanitizeTsv = (v: unknown) =>
+      String(v ?? "")
+        .replace(/[\r\n\t]+/g, " ")
+        .trim();
+    const lines = [
+      visibleCols.map((c) => sanitizeTsv(c.name)).join("\t"),
+      ...targetRows.map((r) => visibleCols.map((c) => sanitizeTsv(r.cells[c.id])).join("\t")),
+    ];
+    try {
+      await navigator.clipboard?.writeText(lines.join("\n"));
+      useNoticeStore.getState().show(`Copied ${targetRows.length} row(s) as TSV.`);
+    } catch {
+      useNoticeStore.getState().show("Clipboard access unavailable.", { tone: "refusal", undoAfter: null });
+    }
+  };
 
   return (
     <div
@@ -568,6 +593,38 @@ export function Toolbar({
           style={btn}
         >
           {tr("Find & replace")}
+        </button>
+      </Tooltip>
+      {onOpenBulkEdit && (
+        <Tooltip content={tr("Bulk edit selected rows (% Complete, date shift, column fill, resource)")}>
+          <button
+            type="button"
+            data-toolbar-bulk-edit
+            disabled={targetRowIds.length === 0}
+            onClick={onOpenBulkEdit}
+            style={{
+              ...btn,
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+              cursor: targetRowIds.length === 0 ? "default" : "pointer",
+            }}
+          >
+            {targetRowIds.length > 1 ? `${tr("Bulk edit")} (${targetRowIds.length})` : tr("Bulk edit")}
+          </button>
+        </Tooltip>
+      )}
+      <Tooltip content={tr("Copy selected rows as tab-separated values (TSV)")}>
+        <button
+          type="button"
+          data-toolbar-copy-tsv
+          disabled={targetRowIds.length === 0}
+          onClick={() => void copySelectionTsv()}
+          style={{
+            ...btn,
+            opacity: targetRowIds.length === 0 ? 0.45 : 1,
+            cursor: targetRowIds.length === 0 ? "default" : "pointer",
+          }}
+        >
+          {tr("Copy TSV")}
         </button>
       </Tooltip>
       {onToggleLegend && (

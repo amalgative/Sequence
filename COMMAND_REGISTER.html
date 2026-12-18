@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.21 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.22 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,7 +210,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">564</span><span class="l">actions</span></div>
+  <div><span class="n">572</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
   <div><span class="n">67</span><span class="l">settings</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>217 read</strong> / <strong>347 mutate</strong>. Consent guards: 552 none, 10 proposal,
+<p class="meta">Actions split <strong>220 read</strong> / <strong>352 mutate</strong>. Consent guards: 560 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -255,7 +255,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <thead><tr><th>Expected capability</th><th>Actions</th><th>Matched</th></tr></thead>
 <tbody>
 <tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">69</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.exportPdf</code> <span class="none">+63 more</span></td></tr>
-<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">31</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+25 more</span></td></tr>
+<tr><td>Set durations</td><td class="chord"><span class="tag tag-read">32</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+26 more</span></td></tr>
 <tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">57</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <code>file.exportIcs</code> <span class="none">+51 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">17</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+11 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.exportCompressionCsv</code> <code>schedule.forensicCollapsedAsBuilt</code> <code>schedule.scenario.compare</code> <span class="none">+7 more</span></td></tr>
@@ -269,9 +269,9 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>baseline.exportVariancePdf</code> <code>panel.baselines</code> <span class="none">+15 more</span></td></tr>
 <tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>format.setRowStyle</code> <span class="none">+18 more</span></td></tr>
 <tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>project.syncConventions</code> <code>row.markComplete</code> <span class="none">+14 more</span></td></tr>
-<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">48</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+42 more</span></td></tr>
+<tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">52</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+46 more</span></td></tr>
 <tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <span class="none">+20 more</span></td></tr>
-<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">29</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+23 more</span></td></tr>
+<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">30</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+24 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
 <tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">49</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.exportCsv</code> <code>board.setHideDates</code> <code>board.setMode</code> <span class="none">+43 more</span></td></tr>
 <tr><td>Saved views</td><td class="chord"><span class="tag tag-read">85</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+79 more</span></td></tr>
@@ -279,10 +279,10 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
-<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">34</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+28 more</span></td></tr>
+<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">35</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+29 more</span></td></tr>
 <tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">37</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>dashboard.data</code> <code>dashboard.exportPdf</code> <span class="none">+31 more</span></td></tr>
 <tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">93</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+87 more</span></td></tr>
-<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">83</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+77 more</span></td></tr>
+<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">84</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+78 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>format.applyStyle</code> <code>format.copy</code> <code>format.deleteStyle</code> <code>format.listStyles</code> <code>format.openStudio</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.exportCsv</code> <code>comment.list</code> <span class="none">+16 more</span></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 564, grouped by namespace, with the chord that reaches each one where there is
+<p>All 572, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-529 are reached by menu, panel or agent only.</strong></p>
+537 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1579,7 +1579,7 @@ one. <strong>35 have a chord;
 <td class="desc">Put a row's cells back as they stood at a moment in its history. &#9888; It REFUSES when the log does not reach back that far &#8212; restoring to a state that was never real would write a fiction into the schedule and record it as an edit somebody made. &#9888; Only cells are restored: a deleted row is not resurrected and a move is not undone. &#9888; The restore is itself an edit &#8212; it is recorded, it syncs, and one undo takes it back.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-interop"><code>interop</code> <span class="count">12</span></h3>
+<h3 id="ns-interop"><code>interop</code> <span class="count">13</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1596,6 +1596,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Collects rows on the active sheet that carry a Drawing File column or linked CAD/drawing documents and emits a valid Amalgative Draft v1 .amdpub JSON publish list.</td>
+</tr>
+<tr>
+<td><code>interop.exportRecordTimeCsv</code></td>
+<td>Export recorded timesheets CSV</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Serialize the active sheet's time-capture metrics (Units % Complete, Physical % Complete, Remaining Duration, and Actual Cost) into RFC 4180 CSV.</td>
 </tr>
 <tr>
 <td><code>interop.exportSovHandoff</code></td>
@@ -3048,7 +3055,7 @@ one. <strong>35 have a chord;
 <td class="desc">Create or replace a report &#8212; a saved query as rows across one or more project sheets, or a sheet summary (one row per sheet): chosen columns (by NAME), a filter, grouping with subtotals, sort, and summary rows. Saved with the schedule, one undo step. A filter naming a column missing from every source sheet refuses to run rather than widen.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-resource"><code>resource</code> <span class="count">13</span></h3>
+<h3 id="ns-resource"><code>resource</code> <span class="count">16</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -3081,6 +3088,13 @@ one. <strong>35 have a chord;
 <td class="desc">A person's own working calendar on this schedule: which calendar it starts from, their working weekdays and hours, and their dated leave and extra working days, with how many rows currently work to it. Tasks they drive follow it, so their leave moves those tasks. A person with no calendar of their own works to the project calendar.</td>
 </tr>
 <tr>
+<td><code>resource.duplicate</code></td>
+<td>Duplicate resource</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Duplicate an existing resource in the workspace resource pool with fresh resource and rate ids.</td>
+</tr>
+<tr>
 <td><code>resource.exportLoadCsv</code></td>
 <td>Export resource load as CSV&#8230;</td>
 <td><span class="tag tag-read">read</span></td>
@@ -3093,6 +3107,20 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Builds a styled .xlsx workbook (base64-encoded) summarizing the resource pool, assignments, total person-days, peak load, and over-allocated days.</td>
+</tr>
+<tr>
+<td><code>resource.exportPoolJson</code></td>
+<td>Export resource pool JSON</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Export all workspace resources, rates, and capacity curves as a portable JSON bundle.</td>
+</tr>
+<tr>
+<td><code>resource.importPoolJson</code></td>
+<td>Import resource pool JSON</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parse a JSON resource pool export ({ resources: [...] }, an array, or a single resource object) and append valid resources with fresh ids.</td>
 </tr>
 <tr>
 <td><code>resource.load</code></td>
@@ -3144,7 +3172,7 @@ one. <strong>35 have a chord;
 <td class="desc">The units, unit kind, rate selection and driving flag on an existing assignment. &#9888;&#9888; Units and `driving` both feed the triangle, so changing either on a Fixed Work row MOVES THE DURATION &#8212; the reply says if it did. &#9888; A non-driving assignment still costs and still loads; it only stops influencing duration. &#9888; The rate is chosen by NAME because rates are effective-dated: &quot;standard&quot; is a series over time, and `rateAt` resolves it per date.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-row"><code>row</code> <span class="count">28</span></h3>
+<h3 id="ns-row"><code>row</code> <span class="count">29</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -3154,6 +3182,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Attach an arbitrary file (PDF, spreadsheet, drawing, spec, photo) to a row on this schedule. Supply either an inline dataUrl (up to 10 MB) or a blobRef returned by blob upload, or automatically offload when connected to a blobOffload-capable cloud server. One undo step.</td>
+</tr>
+<tr>
+<td><code>row.bulkEdit</code></td>
+<td>Bulk edit rows&#8230;</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Update multiple rows at once: set physical % complete (0-100), shift bars by whole days (positive later, negative earlier), write a value to a chosen non-derived column, or assign a resource from the workspace pool.</td>
 </tr>
 <tr>
 <td><code>row.checklist.add</code></td>
@@ -3944,10 +3979,24 @@ one. <strong>35 have a chord;
 <td class="desc">Save a search on the SHEET &#8212; like a view, it travels with the file. Pass an existing `id` to replace it. One undo step. Run it again with search.open or search.run using its query and kinds (search.list lists them).</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-settings"><code>settings</code> <span class="count">5</span></h3>
+<h3 id="ns-settings"><code>settings</code> <span class="count">8</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
+<tr>
+<td><code>settings.exportJson</code></td>
+<td>Export settings &amp; profiles JSON</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Export current user settings and saved workspace profiles as portable JSON. Local device secrets (API keys and session tokens) are never included.</td>
+</tr>
+<tr>
+<td><code>settings.importJson</code></td>
+<td>Import settings &amp; profiles JSON</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parse a JSON settings bundle ({ settings, profiles }) and apply valid preferences and profiles safely via schema parsers.</td>
+</tr>
 <tr>
 <td><code>settings.list</code></td>
 <td>List settings</td>
@@ -3961,6 +4010,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><kbd>Mod+,</kbd></td>
 <td class="desc">Open the settings &#8212; one place, searchable, every setting showing its scope and whether it is the shipped default or has been changed. &#9888; The tree lists only what EXISTS: of the eight planned groups this build has the ones whose contents are real, with the rest named as planned-not-built rather than shown as empty tabs. &#9888; A group may hold a SURFACE rather than settings &#8212; General &#9656; Profiles manages the saved profiles, which are records rather than preferences and so have no setting paths.</td>
+</tr>
+<tr>
+<td><code>settings.resetSection</code></td>
+<td>Reset a settings section to defaults</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Reset every setting path in the specified Settings section id back to DEFAULT_SETTINGS.</td>
 </tr>
 <tr>
 <td><code>settings.scope</code></td>
