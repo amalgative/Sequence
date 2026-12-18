@@ -35,6 +35,11 @@ interface ColumnSetsState {
     opts?: { description?: string; replace?: boolean; at?: number; write?: Write },
   ) => Promise<{ columnSet: ColumnSet; replaced: boolean } | { error: string }>;
   rename: (id: string, name: string) => void;
+  duplicate: (id: string, name?: string, opts?: { write?: Write }) => Promise<ColumnSet | null>;
+  importSetsJson: (
+    json: string,
+    opts?: { replace?: boolean; write?: Write },
+  ) => Promise<{ imported: number; skipped: number; error?: string }>;
   remove: (id: string) => void;
 }
 
@@ -108,6 +113,53 @@ export const useColumnSetsStore = create<ColumnSetsState>((set, get) => ({
       sets: s.sets.map((item) => (item.id === id ? { ...item, name: trimmed } : item)),
     }));
     void persist(get().sets).catch(() => {});
+  },
+
+  duplicate: async (id, name, opts) => {
+    const src = get().sets.find((s) => s.id === id);
+    if (!src) return null;
+    const baseName = (name?.trim() || `${src.name} copy`).trim();
+    let candidate = baseName;
+    let n = 2;
+    const lowerSet = new Set(get().sets.map((s) => s.name.toLowerCase()));
+    while (lowerSet.has(candidate.toLowerCase())) {
+      candidate = `${baseName} ${n++}`;
+    }
+    const res = await get().saveEntries(candidate, src.columns, {
+      description: src.description,
+      write: opts?.write,
+    });
+    return "error" in res ? null : res.columnSet;
+  },
+
+  importSetsJson: async (json, opts = {}) => {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(json);
+    } catch (e) {
+      return { imported: 0, skipped: 0, error: `Invalid column sets JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { sets?: unknown }).sets)
+        ? (raw as { sets: unknown[] }).sets
+        : null;
+    if (!list) {
+      return { imported: 0, skipped: 0, error: "Expected a JSON array or an object with a `sets` array." };
+    }
+    const parsed = parseColumnSets(JSON.stringify(list));
+    let imported = 0;
+    let skipped = list.length - parsed.length;
+    for (const cs of parsed) {
+      const res = await get().saveEntries(cs.name, cs.columns, {
+        description: cs.description,
+        replace: opts.replace,
+        write: opts.write,
+      });
+      if ("error" in res) skipped++;
+      else imported++;
+    }
+    return { imported, skipped };
   },
 
   remove: (id) => {

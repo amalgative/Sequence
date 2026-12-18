@@ -6,13 +6,14 @@
  * it as a named per-row calendar.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DEFAULT_CALENDAR } from "../engine/calendar/calendar";
 import type { ProjectCalendar } from "../model/scheduleSettings";
 import { newId } from "../model/ids";
 import { useCalendarLibraryStore } from "../state/calendarLibraryStore";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { heading, hint, label, metaBtn } from "./settingsType";
 import { specRef } from "./specRef";
 
@@ -40,6 +41,41 @@ export function CalendarLibrarySettings() {
   const sheetCalendars = useSheetStore((s) => s.sheet.schedule.calendars ?? []);
   const [saveName, setSaveName] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleExportJson = async () => {
+    const res = await conductor.dispatch("calendar.exportLibraryJson", {});
+    if (!res.ok) return;
+    const payload = res.result as { json?: string; count?: number };
+    if (!payload.json) return;
+    await saveArtifact({
+      defaultName: "amalgative-calendars.json",
+      data: payload.json,
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: "Export workspace calendars",
+    });
+    setStatus(`Exported ${payload.count ?? library.length} workspace calendar(s) to JSON.`);
+  };
+
+  const handleImportJson = async (file: File) => {
+    const text = await file.text();
+    const res = await conductor.dispatch("calendar.importLibraryJson", { json: text, replace: false });
+    if (!res.ok) {
+      setStatus(res.error ?? "Could not import calendar JSON.");
+      return;
+    }
+    const payload = res.result as { error?: string; imported?: number; skipped?: number };
+    if (payload.error) {
+      setStatus(payload.error);
+      return;
+    }
+    setStatus(
+      `Imported ${payload.imported ?? 0} calendar(s)${
+        (payload.skipped ?? 0) > 0 ? ` (${payload.skipped} skipped)` : ""
+      }.`,
+    );
+  };
 
   const activeCal: ProjectCalendar = projectCalendar ?? {
     id: DEFAULT_CALENDAR.id,
@@ -93,12 +129,44 @@ export function CalendarLibrarySettings() {
             padding: "4px 8px",
           }}
         />
-        <button style={metaBtn} onClick={handleSaveCurrent}>
+        <button type="button" style={metaBtn} onClick={handleSaveCurrent}>
           Save sheet calendar
         </button>
       </div>
 
-      <div style={heading}>Workspace library</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+        <div style={{ ...heading, marginBottom: 0 }}>Workspace library</div>
+        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            style={metaBtn}
+            data-cal-export-json
+            disabled={library.length === 0}
+            onClick={() => void handleExportJson()}
+          >
+            Export JSON…
+          </button>
+          <button
+            type="button"
+            style={metaBtn}
+            data-cal-import-json
+            onClick={() => fileRef.current?.click()}
+          >
+            Import JSON…
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void handleImportJson(f);
+            }}
+          />
+        </div>
+      </div>
       {library.length === 0 ? (
         <div style={hint}>No saved calendars yet. Save the current sheet calendar above to build a shared library.</div>
       ) : (
@@ -109,6 +177,7 @@ export function CalendarLibrarySettings() {
               <div style={hint}>{describeCalendar(cal)}</div>
             </div>
             <button
+              type="button"
               style={metaBtn}
               onClick={() => {
                 void conductor.dispatch("calendar.applyFromLibrary", { id: cal.id, target: "project" });
@@ -118,6 +187,7 @@ export function CalendarLibrarySettings() {
               Use as project
             </button>
             <button
+              type="button"
               style={metaBtn}
               onClick={() => {
                 void conductor.dispatch("calendar.applyFromLibrary", { id: cal.id, target: "row" });
@@ -127,6 +197,18 @@ export function CalendarLibrarySettings() {
               Add to sheet
             </button>
             <button
+              type="button"
+              style={metaBtn}
+              data-cal-duplicate={cal.id}
+              onClick={() => {
+                const copy = useCalendarLibraryStore.getState().duplicate(cal.id);
+                if (copy) setStatus(`Duplicated "${cal.name}" as "${copy.name}".`);
+              }}
+            >
+              Duplicate
+            </button>
+            <button
+              type="button"
               style={metaBtn}
               aria-label={`Remove ${cal.name}`}
               onClick={() => {
@@ -141,7 +223,7 @@ export function CalendarLibrarySettings() {
       )}
 
       {status && (
-        <div style={{ ...hint, marginTop: 10, color: "var(--text)" }}>
+        <div role="status" style={{ ...hint, marginTop: 10, color: "var(--text)" }}>
           {status}
         </div>
       )}

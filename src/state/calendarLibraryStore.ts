@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { configLoad, configSave } from "../ipc/commands";
+import { newId } from "../model/ids";
 import { ProjectCalendarSchema, type ProjectCalendar } from "../model/scheduleSettings";
 
 const CONFIG_NAME = "calendar-library";
@@ -35,6 +36,10 @@ interface CalendarLibraryState {
   calendars: ProjectCalendar[];
   /** Save or replace a calendar in the workspace library by id. */
   upsert: (calendar: ProjectCalendar) => void;
+  /** Duplicate an existing calendar in the workspace library under a new id/name. */
+  duplicate: (id: string, name?: string) => ProjectCalendar | null;
+  /** Import calendars from a JSON array or `{ calendars: [...] }` bundle. */
+  importCalendars: (json: string, opts?: { replace?: boolean }) => { imported: number; skipped: number; error?: string };
   /** Remove a calendar from the workspace library by id. */
   remove: (id: string) => void;
   /** Read the saved workspace library once at startup. */
@@ -68,6 +73,66 @@ export const useCalendarLibraryStore = create<CalendarLibraryState>((set, get) =
       return { calendars: next };
     });
     void persist(get().calendars);
+  },
+
+  duplicate: (id, name) => {
+    const src = get().calendars.find((c) => c.id === id);
+    if (!src) return null;
+    const copy: ProjectCalendar = ProjectCalendarSchema.parse({
+      ...src,
+      id: `cal_${newId("row").slice(4)}`,
+      name: (name?.trim() || `${src.name} copy`).trim(),
+    });
+    set((s) => ({ calendars: [...s.calendars, copy] }));
+    void persist(get().calendars);
+    return copy;
+  },
+
+  importCalendars: (json, opts = {}) => {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(json);
+    } catch (e) {
+      return { imported: 0, skipped: 0, error: `Invalid calendar JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { calendars?: unknown }).calendars)
+        ? (raw as { calendars: unknown[] }).calendars
+        : null;
+    if (!list) {
+      return { imported: 0, skipped: 0, error: "Expected a JSON array or an object with a `calendars` array." };
+    }
+    let imported = 0;
+    let skipped = 0;
+    const next = [...get().calendars];
+    for (const entry of list) {
+      const parsed = ProjectCalendarSchema.safeParse(entry);
+      if (!parsed.success) {
+        skipped++;
+        continue;
+      }
+      const cal = parsed.data;
+      const byId = next.findIndex((c) => c.id === cal.id);
+      const byName = next.findIndex((c) => c.name.toLowerCase() === cal.name.toLowerCase());
+      const clashIdx = byId >= 0 ? byId : byName;
+      if (clashIdx >= 0) {
+        if (opts.replace) {
+          next[clashIdx] = { ...cal, id: next[clashIdx]!.id };
+          imported++;
+        } else {
+          skipped++;
+        }
+      } else {
+        next.push(cal);
+        imported++;
+      }
+    }
+    if (imported > 0) {
+      set({ calendars: next });
+      void persist(next);
+    }
+    return { imported, skipped };
   },
 
   remove: (id) => {

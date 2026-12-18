@@ -11,7 +11,8 @@ import { WidgetBody } from "./DashboardView";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { fileStem } from "./resultSentence";
 import { hasTauri } from "../ipc/commands";
-import { defaultName, nextNumber, snapshotsOf } from "../engine/snapshot";
+import { defaultName, formatSnapshotSummaryMarkdown, nextNumber, snapshotsOf } from "../engine/snapshot";
+import { useT } from "../i18n";
 import { days } from "../conductor/pack";
 
 /**
@@ -22,11 +23,19 @@ import { days } from "../conductor/pack";
  * Also the COMPARE view: two snapshots of the same source, earlier then later (`snapshot.compare`).
  */
 export function SnapshotView() {
+  const { tr } = useT();
   const openId = useSnapshotViewStore((s) => s.openId);
   const compare = useSnapshotViewStore((s) => s.compare);
+  const openCompare = useSnapshotViewStore((s) => s.openCompare);
   const close = useSnapshotViewStore((s) => s.close);
   const snapshots = useSheetStore((s) => s.sheet.snapshots ?? []);
   const snap = snapshots.find((x) => x.id === openId) ?? null;
+  const previousSnap = useMemo(() => {
+    if (!snap) return null;
+    const sameSource = snapshotsOf(snapshots, snap.sourceId);
+    const idx = sameSource.findIndex((x) => x.id === snap.id);
+    return idx >= 0 && sameSource[idx + 1] ? sameSource[idx + 1]! : null;
+  }, [snap, snapshots]);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const [comparison, setComparison] = useState<Record<string, unknown> | null>(null);
 
@@ -156,6 +165,7 @@ export function SnapshotView() {
           <span style={{ flex: 1 }} />
           {note && (
             <span
+              role="status"
               style={{
                 fontSize: 11,
                 color: note.error ? "var(--danger)" : "var(--text-dim)",
@@ -165,16 +175,46 @@ export function SnapshotView() {
             </span>
           )}
           {snap && (
-            <button className="btn" onClick={() => void exportIt()}>
+            <button
+              type="button"
+              className="tool"
+              data-snapshot-copy-md=""
+              onClick={async () => {
+                const md = formatSnapshotSummaryMarkdown(snap);
+                try {
+                  await navigator.clipboard?.writeText(md);
+                  setNote({ text: tr("Copied snapshot Markdown summary.") });
+                } catch {
+                  setNote({ text: tr("Clipboard unavailable."), error: true });
+                }
+              }}
+            >
+              {tr("Copy summary (MD)")}
+            </button>
+          )}
+          {snap && previousSnap && (
+            <button
+              type="button"
+              className="tool"
+              data-snapshot-compare-prev=""
+              title={`Compare against “${previousSnap.name}”`}
+              onClick={() => openCompare(previousSnap.id, snap.id)}
+            >
+              {tr("Compare with previous")}
+            </button>
+          )}
+          {snap && (
+            <button type="button" className="btn" onClick={() => void exportIt()}>
               {snap.kind === "report" ? "Export as CSV…" : "Export as PDF…"}
             </button>
           )}
           {snap?.kind === "pack" && (
             <>
-              <button className="btn" onClick={() => void exportIt("zip")} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
+              <button type="button" className="btn" onClick={() => void exportIt("zip")} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
                 Export one file per part…
               </button>
               <button
+                type="button"
                 className="btn"
                 data-pack-export-pptx
                 onClick={() => void exportIt("pptx")}
@@ -184,7 +224,7 @@ export function SnapshotView() {
               </button>
             </>
           )}
-          <button className="tool" onClick={close}>
+          <button type="button" className="tool" onClick={close}>
             Close
           </button>
         </div>
@@ -337,12 +377,42 @@ export function SnapshotList({ sourceId }: { sourceId: string }) {
 }
 
 function FrozenReport({ result }: { result: ReportResult }) {
+  const { tr } = useT();
+  const [search, setSearch] = useState("");
   if (!result.ok) return <p style={{ color: "var(--danger)" }}>{result.error}</p>;
+  const q = search.trim().toLowerCase();
+  const rowMatches = (line: Extract<(typeof result.lines)[number], { kind: "row" }>) =>
+    !q || result.columns.some((c) => (line.text[c.id] ?? "").toLowerCase().includes(q));
+  const filteredLines = q
+    ? result.lines.filter((l) => (l.kind === "group" ? l.label.toLowerCase().includes(q) : rowMatches(l)))
+    : result.lines;
+  const shownRows = filteredLines.filter((l) => l.kind === "row").length;
   return (
     <div>
-      <p style={{ margin: "0 0 8px", color: "var(--text-dim)", fontSize: 11 }}>
-        {result.rowCount} rows · {result.scope}
-      </p>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
+          {q ? `${shownRows} of ${result.rowCount}` : result.rowCount} rows · {result.scope}
+        </span>
+        <input
+          type="search"
+          data-snapshot-report-search=""
+          aria-label={tr("Search snapshot rows")}
+          placeholder={tr("Search snapshot rows…")}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{
+            marginLeft: "auto",
+            width: 220,
+            font: "inherit",
+            fontSize: 11,
+            padding: "2px 7px",
+            borderRadius: 4,
+            border: "1px solid var(--border)",
+            background: "var(--bg-app)",
+            color: "var(--text)",
+          }}
+        />
+      </div>
       <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12 }}>
         <thead>
           <tr>
@@ -354,7 +424,7 @@ function FrozenReport({ result }: { result: ReportResult }) {
           </tr>
         </thead>
         <tbody>
-          {result.lines.map((l, i) =>
+          {filteredLines.map((l, i) =>
             l.kind === "group" ? (
               <tr key={`g${i}`} style={{ background: "var(--bg-panel)" }}>
                 {result.columns.map((c, ci) => (

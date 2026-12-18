@@ -21,6 +21,21 @@ import type { BoardMode } from "../model/view";
 /** The swimlane choice that means "the people on each task", not a column. */
 export const PEOPLE_SWIMLANES = "@people";
 
+export const BOARD_CARD_WIDTH_MIN = 180;
+export const BOARD_CARD_WIDTH_MAX = 520;
+export const BOARD_CARD_HEIGHT_MIN = 64;
+export const BOARD_CARD_HEIGHT_MAX = 600;
+
+export function clampBoardCardWidth(w: number): number {
+  if (!Number.isFinite(w)) return BOARD_CARD_WIDTH_MIN;
+  return Math.max(BOARD_CARD_WIDTH_MIN, Math.min(BOARD_CARD_WIDTH_MAX, Math.round(w)));
+}
+
+export function clampBoardCardHeight(h: number): number {
+  if (!Number.isFinite(h)) return BOARD_CARD_HEIGHT_MIN;
+  return Math.max(BOARD_CARD_HEIGHT_MIN, Math.min(BOARD_CARD_HEIGHT_MAX, Math.round(h)));
+}
+
 interface BoardViewState {
   /** Simple Kanban vs freeform visual Mood Board / Design Board. */
   mode: BoardMode;
@@ -34,6 +49,10 @@ interface BoardViewState {
   sortBy: BoardSortBy;
   density: BoardDensity;
   showCovers: boolean;
+  /** Optional explicit width (in px) for Kanban lanes / cards; null uses equal flex lanes. */
+  cardWidth: number | null;
+  /** Optional per-card minimum height overrides (in px), keyed by row id. */
+  cardHeights: Record<string, number>;
   collapsedLanes: Record<string, boolean>;
   collapsedSwimlanes: Record<string, boolean>;
   setMode: (mode: BoardMode) => void;
@@ -44,6 +63,9 @@ interface BoardViewState {
   setSortBy: (sortBy: BoardSortBy) => void;
   setDensity: (density: BoardDensity) => void;
   setShowCovers: (show: boolean) => void;
+  setCardWidth: (width: number | null) => void;
+  setCardHeight: (rowId: string, height: number | null) => void;
+  resetCardSizes: () => void;
   toggleCollapsedLane: (laneKey: string) => void;
   toggleCollapsedSwimlane: (swimKey: string) => void;
 }
@@ -57,6 +79,8 @@ export const useBoardViewStore = create<BoardViewState>((set) => ({
   sortBy: "sheet",
   density: "comfortable",
   showCovers: true,
+  cardWidth: null,
+  cardHeights: {},
   collapsedLanes: {},
   collapsedSwimlanes: {},
   setMode: (mode) => set({ mode }),
@@ -71,6 +95,20 @@ export const useBoardViewStore = create<BoardViewState>((set) => ({
   setSortBy: (sortBy) => set({ sortBy }),
   setDensity: (density) => set({ density }),
   setShowCovers: (showCovers) => set({ showCovers }),
+  setCardWidth: (width) => set({ cardWidth: width === null ? null : clampBoardCardWidth(width) }),
+  setCardHeight: (rowId, height) =>
+    set((s) => {
+      if (height === null) {
+        if (!(rowId in s.cardHeights)) return s;
+        const next = { ...s.cardHeights };
+        delete next[rowId];
+        return { cardHeights: next };
+      }
+      const clamped = clampBoardCardHeight(height);
+      if (s.cardHeights[rowId] === clamped) return s;
+      return { cardHeights: { ...s.cardHeights, [rowId]: clamped } };
+    }),
+  resetCardSizes: () => set({ cardWidth: null, cardHeights: {} }),
   toggleCollapsedLane: (laneKey) =>
     set((s) => ({
       collapsedLanes: { ...s.collapsedLanes, [laneKey]: !s.collapsedLanes[laneKey] },

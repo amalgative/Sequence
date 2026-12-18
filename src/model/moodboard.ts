@@ -534,3 +534,175 @@ export function nudgeMoodboardShape(
     y: snapMoodboardCoord(Math.max(0, shape.y + dy), snapToGrid),
   };
 }
+
+export type MoodboardDragOp =
+  | { kind: "cardMove"; origins: Record<string, { x: number; y: number; box: MoodboardCardLayout }> }
+  | { kind: "cardResize"; rowId: string; origBox: MoodboardCardLayout }
+  | { kind: "frameMove"; frameId: string; origX: number; origY: number }
+  | { kind: "frameResize"; frameId: string; origW: number; origH: number }
+  | { kind: "swatchMove"; swatchId: string; origX: number; origY: number }
+  | { kind: "shapeMove"; shapeId: string; origX: number; origY: number }
+  | { kind: "shapeResize"; shapeId: string; origW: number; origH: number };
+
+/**
+ * Pure drag-step preview helper for interactive Mood Board drags and resizes.
+ * Returns the updated preview layout, snap alignment guides, and whether any
+ * geometry actually changed relative to the drag origin (so clicks without
+ * movement never push an empty undo entry).
+ */
+export function applyMoodboardDragStep(
+  baseLayout: MoodboardLayout,
+  op: MoodboardDragOp,
+  dx: number,
+  dy: number,
+): { layout: MoodboardLayout; guides: MoodboardSnapGuide[]; changed: boolean } {
+  if (op.kind === "cardMove") {
+    const entryIds = Object.keys(op.origins);
+    if (entryIds.length === 0) return { layout: baseLayout, guides: [], changed: false };
+    const nextCards = { ...baseLayout.cards };
+    let guides: MoodboardSnapGuide[] = [];
+    let changed = false;
+
+    if (entryIds.length === 1) {
+      const singleId = entryIds[0]!;
+      const orig = op.origins[singleId]!;
+      const rawX = Math.max(0, orig.x + dx);
+      const rawY = Math.max(0, orig.y + dy);
+      const peers = Object.entries(baseLayout.cards)
+        .filter(([pid]) => pid !== singleId)
+        .map(([, b]) => b);
+      const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: orig.box.w, h: orig.box.h }, peers, 8);
+      guides = guideSnap.guides;
+      const nx = guideSnap.guides.some((g) => g.axis === "x")
+        ? guideSnap.x
+        : snapMoodboardCoord(rawX, baseLayout.snapToGrid);
+      const ny = guideSnap.guides.some((g) => g.axis === "y")
+        ? guideSnap.y
+        : snapMoodboardCoord(rawY, baseLayout.snapToGrid);
+      if (nx !== orig.x || ny !== orig.y) {
+        changed = true;
+        nextCards[singleId] = { ...orig.box, x: nx, y: ny };
+      }
+    } else {
+      for (const [id, orig] of Object.entries(op.origins)) {
+        const nx = snapMoodboardCoord(Math.max(0, orig.x + dx), baseLayout.snapToGrid);
+        const ny = snapMoodboardCoord(Math.max(0, orig.y + dy), baseLayout.snapToGrid);
+        if (nx !== orig.x || ny !== orig.y) changed = true;
+        nextCards[id] = { ...orig.box, x: nx, y: ny };
+      }
+    }
+
+    if (!changed) return { layout: baseLayout, guides, changed: false };
+    return { layout: { ...baseLayout, cards: nextCards }, guides, changed: true };
+  }
+
+  if (op.kind === "cardResize") {
+    const nw = Math.max(150, Math.min(960, Math.round(op.origBox.w + dx)));
+    const nh = Math.max(120, Math.min(960, Math.round(op.origBox.h + dy)));
+    if (nw === op.origBox.w && nh === op.origBox.h) {
+      return { layout: baseLayout, guides: [], changed: false };
+    }
+    return {
+      layout: {
+        ...baseLayout,
+        cards: {
+          ...baseLayout.cards,
+          [op.rowId]: { ...op.origBox, w: nw, h: nh },
+        },
+      },
+      guides: [],
+      changed: true,
+    };
+  }
+
+  if (op.kind === "frameMove") {
+    const target = baseLayout.frames.find((f) => f.id === op.frameId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
+    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
+    return {
+      layout: {
+        ...baseLayout,
+        frames: baseLayout.frames.map((f) => (f.id === op.frameId ? { ...f, x: nx, y: ny } : f)),
+      },
+      guides: [],
+      changed: true,
+    };
+  }
+
+  if (op.kind === "frameResize") {
+    const target = baseLayout.frames.find((f) => f.id === op.frameId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nw = Math.max(200, Math.min(2400, Math.round(op.origW + dx)));
+    const nh = Math.max(150, Math.min(2400, Math.round(op.origH + dy)));
+    if (nw === target.w && nh === target.h) return { layout: baseLayout, guides: [], changed: false };
+    return {
+      layout: {
+        ...baseLayout,
+        frames: baseLayout.frames.map((f) => (f.id === op.frameId ? { ...f, w: nw, h: nh } : f)),
+      },
+      guides: [],
+      changed: true,
+    };
+  }
+
+  if (op.kind === "swatchMove") {
+    const target = baseLayout.swatches.find((sw) => sw.id === op.swatchId);
+    if (!target) return { layout: baseLayout, guides: [], changed: false };
+    const nx = snapMoodboardCoord(Math.max(0, op.origX + dx), baseLayout.snapToGrid);
+    const ny = snapMoodboardCoord(Math.max(0, op.origY + dy), baseLayout.snapToGrid);
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: [], changed: false };
+    return {
+      layout: {
+        ...baseLayout,
+        swatches: baseLayout.swatches.map((sw) => (sw.id === op.swatchId ? { ...sw, x: nx, y: ny } : sw)),
+      },
+      guides: [],
+      changed: true,
+    };
+  }
+
+  if (op.kind === "shapeMove") {
+    const curShapes = baseLayout.shapes ?? [];
+    const target = curShapes.find((s) => s.id === op.shapeId);
+    if (!target || target.locked) return { layout: baseLayout, guides: [], changed: false };
+    const rawX = Math.max(0, op.origX + dx);
+    const rawY = Math.max(0, op.origY + dy);
+    const peers = [
+      ...Object.values(baseLayout.cards),
+      ...curShapes.filter((s) => s.id !== op.shapeId),
+    ];
+    const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: target.w, h: target.h }, peers, 8);
+    const nx = guideSnap.guides.some((g) => g.axis === "x")
+      ? guideSnap.x
+      : snapMoodboardCoord(rawX, baseLayout.snapToGrid);
+    const ny = guideSnap.guides.some((g) => g.axis === "y")
+      ? guideSnap.y
+      : snapMoodboardCoord(rawY, baseLayout.snapToGrid);
+    if (nx === target.x && ny === target.y) return { layout: baseLayout, guides: guideSnap.guides, changed: false };
+    return {
+      layout: {
+        ...baseLayout,
+        shapes: curShapes.map((sh) => (sh.id === op.shapeId ? { ...sh, x: nx, y: ny } : sh)),
+      },
+      guides: guideSnap.guides,
+      changed: true,
+    };
+  }
+
+  const curShapes = baseLayout.shapes ?? [];
+  const target = curShapes.find((s) => s.id === op.shapeId);
+  if (!target) return { layout: baseLayout, guides: [], changed: false };
+  const nw = Math.max(48, Math.min(1600, Math.round(op.origW + dx)));
+  const nh = Math.max(32, Math.min(1600, Math.round(op.origH + dy)));
+  if (nw === target.w && nh === target.h) return { layout: baseLayout, guides: [], changed: false };
+  return {
+    layout: {
+      ...baseLayout,
+      shapes: curShapes.map((sh) => (sh.id === op.shapeId ? { ...sh, w: nw, h: nh } : sh)),
+    },
+    guides: [],
+    changed: true,
+  };
+}

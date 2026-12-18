@@ -42,6 +42,7 @@ export function Toolbar({
   quickFilterActive = false,
   onToggleQuickFilter,
   onFitSchedule,
+  onFitSelection,
   onJumpToday,
   legendOpen = false,
   onToggleLegend,
@@ -59,6 +60,7 @@ export function Toolbar({
   quickFilterActive?: boolean;
   onToggleQuickFilter?: () => void;
   onFitSchedule?: () => void;
+  onFitSelection?: () => void;
   onJumpToday?: () => void;
   legendOpen?: boolean;
   onToggleLegend?: () => void;
@@ -367,6 +369,24 @@ export function Toolbar({
             aria-label={tr("Fit schedule to view")}
           >
             {tr("Fit")}
+          </button>
+        </Tooltip>
+      )}
+      {onFitSelection && (
+        <Tooltip content={tr("Fit selected rows to viewport")}>
+          <button
+            type="button"
+            data-toolbar-fit-selection
+            disabled={targetRowIds.length === 0}
+            onClick={onFitSelection}
+            style={{
+              ...btn,
+              opacity: targetRowIds.length === 0 ? 0.45 : 1,
+              cursor: targetRowIds.length === 0 ? "default" : "pointer",
+            }}
+            aria-label={tr("Fit selected rows to view")}
+          >
+            {tr("Fit sel")}
           </button>
         </Tooltip>
       )}

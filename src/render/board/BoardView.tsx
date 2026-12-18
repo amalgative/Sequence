@@ -29,7 +29,12 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useSettingsStore } from "../../state/settingsStore";
 import { useCommentsStore } from "../../state/commentsStore";
 import { sharedScenarioOnScreen, useSheetStore } from "../../store/sheetStore";
-import { PEOPLE_SWIMLANES, useBoardViewStore } from "../../state/boardViewStore";
+import {
+  clampBoardCardHeight,
+  clampBoardCardWidth,
+  PEOPLE_SWIMLANES,
+  useBoardViewStore,
+} from "../../state/boardViewStore";
 import { boardAxes } from "../../state/savedViewSettings";
 import { boardKeyAction } from "../calendar/calendarKeys";
 import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
@@ -108,8 +113,26 @@ export function BoardView() {
   const setShowCovers = useBoardViewStore((s) => s.setShowCovers);
   const hideDates = useBoardViewStore((s) => s.hideDates);
   const setHideDates = useBoardViewStore((s) => s.setHideDates);
+  const cardWidth = useBoardViewStore((s) => s.cardWidth);
+  const setCardWidth = useBoardViewStore((s) => s.setCardWidth);
+  const cardHeights = useBoardViewStore((s) => s.cardHeights);
+  const setCardHeight = useBoardViewStore((s) => s.setCardHeight);
+  const resetCardSizes = useBoardViewStore((s) => s.resetCardSizes);
   const mode = useBoardViewStore((s) => s.mode);
   const setMode = useBoardViewStore((s) => s.setMode);
+  const [resizingCard, setResizingCard] = useState<{
+    rowId: string;
+    startX: number;
+    startY: number;
+    origWidth: number;
+    origHeight: number;
+    previewWidth: number;
+    previewHeight: number;
+    movedX: boolean;
+    movedY: boolean;
+  } | null>(null);
+  const resizingCardRef = useRef(resizingCard);
+  resizingCardRef.current = resizingCard;
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; card: BoardCard } | null>(null);
   const collapsedLanes = useBoardViewStore((s) => s.collapsedLanes);
   const toggleCollapsedLane = useBoardViewStore((s) => s.toggleCollapsedLane);
@@ -162,6 +185,46 @@ export function BoardView() {
     const valid = new Set(sheet.rows.map((r) => String(r.id)));
     return selectedCardIds.filter((id) => valid.has(id));
   }, [selectedCardIds, sheet.rows]);
+
+  const isCardResizing = resizingCard !== null;
+  useEffect(() => {
+    if (!isCardResizing) return;
+    const onMove = (e: MouseEvent) => {
+      const cur = resizingCardRef.current;
+      if (!cur) return;
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      const movedX = cur.movedX || Math.abs(dx) >= 4;
+      const movedY = cur.movedY || Math.abs(dy) >= 4;
+      const previewWidth = movedX ? clampBoardCardWidth(cur.origWidth + dx) : cur.origWidth;
+      const previewHeight = movedY ? clampBoardCardHeight(cur.origHeight + dy) : cur.origHeight;
+      setResizingCard({
+        ...cur,
+        movedX,
+        movedY,
+        previewWidth,
+        previewHeight,
+      });
+    };
+    const onUp = () => {
+      const cur = resizingCardRef.current;
+      if (cur) {
+        if (cur.movedX) setCardWidth(cur.previewWidth);
+        if (cur.movedY) setCardHeight(cur.rowId, cur.previewHeight);
+      }
+      setResizingCard(null);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [isCardResizing, setCardHeight, setCardWidth]);
+
+  const effectiveCardWidth = resizingCard?.movedX ? resizingCard.previewWidth : cardWidth;
+  const hasCustomCardSizes = cardWidth !== null || Object.keys(cardHeights).length > 0;
+  const resizeMeasureKey = `${Object.entries(cardHeights).map(([k, v]) => `${k}:${v}`).join(",")}|${resizingCard?.rowId ?? ""}:${resizingCard?.previewHeight ?? ""}`;
 
   const tagCol = useMemo(
     () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,
@@ -1007,6 +1070,43 @@ export function BoardView() {
             { value: "detailed", label: "Detailed" },
           ]}
         />
+        <span data-board-card-width>
+          <Select
+            ariaLabel={tr("Card width")}
+            value={cardWidth === null ? "" : String(cardWidth)}
+            onChange={(v) => setCardWidth(v ? Number(v) : null)}
+            options={[
+              { value: "", label: tr("Width: Auto") },
+              { value: "210", label: tr("Width: Narrow (210px)") },
+              { value: "280", label: tr("Width: Medium (280px)") },
+              { value: "360", label: tr("Width: Wide (360px)") },
+              { value: "440", label: tr("Width: Extra wide (440px)") },
+              ...(cardWidth !== null && ![210, 280, 360, 440].includes(cardWidth)
+                ? [{ value: String(cardWidth), label: `${tr("Width")}: ${cardWidth}px` }]
+                : []),
+            ]}
+          />
+        </span>
+        {hasCustomCardSizes && (
+          <button
+            type="button"
+            data-board-reset-card-sizes
+            onClick={resetCardSizes}
+            title={tr("Reset custom card widths and heights")}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              borderRadius: 3,
+              color: "var(--text)",
+              cursor: "pointer",
+              font: "inherit",
+              fontSize: 11,
+              padding: "2px 7px",
+            }}
+          >
+            {tr("Reset sizes")}
+          </button>
+        )}
         <button
           type="button"
           aria-pressed={showCovers}
@@ -1354,8 +1454,9 @@ export function BoardView() {
                   role="group"
                   aria-label={`${lane.label}, ${visibleCards.length} card${visibleCards.length === 1 ? "" : "s"}`}
                   style={{
-                    flex: "1 1 0",
-                    minWidth: 210,
+                    flex: effectiveCardWidth !== null ? `0 0 ${effectiveCardWidth}px` : "1 1 0",
+                    width: effectiveCardWidth !== null ? effectiveCardWidth : undefined,
+                    minWidth: effectiveCardWidth ?? 210,
                     background: isDropTarget
                       ? "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))"
                       : "var(--bg-panel)",
@@ -1366,7 +1467,7 @@ export function BoardView() {
                         : "1px solid var(--border)",
                     borderRadius: 6,
                     padding: 8,
-                    transition: "border-color 120ms ease, background 120ms ease",
+                    transition: resizingCard?.movedX ? "border-color 120ms ease, background 120ms ease" : "border-color 120ms ease, background 120ms ease",
                   }}
                 >
                   <div
@@ -1615,6 +1716,7 @@ export function BoardView() {
                     swimKey={swim.key}
                     fieldCount={effectiveFieldColumnIds.length}
                     density={density}
+                    resizeKey={resizeMeasureKey}
                     renderCard={(card) => {
                       const own = sheet.barOverrides[card.rowId];
                       const rowFmt =
@@ -1636,6 +1738,10 @@ export function BoardView() {
                               ? `${rowFmt.barStrokeWidth ?? 1}px solid ${rowFmt.barStroke}`
                               : "1px solid var(--border)";
                       const showMetaRow = density !== "compact";
+                      const activeCardHeight =
+                        resizingCard?.rowId === card.rowId && resizingCard.movedY
+                          ? resizingCard.previewHeight
+                          : (cardHeights[card.rowId] ?? null);
                       return (
                       <div
                         key={card.rowId}
@@ -1645,7 +1751,7 @@ export function BoardView() {
                         role="group"
                         tabIndex={0}
                         aria-describedby={keysHintId}
-                        draggable
+                        draggable={resizingCard?.rowId !== card.rowId}
                         onDragStart={() => setDragging({ rowId: card.rowId, swimKey: swim.key, laneKey: lane.key })}
                         onDragEnd={() => {
                           setDragging(null);
@@ -1701,6 +1807,11 @@ export function BoardView() {
                           if (useSheetStore.getState().selection.rowId !== card.rowId) select(card.rowId as never, selection.columnId);
                         }}
                         style={{
+                          position: "relative",
+                          boxSizing: "border-box",
+                          minHeight: activeCardHeight ?? undefined,
+                          display: "flex",
+                          flexDirection: "column",
                           background:
                             cellFmt.background ??
                             (isBulkSelected ? "color-mix(in srgb, var(--accent) 10%, var(--bg-app))" : "var(--bg-app)"),
@@ -1711,7 +1822,7 @@ export function BoardView() {
                           borderRadius: rowFmt.barCornerRadius !== undefined ? Math.min(12, rowFmt.barCornerRadius) : 6,
                           padding: density === "compact" ? "4px 6px" : density === "detailed" ? "8px 9px" : "6px 8px",
                           marginBottom: 6,
-                          cursor: "grab",
+                          cursor: resizingCard?.rowId === card.rowId ? "nwse-resize" : "grab",
                           opacity: dragging?.rowId === card.rowId ? 0.5 : (rowFmt.barOpacity ?? 1),
                           boxShadow: rowFmt.barShadow ? "0 2px 6px rgba(0,0,0,0.28)" : "0 1px 2px rgba(0,0,0,0.08)",
                         }}
@@ -1738,7 +1849,16 @@ export function BoardView() {
                             <img
                               src={card.coverSrc}
                               alt=""
-                              style={{ display: "block", width: "100%", height: density === "detailed" ? 96 : 68, objectFit: "cover" }}
+                              style={{
+                                display: "block",
+                                width: "100%",
+                                height: activeCardHeight
+                                  ? Math.min(260, Math.max(68, Math.round(activeCardHeight * 0.45)))
+                                  : density === "detailed"
+                                    ? 96
+                                    : 68,
+                                objectFit: "cover",
+                              }}
                             />
                           </button>
                         )}
@@ -2019,6 +2139,53 @@ export function BoardView() {
                             })}
                           </div>
                         )}
+                        <div
+                          data-board-card-resize={card.rowId}
+                          draggable={false}
+                          role="separator"
+                          aria-label={tr("Resize card")}
+                          title={tr("Drag to resize card (double-click to reset)")}
+                          onMouseDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const cardEl = e.currentTarget.closest("[data-board-card]");
+                            const rect = cardEl?.getBoundingClientRect();
+                            const origWidth = clampBoardCardWidth(
+                              rect && rect.width > 0 ? Math.round(rect.width) : (effectiveCardWidth ?? 260),
+                            );
+                            const origHeight = clampBoardCardHeight(
+                              rect && rect.height > 0 ? Math.round(rect.height) : (activeCardHeight ?? 96),
+                            );
+                            setResizingCard({
+                              rowId: card.rowId,
+                              startX: e.clientX,
+                              startY: e.clientY,
+                              origWidth,
+                              origHeight,
+                              previewWidth: origWidth,
+                              previewHeight: origHeight,
+                              movedX: false,
+                              movedY: false,
+                            });
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            setCardHeight(card.rowId, null);
+                          }}
+                          style={{
+                            position: "absolute",
+                            right: 2,
+                            bottom: 2,
+                            width: 12,
+                            height: 12,
+                            cursor: "nwse-resize",
+                            opacity: 0.45,
+                            borderRight: "2px solid var(--text-dim)",
+                            borderBottom: "2px solid var(--text-dim)",
+                          }}
+                        />
                       </div>
                       );
                     }}
@@ -2375,6 +2542,22 @@ export function BoardView() {
               onClick: () =>
                 void conductor.dispatch("rows.duplicate", { rows: [cardMenu.card.rowId] }),
             },
+            ...(cardHeights[cardMenu.card.rowId] != null
+              ? [
+                  {
+                    label: tr("Reset card height"),
+                    onClick: () => setCardHeight(cardMenu.card.rowId, null),
+                  },
+                ]
+              : []),
+            ...(hasCustomCardSizes
+              ? [
+                  {
+                    label: tr("Reset all card sizes"),
+                    onClick: () => resetCardSizes(),
+                  },
+                ]
+              : []),
             {
               label: "Delete card",
               separatorBefore: true,
@@ -2395,12 +2578,14 @@ function BoardLaneCards({
   swimKey,
   fieldCount,
   density,
+  resizeKey,
   renderCard,
 }: {
   cards: readonly BoardCard[];
   swimKey: string;
   fieldCount: number;
   density: BoardDensity;
+  resizeKey?: string;
   renderCard: (card: BoardCard) => ReactNode;
 }) {
   const virtualized = shouldVirtualizeLane(cards.length);
@@ -2416,7 +2601,7 @@ function BoardLaneCards({
   useEffect(() => {
     if (!virtualized) return;
     virtualizer.measure();
-  }, [virtualized, cards.length, fieldCount, density, swimKey, virtualizer]);
+  }, [virtualized, cards.length, fieldCount, density, swimKey, resizeKey, virtualizer]);
 
   if (!virtualized) {
     return <>{cards.map((card) => renderCard(card))}</>;

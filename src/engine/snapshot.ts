@@ -212,3 +212,51 @@ export function reportCsv(result: OkReport): string {
   }
   return lines.join("\r\n") + "\r\n";
 }
+
+/** Format a frozen report, dashboard, or report-pack snapshot as portable Markdown summary notes. */
+export function formatSnapshotSummaryMarkdown(snap: Snapshot): string {
+  const lines: string[] = [
+    `# Snapshot: ${snap.name}`,
+    "",
+    `- **Kind:** ${snap.kind}`,
+    `- **Snapshot #:** ${snap.number}`,
+    `- **Taken at:** ${snap.takenAt}`,
+    `- **Data date:** ${snap.dataDate ?? "None"}`,
+  ];
+  const content = snap.content as Record<string, unknown> | undefined;
+  if (snap.kind === "report") {
+    const res = content?.result as ReportResult | undefined;
+    if (res && res.ok) {
+      lines.push(`- **Scope:** ${res.scope}`, `- **Rows:** ${res.rowCount}`, `- **Columns:** ${res.columns.map((c) => c.name).join(", ")}`);
+      if (res.summaries.length > 0) {
+        lines.push("", "## Summaries", "");
+        for (const s of res.summaries) lines.push(`- **${s.fn} of ${s.column}:** ${s.value || "—"}`);
+      }
+    }
+  } else if (snap.kind === "dashboard") {
+    const data = content?.data as DashboardData | undefined;
+    if (data) {
+      lines.push(`- **Widgets:** ${data.widgets.length}`);
+      if (data.widgets.length > 0) {
+        lines.push("", "## Widgets", "");
+        for (const w of data.widgets) {
+          lines.push(`- ${w.title || w.data.kind} (${w.data.kind})`);
+        }
+      }
+    }
+  } else if (snap.kind === "pack") {
+    const pages = Array.isArray(content?.pages) ? content.pages.length : 0;
+    const sections = Array.isArray(content?.sections) ? (content.sections as { title?: string }[]) : [];
+    const problems = Array.isArray(content?.problems) ? (content.problems as string[]) : [];
+    lines.push(`- **Pages:** ${pages}`, `- **Sections:** ${sections.length}`);
+    if (sections.length > 0) {
+      lines.push("", "## Sections", "");
+      for (const s of sections) lines.push(`- ${s.title ?? "Section"}`);
+    }
+    if (problems.length > 0) {
+      lines.push("", "## Warnings", "");
+      for (const p of problems) lines.push(`- ${p}`);
+    }
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}

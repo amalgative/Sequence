@@ -12,10 +12,12 @@ import { describe } from "./resultSentence";
 import { rescueFocusSoon } from "./focusRescue";
 import { ProposalReview, type ProposalItem } from "./panels/ProposalReview";
 import { Select } from "../common/Select";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import {
   LEVELLING_CAVEAT,
   OCCURRENCE_NOTE,
   levelParamsOf,
+  levellingProposalToCsv,
   moveLine,
   reviewSummary,
   runHeading,
@@ -151,10 +153,38 @@ function ReviewBody() {
   const hasOccurrences = useMemo(() => occurrenceRowIds(sheet).size > 0, [sheet]);
 
   const acceptedSet = new Set(accepted);
+  const [moveQuery, setMoveQuery] = useState("");
   const items: ProposalItem[] = (proposal?.moves ?? []).map((m) => {
     const line = moveLine(m, resourceName);
     return { id: m.rowId, label: line.label, trailing: line.trailing, emphasis: line.emphasis, detail: line.detail };
   });
+  const moveNeedle = moveQuery.trim().toLowerCase();
+  const shownItems = moveNeedle
+    ? items.filter((it, idx) => {
+        const m = proposal?.moves[idx];
+        const haystack = [
+          it.label,
+          it.trailing ?? "",
+          m ? resourceName(m.resolves.resourceId) : "",
+          m ? m.resolves.date : "",
+          m ? `${m.before.start} ${m.after.start}` : "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(moveNeedle);
+      })
+    : items;
+  const exportCsv = () => {
+    if (!proposal || proposal.moves.length === 0) return;
+    const csv = levellingProposalToCsv(proposal, acceptedSet, resourceName);
+    void saveArtifact({
+      defaultName: "levelling-proposal.csv",
+      data: csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: "Export levelling proposal",
+    });
+  };
   const runs = unresolvedRuns(selection?.remaining ?? proposal?.unresolved ?? []);
   const summary = error ?? reviewSummary(proposal, selection);
 
@@ -327,8 +357,9 @@ function ReviewBody() {
           // ⚠⚠ Each DISABLES ITSELF when pressed — every move ticked, or none — and a disabled button
           // loses focus to <body> (0.6.6 accessibility walk). So focus goes to the other one, which
           // pressing this has just made useful.
-          <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 4 }}>
             <button
+              type="button"
               ref={acceptAllRef}
               className="tool"
               onClick={() => {
@@ -340,6 +371,7 @@ function ReviewBody() {
               Accept all
             </button>
             <button
+              type="button"
               ref={rejectAllRef}
               className="tool"
               onClick={() => {
@@ -350,12 +382,42 @@ function ReviewBody() {
             >
               Reject all
             </button>
+            <input
+              type="search"
+              value={moveQuery}
+              onChange={(e) => setMoveQuery(e.target.value)}
+              placeholder="Search proposed moves…"
+              aria-label="Search proposed levelling moves"
+              data-levelling-move-search
+              style={{
+                flex: "1 1 150px",
+                minWidth: 130,
+                padding: "2px 6px",
+                fontSize: 11,
+                background: "var(--bg-app)",
+                color: "var(--text)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+              }}
+            />
+            <button
+              type="button"
+              className="tool"
+              data-levelling-export-csv
+              onClick={exportCsv}
+            >
+              Export CSV…
+            </button>
           </div>
         )}
 
         {proposal && !proposal.blocked && items.length > 0 && (
           <div role="group" aria-label="Proposed moves" data-levelling-moves>
-            <ProposalReview items={items} accepted={acceptedSet} onToggle={(id) => review().toggle(id)} idPrefix={idPrefix} />
+            {shownItems.length === 0 ? (
+              <div style={{ fontSize: 11, color: "var(--text-dim)", padding: "6px 0" }}>No proposed move matches “{moveQuery}”.</div>
+            ) : (
+              <ProposalReview items={shownItems} accepted={acceptedSet} onToggle={(id) => review().toggle(id)} idPrefix={idPrefix} />
+            )}
           </div>
         )}
 

@@ -4,6 +4,7 @@ import { serialize, deserialize } from "../io/amsq";
 import { createKanbanSheet } from "./factory";
 import {
   alignMoodboardCards,
+  applyMoodboardDragStep,
   computeMoodboardArrange,
   computeMoodboardSnapGuides,
   defaultMoodboardLayout,
@@ -286,4 +287,48 @@ test("MoodboardSwatchSchema and MoodboardLayoutSchema preserve material/finish s
     swatches: [{ id: "mbs_spec1", label: "Brass Trim", hex: "#C8A951", spec: "Brushed 304", x: 40, y: 60 }],
   });
   assert.equal(layout.swatches[0]?.spec, "Brushed 304");
+});
+
+test("applyMoodboardDragStep previews moves & resizes without pushing undo steps and ignores zero-delta clicks", () => {
+  const base = MoodboardLayoutSchema.parse({
+    snapToGrid: true,
+    cards: {
+      row_1: { x: 48, y: 64, w: 244, h: 220, z: 1, frame: "card" },
+    },
+    frames: [{ id: "mbf_1", title: "Phase 1", x: 32, y: 32, w: 400, h: 300, color: "#2E7D32" }],
+    swatches: [{ id: "mbs_1", label: "Pine", hex: "#8B5A2B", x: 64, y: 80 }],
+    shapes: [{ id: "mbp_1", kind: "rect", x: 80, y: 96, w: 180, h: 96, text: "Box", color: "#1f2937" }],
+  });
+
+  // Zero-delta click returns changed: false.
+  const noop = applyMoodboardDragStep(
+    base,
+    {
+      kind: "cardMove",
+      origins: { row_1: { x: 48, y: 64, box: base.cards.row_1! } },
+    },
+    0,
+    0,
+  );
+  assert.equal(noop.changed, false);
+  assert.equal(noop.layout, base);
+
+  // Moving a fallback-positioned card (not yet in base.cards) preserves its size and updates cleanly.
+  const fallbackBox = { x: 308, y: 48, w: 244, h: 220, z: 2, frame: "polaroid" as const };
+  const resized = applyMoodboardDragStep(base, { kind: "cardResize", rowId: "row_fallback", origBox: fallbackBox }, 60, 40);
+  assert.equal(resized.changed, true);
+  assert.deepEqual(resized.layout.cards.row_fallback, { ...fallbackBox, w: 304, h: 260 });
+
+  const movedFrame = applyMoodboardDragStep(base, { kind: "frameMove", frameId: "mbf_1", origX: 32, origY: 32 }, 48, 32);
+  assert.equal(movedFrame.changed, true);
+  assert.equal(movedFrame.layout.frames[0]?.x, 80);
+
+  const movedSwatch = applyMoodboardDragStep(base, { kind: "swatchMove", swatchId: "mbs_1", origX: 64, origY: 80 }, 32, 16);
+  assert.equal(movedSwatch.changed, true);
+  assert.equal(movedSwatch.layout.swatches[0]?.x, 96);
+
+  const resizedShape = applyMoodboardDragStep(base, { kind: "shapeResize", shapeId: "mbp_1", origW: 180, origH: 96 }, 25, -100);
+  assert.equal(resizedShape.changed, true);
+  assert.equal(resizedShape.layout.shapes[0]?.w, 205);
+  assert.equal(resizedShape.layout.shapes[0]?.h, 32);
 });

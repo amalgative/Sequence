@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { BoardMode } from "../../model/view";
 import {
-  computeMoodboardSnapGuides,
+  applyMoodboardDragStep,
   defaultMoodboardLayout,
   fileExtensionBadge,
   filterVisibleMoodboardCards,
@@ -31,7 +31,9 @@ import {
   type MoodboardCardLayout,
   type MoodboardConnectorArrow,
   type MoodboardConnectorStyle,
+  type MoodboardDragOp,
   type MoodboardFrameStyle,
+  type MoodboardLayout,
   type MoodboardShapeKind,
   type MoodboardSnapGuide,
   type MoodboardStrokeMode,
@@ -148,7 +150,12 @@ export function MoodboardView({
   const setCell = useSheetStore((s) => s.setCell);
   const comments = useCommentsStore((s) => s.comments);
 
-  const layout = sheet.moodboard ?? defaultMoodboardLayout();
+  const [dragPreview, setDragPreview] = useState<MoodboardLayout | null>(null);
+  const dragPreviewRef = useRef<{ layout: MoodboardLayout; changed: boolean } | null>(null);
+  const [swatchHexDrafts, setSwatchHexDrafts] = useState<Record<string, string>>({});
+  const cancellingEditRef = useRef(false);
+
+  const layout = dragPreview ?? (sheet.moodboard ?? defaultMoodboardLayout());
   const titleCol = sheet.columns[0];
   const notesCol = sheet.columns.find((c) => c !== titleCol && c.type === "text");
   const categoryCol = sheet.columns.find((c) => c !== titleCol && c.type === "dropdown");
@@ -222,16 +229,37 @@ export function MoodboardView({
         additive: boolean;
         baseSelection: string[];
       }
-    | { kind: "cardMove"; startX: number; startY: number; origins: Record<string, { x: number; y: number }> }
-    | { kind: "cardResize"; rowId: string; startX: number; startY: number; origW: number; origH: number }
-    | { kind: "frameMove"; frameId: string; startX: number; startY: number; origX: number; origY: number }
-    | { kind: "frameResize"; frameId: string; startX: number; startY: number; origW: number; origH: number }
-    | { kind: "swatchMove"; swatchId: string; startX: number; startY: number; origX: number; origY: number }
-    | { kind: "shapeMove"; shapeId: string; startX: number; startY: number; origX: number; origY: number }
-    | { kind: "shapeResize"; shapeId: string; startX: number; startY: number; origW: number; origH: number }
+    | { kind: "layoutDrag"; startX: number; startY: number; baseLayout: MoodboardLayout; stepOp: MoodboardDragOp }
     | { kind: "drawStroke"; mode: MoodboardStrokeMode; color: string; points: [number, number][] }
     | null
   >(null);
+
+  // Prune selection and inline editor targets if an Undo/Redo step removes those rows or shapes.
+  useEffect(() => {
+    const rowSet = new Set(sheet.rows.map((r) => String(r.id)));
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const filtered = prev.filter((id) => rowSet.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+    if (editingTitleRowId && !rowSet.has(editingTitleRowId)) setEditingTitleRowId(null);
+    if (selectedShapeId && !(layout.shapes ?? []).some((s) => s.id === selectedShapeId)) setSelectedShapeId(null);
+    if (editingShapeId && !(layout.shapes ?? []).some((s) => s.id === editingShapeId)) setEditingShapeId(null);
+    if (editingFrameId && !layout.frames.some((f) => f.id === editingFrameId)) setEditingFrameId(null);
+    if (editingSwatchId && !layout.swatches.some((s) => s.id === editingSwatchId)) setEditingSwatchId(null);
+    if (editingSwatchSpecId && !layout.swatches.some((s) => s.id === editingSwatchSpecId)) setEditingSwatchSpecId(null);
+  }, [
+    sheet.rows,
+    layout.shapes,
+    layout.frames,
+    layout.swatches,
+    editingTitleRowId,
+    selectedShapeId,
+    editingShapeId,
+    editingFrameId,
+    editingSwatchId,
+    editingSwatchSpecId,
+  ]);
 
   const peersByRow = useMemo(() => {
     const map = new Map<string, typeof peers>();
@@ -412,7 +440,6 @@ export function MoodboardView({
       }
       const dx = (e.clientX - op.startX) / zoom;
       const dy = (e.clientY - op.startY) / zoom;
-      const st = useSheetStore.getState();
 
       if (op.kind === "pan") {
         setPan({ x: op.origPanX + (e.clientX - op.startX), y: op.origPanY + (e.clientY - op.startY) });
@@ -435,184 +462,16 @@ export function MoodboardView({
         return;
       }
 
-      let nextSnapGuides: MoodboardSnapGuide[] = [];
-      let singleCardSnapped: { id: string; x: number; y: number } | null = null;
-      let singleShapeSnapped: { id: string; x: number; y: number } | null = null;
-      if (op.kind === "cardMove") {
-        const entryIds = Object.keys(op.origins);
-        if (entryIds.length === 1) {
-          const singleId = entryIds[0]!;
-          const orig = op.origins[singleId]!;
-          const curCards = st.sheet.moodboard?.cards ?? {};
-          const curBox = curCards[singleId] ?? { x: orig.x, y: orig.y, w: 244, h: 220, z: 1, frame: "card" as const };
-          const rawX = Math.max(0, orig.x + dx);
-          const rawY = Math.max(0, orig.y + dy);
-          const peers = Object.entries(curCards)
-            .filter(([pid]) => pid !== singleId)
-            .map(([, b]) => b);
-          const guideSnap = computeMoodboardSnapGuides({ x: rawX, y: rawY, w: curBox.w, h: curBox.h }, peers, 8);
-          nextSnapGuides = guideSnap.guides;
-          singleCardSnapped = {
-            id: singleId,
-            x: guideSnap.guides.some((g) => g.axis === "x")
-              ? guideSnap.x
-              : snapMoodboardCoord(rawX, st.sheet.moodboard?.snapToGrid ?? true),
-            y: guideSnap.guides.some((g) => g.axis === "y")
-              ? guideSnap.y
-              : snapMoodboardCoord(rawY, st.sheet.moodboard?.snapToGrid ?? true),
-          };
-        }
-        setSnapGuides(nextSnapGuides);
-      } else if (op.kind === "shapeMove") {
-        const curShapes = st.sheet.moodboard?.shapes ?? [];
-        const movingShape = curShapes.find((s) => s.id === op.shapeId);
-        if (movingShape && !movingShape.locked) {
-          const rawX = Math.max(0, op.origX + dx);
-          const rawY = Math.max(0, op.origY + dy);
-          const peers = [
-            ...Object.values(st.sheet.moodboard?.cards ?? {}),
-            ...curShapes.filter((s) => s.id !== op.shapeId),
-          ];
-          const guideSnap = computeMoodboardSnapGuides(
-            { x: rawX, y: rawY, w: movingShape.w, h: movingShape.h },
-            peers,
-            8,
-          );
-          nextSnapGuides = guideSnap.guides;
-          singleShapeSnapped = {
-            id: op.shapeId,
-            x: guideSnap.guides.some((g) => g.axis === "x")
-              ? guideSnap.x
-              : snapMoodboardCoord(rawX, st.sheet.moodboard?.snapToGrid ?? true),
-            y: guideSnap.guides.some((g) => g.axis === "y")
-              ? guideSnap.y
-              : snapMoodboardCoord(rawY, st.sheet.moodboard?.snapToGrid ?? true),
-          };
-        }
-        setSnapGuides(nextSnapGuides);
-      }
-
-      st.setMoodboardLayout((prev) => {
-        if (op.kind === "cardMove") {
-          const nextCards = { ...prev.cards };
-          if (singleCardSnapped) {
-            const cur = prev.cards[singleCardSnapped.id] ?? {
-              x: singleCardSnapped.x,
-              y: singleCardSnapped.y,
-              w: 244,
-              h: 220,
-              z: 1,
-              frame: "card" as const,
-            };
-            nextCards[singleCardSnapped.id] = {
-              ...cur,
-              x: singleCardSnapped.x,
-              y: singleCardSnapped.y,
-            };
-          } else {
-            for (const [id, orig] of Object.entries(op.origins)) {
-              const cur = prev.cards[id] ?? { x: orig.x, y: orig.y, w: 244, h: 220, z: 1, frame: "card" as const };
-              nextCards[id] = {
-                ...cur,
-                x: snapMoodboardCoord(Math.max(0, orig.x + dx), prev.snapToGrid),
-                y: snapMoodboardCoord(Math.max(0, orig.y + dy), prev.snapToGrid),
-              };
-            }
-          }
-          return {
-            ...prev,
-            cards: nextCards,
-          };
-        }
-        if (op.kind === "cardResize") {
-          const cur = prev.cards[op.rowId] ?? { x: 40, y: 48, w: op.origW, h: op.origH, z: 1, frame: "card" as const };
-          return {
-            ...prev,
-            cards: {
-              ...prev.cards,
-              [op.rowId]: {
-                ...cur,
-                w: Math.max(150, Math.min(960, Math.round(op.origW + dx))),
-                h: Math.max(120, Math.min(960, Math.round(op.origH + dy))),
-              },
-            },
-          };
-        }
-        if (op.kind === "frameMove") {
-          return {
-            ...prev,
-            frames: prev.frames.map((f) =>
-              f.id === op.frameId
-                ? {
-                    ...f,
-                    x: snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
-                    y: snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
-                  }
-                : f,
-            ),
-          };
-        }
-        if (op.kind === "frameResize") {
-          return {
-            ...prev,
-            frames: prev.frames.map((f) =>
-              f.id === op.frameId
-                ? {
-                    ...f,
-                    w: Math.max(200, Math.min(2400, Math.round(op.origW + dx))),
-                    h: Math.max(150, Math.min(2400, Math.round(op.origH + dy))),
-                  }
-                : f,
-            ),
-          };
-        }
-        if (op.kind === "swatchMove") {
-          return {
-            ...prev,
-            swatches: prev.swatches.map((sw) =>
-              sw.id === op.swatchId
-                ? {
-                    ...sw,
-                    x: snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
-                    y: snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
-                  }
-                : sw,
-            ),
-          };
-        }
-        if (op.kind === "shapeMove") {
-          return {
-            ...prev,
-            shapes: (prev.shapes ?? []).map((sh) =>
-              sh.id === op.shapeId && !sh.locked
-                ? {
-                    ...sh,
-                    x: singleShapeSnapped?.id === sh.id ? singleShapeSnapped.x : snapMoodboardCoord(Math.max(0, op.origX + dx), prev.snapToGrid),
-                    y: singleShapeSnapped?.id === sh.id ? singleShapeSnapped.y : snapMoodboardCoord(Math.max(0, op.origY + dy), prev.snapToGrid),
-                  }
-                : sh,
-            ),
-          };
-        }
-        if (op.kind === "shapeResize") {
-          return {
-            ...prev,
-            shapes: (prev.shapes ?? []).map((sh) =>
-              sh.id === op.shapeId
-                ? {
-                    ...sh,
-                    w: Math.max(48, Math.min(1600, Math.round(op.origW + dx))),
-                    h: Math.max(32, Math.min(1600, Math.round(op.origH + dy))),
-                  }
-                : sh,
-            ),
-          };
-        }
-        return prev;
-      });
+      const step = applyMoodboardDragStep(op.baseLayout, op.stepOp, dx, dy);
+      dragPreviewRef.current = { layout: step.layout, changed: step.changed };
+      setDragPreview(step.layout);
+      setSnapGuides(step.guides);
     };
     const onUp = () => {
       const op = dragOpRef.current;
+      const pending = dragPreviewRef.current;
+      dragPreviewRef.current = null;
+      setDragPreview(null);
       if (op?.kind === "marquee") {
         setMarquee(null);
       } else if (op?.kind === "drawStroke") {
@@ -624,6 +483,8 @@ export function MoodboardView({
             points: op.points,
           });
         }
+      } else if (op?.kind === "layoutDrag" && pending?.changed) {
+        useSheetStore.getState().setMoodboardLayout(() => pending.layout);
       }
       setSnapGuides([]);
       dragOpRef.current = null;
@@ -1058,6 +919,17 @@ export function MoodboardView({
       tabIndex={0}
       onKeyDown={(e) => {
         if (isEditableKeyTarget(e.target)) return;
+        if (e.key === "Escape" && dragOpRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          dragOpRef.current = null;
+          dragPreviewRef.current = null;
+          setDragPreview(null);
+          setSnapGuides([]);
+          setMarquee(null);
+          setStrokeDraft(null);
+          return;
+        }
         if (presenting) {
           if (e.key === "Escape") {
             e.preventDefault();
@@ -2110,12 +1982,11 @@ export function MoodboardView({
                   if (e.button !== 0) return;
                   e.stopPropagation();
                   dragOpRef.current = {
-                    kind: "frameMove",
-                    frameId: frame.id,
+                    kind: "layoutDrag",
                     startX: e.clientX,
                     startY: e.clientY,
-                    origX: frame.x,
-                    origY: frame.y,
+                    baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                    stepOp: { kind: "frameMove", frameId: frame.id, origX: frame.x, origY: frame.y },
                   };
                 }}
                 onDoubleClick={() => {
@@ -2141,14 +2012,22 @@ export function MoodboardView({
                     value={frameTitleDraft}
                     onChange={(e) => setFrameTitleDraft(e.target.value)}
                     onBlur={() => {
-                      void conductor.dispatch("moodboard.updateFrame", { frameId: frame.id, title: frameTitleDraft });
+                      if (cancellingEditRef.current) {
+                        cancellingEditRef.current = false;
+                        return;
+                      }
+                      const next = frameTitleDraft.trim();
+                      if (next && next !== frame.title) {
+                        void conductor.dispatch("moodboard.updateFrame", { frameId: frame.id, title: next });
+                      }
                       setEditingFrameId(null);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
-                        void conductor.dispatch("moodboard.updateFrame", { frameId: frame.id, title: frameTitleDraft });
-                        setEditingFrameId(null);
+                        e.preventDefault();
+                        e.currentTarget.blur();
                       } else if (e.key === "Escape") {
+                        cancellingEditRef.current = true;
                         setEditingFrameId(null);
                       }
                     }}
@@ -2189,12 +2068,11 @@ export function MoodboardView({
                   if (e.button !== 0) return;
                   e.stopPropagation();
                   dragOpRef.current = {
-                    kind: "frameResize",
-                    frameId: frame.id,
+                    kind: "layoutDrag",
                     startX: e.clientX,
                     startY: e.clientY,
-                    origW: frame.w,
-                    origH: frame.h,
+                    baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                    stepOp: { kind: "frameResize", frameId: frame.id, origW: frame.w, origH: frame.h },
                   };
                 }}
                 style={{
@@ -2373,12 +2251,11 @@ export function MoodboardView({
                   setSelectedShapeId(sh.id);
                   if (sh.locked) return;
                   dragOpRef.current = {
-                    kind: "shapeMove",
-                    shapeId: sh.id,
+                    kind: "layoutDrag",
                     startX: e.clientX,
                     startY: e.clientY,
-                    origX: sh.x,
-                    origY: sh.y,
+                    baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                    stepOp: { kind: "shapeMove", shapeId: sh.id, origX: sh.x, origY: sh.y },
                   };
                 }}
                 onDoubleClick={(e) => {
@@ -2417,14 +2294,21 @@ export function MoodboardView({
                     value={shapeTextDraft}
                     onChange={(e) => setShapeTextDraft(e.target.value)}
                     onBlur={() => {
-                      void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, text: shapeTextDraft });
+                      if (cancellingEditRef.current) {
+                        cancellingEditRef.current = false;
+                        return;
+                      }
+                      if (shapeTextDraft !== sh.text) {
+                        void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, text: shapeTextDraft });
+                      }
                       setEditingShapeId(null);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
-                        void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, text: shapeTextDraft });
-                        setEditingShapeId(null);
+                        e.preventDefault();
+                        e.currentTarget.blur();
                       } else if (e.key === "Escape") {
+                        cancellingEditRef.current = true;
                         setEditingShapeId(null);
                       }
                     }}
@@ -2467,12 +2351,11 @@ export function MoodboardView({
                     if (e.button !== 0) return;
                     e.stopPropagation();
                     dragOpRef.current = {
-                      kind: "shapeResize",
-                      shapeId: sh.id,
+                      kind: "layoutDrag",
                       startX: e.clientX,
                       startY: e.clientY,
-                      origW: sh.w,
-                      origH: sh.h,
+                      baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                      stepOp: { kind: "shapeResize", shapeId: sh.id, origW: sh.w, origH: sh.h },
                     };
                   }}
                   style={{
@@ -2590,18 +2473,19 @@ export function MoodboardView({
                     setSelectedIds([rowId]);
                   }
                   select(row.id, titleCol?.id ?? null);
-                  const origins: Record<string, { x: number; y: number }> = {};
+                  const origins: Record<string, { x: number; y: number; box: MoodboardCardLayout }> = {};
                   for (const id of activeIds) {
                     const b = cardBoxById.get(id);
-                    if (b && !b.pinned) origins[id] = { x: b.x, y: b.y };
+                    if (b && !b.pinned) origins[id] = { x: b.x, y: b.y, box: b };
                   }
-                  if (!box.pinned && !origins[rowId]) origins[rowId] = { x: box.x, y: box.y };
+                  if (!box.pinned && !origins[rowId]) origins[rowId] = { x: box.x, y: box.y, box };
                   if (Object.keys(origins).length > 0) {
                     dragOpRef.current = {
-                      kind: "cardMove",
+                      kind: "layoutDrag",
                       startX: e.clientX,
                       startY: e.clientY,
-                      origins,
+                      baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                      stepOp: { kind: "cardMove", origins },
                     };
                   }
                 }}
@@ -2800,14 +2684,23 @@ export function MoodboardView({
                       value={titleDraft}
                       onChange={(e) => setTitleDraft(e.target.value)}
                       onBlur={() => {
-                        if (titleCol && titleDraft.trim()) setCell(row.id, titleCol.id, titleDraft.trim());
+                        if (cancellingEditRef.current) {
+                          cancellingEditRef.current = false;
+                          return;
+                        }
+                        const trimmed = titleDraft.trim();
+                        const currentTitle = titleCol ? String(row.cells[titleCol.id] ?? "").trim() : "";
+                        if (titleCol && trimmed && trimmed !== currentTitle) {
+                          setCell(row.id, titleCol.id, trimmed);
+                        }
                         setEditingTitleRowId(null);
                       }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
-                          if (titleCol && titleDraft.trim()) setCell(row.id, titleCol.id, titleDraft.trim());
-                          setEditingTitleRowId(null);
+                          e.preventDefault();
+                          e.currentTarget.blur();
                         } else if (e.key === "Escape") {
+                          cancellingEditRef.current = true;
                           setEditingTitleRowId(null);
                         }
                       }}
@@ -2948,12 +2841,11 @@ export function MoodboardView({
                       if (e.button !== 0) return;
                       e.stopPropagation();
                       dragOpRef.current = {
-                        kind: "cardResize",
-                        rowId,
+                        kind: "layoutDrag",
                         startX: e.clientX,
                         startY: e.clientY,
-                        origW: box.w,
-                        origH: box.h,
+                        baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                        stepOp: { kind: "cardResize", rowId, origBox: box },
                       };
                     }}
                     style={{
@@ -2978,19 +2870,18 @@ export function MoodboardView({
             <div
               key={sw.id}
               data-moodboard-swatch={sw.id}
-              onMouseDown={(e) => {
-                if (e.button !== 0) return;
-                if ((e.target as HTMLElement).closest("input, button")) return;
-                e.stopPropagation();
-                dragOpRef.current = {
-                  kind: "swatchMove",
-                  swatchId: sw.id,
-                  startX: e.clientX,
-                  startY: e.clientY,
-                  origX: sw.x,
-                  origY: sw.y,
-                };
-              }}
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return;
+                  if ((e.target as HTMLElement).closest("input, button")) return;
+                  e.stopPropagation();
+                  dragOpRef.current = {
+                    kind: "layoutDrag",
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    baseLayout: useSheetStore.getState().sheet.moodboard ?? defaultMoodboardLayout(),
+                    stepOp: { kind: "swatchMove", swatchId: sw.id, origX: sw.x, origY: sw.y },
+                  };
+                }}
               style={{
                 position: "absolute",
                 left: sw.x,
@@ -3015,7 +2906,7 @@ export function MoodboardView({
                   width: 34,
                   height: 34,
                   borderRadius: 6,
-                  background: sw.hex,
+                  background: swatchHexDrafts[sw.id] ?? sw.hex,
                   border: "1px solid var(--border)",
                   flex: "0 0 auto",
                   cursor: "pointer",
@@ -3024,10 +2915,23 @@ export function MoodboardView({
                 <input
                   type="color"
                   aria-label={`${tr("Color")} ${sw.label}`}
-                  value={sw.hex}
-                  onChange={(e) =>
-                    void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, hex: e.target.value.toUpperCase() })
-                  }
+                  value={swatchHexDrafts[sw.id] ?? sw.hex}
+                  onChange={(e) => {
+                    const nextHex = e.target.value.toUpperCase();
+                    setSwatchHexDrafts((prev) => ({ ...prev, [sw.id]: nextHex }));
+                  }}
+                  onBlur={() => {
+                    const nextHex = swatchHexDrafts[sw.id];
+                    setSwatchHexDrafts((prev) => {
+                      if (!(sw.id in prev)) return prev;
+                      const next = { ...prev };
+                      delete next[sw.id];
+                      return next;
+                    });
+                    if (nextHex && nextHex !== sw.hex.toUpperCase()) {
+                      void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, hex: nextHex });
+                    }
+                  }}
                   style={{ opacity: 0, position: "absolute", inset: 0, width: "100%", height: "100%", cursor: "pointer" }}
                 />
               </label>
@@ -3040,14 +2944,22 @@ export function MoodboardView({
                     value={swatchLabelDraft}
                     onChange={(e) => setSwatchLabelDraft(e.target.value)}
                     onBlur={() => {
-                      void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, label: swatchLabelDraft });
+                      if (cancellingEditRef.current) {
+                        cancellingEditRef.current = false;
+                        return;
+                      }
+                      const next = swatchLabelDraft.trim();
+                      if (next && next !== sw.label) {
+                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, label: next });
+                      }
                       setEditingSwatchId(null);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
-                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, label: swatchLabelDraft });
-                        setEditingSwatchId(null);
+                        e.preventDefault();
+                        e.currentTarget.blur();
                       } else if (e.key === "Escape") {
+                        cancellingEditRef.current = true;
                         setEditingSwatchId(null);
                       }
                     }}
@@ -3109,14 +3021,21 @@ export function MoodboardView({
                     value={swatchSpecDraft}
                     onChange={(e) => setSwatchSpecDraft(e.target.value)}
                     onBlur={() => {
-                      void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, spec: swatchSpecDraft });
+                      if (cancellingEditRef.current) {
+                        cancellingEditRef.current = false;
+                        return;
+                      }
+                      if (swatchSpecDraft.trim() !== (sw.spec ?? "")) {
+                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, spec: swatchSpecDraft });
+                      }
                       setEditingSwatchSpecId(null);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
-                        void conductor.dispatch("moodboard.updateSwatch", { swatchId: sw.id, spec: swatchSpecDraft });
-                        setEditingSwatchSpecId(null);
+                        e.preventDefault();
+                        e.currentTarget.blur();
                       } else if (e.key === "Escape") {
+                        cancellingEditRef.current = true;
                         setEditingSwatchSpecId(null);
                       }
                     }}

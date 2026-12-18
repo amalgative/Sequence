@@ -310,6 +310,36 @@ export function ScheduleView() {
     applyFitRef.current(el, fit);
   }, []);
 
+  const handleFitSelection = useCallback(() => {
+    const el = ganttScroll.current;
+    const state = useSheetStore.getState();
+    const d = state.derived;
+    const win = timelineWindow(d);
+    if (!el || el.clientWidth === 0) {
+      useNoticeStore.getState().show("The Gantt is not showing. Switch to Gantt or Split first.", { undoAfter: null });
+      return;
+    }
+    if (!win) {
+      useNoticeStore.getState().show("The schedule has no dates to show yet.", { undoAfter: null });
+      return;
+    }
+    const order = state.sheet.rows.map((r) => String(r.id));
+    const picked = selectedRowIds(state.selection, order);
+    const ids = picked.length > 0 ? picked : state.selection.rowId ? [String(state.selection.rowId)] : [];
+    if (ids.length === 0) {
+      useNoticeStore.getState().show("Select at least one row to fit.", { undoAfter: null });
+      return;
+    }
+    const span = spanOfRows(d, ids);
+    if (!span) {
+      useNoticeStore.getState().show("The selected rows have no dates to show.", { undoAfter: null });
+      return;
+    }
+    const labels = labelReachRef.current?.(ids as never) ?? [];
+    const fit = fitView(span, selectionPad(span), win.from, el.clientWidth, pxPerDayRef.current, labels);
+    applyFitRef.current(el, fit);
+  }, []);
+
   const handleJumpToday = useCallback(() => {
     const el = ganttScroll.current;
     const win = timelineWindow(useSheetStore.getState().derived);
@@ -1060,6 +1090,7 @@ export function ScheduleView() {
         quickFilterActive={isQuickFilterActive(quickFilter)}
         onToggleQuickFilter={() => setQuickFilterOpen((o) => !o)}
         onFitSchedule={handleFitSchedule}
+        onFitSelection={handleFitSelection}
         onJumpToday={handleJumpToday}
         legendOpen={legendOpen}
         onToggleLegend={() => setLegendOpen((v) => !v)}

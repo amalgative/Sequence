@@ -39,11 +39,12 @@
  * so a rebound *Collapse to level 3* collapsed to the default.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { chordFromEvent, formatChord, keys, shortcutRows, DEFAULT_BINDINGS, UNWIRED, type ShortcutRow } from "../keys";
-import { useKeybindingsStore } from "../state/keybindingsStore";
+import { parseUserBindings, useKeybindingsStore } from "../state/keybindingsStore";
 import { chordConflicts, refusalFor } from "../state/keybindingsEdit";
 import { conductor } from "../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { heading, hint, label, meta, metaBtn } from "./settingsType";
 import { affirming } from "./buttonWeight";
 
@@ -74,11 +75,50 @@ export function ShortcutsSettings() {
   const [capturing, setCapturing] = useState<ShortcutRow | null>(null);
   const [captured, setCaptured] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [modifiedOnly, setModifiedOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   const rows = useMemo(() => shortcutRows(DEFAULT_BINDINGS, userBindings), [userBindings]);
-  const shown = rows.filter((r) => rowMatches(r, query));
+  const shown = rows.filter((r) => rowMatches(r, query) && (!modifiedOnly || r.state !== "shipped"));
   const changed = rows.filter((r) => r.state !== "shipped").length;
+
+  const exportJson = () => {
+    void saveArtifact({
+      defaultName: "sequence-shortcuts.json",
+      data: JSON.stringify(userBindings, null, 2),
+      mime: "application/json",
+      format: ARTIFACT_FORMATS.json,
+      title: "Export keyboard shortcuts",
+    });
+    setError(null);
+    setStatus(`Exported ${userBindings.length} custom shortcut override${userBindings.length === 1 ? "" : "s"}.`);
+  };
+
+  const importJson = async (file: File) => {
+    const text = await file.text();
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(text);
+    } catch (e) {
+      setError(`Could not read shortcuts JSON: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (!Array.isArray(parsedRaw)) {
+      setError("Shortcuts JSON must be an array of key binding objects.");
+      return;
+    }
+    const valid = parseUserBindings(text);
+    await useKeybindingsStore.getState().setBindings(valid);
+    const skipped = parsedRaw.length - valid.length;
+    setError(null);
+    setStatus(
+      `Imported ${valid.length} shortcut override${valid.length === 1 ? "" : "s"}${
+        skipped > 0 ? ` (${skipped} invalid skipped)` : ""
+      }.`,
+    );
+  };
 
   const stop = () => {
     setCapturing(null);
@@ -127,14 +167,15 @@ export function ShortcutsSettings() {
         take effect straight away and are saved to your <code>keybindings.json</code>.
       </div>
 
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
         <input
           aria-label="Search shortcuts"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by name or key…"
           style={{
-            flex: 1,
+            flex: "1 1 160px",
+            minWidth: 140,
             padding: "4px 8px",
             fontSize: 12,
             background: "var(--bg-app)",
@@ -143,15 +184,51 @@ export function ShortcutsSettings() {
             color: "var(--text)",
           }}
         />
+        <button
+          type="button"
+          data-shortcuts-modified-only
+          aria-pressed={modifiedOnly}
+          onClick={() => setModifiedOnly((v) => !v)}
+          style={{
+            ...btn,
+            borderColor: modifiedOnly ? "var(--accent)" : "var(--border)",
+            color: modifiedOnly ? "var(--accent)" : "var(--text)",
+          }}
+        >
+          Modified only
+        </button>
+        <button type="button" style={btn} data-shortcuts-export-json onClick={exportJson}>
+          Export JSON…
+        </button>
+        <button type="button" style={btn} data-shortcuts-import-json onClick={() => importFileRef.current?.click()}>
+          Import JSON…
+        </button>
+        <input
+          ref={importFileRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void importJson(f);
+          }}
+        />
         {changed > 0 && (
           <>
             <span style={{ ...meta, color: "var(--text)" }}>{changed} changed</span>
-            <button style={btn} onClick={() => void act("keys.reset", {})}>
+            <button type="button" style={btn} onClick={() => void act("keys.reset", {})}>
               Reset all
             </button>
           </>
         )}
       </div>
+
+      {status && (
+        <div role="status" data-shortcuts-status style={{ ...hint, color: "var(--text)", marginBottom: 8 }}>
+          {status}
+        </div>
+      )}
 
       {error && <div style={{ ...hint, color: "var(--danger)", marginBottom: 8 }}>{error}</div>}
 
@@ -245,7 +322,11 @@ export function ShortcutsSettings() {
           ))}
         </tbody>
       </table>
-      {shown.length === 0 && <div style={{ ...hint, marginTop: 6 }}>No shortcut matches “{query}”.</div>}
+      {shown.length === 0 && (
+        <div style={{ ...hint, marginTop: 6 }}>
+          {modifiedOnly && !query.trim() ? "No custom shortcut overrides yet." : `No shortcut matches “${query}”.`}
+        </div>
+      )}
 
       {/*
         §18.2.1's own clause: "including unbound commands and their reasons".

@@ -411,6 +411,44 @@ register({
 });
 
 register({
+  name: "calendar.exportLibraryJson",
+  title: "Export workspace calendars (JSON)…",
+  summary: "Serialize the workspace calendar library as JSON",
+  description: "Exports every saved calendar in the workspace library as a portable JSON bundle.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const calendars = useCalendarLibraryStore.getState().calendars;
+    return {
+      filename: "amalgative-calendars.json",
+      count: calendars.length,
+      json: JSON.stringify({ calendars }, null, 2),
+    };
+  },
+});
+
+register({
+  name: "calendar.importLibraryJson",
+  title: "Import workspace calendars (JSON)…",
+  summary: "Import working calendars from JSON into the shared workspace library",
+  description: "Parses a workspace calendar JSON bundle and merges valid calendars into the workspace library.",
+  kind: "mutate",
+  params: z.object({
+    json: z.string().min(1).describe("Calendar library JSON payload"),
+    replace: z.boolean().default(false).describe("Overwrite existing calendars matching id or name"),
+  }),
+  handler: ({ json, replace }) => {
+    const res = useCalendarLibraryStore.getState().importCalendars(json, { replace });
+    if (res.error) return { error: res.error };
+    return {
+      imported: res.imported,
+      skipped: res.skipped,
+      count: useCalendarLibraryStore.getState().calendars.length,
+    };
+  },
+});
+
+register({
   name: "calendar.exportPdf",
   title: "Export calendar as PDF…",
   summary: "Print active schedule tasks and milestones from the Calendar view as a vector PDF",

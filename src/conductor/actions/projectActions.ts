@@ -3,7 +3,7 @@ import { NO_ARGS, register, store } from "./context";
 import { searchSettings, validateSetting } from "../../model/settingsTree";
 import { explainScope, resolveScope } from "../../model/settingScope";
 import { listProjectPresets, resolveProjectPreset, type PresetInitialView } from "../../model/projectPresets";
-import { isDateStr, localToday, nextMonday } from "../../model/scheduleTemplate";
+import { isDateStr, localToday, nextMonday, PROGRESS_SYSTEM_COLUMNS } from "../../model/scheduleTemplate";
 import { setPendingInitialView, showBoard, showCalendar, showGrid, showNetwork } from "../../model/viewSurfaces";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
 import { useBoardViewStore } from "../../state/boardViewStore";
@@ -178,6 +178,55 @@ register({
     return {
       id: copyId,
       name: created?.name ?? name ?? "Sheet copy",
+      count: store().sheets.length,
+    };
+  },
+});
+
+register({
+  name: "project.cloneSheetStructure",
+  title: "Clone sheet structure only",
+  summary: "Duplicate a sheet inside the project with dates, progress, constraints, and baselines cleared",
+  description:
+    "Duplicate the specified sheet (or active sheet when omitted) and strip planned dates, constraints, progress columns, and baselines so the layout and WBS rows can be reused.",
+  kind: "mutate",
+  params: z.object({
+    sheetId: z.string().optional().describe("Sheet id to clone structure from; defaults to the active sheet"),
+    name: z.string().min(1).optional().describe("Optional name for the cloned structure sheet"),
+  }),
+  handler: ({ sheetId, name }) => {
+    const s = store();
+    const id = (sheetId as SheetId | undefined) ?? s.sheet.id;
+    const src = s.sheets.find((sh) => sh.id === id);
+    if (!src) return { error: `No sheet "${id}" in this project.` };
+    const copyId = s.duplicateSheet(id, name?.trim() || `${src.name} (structure)`);
+    if (!copyId) return { error: `No sheet "${id}" in this project.` };
+    const afterDup = store();
+    const copy = afterDup.sheet;
+    const clearSystems = new Set<string>([
+      "start",
+      "finish",
+      "constraintType",
+      "constraintDate",
+      ...PROGRESS_SYSTEM_COLUMNS,
+    ]);
+    const clearColIds = copy.columns.filter((c) => c.system && clearSystems.has(c.system)).map((c) => c.id);
+    const writes: { rowId: (typeof copy.rows)[number]["id"]; columnId: (typeof copy.columns)[number]["id"]; value: null }[] = [];
+    for (const r of copy.rows) {
+      for (const colId of clearColIds) {
+        if (r.cells[colId] != null) {
+          writes.push({ rowId: r.id, columnId: colId, value: null });
+        }
+      }
+    }
+    if (writes.length > 0) afterDup.setCells(writes);
+    for (const b of [...store().sheet.baselines]) {
+      store().deleteBaseline(b.id);
+    }
+    return {
+      id: copyId,
+      name: store().sheet.name,
+      clearedCells: writes.length,
       count: store().sheets.length,
     };
   },

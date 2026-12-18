@@ -37,12 +37,15 @@ export function StartScreen() {
   const recent = useRecentFilesStore((s) => s.recent);
   const clear = useRecentFilesStore((s) => s.clear);
   const remove = useRecentFilesStore((s) => s.remove);
+  const togglePin = useRecentFilesStore((s) => s.togglePin);
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
   const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
   const installingPwa = usePwaInstallStore((s) => s.installing);
   const { setting: languageSetting, t, tr } = useT();
 
   const [failure, setFailure] = useState<string | null>(null);
+  const [recentSearch, setRecentSearch] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
 
   /**
    * ⚠⚠ **NOT fire-and-forget, and that is a deliberate departure from how `App` dispatches.**
@@ -291,12 +294,66 @@ export function StartScreen() {
               {tr("Mood Board")} · Images · PDFs · {t("board.noDatesBanner")}
             </div>
           </button>
+          <button
+            type="button"
+            data-quickstart-preset="blank"
+            onClick={() => run("file.newFromTemplate", { template: "Blank" })}
+            style={{
+              textAlign: "left",
+              padding: "8px 10px",
+              borderRadius: 6,
+              border: "1px solid var(--border)",
+              background: "var(--bg-panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600 }}>{tr("Blank Schedule")}</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
+              {tr("Grid · Gantt · Clean slate")}
+            </div>
+          </button>
         </div>
       </div>
 
       <div style={{ minWidth: 380, maxWidth: 560 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
           <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{t("start.recent")}</span>
+          {recent.length > 0 && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>({recent.length})</span>}
+          {recent.length > 0 && (
+            <>
+              <input
+                type="search"
+                data-start-recent-search=""
+                aria-label={tr("Filter recent projects")}
+                placeholder={tr("Filter recent…")}
+                value={recentSearch}
+                onChange={(e) => setRecentSearch(e.target.value)}
+                style={{
+                  flex: "1 1 140px",
+                  fontSize: 11,
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-elev)",
+                  color: "var(--text)",
+                }}
+              />
+              <button
+                type="button"
+                data-start-recent-pinned-only=""
+                aria-pressed={pinnedOnly}
+                onClick={() => setPinnedOnly((v) => !v)}
+                style={{
+                  fontSize: 11,
+                  color: pinnedOnly ? "var(--accent)" : undefined,
+                  borderColor: pinnedOnly ? "var(--accent)" : undefined,
+                }}
+              >
+                {tr("Pinned only")}
+              </button>
+            </>
+          )}
           {/*
             ⚠ Offered only when there is something to clear. A Clear that is always there, greyed,
             is one more control to read in the emptiest state the app has. (Redline's note.)
@@ -315,44 +372,72 @@ export function StartScreen() {
           <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
             {t("start.noRecent")}
           </div>
-        ) : (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-            {recent.map((r) => (
-              <li key={r.path} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                {/*
-                  ⚠ The PATH is the TITLE, the name is the label. Two programmes from different
-                  jobs are routinely both `Programme.ammg`, and a list showing only the filename
-                  cannot tell them apart — which is the whole reason anyone reaches for a recent
-                  list. (Redline's note, and it applies unchanged here.)
-                */}
-                <button
-                  type="button"
-                  title={r.path}
-                  onClick={() => run("file.openRecent", { path: r.path })}
-                  style={{ flex: "1 1 auto", textAlign: "left", fontSize: 13 }}
-                >
-                  {r.name}
-                </button>
-                {/*
-                  ⚠⚠ A SIBLING, NEVER NESTED. A `<button>` inside a `<button>` is invalid HTML and
-                  the browser's repair — hoisting it out — puts it somewhere neither the layout nor
-                  the click handler expects. Two actions, two controls.
-                  ⚠ `aria-label` names the FILE, not the glyph: twelve controls all announcing
-                  "Remove" is a list nobody can navigate without sight of it.
-                */}
-                <button
-                  type="button"
-                  title={`Remove ${r.name} from this list`}
-                  aria-label={`Remove ${r.name} from this list`}
-                  onClick={() => remove(r.path)}
-                  style={{ fontSize: 12, lineHeight: 1 }}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        ) : (() => {
+          const q = recentSearch.trim().toLowerCase();
+          const ordered = [...recent]
+            .sort((a, b) => (a.pinned ? 1 : 0) !== (b.pinned ? 1 : 0) ? (a.pinned ? -1 : 1) : b.openedAt - a.openedAt)
+            .filter((r) => {
+              if (pinnedOnly && !r.pinned) return false;
+              if (!q) return true;
+              return r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q);
+            });
+          if (ordered.length === 0) {
+            return (
+              <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
+                {tr("No matching recent projects.")}
+              </div>
+            );
+          }
+          return (
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+              {ordered.map((r) => (
+                <li key={r.path} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <button
+                    type="button"
+                    data-start-recent-pin={r.path}
+                    aria-pressed={Boolean(r.pinned)}
+                    aria-label={r.pinned ? `Unpin ${r.name}` : `Pin ${r.name}`}
+                    title={r.pinned ? tr("Unpin project") : tr("Pin project")}
+                    onClick={() => togglePin(r.path)}
+                    style={{ fontSize: 12, lineHeight: 1, color: r.pinned ? "var(--accent)" : "var(--text-dim)" }}
+                  >
+                    {r.pinned ? "★" : "☆"}
+                  </button>
+                  {/*
+                    ⚠ The PATH is the TITLE, the name is the label. Two programmes from different
+                    jobs are routinely both `Programme.ammg`, and a list showing only the filename
+                    cannot tell them apart — which is the whole reason anyone reaches for a recent
+                    list. (Redline's note, and it applies unchanged here.)
+                  */}
+                  <button
+                    type="button"
+                    title={r.path}
+                    onClick={() => run("file.openRecent", { path: r.path })}
+                    style={{ flex: "1 1 auto", textAlign: "left", fontSize: 13 }}
+                  >
+                    {r.name}
+                  </button>
+                  {/*
+                    ⚠⚠ A SIBLING, NEVER NESTED. A `<button>` inside a `<button>` is invalid HTML and
+                    the browser's repair — hoisting it out — puts it somewhere neither the layout nor
+                    the click handler expects. Two actions, two controls.
+                    ⚠ `aria-label` names the FILE, not the glyph: twelve controls all announcing
+                    "Remove" is a list nobody can navigate without sight of it.
+                  */}
+                  <button
+                    type="button"
+                    title={`Remove ${r.name} from this list`}
+                    aria-label={`Remove ${r.name} from this list`}
+                    onClick={() => remove(r.path)}
+                    style={{ fontSize: 12, lineHeight: 1 }}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
       </div>
     </div>
   );

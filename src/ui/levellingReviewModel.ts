@@ -146,3 +146,56 @@ export const OCCURRENCE_NOTE =
 /** What levelling never does — the caveat under the list. */
 export const LEVELLING_CAVEAT =
   "Levelling only ever delays. It never splits a task, stretches a duration or re-rates a resource, and never moves a task that has started or one with a constraint somebody set. Each person's own working days and leave are their capacity.";
+
+function csvSafeCell(value: unknown): string {
+  let s = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+/** Serialize a resource-levelling proposal as CSV with formula-injection neutralization. */
+export function levellingProposalToCsv(
+  proposal: LevellingProposal,
+  acceptedIds: ReadonlySet<string>,
+  resourceName: (id: string) => string,
+): string {
+  const headers = [
+    "row_id",
+    "task",
+    "status",
+    "resource",
+    "resolves_date",
+    "allocated_pct",
+    "available_pct",
+    "delay_working_days",
+    "before_start",
+    "before_finish",
+    "after_start",
+    "after_finish",
+    "within_float",
+    "finish_impact_days",
+  ];
+  const lines = [headers.join(",")];
+  for (const m of proposal.moves) {
+    lines.push(
+      [
+        csvSafeCell(m.rowId),
+        csvSafeCell(m.name),
+        csvSafeCell(acceptedIds.has(m.rowId) ? "accepted" : "rejected"),
+        csvSafeCell(resourceName(m.resolves.resourceId)),
+        csvSafeCell(m.resolves.date),
+        String(Math.round(m.resolves.allocated * 100)),
+        String(Math.round(m.resolves.available * 100)),
+        String(m.delayWorkingDays),
+        csvSafeCell(m.before.start),
+        csvSafeCell(m.before.finish),
+        csvSafeCell(m.after.start),
+        csvSafeCell(m.after.finish),
+        m.withinFloat ? "yes" : "no",
+        String(m.finishImpactDays),
+      ].join(","),
+    );
+  }
+  return lines.join("\n");
+}

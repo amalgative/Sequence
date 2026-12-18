@@ -449,6 +449,10 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Duplicated sheet as "${str(r.name) ?? "Sheet"}".`,
   }),
+  "project.cloneSheetStructure": (r) => ({
+    kind: "message",
+    text: `Cloned structure of sheet as "${str(r.name) ?? "Sheet"}" (blank dates).`,
+  }),
   "project.reorderSheet": (r) => ({
     kind: "message",
     text: `Moved sheet "${str(r.name) ?? ""}" to position ${(num(r.index) ?? 0) + 1}.`,
@@ -863,5 +867,17 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
   "resource.importPoolJson": (r) => ({
     kind: "message",
     text: `Imported ${num(r.imported) ?? 0} resource(s)${(num(r.skipped) ?? 0) > 0 ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
+  "calendar.exportLibraryJson": (r) =>
+    str(r.json)
+      ? {
+          kind: "files",
+          files: [{ filename: str(r.filename) ?? "amalgative-calendars.json", mime: "application/json", artifact: "json", text: str(r.json) }],
+          text: `Prepared JSON export (${num(r.count) ?? 0} calendars).`,
+        }
+      : { kind: "message", text: `Exported ${num(r.count) ?? 0} calendars.` },
+  "calendar.importLibraryJson": (r) => ({
+    kind: "message",
+    text: `Imported ${num(r.imported) ?? 0} calendar(s)${(num(r.skipped) ?? 0) > 0 ? ` (${num(r.skipped)} skipped)` : ""}.`,
   }),
 };

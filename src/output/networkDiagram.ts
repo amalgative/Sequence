@@ -27,6 +27,15 @@ import type { ScheduleResult } from "../engine/schedule/types";
 import type { DrawOp, PlottedPage } from "./draw";
 
 export type NetworkLayoutStyle = "standard" | "compact" | "phase";
+export type NetworkSpacing = "compact" | "balanced" | "wide";
+
+export const NETWORK_SPACING_PRESETS: Readonly<
+  Record<NetworkSpacing, { readonly layerGapX: number; readonly nodeGapY: number; readonly label: string }>
+> = {
+  compact: { layerGapX: 44, nodeGapY: 14, label: "Spacing: Compact" },
+  balanced: { layerGapX: 72, nodeGapY: 24, label: "Spacing: Balanced" },
+  wide: { layerGapX: 112, nodeGapY: 36, label: "Spacing: Wide" },
+};
 
 export interface NetworkPhaseBand {
   readonly label: string;
@@ -110,6 +119,7 @@ export interface NetworkLayoutOptions {
   readonly search?: string;
   readonly mode?: NetworkMode;
   readonly layoutStyle?: NetworkLayoutStyle;
+  readonly spacing?: NetworkSpacing;
   readonly routing?: NetworkRouting;
   readonly positions?: Readonly<Record<string, NodePosition>>;
   readonly flowEdges?: readonly FlowEdge[];
@@ -280,8 +290,9 @@ export function buildNetworkLayout(
   }
 
   const layoutStyle: NetworkLayoutStyle = opts.layoutStyle ?? "standard";
-  const layerGapX = layoutStyle === "compact" ? 42 : LAYER_GAP_X;
-  const nodeGapY = layoutStyle === "compact" ? 12 : NODE_GAP_Y;
+  const spacingPreset = opts.spacing ? NETWORK_SPACING_PRESETS[opts.spacing] : null;
+  const layerGapX = layoutStyle === "compact" ? 42 : (spacingPreset?.layerGapX ?? LAYER_GAP_X);
+  const nodeGapY = layoutStyle === "compact" ? 12 : (spacingPreset?.nodeGapY ?? NODE_GAP_Y);
 
   const rowById = new Map(sheet.rows.map((r) => [String(r.id), r]));
   const rootPhaseLabel = (rowId: string): string => {
@@ -775,6 +786,10 @@ export function buildNetworkSvg(
     ...markerGroup("-sel", palette.accent),
     `</defs>`,
     `<rect x="0" y="0" width="${w}" height="${h}" fill="${palette.bg}"/>`,
+    opts?.title
+      ? `<text x="${PAD_X}" y="15" font-family="sans-serif" font-size="11" font-weight="600" fill="${palette.text}">${escapeXml(opts.title)}</text>`
+      : "",
+    `<text x="${Math.max(PAD_X, w - PAD_X)}" y="15" font-family="sans-serif" font-size="10" text-anchor="end" fill="${palette.dim}">${layout.nodes.length} nodes · ${layout.edges.length} links${layout.criticalCount > 0 ? ` · ${layout.criticalCount} critical` : ""}</text>`,
   ];
 
   for (const band of layout.phaseBands ?? []) {

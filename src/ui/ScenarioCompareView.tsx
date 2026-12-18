@@ -44,6 +44,8 @@ export function ScenarioCompareView() {
   const pool = useResourcePoolStore((s) => s.pool);
   const codes = useCostCodeStore((s) => s.codes);
   const [onlyChanged, setOnlyChanged] = useState(true);
+  const [taskQuery, setTaskQuery] = useState("");
+  const [deltaFilter, setDeltaFilter] = useState<DeltaFilter>("all");
   const [adopting, setAdopting] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -273,17 +275,70 @@ export function ScenarioCompareView() {
                 </div>
               )}
 
-              <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0 6px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "14px 0 6px" }}>
                 <strong>Tasks</strong>
                 <label style={{ display: "flex", gap: 4, alignItems: "center", color: "var(--text-dim)" }}>
                   <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
                   Only changed tasks
                 </label>
+                <input
+                  type="search"
+                  value={taskQuery}
+                  onChange={(e) => setTaskQuery(e.target.value)}
+                  placeholder="Search tasks…"
+                  aria-label="Search compared tasks"
+                  data-compare-task-search
+                  style={{
+                    padding: "2px 6px",
+                    fontSize: 11,
+                    background: "var(--bg-app)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    minWidth: 140,
+                  }}
+                />
+                <div role="group" aria-label="Filter by schedule delta" style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
+                  {(
+                    [
+                      ["all", "All"],
+                      ["slipped", "Slipped"],
+                      ["improved", "Improved"],
+                      ["critical", "Critical changed"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="tool"
+                      data-compare-delta-filter={id}
+                      aria-pressed={deltaFilter === id}
+                      onClick={() => setDeltaFilter(id)}
+                      style={{
+                        fontSize: 11,
+                        padding: "2px 7px",
+                        borderColor: deltaFilter === id ? "var(--accent)" : undefined,
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <span style={{ color: "var(--text-dim)" }}>
                   {cmp.tasks.filter((t) => t.changed).length} of {cmp.tasks.length} differ
                 </span>
               </div>
-              <CompareTasks cmp={cmp} onlyChanged={onlyChanged} scrollEl={bodyEl} />
+              <CompareTasks
+                cmp={cmp}
+                onlyChanged={onlyChanged}
+                taskQuery={taskQuery}
+                deltaFilter={deltaFilter}
+                onJumpRow={(rowId) => {
+                  useSheetStore.getState().select(rowId as never, null);
+                  close();
+                }}
+                scrollEl={bodyEl}
+              />
             </>
           )}
         </div>
@@ -402,9 +457,46 @@ function Summary({
  */
 export const TASK_LIST_WINDOW_FROM = 200;
 
-export function CompareTasks({ cmp, onlyChanged, scrollEl }: { cmp: ScenarioComparison; onlyChanged: boolean; scrollEl: HTMLDivElement | null }) {
-  const rows = onlyChanged ? cmp.tasks.filter((t) => t.changed) : cmp.tasks;
-  if (rows.length === 0) return <Dim>{onlyChanged ? "No task differs between these versions." : "No tasks."}</Dim>;
+export type DeltaFilter = "all" | "slipped" | "improved" | "critical";
+
+export function matchesDeltaFilter(t: TaskComparison, filter: DeltaFilter): boolean {
+  if (filter === "all") return true;
+  const sideDiffs = t.diffs.slice(1);
+  if (filter === "slipped") return sideDiffs.some((d) => (d.finishDays ?? 0) > 0);
+  if (filter === "improved") return sideDiffs.some((d) => (d.finishDays ?? 0) < 0);
+  return sideDiffs.some((d) => Boolean(d.critical));
+}
+
+export function CompareTasks({
+  cmp,
+  onlyChanged,
+  taskQuery = "",
+  deltaFilter = "all",
+  onJumpRow,
+  scrollEl,
+}: {
+  cmp: ScenarioComparison;
+  onlyChanged: boolean;
+  taskQuery?: string;
+  deltaFilter?: DeltaFilter;
+  onJumpRow?: (rowId: string) => void;
+  scrollEl: HTMLDivElement | null;
+}) {
+  const needle = taskQuery.trim().toLowerCase();
+  const rows = cmp.tasks.filter((t) => {
+    if (onlyChanged && !t.changed) return false;
+    if (needle && !t.name.toLowerCase().includes(needle)) return false;
+    if (deltaFilter !== "all" && !matchesDeltaFilter(t, deltaFilter)) return false;
+    return true;
+  });
+  if (rows.length === 0) {
+    const emptyMsg = needle || deltaFilter !== "all"
+      ? "No task matches these filters."
+      : onlyChanged
+        ? "No task differs between these versions."
+        : "No tasks.";
+    return <Dim>{emptyMsg}</Dim>;
+  }
   const windowed = rows.length > TASK_LIST_WINDOW_FROM;
   return (
     <table
@@ -426,16 +518,21 @@ export function CompareTasks({ cmp, onlyChanged, scrollEl }: { cmp: ScenarioComp
         </tr>
       </thead>
       {windowed ? (
-        <WindowedTaskRows rows={rows} cmp={cmp} scrollEl={scrollEl} />
+        <WindowedTaskRows rows={rows} cmp={cmp} scrollEl={scrollEl} onJumpRow={onJumpRow} />
       ) : (
-        <tbody>{rows.map((t) => taskRow(t, cmp))}</tbody>
+        <tbody>{rows.map((t) => taskRow(t, cmp, undefined, onJumpRow))}</tbody>
       )}
     </table>
   );
 }
 
 /** One task's row. `windowed` adds what the windowed list needs to measure and number it. */
-function taskRow(t: TaskComparison, cmp: ScenarioComparison, windowed?: { index: number; measure: (el: Element | null) => void }) {
+function taskRow(
+  t: TaskComparison,
+  cmp: ScenarioComparison,
+  windowed?: { index: number; measure: (el: Element | null) => void },
+  onJumpRow?: (rowId: string) => void,
+) {
   return (
     <tr
       key={t.rowId}
@@ -443,7 +540,29 @@ function taskRow(t: TaskComparison, cmp: ScenarioComparison, windowed?: { index:
       {...(windowed ? { ref: windowed.measure, "data-index": windowed.index, "aria-rowindex": windowed.index + 2 } : {})}
     >
       <th scope="row" style={windowed ? { ...th, fontWeight: 400, whiteSpace: "normal", overflowWrap: "anywhere" } : { ...th, fontWeight: 400 }}>
-        {t.name}
+        {onJumpRow ? (
+          <button
+            type="button"
+            data-compare-jump-row={t.rowId}
+            onClick={() => onJumpRow(t.rowId)}
+            title="Select this row on the sheet"
+            style={{
+              background: "none",
+              border: 0,
+              padding: 0,
+              font: "inherit",
+              color: "inherit",
+              cursor: "pointer",
+              textAlign: "left",
+              textDecoration: "underline",
+              textDecorationColor: "var(--border)",
+            }}
+          >
+            {t.name}
+          </button>
+        ) : (
+          t.name
+        )}
       </th>
       {t.states.map((st, i) => {
         const d = t.diffs[i];
@@ -480,7 +599,17 @@ function taskRow(t: TaskComparison, cmp: ScenarioComparison, windowed?: { index:
  * one spacer each, as tall as the rows they stand for. Each drawn row is measured, so a row whose
  * name or change words wrap takes the height it needs.
  */
-function WindowedTaskRows({ rows, cmp, scrollEl }: { rows: TaskComparison[]; cmp: ScenarioComparison; scrollEl: HTMLDivElement | null }) {
+function WindowedTaskRows({
+  rows,
+  cmp,
+  scrollEl,
+  onJumpRow,
+}: {
+  rows: TaskComparison[];
+  cmp: ScenarioComparison;
+  scrollEl: HTMLDivElement | null;
+  onJumpRow?: (rowId: string) => void;
+}) {
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   // Where the rows start within the scrolling body — below the summary, which can change height.
   const [margin, setMargin] = useState(0);
@@ -510,7 +639,7 @@ function WindowedTaskRows({ rows, cmp, scrollEl }: { rows: TaskComparison[]; cmp
   return (
     <tbody ref={bodyRef}>
       {above > 0 && spacer(above)}
-      {items.map((v) => taskRow(rows[v.index]!, cmp, { index: v.index, measure: virtualizer.measureElement }))}
+      {items.map((v) => taskRow(rows[v.index]!, cmp, { index: v.index, measure: virtualizer.measureElement }, onJumpRow))}
       {below > 0 && spacer(below)}
     </tbody>
   );

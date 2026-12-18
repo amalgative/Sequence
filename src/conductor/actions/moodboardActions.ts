@@ -201,25 +201,38 @@ register({
   }),
   handler: ({ frameId, title, x, y, w, h, color }) => {
     const cur = currentMoodboard();
-    if (!cur.frames.some((f) => f.id === frameId)) {
+    const existing = cur.frames.find((f) => f.id === frameId);
+    if (!existing) {
       return { error: `No mood board frame ${frameId}.` };
     }
-    store().setMoodboardLayout((prev) => ({
-      ...prev,
-      frames: prev.frames.map((f) =>
-        f.id === frameId
-          ? {
-              ...f,
-              title: title !== undefined ? title.trim() || f.title : f.title,
-              x: x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : f.x,
-              y: y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : f.y,
-              w: w ?? f.w,
-              h: h ?? f.h,
-              color: color ?? f.color,
-            }
-          : f,
-      ),
-    }));
+    store().setMoodboardLayout((prev) => {
+      const f = prev.frames.find((item) => item.id === frameId);
+      if (!f) return prev;
+      const nextTitle = title !== undefined ? title.trim() || f.title : f.title;
+      const nextX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : f.x;
+      const nextY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : f.y;
+      const nextW = w ?? f.w;
+      const nextH = h ?? f.h;
+      const nextColor = color ?? f.color;
+      if (
+        nextTitle === f.title &&
+        nextX === f.x &&
+        nextY === f.y &&
+        nextW === f.w &&
+        nextH === f.h &&
+        nextColor === f.color
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        frames: prev.frames.map((item) =>
+          item.id === frameId
+            ? { ...item, title: nextTitle, x: nextX, y: nextY, w: nextW, h: nextH, color: nextColor }
+            : item,
+        ),
+      };
+    });
     return { updated: frameId };
   },
 });
@@ -291,21 +304,39 @@ register({
     y: z.number().finite().optional(),
   }),
   handler: ({ swatchId, label, hex, spec, x, y }) => {
-    store().setMoodboardLayout((prev) => ({
-      ...prev,
-      swatches: prev.swatches.map((sw) =>
-        sw.id === swatchId
-          ? {
-              ...sw,
-              label: label !== undefined ? label.trim() || sw.label : sw.label,
-              hex: hex ?? sw.hex,
-              ...(spec !== undefined ? { spec: spec.trim() || undefined } : {}),
-              x: x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x,
-              y: y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y,
-            }
-          : sw,
-      ),
-    }));
+    store().setMoodboardLayout((prev) => {
+      const sw = prev.swatches.find((item) => item.id === swatchId);
+      if (!sw) return prev;
+      const nextLabel = label !== undefined ? label.trim() || sw.label : sw.label;
+      const nextHex = hex ?? sw.hex;
+      const nextSpec = spec !== undefined ? spec.trim() || undefined : sw.spec;
+      const nextX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x;
+      const nextY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y;
+      if (
+        nextLabel === sw.label &&
+        nextHex === sw.hex &&
+        nextSpec === sw.spec &&
+        nextX === sw.x &&
+        nextY === sw.y
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        swatches: prev.swatches.map((item) =>
+          item.id === swatchId
+            ? {
+                ...item,
+                label: nextLabel,
+                hex: nextHex,
+                ...(spec !== undefined ? { spec: nextSpec } : {}),
+                x: nextX,
+                y: nextY,
+              }
+            : item,
+        ),
+      };
+    });
     return { updated: swatchId };
   },
 });
@@ -993,27 +1024,44 @@ register({
   handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, locked, hidden }) => {
     const exists = (currentMoodboard().shapes ?? []).some((s) => s.id === shapeId);
     if (!exists) return { error: `No shape "${shapeId}" on the Mood Board.` };
-    store().setMoodboardLayout((prev) => ({
-      ...prev,
-      shapes: (prev.shapes ?? []).map((s) =>
-        s.id !== shapeId
-          ? s
-          : {
-              ...s,
-              ...(kind !== undefined ? { kind } : {}),
-              ...(x !== undefined ? { x: snapMoodboardCoord(Math.max(0, x), prev.snapToGrid) } : {}),
-              ...(y !== undefined ? { y: snapMoodboardCoord(Math.max(0, y), prev.snapToGrid) } : {}),
-              ...(w !== undefined ? { w: Math.round(w) } : {}),
-              ...(h !== undefined ? { h: Math.round(h) } : {}),
-              ...(text !== undefined ? { text } : {}),
-              ...(color !== undefined ? { color } : {}),
-              ...(fill !== undefined ? { fill } : {}),
-              ...(fontSize !== undefined ? { fontSize } : {}),
-              ...(locked !== undefined ? { locked: locked || undefined } : {}),
-              ...(hidden !== undefined ? { hidden: hidden || undefined } : {}),
-            },
-      ),
-    }));
+    store().setMoodboardLayout((prev) => {
+      const shapes = prev.shapes ?? [];
+      const curShape = shapes.find((s) => s.id === shapeId);
+      if (!curShape) return prev;
+      const nextShape = {
+        ...curShape,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(x !== undefined ? { x: snapMoodboardCoord(Math.max(0, x), prev.snapToGrid) } : {}),
+        ...(y !== undefined ? { y: snapMoodboardCoord(Math.max(0, y), prev.snapToGrid) } : {}),
+        ...(w !== undefined ? { w: Math.round(w) } : {}),
+        ...(h !== undefined ? { h: Math.round(h) } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(fill !== undefined ? { fill } : {}),
+        ...(fontSize !== undefined ? { fontSize } : {}),
+        ...(locked !== undefined ? { locked: locked || undefined } : {}),
+        ...(hidden !== undefined ? { hidden: hidden || undefined } : {}),
+      };
+      if (
+        nextShape.kind === curShape.kind &&
+        nextShape.x === curShape.x &&
+        nextShape.y === curShape.y &&
+        nextShape.w === curShape.w &&
+        nextShape.h === curShape.h &&
+        nextShape.text === curShape.text &&
+        nextShape.color === curShape.color &&
+        nextShape.fill === curShape.fill &&
+        nextShape.fontSize === curShape.fontSize &&
+        nextShape.locked === curShape.locked &&
+        nextShape.hidden === curShape.hidden
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        shapes: shapes.map((s) => (s.id !== shapeId ? s : nextShape)),
+      };
+    });
     return { updated: shapeId };
   },
 });

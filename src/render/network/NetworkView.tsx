@@ -41,11 +41,13 @@ import {
   edgeSvgPath,
   networkLayoutToPlottedPage,
   nextNetworkNodeId,
+  NETWORK_SPACING_PRESETS,
   NODE_HEIGHT,
   NODE_WIDTH,
   type NetworkEdge,
   type NetworkLayoutStyle,
   type NetworkNode,
+  type NetworkSpacing,
   type ProjectNetworkLayout,
 } from "./networkLayout";
 import { pagesToPdf } from "../../output/pdf";
@@ -189,6 +191,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
   const [layoutStyle, setLayoutStyle] = useState<NetworkLayoutStyle>("standard");
+  const [spacing, setSpacing] = useState<NetworkSpacing>("balanced");
   const [collapsedPhases, setCollapsedPhases] = useState<Set<string>>(() => new Set());
   const [allSheets, setAllSheets] = useState(false);
   const [showStatusLanes, setShowStatusLanes] = useState(false);
@@ -275,6 +278,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
       search,
       mode,
       layoutStyle,
+      spacing,
       routing,
       positions: mergedPositions,
       flowEdges: canvasCfg.flowEdges,
@@ -302,6 +306,7 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     search,
     mode,
     layoutStyle,
+    spacing,
     collapsedPhases,
     routing,
     mergedPositions,
@@ -873,6 +878,17 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
           ]}
           onChange={(nextStyle: NetworkLayoutStyle) => setLayoutStyle(nextStyle)}
         />
+        <span data-network-spacing>
+          <Select
+            ariaLabel="Network spacing"
+            value={spacing}
+            options={(Object.keys(NETWORK_SPACING_PRESETS) as NetworkSpacing[]).map((k) => ({
+              value: k,
+              label: NETWORK_SPACING_PRESETS[k].label,
+            }))}
+            onChange={(nextSpacing: NetworkSpacing) => setSpacing(nextSpacing)}
+          />
+        </span>
         <Select
           ariaLabel="Auto-arrange network canvas"
           value=""

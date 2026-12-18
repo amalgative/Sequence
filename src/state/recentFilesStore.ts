@@ -7,6 +7,7 @@ export interface RecentFile {
   path: string; // where the file lives
   name: string; // display filename
   openedAt: number; // epoch ms of the most recent open
+  pinned?: boolean;
 }
 
 /**
@@ -41,6 +42,8 @@ interface RecentFilesStore {
   recent: RecentFile[];
   /** Record an open (moves an existing path to the front, dedups, caps). */
   record: (file: { path: string; name: string }) => void;
+  /** Pin or unpin a recent file so it stays at the top of the Start Screen list. */
+  togglePin: (path: string) => void;
   /** Drop a single entry by path. */
   remove: (path: string) => void;
   /** Clear the whole list. */
@@ -107,10 +110,17 @@ export const useRecentFilesStore = create<RecentFilesStore>((set) => ({
   recent: [],
   record: ({ path, name }) =>
     set((s) => {
+      const prev = s.recent.find((r) => r.path === path);
       const recent = [
-        { path, name, openedAt: Date.now() },
+        { path, name, openedAt: Date.now(), ...(prev?.pinned ? { pinned: true } : {}) },
         ...s.recent.filter((r) => r.path !== path),
       ].slice(0, recentLimit());
+      persist(recent);
+      return { recent };
+    }),
+  togglePin: (path) =>
+    set((s) => {
+      const recent = s.recent.map((r) => (r.path === path ? { ...r, pinned: !r.pinned } : r));
       persist(recent);
       return { recent };
     }),

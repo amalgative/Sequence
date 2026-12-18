@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.23 — 2026-12-17
+### Added
+- **Start Screen & Project Launcher V2 (`StartScreen`, `recentFilesStore`)**: Added recent-file pinning (`togglePin`, pinned-first sorting, **Pinned only** filter, and search box `[data-start-recent-search]`), recent count summary, and a **Blank Schedule** quickstart card alongside Construction, Aerospace, Design Phase, and Manufacturing presets.
+- **Snapshots & Diff Viewer V2 (`SnapshotView`, `snapshot`)**: Added `formatSnapshotSummaryMarkdown`, 1-click **Copy summary (MD)** with `role="status"` feedback, **Compare with previous** quick action when a prior snapshot exists, and live search (`[data-snapshot-report-search]`) across frozen report rows.
+- **Scenario Compare & Levelling Review V2 (`ScenarioCompareView`, `LevellingReview`, `levellingReviewModel`)**: Added task search (`[data-compare-task-search]`), schedule delta filters (`All`, `Slipped`, `Improved`, `Critical changed`), clickable task jump links to select and close, levelling move search (`[data-levelling-move-search]`), and formula-safe **Export CSV…** (`levellingProposalToCsv`).
+- **Calendars, Column Sets & Shortcuts Portability (`CalendarLibrarySettings`, `ColumnSetsSettings`, `ShortcutsSettings`, `historyCalendarActions`)**: Added `calendar.exportLibraryJson` / `calendar.importLibraryJson`, 1-click **Duplicate** and JSON export/import for workspace calendars and column sets, plus **Modified only** filter and JSON export/import in Shortcuts settings.
+- **Sheet Tabs & Multi-Sheet Organizer (`SheetTabs`, `projectActions`)**: Registered `project.cloneSheetStructure` (preserving WBS/custom structure while clearing dates, progress, constraints, and baselines), added **Clone structure only (blank dates)** to sheet tab context menus, and added a searchable `[data-sheet-switcher-toggle]` popover listing sheet names and row counts.
+- **Gantt Fit Selection & Network Diagram Polish (`Toolbar`, `ScheduleView`, `NetworkView`, `networkDiagram`)**: Added **Fit sel** (`[data-toolbar-fit-selection]`) beside **Fit** to frame selected tasks on the timeline, plus `NETWORK_SPACING_PRESETS` (`Compact`, `Balanced`, `Wide`) in Network View and titled SVG summary headers.
+- **Kanban Card Resizing (`BoardView`, `boardViewStore`)**: Added a bottom-right corner resize handle (`[data-board-card-resize]`) on Kanban cards to adjust card height per card and column width across lanes (double-click handle or context menu to reset), plus a **Card width** preset selector (`Width: Auto` / `210px` / `280px` / `360px` / `440px`) and **Reset sizes** control in the Board toolbar.
+- **20-Locale & Manifest Parity**: Synced new UI phrases across `en` and all 19 non-English locale bundles (`i18n.test.ts` 7/7 pass) and regenerated `surface.json` and `COMMAND_REGISTER.html`.
+
+### Changed
+
+### Fixed
+- **Mood Board Single-Step Undo (`MoodboardView`, `moodboard`, `moodboardActions`)**: Card, frame, shape, and swatch drag/resize gestures now preview locally on `mousemove` (`applyMoodboardDragStep`) and commit once on `mouseup` (skipping zero-delta clicks), swatch color pickers commit on blur rather than flooding undo history mid-drag, inline editors skip no-op/duplicate commits, and stale selection/editing targets prune cleanly after Undo/Redo.
+
+### Removed
+
+---
+
 ## 0.9.22 — 2026-12-17
 ### Added
 - **Schedule Explanation ("Why") Panel V2 (`WhyPanel`, `explainExport`)**: Added `formatWhyExplanationMarkdown` and `formatWhyExplanationJson` (`src/engine/schedule/explainExport.ts`), summary status strip (`Critical path` / `Total float`, `Driver`, `Forward chain` hops), clickable `Other predecessors` jump chips, and **Copy MD** / **Export JSON…** buttons.

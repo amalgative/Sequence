@@ -14,7 +14,7 @@ import { useOutputStore } from "../state/outputStore";
 import { useProfilesStore } from "../state/profilesStore";
 import { useSheetStore } from "../store/sheetStore";
 import { conductor } from "../conductor/actions";
-import { saveArtifact } from "../platform/exportFile";
+import { saveArtifact, ARTIFACT_FORMATS } from "../platform/exportFile";
 import { heading, hint, label, metaBtn } from "./settingsType";
 import { specRef } from "./specRef";
 import { useT } from "../i18n";
@@ -40,6 +40,7 @@ export function ColumnSetsSettings() {
   const [status, setStatus] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const setFileRef = useRef<HTMLInputElement>(null);
 
   const report = (text: string, err = false) => {
     setStatus(text);
@@ -183,7 +184,54 @@ export function ColumnSetsSettings() {
         </button>
       </div>
 
-      <div style={heading}>{tr("Saved column sets")}</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+        <div style={{ ...heading, marginBottom: 0 }}>{tr("Saved column sets")}</div>
+        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            style={metaBtn}
+            data-colset-export-json
+            disabled={sets.length === 0}
+            onClick={() => {
+              void saveArtifact({
+                defaultName: "amalgative-column-sets.json",
+                data: JSON.stringify({ sets }, null, 2),
+                mime: "application/json",
+                format: ARTIFACT_FORMATS.json,
+                title: "Export column sets",
+              });
+              report(`${tr("Exported column sets JSON")} (${sets.length}).`);
+            }}
+          >
+            {tr("Export JSON…")}
+          </button>
+          <button
+            type="button"
+            style={metaBtn}
+            data-colset-import-json
+            onClick={() => setFileRef.current?.click()}
+          >
+            {tr("Import JSON…")}
+          </button>
+          <input
+            ref={setFileRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              void (async () => {
+                const text = await f.text();
+                const res = await useColumnSetsStore.getState().importSetsJson(text, { replace: false });
+                if (res.error) report(res.error, true);
+                else report(`${tr("Imported column sets")}: ${res.imported}${res.skipped > 0 ? ` (${res.skipped} ${tr("skipped")})` : ""}.`);
+              })();
+            }}
+          />
+        </div>
+      </div>
       {sets.length === 0 ? (
         <div style={{ ...hint, marginBottom: 14 }}>
           {tr("No saved column sets yet. Save custom columns from the current schedule above.")}
@@ -206,6 +254,20 @@ export function ColumnSetsSettings() {
                 onClick={() => void handleApply(cs.id, cs.name)}
               >
                 {tr("Apply to sheet")}
+              </button>
+              <button
+                type="button"
+                style={metaBtn}
+                data-colset-duplicate={cs.id}
+                onClick={() => {
+                  void (async () => {
+                    const copy = await useColumnSetsStore.getState().duplicate(cs.id);
+                    if (copy) report(`${tr("Duplicated column set")} "${copy.name}".`);
+                    else report(tr("Could not duplicate column set."), true);
+                  })();
+                }}
+              >
+                {tr("Duplicate")}
               </button>
               <button
                 type="button"
@@ -256,6 +318,7 @@ export function ColumnSetsSettings() {
 
       {status && (
         <div
+          role="status"
           data-colsets-status
           style={{
             ...hint,
