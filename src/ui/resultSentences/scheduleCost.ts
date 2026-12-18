@@ -683,7 +683,7 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     if (
       typeof r.filename === "string" &&
       typeof r.mime === "string" &&
-      (artifact === "csv" || artifact === "xlsx" || artifact === "json") &&
+      (artifact === "csv" || artifact === "xlsx" || artifact === "json" || artifact === "pdf") &&
       (typeof r.text === "string" || typeof r.base64 === "string")
     ) {
       return {

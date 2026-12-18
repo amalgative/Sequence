@@ -65,20 +65,35 @@ export async function openExplorerSchedule(target: ExplorerScheduleTarget): Prom
   return registeredScheduleOpener(target);
 }
 
+export type ExplorerSortField = "name" | "modified" | "size";
+export type ExplorerViewMode = "list" | "grid";
+
 interface FileExplorerUiState {
   search: string;
   category: "all" | "image" | "pdf" | "drawing" | "schedule" | "document" | "other";
   showHidden: boolean;
+  viewMode: ExplorerViewMode;
+  sortBy: ExplorerSortField;
+  sortDir: "asc" | "desc";
   setSearch: (search: string) => void;
   setCategory: (category: FileExplorerUiState["category"]) => void;
   setShowHidden: (show: boolean) => void;
+  setViewMode: (mode: ExplorerViewMode) => void;
+  setSortBy: (sortBy: ExplorerSortField) => void;
+  setSortDir: (sortDir: "asc" | "desc") => void;
 }
 
 export const useFileExplorerStore = create<FileExplorerUiState>((set) => ({
   search: "",
   category: "all",
   showHidden: false,
+  viewMode: "list",
+  sortBy: "name",
+  sortDir: "asc",
   setSearch: (search) => set({ search }),
   setCategory: (category) => set({ category }),
   setShowHidden: (showHidden) => set({ showHidden }),
+  setViewMode: (viewMode) => set({ viewMode }),
+  setSortBy: (sortBy) => set({ sortBy }),
+  setSortDir: (sortDir) => set({ sortDir }),
 }));

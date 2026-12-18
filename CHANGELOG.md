@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.21 — 2026-12-17
+### Added
+- **AI Assistant Studio V2 (`AssistantPanel`, `aiAssistantLoop`)**: Added 3 construction/AEC quick-prompt templates (`"Check float erosion & baseline slip"`, `"Prepare 3-week look-ahead standup"`, `"Audit cost & earned value variances"`), live schedule context badge (`[data-ai-context-summary]`), **Copy MD**, **Export MD…**, **Export JSON…**, **Clear** transcript actions, and `role="status"` feedback.
+- **Report Packs & Snapshots V3 (`PacksPanel`, `reportPackSnapshotActions`)**: Registered `pack.exportJson` and `pack.importJson` with fresh inner part IDs, and added live pack search (`[data-packs-search]`), **Export JSON…**, **Import JSON…**, 1-click **Duplicate**, and part/snapshot metadata badges (`[data-pack-meta]`).
+- **Dashboards & Reports Manager V2 (`DashboardsPanel`, `ReportsPanel`, `reportPackSnapshotActions`)**: Registered `report.exportJson`, `report.importJson`, `dashboard.exportJson`, and `dashboard.importJson`, and added live search, inline **Rename**, 1-click **Duplicate**, and JSON portability across both saved dashboards and saved reports.
+- **File Explorer V2 (`FileExplorerPanel`, `fileExplorerStore`)**: Added List / Thumbnails (`[data-explorer-view]`) mode toggle, sorting by Name / Modified / Size (`[data-explorer-sort]`, `[data-explorer-sort-dir]`), accessible `aria-pressed` category filter chips, and a 2-column thumbnail grid (`[data-explorer-grid]`) with Pin and Attach controls.
+- **Permissions & Room Collaboration Polish (`PermissionsPanel`, `PermissionsRoomSection`, `PermissionsSharingSection`, `permissions`, `permissionSettingsActions`)**: Added `permissionsMatrixToCsv` / `permission.exportMatrixCsv`, grant & dynamic view search (`[data-permissions-search]`), **Export matrix CSV…**, 1-click **Copy invite** (`[data-room-copy-invite]`), and share-link expiry/revocation badges (`[data-link-expiry-badge]`).
+- **Schedule of Values (SOV) & Pay App V2 (`sovReport`, `sovActions`, `SovSection`)**: Added paginated vector PDF pay-application output (`sovApplicationTable`, `sovToPdfPages`) via `sov.export` (`format: "pdf"`), Retainage & Net Payable summary strip (`[data-sov-summary-strip]`), line-item search (`[data-sov-line-search]`), `All` / `Over-billed` / `Variance` filters (`[data-sov-line-filter]`), and 1-click row focus from SOV lines.
+- **20-Locale & Surface Parity**: Synced 44 new UI phrases across `en` + 19 non-English locales (`i18n.test.ts` 7/7 pass) and regenerated `surface.json` and `COMMAND_REGISTER.html`.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.20 — 2026-12-17
 ### Added
 - **Baselines Variance Scorecard & Exports (`BaselinesPanel`, `baselineReport`)**: Created `src/output/baselineReport.ts` (`extractBaselineVariance`, `baselineVarianceToCsv`, `baselineVarianceToPdfPages`), registered `baseline.exportVarianceCsv` and `baseline.exportVariancePdf`, and added an interactive **Variance scorecard** (`Slipped`, `On time`, `Early`, `Max slip`, `Critical slipped`, clickable top-slipping rows, and **CSV…** / **PDF…** export buttons) to `BaselinesPanel`.

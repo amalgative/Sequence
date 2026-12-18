@@ -6,6 +6,9 @@
 import { useState } from "react";
 import { conductor } from "../../conductor/actions";
 import { evaluateProjectSov } from "../../engine/scheduleOfValues";
+import { useSheetStore } from "../../store/sheetStore";
+import type { RowId } from "../../model";
+import { useT } from "../../i18n";
 import { currencySymbol, type ExchangeRate } from "../../model/costSettings";
 import type { CostCode } from "../../model/costCode";
 import type { SovDirection, SovExportLayout } from "../../model/sov";
@@ -46,6 +49,7 @@ export function SovSection({
   fieldStyle: React.CSSProperties;
   ghostStyle: React.CSSProperties;
 }) {
+  const { tr } = useT();
   const effectiveAsOf = asOfDate || localTodayDate();
   const portfolio = evaluateProjectSov(sheets, codes, baseCurrency, exchangeRates, effectiveAsOf);
   const focused =
@@ -54,6 +58,8 @@ export function SovSection({
     null;
 
   const [newSubParty, setNewSubParty] = useState("");
+  const [lineSearch, setLineSearch] = useState("");
+  const [lineFilter, setLineFilter] = useState<"all" | "overbilled" | "variance">("all");
   const [periodLabel, setPeriodLabel] = useState("");
   const [periodEnd, setPeriodEnd] = useState(() => effectiveAsOf);
   const [certifiedBy, setCertifiedBy] = useState("Contract Administrator");
@@ -157,7 +163,7 @@ export function SovSection({
     }
   };
 
-  const runExport = async (format: "csv" | "xlsx" | "json") => {
+  const runExport = async (format: "csv" | "xlsx" | "json" | "pdf") => {
     if (!focused) return;
     const res = await conductor.dispatch("sov.export", {
       sheetId: focused.sheetId,
@@ -173,17 +179,18 @@ export function SovSection({
     const payload = res.result as {
       filename: string;
       mime: string;
-      artifact: "csv" | "xlsx" | "json";
+      artifact: "csv" | "xlsx" | "json" | "pdf";
       text?: string;
       base64?: string;
     };
-    await saveArtifact({
+    const written = await saveArtifact({
       defaultName: payload.filename,
       data: payload.base64 ? decodeBase64Bytes(payload.base64) : (payload.text ?? ""),
       mime: payload.mime,
       format: ARTIFACT_FORMATS[payload.artifact],
       title: `Export ${payload.filename}`,
     });
+    if (written) setStatusNote(`Saved ${payload.filename}.`);
   };
 
   return (
@@ -273,6 +280,34 @@ export function SovSection({
                 {focused.sheetName.toUpperCase()} · {focused.direction === "incoming" ? "SUBCONTRACT CLAIM IN" : "OWNER CLAIM OUT"}
               </div>
 
+              <div
+                data-sov-summary-strip
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                  gap: 4,
+                  padding: "4px 6px",
+                  marginBottom: 6,
+                  border: "1px solid var(--border)",
+                  borderRadius: 4,
+                  background: "var(--bg-elev)",
+                  fontSize: 10,
+                }}
+              >
+                <div>
+                  <div style={{ color: "var(--text-dim)" }}>{tr("Revised")}</div>
+                  <strong>{moneySheet(focused.currency, focused.totals.revisedContractSum)}</strong>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-dim)" }}>{tr("Net retention")}</div>
+                  <strong>{moneySheet(focused.currency, focused.totals.netRetentionHeld)}</strong>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-dim)" }}>{tr("Net due")}</div>
+                  <strong style={{ color: "var(--accent)" }}>{moneySheet(focused.currency, focused.totals.currentPaymentDue)}</strong>
+                </div>
+              </div>
+
               <label style={{ display: "block", fontSize: 10, color: "var(--text-dim)", marginBottom: 2 }}>
                 Counterparty
               </label>
@@ -359,6 +394,93 @@ export function SovSection({
                 >
                   Propose from physical progress
                 </button>
+              </div>
+
+              <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--border)" }} data-sov-lines-box>
+                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>
+                  {tr("LINE ITEMS")} ({focused.lines.length})
+                </div>
+                <input
+                  type="search"
+                  data-sov-line-search
+                  aria-label={tr("Search SOV lines")}
+                  placeholder={tr("Search SOV lines…")}
+                  value={lineSearch}
+                  onChange={(e) => setLineSearch(e.target.value)}
+                  style={{ ...fieldStyle, marginBottom: 4 }}
+                />
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 4 }}>
+                  {(
+                    [
+                      ["all", tr("All")],
+                      ["overbilled", tr("Over-billed")],
+                      ["variance", tr("Variance")],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      data-sov-line-filter={k}
+                      aria-pressed={lineFilter === k}
+                      onClick={() => setLineFilter(k)}
+                      style={{
+                        ...ghostStyle,
+                        borderColor: lineFilter === k ? "var(--accent)" : "var(--border)",
+                        color: lineFilter === k ? "var(--accent)" : "var(--text-dim)",
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                {(() => {
+                  const q = lineSearch.trim().toLowerCase();
+                  const filteredLines = focused.lines.filter((line) => {
+                    if (lineFilter === "overbilled" && !line.overBilled) return false;
+                    if (lineFilter === "variance" && line.progressVariancePercent === null) return false;
+                    if (q && !`${line.itemNo} ${line.description} ${line.costCode}`.toLowerCase().includes(q)) {
+                      return false;
+                    }
+                    return true;
+                  });
+                  if (filteredLines.length === 0) {
+                    return <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{tr("No matching SOV lines.")}</div>;
+                  }
+                  return (
+                    <div style={{ maxHeight: 130, overflowY: "auto", display: "grid", gap: 3 }}>
+                      {filteredLines.slice(0, 20).map((line) => (
+                        <button
+                          key={line.rowId}
+                          type="button"
+                          data-sov-line={line.rowId}
+                          onClick={async () => {
+                            if (String(sheet.id) !== focused.sheetId) {
+                              await conductor.dispatch("project.switchSheet", { sheetId: focused.sheetId });
+                            }
+                            const targetSheet = useSheetStore.getState().sheet;
+                            useSheetStore.getState().select(line.rowId as RowId, targetSheet.columns[0]?.id ?? null);
+                          }}
+                          style={{
+                            ...ghostStyle,
+                            textAlign: "left",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: 6,
+                            padding: "2px 5px",
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" }}>
+                            {line.itemNo ? `${line.itemNo} · ` : ""}
+                            {line.description || "(Untitled)"}
+                          </span>
+                          <span style={{ color: line.overBilled ? "var(--danger)" : "var(--text-dim)", flexShrink: 0 }}>
+                            {Math.round(line.claimedTotalPercent)}% · {moneySheet(focused.currency, line.balanceToFinish)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               {proposal && proposal.sheetId === focused.sheetId && (
@@ -505,10 +627,11 @@ export function SovSection({
                   <option value="neutral">Neutral SOV Schedule</option>
                 </select>
                 <div style={{ display: "flex", gap: 4 }}>
-                  {(["csv", "xlsx", "json"] as const).map((fmt) => (
+                  {(["csv", "xlsx", "pdf", "json"] as const).map((fmt) => (
                     <button
                       key={fmt}
                       type="button"
+                      data-sov-export={fmt}
                       onClick={() => void runExport(fmt)}
                       style={{ ...fieldStyle, flex: 1, cursor: "pointer", textTransform: "uppercase" }}
                     >

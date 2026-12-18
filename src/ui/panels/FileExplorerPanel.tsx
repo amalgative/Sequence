@@ -82,6 +82,12 @@ export function FileExplorerPanel() {
   const setCategory = useFileExplorerStore((s) => s.setCategory);
   const showHidden = useFileExplorerStore((s) => s.showHidden);
   const setShowHidden = useFileExplorerStore((s) => s.setShowHidden);
+  const viewMode = useFileExplorerStore((s) => s.viewMode);
+  const setViewMode = useFileExplorerStore((s) => s.setViewMode);
+  const sortBy = useFileExplorerStore((s) => s.sortBy);
+  const setSortBy = useFileExplorerStore((s) => s.setSortBy);
+  const sortDir = useFileExplorerStore((s) => s.sortDir);
+  const setSortDir = useFileExplorerStore((s) => s.setSortDir);
   const selectedRowId = useSheetStore((s) => s.selection.rowId);
 
   const [session, setSession] = useState<ExplorerSession | null>(null);
@@ -335,15 +341,20 @@ export function FileExplorerPanel() {
     }
   };
 
-  const filteredEntries = useMemo(
-    () =>
-      filterExplorerEntries(session?.entries ?? [], {
-        search,
-        category,
-        showHidden,
-      }),
-    [session?.entries, search, category, showHidden],
-  );
+  const filteredEntries = useMemo(() => {
+    const base = filterExplorerEntries(session?.entries ?? [], {
+      search,
+      category,
+      showHidden,
+    });
+    const dirMul = sortDir === "asc" ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      if (sortBy === "modified") return ((a.modified || 0) - (b.modified || 0)) * dirMul;
+      if (sortBy === "size") return ((a.size || 0) - (b.size || 0)) * dirMul;
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) * dirMul;
+    });
+  }, [session?.entries, search, category, showHidden, sortBy, sortDir]);
 
   // Lazily populate bounded live thumbnails (<= 4 MB, up to 40 visible images per folder)
   useEffect(() => {
@@ -533,6 +544,8 @@ export function FileExplorerPanel() {
               <button
                 key={c.id}
                 type="button"
+                data-explorer-category={c.id}
+                aria-pressed={active}
                 onClick={() => setCategory(c.id)}
                 style={{
                   fontSize: 10,
@@ -549,6 +562,61 @@ export function FileExplorerPanel() {
               </button>
             );
           })}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="tool"
+            data-explorer-view="list"
+            aria-pressed={viewMode === "list"}
+            onClick={() => setViewMode("list")}
+            style={{
+              fontSize: 10,
+              padding: "1px 6px",
+              borderColor: viewMode === "list" ? "var(--accent)" : undefined,
+              color: viewMode === "list" ? "var(--accent)" : "var(--text-dim)",
+            }}
+          >
+            {tr("List")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-explorer-view="grid"
+            aria-pressed={viewMode === "grid"}
+            onClick={() => setViewMode("grid")}
+            style={{
+              fontSize: 10,
+              padding: "1px 6px",
+              borderColor: viewMode === "grid" ? "var(--accent)" : undefined,
+              color: viewMode === "grid" ? "var(--accent)" : "var(--text-dim)",
+            }}
+          >
+            {tr("Thumbnails")}
+          </button>
+          <span style={{ flex: 1 }} />
+          <div data-explorer-sort style={{ minWidth: 92 }}>
+            <Select
+              ariaLabel={tr("Sort files")}
+              value={sortBy}
+              onChange={(v) => setSortBy(v as "name" | "modified" | "size")}
+              options={[
+                { value: "name", label: tr("Name") },
+                { value: "modified", label: tr("Modified") },
+                { value: "size", label: tr("Size") },
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            className="tool"
+            data-explorer-sort-dir
+            aria-label={tr("Sort direction")}
+            onClick={() => setSortDir(sortDir === "asc" ? "desc" : "asc")}
+            style={{ fontSize: 10, padding: "1px 6px" }}
+          >
+            {sortDir === "asc" ? "↑" : "↓"}
+          </button>
         </div>
       </div>
 
@@ -589,6 +657,137 @@ export function FileExplorerPanel() {
         <div style={{ fontSize: 11, color: "var(--text-dim)", padding: 12 }}>{tr("Loading folder…")}</div>
       ) : filteredEntries.length === 0 ? (
         <div style={{ fontSize: 11, color: "var(--text-dim)", padding: 12 }}>{tr("No matching files in this folder.")}</div>
+      ) : viewMode === "grid" ? (
+        <div
+          data-explorer-grid
+          style={{
+            flex: "1 1 auto",
+            overflowY: "auto",
+            minHeight: 0,
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            alignContent: "start",
+            gap: 6,
+          }}
+        >
+          {filteredEntries.map((entry) => {
+            const badgeColor = categoryColor(entry.category);
+            return (
+              <div
+                key={entry.id}
+                data-explorer-entry={entry.name}
+                draggable={!entry.isDir}
+                onDragStart={(e) => {
+                  if (entry.isDir) return;
+                  setDraggedExplorerFile({
+                    id: entry.id,
+                    name: entry.name,
+                    mime: entry.mime,
+                    size: entry.size,
+                    readDataUrl: () => readExplorerEntryDataUrl(entry),
+                  });
+                  e.dataTransfer.setData(EXPLORER_DRAG_MIME, entry.id);
+                  e.dataTransfer.setData("text/plain", entry.name);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
+                onDragEnd={() => {
+                  setTimeout(() => {
+                    if (getDraggedExplorerFile()?.id === entry.id) setDraggedExplorerFile(null);
+                  }, 50);
+                }}
+                onDoubleClick={() => void openEntryPreview(entry)}
+                title={`${entry.name}${entry.isDir ? "" : ` (${formatAttachmentBytes(entry.size)})`}`}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                  padding: 6,
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-app)",
+                  cursor: entry.isDir || entry.category === "schedule" ? "pointer" : "grab",
+                }}
+              >
+                <div
+                  style={{
+                    height: 64,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 3,
+                    overflow: "hidden",
+                    background: "var(--bg-panel)",
+                  }}
+                >
+                  {thumbs[entry.id] ? (
+                    <img
+                      src={thumbs[entry.id]}
+                      alt=""
+                      data-explorer-thumb={entry.name}
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "3px 6px",
+                        borderRadius: 3,
+                        background: badgeColor,
+                        color: "#ffffff",
+                      }}
+                    >
+                      {entry.isDir ? "DIR" : fileExtensionBadge(entry.name)}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    fontSize: 10,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {entry.name}
+                </div>
+                {!entry.isDir && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                    <span style={{ fontSize: 9, color: "var(--text-dim)", flex: 1 }}>
+                      {formatAttachmentBytes(entry.size)}
+                    </span>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-explorer-pin={entry.name}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void pinToMoodboard(entry);
+                      }}
+                      title={tr("Pin to Mood Board")}
+                      style={{ fontSize: 9, padding: "1px 4px" }}
+                    >
+                      {tr("Pin")}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-explorer-attach={entry.name}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void attachToSelectedRow(entry);
+                      }}
+                      title={tr("Attach to selected row")}
+                      style={{ fontSize: 9, padding: "1px 4px" }}
+                    >
+                      📎
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div
           style={{

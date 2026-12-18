@@ -426,25 +426,42 @@ export function PublishedLinks() {
         {links?.length === 0 && (
           <div style={{ fontSize: 11, color: "var(--text-dim)" }}>Nothing published yet.</div>
         )}
-        {links?.map((l) => (
-          <div key={l.id} style={{ ...row, justifyContent: "space-between", gap: 6 }}>
-            <span style={{ fontSize: 11, color: l.revoked ? "var(--text-dim)" : "var(--text)" }}>
-              <code style={{ textDecoration: l.revoked ? "line-through" : "none" }}>{l.id}</code>{" "}
-              {/* §14.3 — "listed with their access counts". */}
-              {l.accessCount} view{l.accessCount === 1 ? "" : "s"}
-              {l.hasPassword ? " · password" : ""}
-              {l.expiresAt ? ` · expires ${new Date(l.expiresAt).toLocaleDateString()}` : ""}
-              {/* ⚠ A revoked link is still listed — revocation is a stamp, so
-                  "when did this stop working" keeps an answer. */}
-              {l.revoked ? " · revoked" : ""}
-            </span>
-            {!l.revoked && (
-              <button type="button" onClick={() => void revoke(l.id)}>
-                Revoke
-              </button>
-            )}
-          </div>
-        ))}
+        {links?.map((l) => {
+          const expiresMs = l.expiresAt ? Date.parse(l.expiresAt) : NaN;
+          const isExpired = Number.isFinite(expiresMs) && expiresMs < Date.now();
+          const expiryLabel = !l.expiresAt
+            ? "No expiry"
+            : isExpired
+              ? "Expired"
+              : `Active · expires ${new Date(Number.isFinite(expiresMs) ? expiresMs : l.expiresAt).toLocaleDateString()}`;
+          return (
+            <div key={l.id} style={{ ...row, justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 11, color: l.revoked ? "var(--text-dim)" : "var(--text)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <code style={{ textDecoration: l.revoked ? "line-through" : "none" }}>{l.id}</code>
+                {/* §14.3 — "listed with their access counts". */}
+                <span>{l.accessCount} view{l.accessCount === 1 ? "" : "s"}</span>
+                {l.hasPassword && <span>· password</span>}
+                <span
+                  data-link-expiry-badge={l.id}
+                  style={{
+                    fontSize: 10,
+                    padding: "0 5px",
+                    borderRadius: 3,
+                    border: "1px solid var(--border)",
+                    color: l.revoked || isExpired ? "var(--danger, #d24b4b)" : "var(--accent)",
+                  }}
+                >
+                  {l.revoked ? "Revoked" : expiryLabel}
+                </span>
+              </span>
+              {!l.revoked && (
+                <button type="button" onClick={() => void revoke(l.id)}>
+                  Revoke
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );

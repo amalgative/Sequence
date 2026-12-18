@@ -146,6 +146,14 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
           ],
         }
       : null,
+  "dashboard.exportJson": (r) =>
+    str(r.json)
+      ? { kind: "files", files: [{ filename: str(r.filename) ?? "dashboards.json", mime: "application/json", artifact: "json", text: str(r.json)! }] }
+      : null,
+  "dashboard.importJson": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "dashboard")}${num(r.skipped) ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
 
   /* ---- §6.5 milestone maps and §6.6 media ---------------------------------- */
   "map.open": () => ({ kind: "quiet" }),
@@ -295,6 +303,14 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
           ],
         }
       : null,
+  "pack.exportJson": (r) =>
+    str(r.json)
+      ? { kind: "files", files: [{ filename: str(r.filename) ?? "packs.json", mime: "application/json", artifact: "json", text: str(r.json)! }] }
+      : null,
+  "pack.importJson": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "report pack")}${num(r.skipped) ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
 
   /* ---- §12.3 snapshots ---------------------------------------------------- */
   "snapshot.take": (r) => (str(r.taken) ? { kind: "message", text: `Took the snapshot “${str(r.name)}”. It is frozen — it will not change with the schedule.` } : null),
@@ -380,6 +396,14 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
     str(r.base64)
       ? { kind: "files", files: [{ filename: `${fileStem(str(r.name) ?? "report")}.pdf`, mime: "application/pdf", artifact: "pdf", base64: str(r.base64) }] }
       : null,
+  "report.exportJson": (r) =>
+    str(r.json)
+      ? { kind: "files", files: [{ filename: str(r.filename) ?? "reports.json", mime: "application/json", artifact: "json", text: str(r.json)! }] }
+      : null,
+  "report.importJson": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "report")}${num(r.skipped) ? ` (${num(r.skipped)} skipped)` : ""}.`,
+  }),
 
   "column.autoFit": (r) => ({
     kind: "message",
@@ -689,6 +713,20 @@ export const VIEWS_REPORTS_RULES: Record<string, Rule> = {
           files: [
             {
               filename: str(r.filename) ?? "notifications.csv",
+              mime: "text/csv",
+              artifact: "csv",
+              text: r.csv,
+            },
+          ],
+        }
+      : null,
+  "permission.exportMatrixCsv": (r) =>
+    typeof r.csv === "string"
+      ? {
+          kind: "files",
+          files: [
+            {
+              filename: str(r.filename) ?? "permissions.csv",
               mime: "text/csv",
               artifact: "csv",
               text: r.csv,

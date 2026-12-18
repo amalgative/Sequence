@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useOutputStore } from "../../state/outputStore";
 import { useSnapshotViewStore } from "../../state/snapshotViewStore";
@@ -8,6 +8,7 @@ import { PERIOD_UNITS } from "../../model/dashboard";
 import { PACK_CADENCES, PACK_DELIVERY_MODES, PACK_PAGE_SIZES, PACK_PART_KINDS, numberParts, type Pack, type PackPart, type PackSchedule } from "../../model/pack";
 import { computeNextPackDue, dueScheduledPacks, validateWebhookUrl } from "../../engine/packSchedule";
 import { PACK_PRESETS } from "../../model/packPresets";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 import { useT } from "../../i18n";
@@ -91,14 +92,65 @@ export function PacksPanel() {
   const openSnapshot = useSnapshotViewStore((s) => s.open);
   const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [search, setSearch] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean; open?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const packs = sheet.packs ?? [];
+  const snapshots = sheet.snapshots ?? [];
   const nowIso = new Date().toISOString();
   const duePacks = dueScheduledPacks(packs, nowIso);
   const reportOptions = (sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }));
   const dashboardOptions = (sheet.dashboards ?? []).map((d) => ({ value: d.id, label: d.name }));
   const templateOptions = [{ value: "", label: "The first output template" }, ...templates.map((t) => ({ value: t.id, label: t.name }))];
+
+  const packQuery = search.trim().toLowerCase();
+  const filteredPacks = packs.filter((p) => {
+    if (!packQuery) return true;
+    const partText = p.parts.map((pt) => `${pt.kind} ${pt.title ?? ""}`).join(" ");
+    return `${p.name} ${p.title} ${p.subtitle} ${partText}`.toLowerCase().includes(packQuery);
+  });
+
+  const duplicatePack = async (p: Pack) => {
+    const { id: _ignored, schedule: _sched, ...rest } = p;
+    const r = await conductor.dispatch("pack.save", {
+      ...rest,
+      name: `${p.name} (copy)`,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setMessage({ text: `Duplicated “${p.name}” as “${p.name} (copy)”.` });
+  };
+
+  const exportPacksJson = async () => {
+    const r = await conductor.dispatch("pack.exportJson", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; json?: string; count?: number; error?: string };
+    if (res.error || typeof res.json !== "string") {
+      return setMessage({ text: res.error ?? "Could not export report packs.", error: true });
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "packs.json",
+      data: res.json,
+      mime: "application/json;charset=utf-8",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export report packs JSON"),
+    });
+    setMessage({ text: written ? `Exported ${res.count ?? 0} report pack${res.count === 1 ? "" : "s"}.` : "Export cancelled." });
+  };
+
+  const importPacksJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const json = await file.text();
+      const r = await conductor.dispatch("pack.importJson", { json });
+      const res = (r.ok ? r.result : { error: String(r.error) }) as { imported?: number; error?: string };
+      if (res.error) return setMessage({ text: res.error, error: true });
+      const n = res.imported ?? 0;
+      setMessage({ text: n > 0 ? `Imported ${n} report pack${n === 1 ? "" : "s"}.` : "No valid report packs found in file.", error: n === 0 });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -180,11 +232,40 @@ export function PacksPanel() {
       {!draft && (
         <div style={{ padding: "4px 12px", display: "grid", gap: 6 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <button className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
+            <button type="button" className="tool" onClick={() => (setDraft(blank()), setMessage(null))}>
               New pack
             </button>
+            <button
+              type="button"
+              className="tool"
+              data-packs-export-json
+              disabled={packs.length === 0}
+              onClick={() => void exportPacksJson()}
+            >
+              {tr("Export JSON…")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-packs-import-json
+              onClick={() => importRef.current?.click()}
+            >
+              {tr("Import JSON…")}
+            </button>
+            <input
+              ref={importRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.currentTarget.value = "";
+                void importPacksJson(file);
+              }}
+            />
             {packs.some((p) => p.schedule?.enabled) && (
               <button
+                type="button"
                 className="tool"
                 disabled={busy !== null}
                 onClick={() => void runDue()}
@@ -194,6 +275,17 @@ export function PacksPanel() {
               </button>
             )}
           </div>
+          {packs.length > 0 && (
+            <input
+              type="search"
+              data-packs-search
+              aria-label={tr("Search packs")}
+              placeholder={tr("Search packs…")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={field}
+            />
+          )}
           <div style={{ display: "grid", gap: 4 }}>
             <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
               {t("packs.premade")}
@@ -230,13 +322,17 @@ export function PacksPanel() {
         </div>
       )}
       {!draft &&
-        packs.map((p) => {
+        filteredPacks.map((p) => {
           const isDue = duePacks.some((d) => d.id === p.id);
+          const snapCount = snapshots.filter((sn) => sn.kind === "pack" && sn.sourceId === p.id).length;
           return (
             <div key={p.id}>
-              <div data-pack-item style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center" }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
+              <div data-pack-item={p.id} style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 110px", minWidth: 0 }}>
                   <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
+                  <div data-pack-meta={p.id} style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                    {p.parts.length} {tr("parts")} · {snapCount} {tr("snapshots")}
+                  </div>
                   {p.schedule?.enabled && (
                     <div style={{ fontSize: 10, color: isDue ? "var(--warn, #e09132)" : "var(--text-dim)" }}>
                       {p.schedule.cadence} @ {p.schedule.timeUtc} UTC
@@ -244,13 +340,17 @@ export function PacksPanel() {
                     </div>
                   )}
                 </div>
-                <button className="btn" disabled={busy !== null} onClick={() => void produce(p)} title="Produce the document from the schedule as it is now, and freeze it">
+                <button type="button" className="btn" disabled={busy !== null} onClick={() => void produce(p)} title="Produce the document from the schedule as it is now, and freeze it">
                   {busy === p.id ? "Producing…" : "Produce"}
                 </button>
-                <button className="tool" onClick={() => (setDraft({ ...p, parts: p.parts as unknown as Record<string, unknown>[] }), setMessage(null))}>
+                <button type="button" className="tool" onClick={() => (setDraft({ ...p, parts: p.parts as unknown as Record<string, unknown>[] }), setMessage(null))}>
                   Edit
                 </button>
+                <button type="button" className="tool" data-pack-duplicate={p.id} onClick={() => void duplicatePack(p)}>
+                  {tr("Duplicate")}
+                </button>
                 <button
+                  type="button"
                   className="tool"
                   aria-label={`Delete ${p.name}`}
                   onClick={async () => {
@@ -265,7 +365,11 @@ export function PacksPanel() {
             </div>
           );
         })}
-      {!draft && packs.length === 0 && <p style={note}>No packs yet.</p>}
+      {!draft && packs.length === 0 ? (
+        <p style={note}>No packs yet.</p>
+      ) : !draft && filteredPacks.length === 0 ? (
+        <p style={note}>{tr("No report packs match search.")}</p>
+      ) : null}
       {!draft && <OrphanSnapshots kind="pack" />}
 
       {draft && (
@@ -504,10 +608,10 @@ export function PacksPanel() {
           </fieldset>
 
           <div style={{ display: "flex", gap: 6 }}>
-            <button className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>
+            <button type="button" className="btn" disabled={!draft.name.trim()} onClick={() => void save()}>
               Save
             </button>
-            <button className="tool" onClick={() => setDraft(null)}>
+            <button type="button" className="tool" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>

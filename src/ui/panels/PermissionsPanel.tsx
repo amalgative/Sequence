@@ -19,9 +19,12 @@
  * the thing is sent rather than after.
  */
 
+import { useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { isSaveableAssignment, usePermissionsStore } from "../../state/permissionsStore";
 import { Select } from "../../common/Select";
+import { conductor } from "../../conductor/actions";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import {
   ROLES,
   SCOPES,
@@ -44,6 +47,35 @@ export function PermissionsPanel() {
   const assignments = usePermissionsStore((s) => s.assignments);
   const dynamicViews = usePermissionsStore((s) => s.dynamicViews);
   const store = usePermissionsStore();
+  const [permSearch, setPermSearch] = useState("");
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const query = permSearch.trim().toLowerCase();
+  const visibleAssignments = assignments.filter((a) => {
+    if (!query) return true;
+    return `${a.principal.id} ${a.role} ${a.scope}`.toLowerCase().includes(query);
+  });
+  const visibleDynamicViews = dynamicViews.filter((v) => {
+    if (!query) return true;
+    const principals = v.principals.map((p) => p.id).join(" ");
+    return `${v.name} ${principals}`.toLowerCase().includes(query);
+  });
+
+  const exportMatrixCsv = async () => {
+    const r = await conductor.dispatch("permission.exportMatrixCsv", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; csv?: string; assignments?: number; error?: string };
+    if (res.error || typeof res.csv !== "string") {
+      setExportNote(res.error ?? "Could not export permissions matrix.");
+      return;
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "permissions.csv",
+      data: res.csv,
+      mime: "text/csv;charset=utf-8",
+      format: ARTIFACT_FORMATS.csv,
+      title: tr("Export permissions matrix CSV"),
+    });
+    setExportNote(written ? `Exported permissions matrix (${res.assignments ?? 0} assignments).` : "Export cancelled.");
+  };
   /**
    * Row lookup for the exposure counts below.
    *
@@ -87,11 +119,40 @@ export function PermissionsPanel() {
 
       <PublishedLinks />
 
-      <div style={groupTitle}>{tr("Role assignments")}<SpecRef style="dot">§14.1</SpecRef></div>
-      {assignments.length === 0 && (
+      <div style={{ ...groupTitle, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+        <span>{tr("Role assignments")}<SpecRef style="dot">§14.1</SpecRef></span>
+        <button
+          type="button"
+          data-permissions-export-csv
+          onClick={() => void exportMatrixCsv()}
+          className="rail-btn"
+          style={{ fontSize: 10 }}
+        >
+          {tr("Export matrix CSV…")}
+        </button>
+      </div>
+      <div style={{ padding: "0 12px 6px" }}>
+        <input
+          type="search"
+          data-permissions-search
+          aria-label={tr("Search permissions")}
+          placeholder={tr("Search permissions…")}
+          value={permSearch}
+          onChange={(e) => setPermSearch(e.target.value)}
+          className="rail-input"
+        />
+        {exportNote && (
+          <div role="status" aria-live="polite" style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 4 }}>
+            {exportNote}
+          </div>
+        )}
+      </div>
+      {assignments.length === 0 ? (
         <div style={{ ...row, color: "var(--text-dim)" }}>None yet.</div>
-      )}
-      {assignments.map((a) => (
+      ) : visibleAssignments.length === 0 ? (
+        <div style={{ ...row, color: "var(--text-dim)" }}>{tr("No grants match search.")}</div>
+      ) : null}
+      {visibleAssignments.map((a) => (
         <div key={a.id}>
         <div style={{ ...row, flexWrap: "wrap" }}>
           <Select
@@ -128,7 +189,7 @@ export function PermissionsPanel() {
             onChange={(v) => store.updateAssignment(a.id, { scope: v as Scope })}
             options={SCOPES.map((s) => ({ value: s, label: s }))}
           />
-          <button onClick={() => store.removeAssignment(a.id)} aria-label="Remove assignment">
+          <button type="button" onClick={() => store.removeAssignment(a.id)} aria-label="Remove assignment">
             ✕
           </button>
         </div>
@@ -166,6 +227,7 @@ export function PermissionsPanel() {
       ))}
       <div style={row}>
         <button
+          type="button"
           onClick={() =>
             store.addAssignment({
               principal: { kind: "user", id: "" },
@@ -194,7 +256,7 @@ export function PermissionsPanel() {
         "a full scan per node is invisible at demo size and quadratic at real
         size."
       */}
-      {dynamicViews.map((v) => {
+      {visibleDynamicViews.map((v) => {
         // ⚠ Authoring aid only — never used to hide anything on this screen.
         // ⚠ The SAME matcher the grid uses (`arrange`). §14.4 says a shared
         // object exposes exactly what it names, so the count an author is shown
@@ -214,7 +276,7 @@ export function PermissionsPanel() {
                 onChange={(e) => store.updateDynamicView(v.id, { name: e.target.value })}
                 style={{ ...field, flex: "1 1 130px", minWidth: 110 }}
               />
-              <button onClick={() => store.removeDynamicView(v.id)} aria-label="Remove view">
+              <button type="button" onClick={() => store.removeDynamicView(v.id)} aria-label="Remove view">
                 ✕
               </button>
             </div>
@@ -291,7 +353,7 @@ export function PermissionsPanel() {
         );
       })}
       <div style={row}>
-        <button onClick={() => store.addDynamicView(`View ${dynamicViews.length + 1}`)}>
+        <button type="button" onClick={() => store.addDynamicView(`View ${dynamicViews.length + 1}`)}>
           ＋ Add dynamic view
         </button>
       </div>

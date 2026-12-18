@@ -2,7 +2,7 @@ import { idleReason, NO_ARGS, register, store } from "./context";
 import { z } from "zod";
 import { SchedulingModeSchema } from "../../model";
 import { findSystemColumn } from "../../model/column";
-import { viewIsShareable, effectiveRole, explainVerdict, ROLES, SCOPES, serverRole, viewExposure, type ScopePath } from "../../model/permissions";
+import { viewIsShareable, effectiveRole, explainVerdict, permissionsMatrixToCsv, ROLES, SCOPES, serverRole, viewExposure, type ScopePath } from "../../model/permissions";
 import { WEEKDAY_NAMES } from "../../model/dates";
 import { shiftHours, shiftMinutes } from "../../model/shifts";
 import { DEFAULT_CALENDAR } from "../../engine/calendar/calendar";
@@ -288,6 +288,27 @@ register({
     if (!found) return { error: `No dynamic view: ${view}` };
     perms().removeDynamicView(found.id);
     return { deleted: found.name };
+  },
+});
+
+register({
+  name: "permission.exportMatrixCsv",
+  title: "Export permissions matrix CSV",
+  summary: "Serialize role assignments and dynamic view shares into CSV",
+  description:
+    "Export all workspace role assignments and dynamic view principals (including column and editable column counts) as CSV text.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const { sheet } = store();
+    const p = perms();
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-permissions.csv`,
+      csv: permissionsMatrixToCsv(p.assignments, p.dynamicViews),
+      assignments: p.assignments.length,
+      views: p.dynamicViews.length,
+    };
   },
 });
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useReportViewStore } from "../../state/reportViewStore";
 import { conductor } from "../../conductor/actions";
@@ -119,8 +119,73 @@ export function ReportsPanel() {
   const openReport = useReportViewStore((s) => s.open);
   const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [search, setSearch] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const reports = sheet.reports ?? [];
+  const reportQuery = search.trim().toLowerCase();
+  const visibleReports = reports.filter((r) => {
+    if (!reportQuery) return true;
+    const cols = r.columns.join(" ");
+    return `${r.name} ${r.description ?? ""} ${cols}`.toLowerCase().includes(reportQuery);
+  });
+
+  const duplicateReport = async (r: Report) => {
+    const { id: _ignored, ...rest } = r;
+    const res = await conductor.dispatch("report.save", {
+      ...rest,
+      name: `${r.name} (copy)`,
+    });
+    const out = (res.ok ? res.result : { error: res.error }) as { saved?: string; error?: string };
+    if (out.error) return setMessage({ text: out.error, error: true });
+    setMessage({ text: `Duplicated “${r.name}” as “${r.name} (copy)”.` });
+  };
+
+  const commitRename = async (r: Report) => {
+    const trimmed = renameText.trim();
+    if (!trimmed) return;
+    const res = await conductor.dispatch("report.save", {
+      ...r,
+      name: trimmed,
+    });
+    const out = (res.ok ? res.result : { error: res.error }) as { saved?: string; error?: string };
+    if (out.error) return setMessage({ text: out.error, error: true });
+    setRenamingId(null);
+    setRenameText("");
+    setMessage({ text: `Renamed report to “${trimmed}”.` });
+  };
+
+  const exportReportsJson = async () => {
+    const r = await conductor.dispatch("report.exportJson", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; json?: string; count?: number; error?: string };
+    if (res.error || typeof res.json !== "string") {
+      return setMessage({ text: res.error ?? "Could not export reports.", error: true });
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "reports.json",
+      data: res.json,
+      mime: "application/json;charset=utf-8",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export saved reports JSON"),
+    });
+    setMessage({ text: written ? `Exported ${res.count ?? 0} report${res.count === 1 ? "" : "s"}.` : "Export cancelled." });
+  };
+
+  const importReportsJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const json = await file.text();
+      const r = await conductor.dispatch("report.importJson", { json });
+      const res = (r.ok ? r.result : { error: String(r.error) }) as { imported?: number; error?: string };
+      if (res.error) return setMessage({ text: res.error, error: true });
+      const n = res.imported ?? 0;
+      setMessage({ text: n > 0 ? `Imported ${n} report${n === 1 ? "" : "s"}.` : "No valid reports found in file.", error: n === 0 });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
 
   const names: string[] = [];
   const groupable: string[] = [];
@@ -303,11 +368,50 @@ export function ReportsPanel() {
         </div>
         {!draft && (
           <div style={{ display: "grid", gap: 6 }}>
-            <div className="rail-row">
-              <button className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
+            <div className="rail-row" style={{ flexWrap: "wrap" }}>
+              <button type="button" className="rail-btn rail-btn-primary" onClick={() => (setDraft(blank()), setMessage(null))}>
                 + {t("reports.title")}
               </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-reports-export-json
+                disabled={reports.length === 0}
+                onClick={() => void exportReportsJson()}
+              >
+                {tr("Export JSON…")}
+              </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-reports-import-json
+                onClick={() => importRef.current?.click()}
+              >
+                {tr("Import JSON…")}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.currentTarget.value = "";
+                  void importReportsJson(file);
+                }}
+              />
             </div>
+            {reports.length > 0 && (
+              <input
+                type="search"
+                data-reports-search
+                aria-label={tr("Search reports")}
+                placeholder={tr("Search reports…")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rail-input"
+              />
+            )}
             <div style={{ display: "grid", gap: 4 }}>
               <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
                 {t("reports.premade")}
@@ -346,31 +450,88 @@ export function ReportsPanel() {
       )}
 
       {!draft &&
-        reports.map((r) => (
-          <div key={r.id} className="rail-card" style={{ gap: 6 }}>
-            <div data-report-item className="rail-row">
-              <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-                {r.name}
-                {r.mode === "sheetSummary" && (
-                  <span style={{ marginLeft: 5, fontSize: 10, color: "var(--text-dim)", fontWeight: 400 }}>(summary)</span>
+        visibleReports.map((r) => {
+          const isRenaming = renamingId === r.id;
+          return (
+            <div key={r.id} className="rail-card" style={{ gap: 6 }}>
+              <div data-report-item={r.id} className="rail-row" style={{ flexWrap: "wrap" }}>
+                {isRenaming ? (
+                  <div className="rail-row" style={{ gap: 4, flex: 1 }}>
+                    <input
+                      data-report-rename-input={r.id}
+                      aria-label={tr("Rename report")}
+                      value={renameText}
+                      onChange={(e) => setRenameText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void commitRename(r);
+                        if (e.key === "Escape") {
+                          setRenamingId(null);
+                          setRenameText("");
+                        }
+                      }}
+                      className="rail-input"
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!renameText.trim()}
+                      onClick={() => void commitRename(r)}
+                      className="rail-btn rail-btn-primary"
+                    >
+                      {tr("Save")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingId(null);
+                        setRenameText("");
+                      }}
+                      className="rail-btn"
+                    >
+                      {tr("Cancel")}
+                    </button>
+                  </div>
+                ) : (
+                  <strong style={{ flex: "1 1 90px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {r.name}
+                    {r.mode === "sheetSummary" && (
+                      <span style={{ marginLeft: 5, fontSize: 10, color: "var(--text-dim)", fontWeight: 400 }}>(summary)</span>
+                    )}
+                  </strong>
                 )}
-              </strong>
-              <button className="rail-btn" onClick={() => openReport(r.id)}>
-                Open
-              </button>
-              <button className="rail-btn" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
-                Edit
-              </button>
-              <button className="rail-btn" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
-                ✕
-              </button>
+                <button type="button" className="rail-btn" onClick={() => openReport(r.id)}>
+                  Open
+                </button>
+                <button type="button" className="rail-btn" onClick={() => (setDraft(draftOf(r)), setMessage(null))}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="rail-btn"
+                  data-report-rename={r.id}
+                  onClick={() => {
+                    setRenamingId(r.id);
+                    setRenameText(r.name);
+                  }}
+                >
+                  {tr("Rename")}
+                </button>
+                <button type="button" className="rail-btn" data-report-duplicate={r.id} onClick={() => void duplicateReport(r)}>
+                  {tr("Duplicate")}
+                </button>
+                <button type="button" className="rail-btn" aria-label={`Delete ${r.name}`} onClick={() => void remove(r)}>
+                  ✕
+                </button>
+              </div>
+              <SnapshotList sourceId={r.id} />
             </div>
-            <SnapshotList sourceId={r.id} />
-          </div>
-        ))}
-      {!draft && reports.length === 0 && (
+          );
+        })}
+      {!draft && reports.length === 0 ? (
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No reports yet.</div>
-      )}
+      ) : !draft && visibleReports.length === 0 ? (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>{tr("No reports match search.")}</div>
+      ) : null}
       {!draft && <OrphanSnapshots kind="report" />}
 
       {draft && (

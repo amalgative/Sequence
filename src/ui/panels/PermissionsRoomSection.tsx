@@ -51,6 +51,7 @@ export function RoomSection() {
   const { tr } = useT();
   const roomId = useSheetStore((s) => s.sheet.roomId);
   const status = useCollabStore((s) => s.status);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
   const peers = useCollabStore((s) => s.peers);
   const pending = useCollabStore((s) => s.pendingCount);
   const sessionToken = useSecretsStore((s) => s.apiKeys["collab.sessionToken"] ?? "");
@@ -137,9 +138,23 @@ export function RoomSection() {
       <div style={groupTitle}>{tr("Room")}<SpecRef style="dot">§13.3</SpecRef></div>
       <div style={{ ...row, flexDirection: "column", alignItems: "stretch", gap: 6 }}>
         {roomId ? (
-          <div style={{ fontSize: 12, color: "var(--text)" }}>
+          <div style={{ fontSize: 12, color: "var(--text)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span style={{ color: "var(--text-dim)" }}>{tr("Room")} </span>
             <code style={{ userSelect: "all" }}>{roomId}</code>
+            <button
+              type="button"
+              data-room-copy-invite
+              onClick={() => {
+                const invite = serverUrl ? `${serverUrl} · Room ${roomId}` : roomId;
+                void navigator.clipboard
+                  ?.writeText(invite)
+                  .then(() => setNote("Copied room invite."))
+                  .catch(() => setNote(`Room ID: ${roomId}`));
+              }}
+              style={{ fontSize: 10, padding: "1px 6px" }}
+            >
+              {tr("Copy invite")}
+            </button>
           </div>
         ) : (
           <div style={{ fontSize: 12, color: "var(--text-dim)" }}>

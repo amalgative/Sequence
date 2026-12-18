@@ -575,3 +575,75 @@ export function viewIsShareable(
   }
   return { ok: reasons.length === 0, reasons };
 }
+
+function permCsvCell(value: string): string {
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Serialize role assignments and shared dynamic views as RFC 4180 CSV. */
+export function permissionsMatrixToCsv(
+  assignments: readonly Assignment[],
+  dynamicViews: readonly DynamicView[],
+): string {
+  const header = [
+    "Kind",
+    "PrincipalKind",
+    "Principal",
+    "Role",
+    "Scope",
+    "ViewName",
+    "ColumnsExposed",
+    "EditableColumns",
+  ].join(",");
+  const rows: string[] = [];
+  for (const a of assignments) {
+    rows.push(
+      [
+        "assignment",
+        a.principal.kind,
+        a.principal.id,
+        a.role,
+        a.scope,
+        "",
+        "",
+        "",
+      ]
+        .map(permCsvCell)
+        .join(","),
+    );
+  }
+  for (const v of dynamicViews) {
+    const base = [
+      "dynamicView",
+      "",
+      "",
+      "view",
+      "view",
+      v.name,
+      String(v.columnIds.length),
+      String(v.editableColumnIds.length),
+    ];
+    if (v.principals.length === 0) {
+      rows.push(base.map(permCsvCell).join(","));
+    } else {
+      for (const p of v.principals) {
+        rows.push(
+          [
+            "dynamicView",
+            p.kind,
+            p.id,
+            "view",
+            "view",
+            v.name,
+            String(v.columnIds.length),
+            String(v.editableColumnIds.length),
+          ]
+            .map(permCsvCell)
+            .join(","),
+        );
+      }
+    }
+  }
+  return [header, ...rows].join("\r\n");
+}

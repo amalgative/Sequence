@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "amalgative-sequence"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",

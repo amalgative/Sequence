@@ -232,6 +232,67 @@ register({
   },
 });
 
+register({
+  name: "report.exportJson",
+  title: "Export saved reports JSON",
+  summary: "Serialize one or all saved reports on this schedule as portable JSON",
+  description: "Export saved report definitions (or one report by reportId) as portable JSON.",
+  kind: "read",
+  params: z.object({ reportId: z.string().optional() }),
+  handler: ({ reportId }) => {
+    const { sheet } = store();
+    const list = reportId ? (sheet.reports ?? []).filter((r) => r.id === reportId) : (sheet.reports ?? []);
+    if (reportId && list.length === 0) return { error: `No report ${reportId} on this schedule.` };
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-reports.json`,
+      json: JSON.stringify({ version: 1, reports: list }, null, 2),
+      count: list.length,
+    };
+  },
+});
+
+register({
+  name: "report.importJson",
+  title: "Import saved reports JSON",
+  summary: "Validate and import saved report definitions from JSON onto this schedule",
+  description: "Parse a JSON report export ({ reports: [...] }, an array, or a single report object) and save valid reports with fresh ids.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid report JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { reports?: unknown }).reports)
+        ? (parsedRaw as { reports: unknown[] }).reports
+        : [parsedRaw];
+    let imported = 0;
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const res = ReportSchema.safeParse({
+        ...(item as Record<string, unknown>),
+        id: newId("report"),
+      });
+      if (res.success) {
+        store().saveReport(res.data);
+        imported++;
+      } else {
+        skipped++;
+      }
+    }
+    return { imported, skipped };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // §12.2 — dashboards
 // ---------------------------------------------------------------------------
@@ -428,6 +489,74 @@ register({
     if (!dashboard) return { error: `No dashboard ${dashboardId} on this schedule.` };
     store().deleteDashboard(dashboardId);
     return { deleted: dashboardId, name: dashboard.name };
+  },
+});
+
+register({
+  name: "dashboard.exportJson",
+  title: "Export saved dashboards JSON",
+  summary: "Serialize one or all saved dashboards on this schedule as portable JSON",
+  description: "Export saved dashboard definitions (or one dashboard by dashboardId) as portable JSON.",
+  kind: "read",
+  params: z.object({ dashboardId: z.string().optional() }),
+  handler: ({ dashboardId }) => {
+    const { sheet } = store();
+    const list = dashboardId ? (sheet.dashboards ?? []).filter((d) => d.id === dashboardId) : (sheet.dashboards ?? []);
+    if (dashboardId && list.length === 0) return { error: `No dashboard ${dashboardId} on this schedule.` };
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-dashboards.json`,
+      json: JSON.stringify({ version: 1, dashboards: list }, null, 2),
+      count: list.length,
+    };
+  },
+});
+
+register({
+  name: "dashboard.importJson",
+  title: "Import saved dashboards JSON",
+  summary: "Validate and import saved dashboard definitions from JSON onto this schedule",
+  description: "Parse a JSON dashboard export ({ dashboards: [...] }, an array, or a single dashboard object) and save valid dashboards with fresh ids.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid dashboard JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { dashboards?: unknown }).dashboards)
+        ? (parsedRaw as { dashboards: unknown[] }).dashboards
+        : [parsedRaw];
+    let imported = 0;
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const raw = item as Record<string, unknown>;
+      const widgets = Array.isArray(raw.widgets)
+        ? raw.widgets.map((w) =>
+            typeof w === "object" && w !== null ? { ...(w as Record<string, unknown>), id: newId("widget") } : w,
+          )
+        : raw.widgets;
+      const res = DashboardSchema.safeParse({
+        ...raw,
+        id: newId("dashboard"),
+        ...(widgets !== undefined ? { widgets } : {}),
+      });
+      if (res.success) {
+        store().saveDashboard(res.data);
+        imported++;
+      } else {
+        skipped++;
+      }
+    }
+    return { imported, skipped };
   },
 });
 
@@ -777,6 +906,74 @@ register({
       });
     }
     return { checked: packs.length, count: ran.length, ran };
+  },
+});
+
+register({
+  name: "pack.exportJson",
+  title: "Export report packs JSON",
+  summary: "Serialize one or all report pack definitions on this schedule as portable JSON",
+  description: "Export report pack configurations (or one pack by packId) as portable JSON for reuse across projects.",
+  kind: "read",
+  params: z.object({ packId: z.string().optional() }),
+  handler: ({ packId }) => {
+    const { sheet } = store();
+    const list = packId ? (sheet.packs ?? []).filter((p) => p.id === packId) : (sheet.packs ?? []);
+    if (packId && list.length === 0) return { error: `No pack ${packId} on this schedule.` };
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    return {
+      filename: `${stem}-packs.json`,
+      json: JSON.stringify({ version: 1, packs: list }, null, 2),
+      count: list.length,
+    };
+  },
+});
+
+register({
+  name: "pack.importJson",
+  title: "Import report packs JSON",
+  summary: "Validate and import report pack definitions from JSON onto this schedule",
+  description: "Parse a JSON report pack export ({ packs: [...] }, an array, or a single pack object) and save valid packs with fresh ids.",
+  kind: "mutate",
+  params: z.object({ json: z.string().min(1) }),
+  handler: ({ json }) => {
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(json);
+    } catch (e) {
+      return { error: `Invalid pack JSON: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    const items = Array.isArray(parsedRaw)
+      ? parsedRaw
+      : typeof parsedRaw === "object" && parsedRaw !== null && Array.isArray((parsedRaw as { packs?: unknown }).packs)
+        ? (parsedRaw as { packs: unknown[] }).packs
+        : [parsedRaw];
+    let imported = 0;
+    let skipped = 0;
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) {
+        skipped++;
+        continue;
+      }
+      const raw = item as Record<string, unknown>;
+      const parts = Array.isArray(raw.parts)
+        ? raw.parts.map((p) =>
+            typeof p === "object" && p !== null ? { ...(p as Record<string, unknown>), id: newId("packPart") } : p,
+          )
+        : raw.parts;
+      const res = PackSchema.safeParse({
+        ...raw,
+        id: newId("pack"),
+        ...(parts !== undefined ? { parts } : {}),
+      });
+      if (res.success) {
+        store().savePack(res.data);
+        imported++;
+      } else {
+        skipped++;
+      }
+    }
+    return { imported, skipped };
   },
 });
 

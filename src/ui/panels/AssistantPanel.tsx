@@ -7,9 +7,16 @@ import { requestSettingsSection } from "../../state/settingsTarget";
 import { conductor } from "../../conductor/actions";
 import { aiToolsFromManifest, buildScheduleContext } from "../../engine/aiTools";
 import { sendAiChat, type AiChatMessage, type AiToolCall } from "../../engine/aiClient";
-import { AI_PROMPT_TEMPLATES, runAssistantTurn } from "../../engine/aiAssistantLoop";
+import {
+  AI_PROMPT_TEMPLATES,
+  formatAssistantTranscriptJson,
+  formatAssistantTranscriptMarkdown,
+  runAssistantTurn,
+} from "../../engine/aiAssistantLoop";
 import { deriveRemoteMcpUrl } from "../../engine/remoteMcpClient";
 import { useCollabStore } from "../../state/collabStore";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { useT } from "../../i18n";
 
 interface ThreadItem {
   readonly id: string;
@@ -26,6 +33,7 @@ interface PendingProposal {
 }
 
 export function AssistantPanel() {
+  const { tr } = useT();
   const ai = useSettingsStore((s) => s.settings.ai);
   const apiKey = useSecretsStore((s) => s.apiKeys[`ai.${ai.provider}`] ?? "");
   const sheet = useSheetStore((s) => s.sheet);
@@ -43,10 +51,65 @@ export function AssistantPanel() {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editDrafts, setEditDrafts] = useState<Record<string, string>>({});
   const [editError, setEditError] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [thread, setThread] = useState<ThreadItem[]>([]);
 
   const needsSetup = !ai.enabled || (ai.provider !== "ollama" && ai.provider !== "custom" && !apiKey.trim());
+
+  const criticalCount = useMemo(() => {
+    if (!derived) return 0;
+    let count = 0;
+    for (const t of derived.tasks.values()) if (t.critical) count++;
+    return count;
+  }, [derived]);
+
+  const selectedRowName = useMemo(() => {
+    if (!selectedRowId) return null;
+    const row = sheet.rows.find((r) => String(r.id) === String(selectedRowId));
+    const colId = sheet.columns[0]?.id;
+    const val = row && colId ? row.cells[colId] : null;
+    return val ? String(val) : String(selectedRowId);
+  }, [sheet, selectedRowId]);
+
+  const copyTranscriptMd = async () => {
+    const md = formatAssistantTranscriptMarkdown(thread, sheet.name || "Schedule");
+    try {
+      await navigator.clipboard?.writeText(md);
+      setStatusNote("Copied transcript Markdown.");
+    } catch {
+      setStatusNote("Clipboard unavailable.");
+    }
+  };
+
+  const exportTranscript = async (format: "md" | "json") => {
+    const stem = (sheet.name || "schedule").trim().replace(/[^\w\-]+/g, "_") || "schedule";
+    if (format === "md") {
+      const md = formatAssistantTranscriptMarkdown(thread, sheet.name || "Schedule");
+      const written = await saveArtifact({
+        defaultName: `${stem}-assistant-transcript.md`,
+        data: md,
+        mime: "text/markdown;charset=utf-8",
+        format: { label: "Markdown", extensions: ["md"] },
+        title: tr("Export transcript Markdown"),
+      });
+      setStatusNote(written ? "Exported Markdown transcript." : "Export cancelled.");
+    } else {
+      const json = formatAssistantTranscriptJson(thread, {
+        sheetName: sheet.name || "Schedule",
+        provider: ai.provider,
+        model: ai.model,
+      });
+      const written = await saveArtifact({
+        defaultName: `${stem}-assistant-transcript.json`,
+        data: json,
+        mime: "application/json;charset=utf-8",
+        format: ARTIFACT_FORMATS.json,
+        title: tr("Export transcript JSON"),
+      });
+      setStatusNote(written ? "Exported JSON transcript." : "Export cancelled.");
+    }
+  };
 
   const descriptors = useMemo(
     () =>
@@ -202,17 +265,68 @@ export function AssistantPanel() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: 10, gap: 10, fontSize: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <strong>AI Assistant</strong>
-        <button
-          type="button"
-          className="tool"
-          onClick={openAiSettings}
-          style={{ fontSize: 11, padding: "2px 8px" }}
-        >
-          AI Settings…
-        </button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, flexWrap: "wrap" }}>
+        <strong>{tr("AI Assistant")}</strong>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="tool"
+            data-ai-copy-transcript
+            disabled={thread.length === 0}
+            onClick={() => void copyTranscriptMd()}
+            style={{ fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Copy MD")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-ai-export-md
+            disabled={thread.length === 0}
+            onClick={() => void exportTranscript("md")}
+            style={{ fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Export MD…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-ai-export-json
+            disabled={thread.length === 0}
+            onClick={() => void exportTranscript("json")}
+            style={{ fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Export JSON…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-ai-clear-thread
+            disabled={thread.length === 0 || busy}
+            onClick={() => {
+              setThread([]);
+              setStatusNote("Cleared conversation.");
+            }}
+            style={{ fontSize: 10, padding: "2px 6px" }}
+          >
+            {tr("Clear")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            onClick={openAiSettings}
+            style={{ fontSize: 11, padding: "2px 8px" }}
+          >
+            {tr("AI Settings…")}
+          </button>
+        </div>
       </div>
+
+      {statusNote && (
+        <div data-ai-status role="status" aria-live="polite" style={{ fontSize: 10, color: "var(--accent)" }}>
+          {statusNote}
+        </div>
+      )}
 
       {remoteMcpUrl && (
         <div
@@ -286,6 +400,19 @@ export function AssistantPanel() {
         >
           Critical path
         </button>
+        <span
+          data-ai-context-summary
+          style={{
+            fontSize: 10,
+            color: "var(--text-dim)",
+            border: "1px solid var(--border)",
+            borderRadius: 3,
+            padding: "1px 6px",
+          }}
+        >
+          {ai.provider}/{ai.model || "default"} · {sheet.rows.length} {tr("rows")} · {criticalCount} {tr("critical")}
+          {includeSelectedRow && selectedRowName ? ` · ${selectedRowName}` : ""}
+        </span>
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>

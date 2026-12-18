@@ -26,6 +26,7 @@ import {
   sovProgressCellUpdates,
 } from "../../engine/scheduleOfValues";
 import { exportSovCsv, exportSovJson, exportSovXlsx } from "../../io/export/sovExport";
+import { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY } from "../../output/faceStore";
 
 function localBytesToBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -401,16 +402,16 @@ register({
   title: "Export Schedule of Values / Pay App",
   summary: "Export an SOV or payment application as US continuation, UK interim valuation, or neutral format",
   description:
-    "Export a Schedule of Values or a selected payment application in US continuation (G702/G703-style), UK interim valuation & payment notice, or neutral layout as CSV, XLSX workbook, or finance-boundary JSON.",
+    "Export a Schedule of Values or a selected payment application in US continuation (G702/G703-style), UK interim valuation & payment notice, or neutral layout as CSV, XLSX workbook, paginated vector PDF, or finance-boundary JSON.",
   kind: "read",
   params: z.object({
     sheetId: z.string().optional().describe("Target SOV sheet id; defaults to active or first SOV sheet"),
     applicationId: z.string().optional().describe("Optional saved application id; omits for live evaluation"),
     layout: z.enum(SOV_EXPORT_LAYOUTS).default("neutral"),
-    format: z.enum(["csv", "xlsx", "json"]).default("csv"),
+    format: z.enum(["csv", "xlsx", "json", "pdf"]).default("csv"),
     now: z.number().optional().describe("Epoch milliseconds used as XLSX workbook timestamp (default 0)"),
   }),
-  handler: ({ sheetId, applicationId, layout, format, now }) => {
+  handler: async ({ sheetId, applicationId, layout, format, now }) => {
     const target = resolveSovSheet(sheetId);
     if (!target) return { error: "No Schedule of Values sheet found in this project." };
     const { s, baseCurrency, exchangeRates, asOf, costCodes } = sovContext();
@@ -423,6 +424,29 @@ register({
     }
 
     const stem = `${target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sov"}-${layout}`;
+    if (format === "pdf") {
+      await ensureFamilyLoaded(SHIPPED_FAMILY);
+      const [{ sovToPdfPages }, { pagesToPdf }] = await Promise.all([
+        import("../../output/sovReport"),
+        import("../../output/pdf"),
+      ]);
+      const { pages } = sovToPdfPages(ev, {
+        layout,
+        app,
+        family: SHIPPED_FAMILY,
+        measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      });
+      const bytes = pagesToPdf(pages, { library: faceLibrary() });
+      return {
+        filename: `${stem}.pdf`,
+        mime: "application/pdf",
+        artifact: "pdf" as const,
+        base64: localBytesToBase64(bytes),
+        pages: pages.length,
+        layout,
+        currency: ev.currency,
+      };
+    }
     if (format === "xlsx") {
       const bytes = exportSovXlsx(ev, now ?? 0, layout, app);
       return {

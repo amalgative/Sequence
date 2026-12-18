@@ -17,6 +17,9 @@ export const AI_PROMPT_TEMPLATES = [
   "Find resource overloads",
   "Review pending update requests",
   "Draft an executive status note",
+  "Check float erosion & baseline slip",
+  "Prepare 3-week look-ahead standup",
+  "Audit cost & earned value variances",
 ] as const;
 
 export interface LoopProposal {
@@ -119,4 +122,39 @@ export async function runAssistantTurn(opts: RunAssistantTurnOptions): Promise<A
     results: allResults,
     rounds,
   };
+}
+
+export function formatAssistantTranscriptMarkdown(
+  items: readonly { role: string; text: string; results?: readonly { name: string; summary: string }[] }[],
+  sheetName = "Schedule",
+): string {
+  const lines: string[] = [`# AI Assistant Transcript — ${sheetName}`, ""];
+  for (const item of items) {
+    const heading = item.role === "user" ? "You" : item.role === "error" ? "Notice" : "Assistant";
+    lines.push(`## ${heading}`, "", item.text.trim(), "");
+    if (item.results && item.results.length > 0) {
+      for (const r of item.results) {
+        lines.push(`- \`${r.name}\`: ${r.summary}`);
+      }
+      lines.push("");
+    }
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}
+
+export function formatAssistantTranscriptJson(
+  items: readonly unknown[],
+  meta: { sheetName: string; provider: string; model: string },
+): string {
+  return JSON.stringify(
+    {
+      version: 1,
+      sheetName: meta.sheetName,
+      provider: meta.provider,
+      model: meta.model,
+      items,
+    },
+    null,
+    2,
+  );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
 import { useOutputStore } from "../../state/outputStore";
@@ -8,6 +8,7 @@ import { CHART_FNS, CHART_TYPES, PERIOD_UNITS, RESOURCE_LOAD_UNITS, type Dashboa
 import { DASHBOARD_STARTERS, defaultWidgetForKind, WIDGET_KIND_CATALOG } from "../dashboardWidgetHelper";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { REPORT_SUMMARY_FNS } from "../../model/report";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { specRef } from "../../specRef";
 import { OrphanSnapshots, SnapshotList } from "../SnapshotView";
 import { useT } from "../../i18n";
@@ -31,8 +32,75 @@ export function DashboardsPanel() {
   const open = useDashboardViewStore((s) => s.open);
   const { t, tr } = useT();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [search, setSearch] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
   const dashboards = sheet.dashboards ?? [];
+  const dashQuery = search.trim().toLowerCase();
+  const visibleDashboards = dashboards.filter((d) => {
+    if (!dashQuery) return true;
+    const widgetText = d.widgets.map((w) => `${w.kind} ${w.title ?? ""}`).join(" ");
+    return `${d.name} ${widgetText}`.toLowerCase().includes(dashQuery);
+  });
+
+  const duplicateDashboard = async (d: Dashboard) => {
+    const r = await conductor.dispatch("dashboard.save", {
+      name: `${d.name} (copy)`,
+      columns: d.columns,
+      widgets: d.widgets,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setMessage({ text: `Duplicated “${d.name}” as “${d.name} (copy)”.` });
+  };
+
+  const commitRename = async (d: Dashboard) => {
+    const trimmed = renameText.trim();
+    if (!trimmed) return;
+    const r = await conductor.dispatch("dashboard.save", {
+      id: d.id,
+      name: trimmed,
+      columns: d.columns,
+      widgets: d.widgets,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { saved?: string; error?: string };
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setRenamingId(null);
+    setRenameText("");
+    setMessage({ text: `Renamed dashboard to “${trimmed}”.` });
+  };
+
+  const exportDashboardsJson = async () => {
+    const r = await conductor.dispatch("dashboard.exportJson", {});
+    const res = (r.ok ? r.result : { error: String(r.error) }) as { filename?: string; json?: string; count?: number; error?: string };
+    if (res.error || typeof res.json !== "string") {
+      return setMessage({ text: res.error ?? "Could not export dashboards.", error: true });
+    }
+    const written = await saveArtifact({
+      defaultName: res.filename ?? "dashboards.json",
+      data: res.json,
+      mime: "application/json;charset=utf-8",
+      format: ARTIFACT_FORMATS.json,
+      title: tr("Export saved dashboards JSON"),
+    });
+    setMessage({ text: written ? `Exported ${res.count ?? 0} dashboard${res.count === 1 ? "" : "s"}.` : "Export cancelled." });
+  };
+
+  const importDashboardsJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const json = await file.text();
+      const r = await conductor.dispatch("dashboard.importJson", { json });
+      const res = (r.ok ? r.result : { error: String(r.error) }) as { imported?: number; error?: string };
+      if (res.error) return setMessage({ text: res.error, error: true });
+      const n = res.imported ?? 0;
+      setMessage({ text: n > 0 ? `Imported ${n} dashboard${n === 1 ? "" : "s"}.` : "No valid dashboards found in file.", error: n === 0 });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
   const names = sheet.columns.map((c) => c.name);
   const nameOptions = names.map((n) => ({ value: n, label: n }));
   const reportOptions = (sheet.reports ?? []).map((r) => ({ value: r.id, label: r.name }));
@@ -72,14 +140,53 @@ export function DashboardsPanel() {
         </div>
         {!draft && (
           <div style={{ display: "grid", gap: 6 }}>
-            <div className="rail-row">
-              <button className="rail-btn rail-btn-primary" onClick={() => open("__starter__")}>
+            <div className="rail-row" style={{ flexWrap: "wrap" }}>
+              <button type="button" className="rail-btn rail-btn-primary" onClick={() => open("__starter__")}>
                 + {t("dashboards.title")}
               </button>
-              <button className="rail-btn" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
+              <button type="button" className="rail-btn" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
                 {t("common.create")}
               </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-dashboards-export-json
+                disabled={dashboards.length === 0}
+                onClick={() => void exportDashboardsJson()}
+              >
+                {tr("Export JSON…")}
+              </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-dashboards-import-json
+                onClick={() => importRef.current?.click()}
+              >
+                {tr("Import JSON…")}
+              </button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.currentTarget.value = "";
+                  void importDashboardsJson(file);
+                }}
+              />
             </div>
+            {dashboards.length > 0 && (
+              <input
+                type="search"
+                data-dashboards-search
+                aria-label={tr("Search dashboards")}
+                placeholder={tr("Search dashboards…")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rail-input"
+              />
+            )}
             <div style={{ display: "grid", gap: 4 }}>
               <span style={{ color: "var(--text-dim)", fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4 }}>
                 {t("dashboards.starters")}
@@ -88,6 +195,7 @@ export function DashboardsPanel() {
                 {DASHBOARD_STARTERS.map((s) => (
                   <button
                     key={s.id}
+                    type="button"
                     className="rail-btn"
                     title={s.description}
                     onClick={async () => {
@@ -113,33 +221,91 @@ export function DashboardsPanel() {
         </div>
       )}
       {!draft &&
-        dashboards.map((d: Dashboard) => (
-          <div key={d.id} className="rail-card" style={{ gap: 6 }}>
-          <div data-dashboard-item className="rail-row">
-            <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</strong>
-            <button className="rail-btn" onClick={() => open(d.id)}>
-              {t("dashboards.open")}
-            </button>
-            <button className="rail-btn" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
-              Edit
-            </button>
-            <button
-              className="rail-btn"
-              aria-label={`Delete ${d.name}`}
-              onClick={async () => {
-                const r = await conductor.dispatch("dashboard.delete", { dashboardId: d.id });
-                setMessage(r.ok ? { text: `Deleted “${d.name}” — Undo brings it back.` } : { text: r.error, error: true });
-              }}
-            >
-              ✕
-            </button>
-          </div>
-          <SnapshotList sourceId={d.id} />
-          </div>
-        ))}
-      {!draft && dashboards.length === 0 && (
+        visibleDashboards.map((d: Dashboard) => {
+          const isRenaming = renamingId === d.id;
+          return (
+            <div key={d.id} className="rail-card" style={{ gap: 6 }}>
+              <div data-dashboard-item={d.id} className="rail-row" style={{ flexWrap: "wrap" }}>
+                {isRenaming ? (
+                  <div className="rail-row" style={{ gap: 4, flex: 1 }}>
+                    <input
+                      data-dashboard-rename-input={d.id}
+                      aria-label={tr("Rename dashboard")}
+                      value={renameText}
+                      onChange={(e) => setRenameText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void commitRename(d);
+                        if (e.key === "Escape") {
+                          setRenamingId(null);
+                          setRenameText("");
+                        }
+                      }}
+                      className="rail-input"
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!renameText.trim()}
+                      onClick={() => void commitRename(d)}
+                      className="rail-btn rail-btn-primary"
+                    >
+                      {tr("Save")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingId(null);
+                        setRenameText("");
+                      }}
+                      className="rail-btn"
+                    >
+                      {tr("Cancel")}
+                    </button>
+                  </div>
+                ) : (
+                  <strong style={{ flex: "1 1 90px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</strong>
+                )}
+                <button type="button" className="rail-btn" onClick={() => open(d.id)}>
+                  {t("dashboards.open")}
+                </button>
+                <button type="button" className="rail-btn" onClick={() => (setDraft({ id: d.id, name: d.name, columns: d.columns, widgets: d.widgets as unknown as Record<string, unknown>[] }), setMessage(null))}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="rail-btn"
+                  data-dashboard-rename={d.id}
+                  onClick={() => {
+                    setRenamingId(d.id);
+                    setRenameText(d.name);
+                  }}
+                >
+                  {tr("Rename")}
+                </button>
+                <button type="button" className="rail-btn" data-dashboard-duplicate={d.id} onClick={() => void duplicateDashboard(d)}>
+                  {tr("Duplicate")}
+                </button>
+                <button
+                  type="button"
+                  className="rail-btn"
+                  aria-label={`Delete ${d.name}`}
+                  onClick={async () => {
+                    const r = await conductor.dispatch("dashboard.delete", { dashboardId: d.id });
+                    setMessage(r.ok ? { text: `Deleted “${d.name}” — Undo brings it back.` } : { text: r.error, error: true });
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <SnapshotList sourceId={d.id} />
+            </div>
+          );
+        })}
+      {!draft && dashboards.length === 0 ? (
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>No dashboards yet.</div>
-      )}
+      ) : !draft && visibleDashboards.length === 0 ? (
+        <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11 }}>{tr("No dashboards match search.")}</div>
+      ) : null}
       {!draft && <OrphanSnapshots kind="dashboard" />}
 
       {draft && (
