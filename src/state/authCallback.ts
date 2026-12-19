@@ -77,3 +77,143 @@ export function extractConnectUriFromSearch(search: string): ParsedConnectUri | 
   if (!raw) return null;
   return parseConnectUri(raw);
 }
+
+export const DEEP_LINK_RESOURCE_KINDS = ["planroom", "huddle", "draft_space", "sequence_room"] as const;
+export type DeepLinkResourceKind = (typeof DEEP_LINK_RESOURCE_KINDS)[number];
+
+export interface ParsedDeepLink {
+  readonly kind: DeepLinkResourceKind;
+  readonly id: string;
+  readonly code?: string;
+  readonly label?: string;
+}
+
+const DEEP_LINK_KIND_SET = new Set<string>(DEEP_LINK_RESOURCE_KINDS);
+const APP_SCHEMES_BY_KIND: Record<DeepLinkResourceKind, string> = {
+  planroom: "amalgative-redline://open",
+  huddle: "amalgative-redline://open",
+  draft_space: "amalgative-draft://open",
+  sequence_room: "amalgative-sequence://open",
+};
+const ALLOWED_DEEP_LINK_PROTOCOLS = new Set([
+  "amalgative:",
+  "amalgative-redline:",
+  "amalgative-draft:",
+  "amalgative-sequence:",
+]);
+const ALLOWED_EXTERNAL_LINK_PROTOCOLS = new Set([
+  "http:",
+  "https:",
+  "amalgative:",
+  "amalgative-redline:",
+  "amalgative-draft:",
+  "amalgative-sequence:",
+]);
+
+function httpOriginFromServerUrl(serverUrl: string | null | undefined): string | null {
+  const raw = serverUrl?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "wss:" || parsed.protocol === "https:") return `https://${parsed.host}`;
+    if (parsed.protocol === "ws:" || parsed.protocol === "http:") return `http://${parsed.host}`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build cross-app (`amalgative://open`), app-specific (`amalgative-sequence://open`, etc.),
+ * and web handoff (`/open/resource`) URLs matching Amalgative Server v0.2.13+.
+ */
+export function buildResourceOpenUrl(
+  serverUrl: string | null | undefined,
+  target: ParsedDeepLink,
+  deepLinks?: { readonly openPath?: string; readonly scheme?: string },
+): { readonly openUrl: string; readonly appUrl: string; readonly webOpenUrl: string | null } {
+  const params = new URLSearchParams();
+  params.set("kind", target.kind);
+  params.set("id", target.id.trim());
+  if (target.code?.trim()) params.set("code", target.code.trim());
+  if (target.label?.trim()) params.set("label", target.label.trim());
+  const qs = params.toString();
+
+  const baseScheme = (deepLinks?.scheme?.trim() || "amalgative://open").replace(/\?.*$/, "");
+  const openPath = deepLinks?.openPath?.trim() || "/open/resource";
+  const normalizedPath = openPath.startsWith("/") ? openPath : `/${openPath}`;
+  const origin = httpOriginFromServerUrl(serverUrl);
+
+  return {
+    openUrl: `${baseScheme}?${qs}`,
+    appUrl: `${APP_SCHEMES_BY_KIND[target.kind]}?${qs}`,
+    webOpenUrl: origin ? `${origin}${normalizedPath}?${qs}` : null,
+  };
+}
+
+function parseDeepLinkParams(params: URLSearchParams): ParsedDeepLink | null {
+  const kind = params.get("kind")?.trim() ?? "";
+  const id = params.get("id")?.trim() ?? "";
+  if (!DEEP_LINK_KIND_SET.has(kind) || !id) return null;
+  const code = params.get("code")?.trim() || undefined;
+  const label = params.get("label")?.trim() || undefined;
+  return {
+    kind: kind as DeepLinkResourceKind,
+    id,
+    ...(code !== undefined ? { code } : {}),
+    ...(label !== undefined ? { label } : {}),
+  };
+}
+
+/**
+ * Parse a cross-app deep link URI (`amalgative://open?...`, `amalgative-sequence://open?...`,
+ * `amalgative-redline://open?...`, `amalgative-draft://open?...`, or `http(s)://.../open/resource?...`).
+ */
+export function parseDeepLinkUri(uri: string): ParsedDeepLink | null {
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (ALLOWED_DEEP_LINK_PROTOCOLS.has(parsed.protocol)) {
+      const host = parsed.hostname.toLowerCase();
+      const path = parsed.pathname.toLowerCase();
+      if (host === "open" || path === "//open" || path === "/open" || path.endsWith("/open/resource")) {
+        return parseDeepLinkParams(parsed.searchParams);
+      }
+      return null;
+    }
+    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.pathname.replace(/\/+$/, "").endsWith("/open/resource")) {
+      return parseDeepLinkParams(parsed.searchParams);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extract a cross-app deep link target from a browser query string (`?open=amalgative%3A%2F%2Fopen%3F...`
+ * or direct `?kind=sequence_room&id=...`).
+ */
+export function extractDeepLinkFromSearch(search: string): ParsedDeepLink | null {
+  const cleaned = search.startsWith("?") ? search.slice(1) : search;
+  if (!cleaned) return null;
+  const params = new URLSearchParams(cleaned);
+  const wrapped = params.get("open");
+  if (wrapped) return parseDeepLinkUri(wrapped);
+  return parseDeepLinkParams(params);
+}
+
+/**
+ * Validate that an external or cross-app link uses only a sanctioned web or Amalgative scheme.
+ */
+export function isSafeExternalLinkUrl(url: string | null | undefined): boolean {
+  const trimmed = url?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return ALLOWED_EXTERNAL_LINK_PROTOCOLS.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}

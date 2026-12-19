@@ -18,7 +18,17 @@ import { resolveVisible, unknownIds } from "../../model/workspace";
 import { useSettingsStore } from "../../state/settingsStore";
 import { hasTauri } from "../../ipc/commands";
 import { defaultAppRedirect, parseConnectUri } from "../../state/authCallback";
-import { fetchCloudMe, fetchCloudProjects } from "../../sync/cloudClient";
+import {
+  createCloudBillingCheckout,
+  createCloudBillingPortal,
+  createCloudProject,
+  deleteCloudProject,
+  fetchCloudMe,
+  fetchCloudOrg,
+  fetchCloudProjectLinks,
+  fetchCloudProjects,
+  updateCloudOrg,
+} from "../../sync/cloudClient";
 import { withShareDefaults } from "../../model/shareDefaults";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { type PublishedLinkRow, bytesToBase64, listPublishedLinks, mintPublishedLink, publishPreflight, revokePublishedLink } from "../../sync/publish";
@@ -574,6 +584,7 @@ register({
       serverSchema,
       schemaCompatible: !serverSchema || serverSchema.split(".")[0] === WIRE_SCHEMA_VERSION.split(".")[0],
       connectUri: res.info.connectUri ?? null,
+      deepLinks: res.info.deepLinks ?? null,
       oidcStartUrl: getOidcStartUrl(serverUrl),
       loginUrl: getBrowserLoginUrl(serverUrl, redirect || undefined),
     };
@@ -1165,5 +1176,129 @@ register({
       collab: { ...s.collab, serverUrl: parsed.serverUrl },
     }));
     return { ok: true, serverUrl: parsed.serverUrl, ...(parsed.room ? { room: parsed.room } : {}) };
+  },
+});
+
+register({
+  name: "collab.cloudProjectLinks",
+  title: "List cloud project hub links",
+  summary: "Fetch deep-linkable resources for a Cloud project (GET /cloud/projects/:id/links)",
+  description: "Query `GET /cloud/projects/:id/links` using the stored `ams_…` session token and return links including `openUrl` and `webOpenUrl`.",
+  kind: "read",
+  params: z.object({ projectId: z.string().min(1), url: z.string().optional() }).strict(),
+  handler: async ({ projectId, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return await fetchCloudProjectLinks(serverUrl, token, projectId);
+  },
+});
+
+register({
+  name: "collab.cloudOrg",
+  title: "Load cloud organization",
+  summary: "Fetch the active Cloud organization summary (GET /cloud/org)",
+  description: "Query `GET /cloud/org` using the stored `ams_…` session token to inspect org name, plan, and defaultRole.",
+  kind: "read",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return await fetchCloudOrg(serverUrl, token);
+  },
+});
+
+register({
+  name: "collab.cloudCreateProject",
+  title: "Create cloud project",
+  summary: "Create a new project in the active Cloud organization (POST /cloud/projects)",
+  description: "Org-owner self-serve creation via `POST /cloud/projects`. Appends the created project to `collabStore.cloudProjects`.",
+  kind: "mutate",
+  params: z.object({ name: z.string().min(1), description: z.string().optional(), url: z.string().optional() }).strict(),
+  handler: async ({ name, description, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    const res = await createCloudProject(serverUrl, token, { name, description });
+    if ("error" in res) return res;
+    const prev = useCollabStore.getState().cloudProjects;
+    useCollabStore.getState().setCloudProjects([...prev, res.project]);
+    return res;
+  },
+});
+
+register({
+  name: "collab.cloudBillingCheckout",
+  title: "Start cloud billing checkout",
+  summary: "Request a Cloud billing checkout URL (POST /cloud/billing/checkout)",
+  description: "Org-owner self-serve checkout session creation via `POST /cloud/billing/checkout` (returns a validated HTTP(S) URL).",
+  kind: "read",
+  params: z.object({ plan: z.string().optional(), returnUrl: z.string().optional(), url: z.string().optional() }).strict(),
+  handler: async ({ plan, returnUrl, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return await createCloudBillingCheckout(serverUrl, token, { plan, returnUrl });
+  },
+});
+
+register({
+  name: "collab.cloudBillingPortal",
+  title: "Open cloud billing portal",
+  summary: "Request a Cloud billing portal URL (POST /cloud/billing/portal)",
+  description: "Org-owner self-serve billing portal session creation via `POST /cloud/billing/portal` (returns a validated HTTP(S) URL).",
+  kind: "read",
+  params: z.object({ returnUrl: z.string().optional(), url: z.string().optional() }).strict(),
+  handler: async ({ returnUrl, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return await createCloudBillingPortal(serverUrl, token, { returnUrl });
+  },
+});
+
+register({
+  name: "collab.cloudUpdateOrg",
+  title: "Update cloud organization",
+  summary: "Rename or update settings on the active Cloud organization (PATCH /cloud/org)",
+  description: "Org-owner self-serve update via `PATCH /cloud/org` for organization name, default role, or billing email.",
+  kind: "mutate",
+  params: z
+    .object({
+      name: z.string().min(1).optional(),
+      defaultRole: z.string().optional(),
+      billingEmail: z.string().optional(),
+      url: z.string().optional(),
+    })
+    .strict(),
+  handler: async ({ name, defaultRole, billingEmail, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    return await updateCloudOrg(serverUrl, token, {
+      ...(name !== undefined ? { name } : {}),
+      ...(defaultRole !== undefined ? { defaultRole } : {}),
+      ...(billingEmail !== undefined ? { billingEmail } : {}),
+    });
+  },
+});
+
+register({
+  name: "collab.cloudDeleteProject",
+  title: "Delete cloud project",
+  summary: "Delete a project from the active Cloud organization (DELETE /cloud/projects/:id)",
+  description: "Org-owner self-serve deletion via `DELETE /cloud/projects/:id`. Removes the deleted project from `collabStore.cloudProjects`.",
+  kind: "mutate",
+  params: z.object({ projectId: z.string().min(1), url: z.string().optional() }).strict(),
+  handler: async ({ projectId, url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    const res = await deleteCloudProject(serverUrl, token, projectId);
+    if ("error" in res) return res;
+    const prev = useCollabStore.getState().cloudProjects;
+    useCollabStore.getState().setCloudProjects(prev.filter((p) => p.id !== projectId));
+    return { ok: true, deleted: true, projectId };
   },
 });

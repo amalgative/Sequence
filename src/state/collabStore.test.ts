@@ -655,3 +655,23 @@ test("presentationRoleRefused flips true when __presentation__ op is refused wit
   collab().disconnect();
   assert.equal(collab().presentationRoleRefused, false);
 });
+
+test("recordCloudNotification keeps newest-first feed capped at 50 and clearCloudNotifications empties it", () => {
+  collab().clearCloudNotifications();
+  for (let i = 1; i <= 55; i++) {
+    collab().recordCloudNotification({
+      id: `ev-${i}`,
+      event: i % 2 === 0 ? "draft.push" : "signrequest.completed",
+      title: `Event ${i}`,
+      raw: {},
+    });
+  }
+  const list = collab().cloudNotifications;
+  assert.equal(list.length, 50);
+  assert.equal(list[0]?.id, "ev-55");
+  assert.equal(list[49]?.id, "ev-6");
+  assert.equal(collab().lastCloudNotification?.id, "ev-55");
+  collab().clearCloudNotifications();
+  assert.equal(collab().cloudNotifications.length, 0);
+  assert.equal(collab().lastCloudNotification, null);
+});

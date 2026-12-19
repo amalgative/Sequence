@@ -11,10 +11,12 @@ pub mod backups;
 
 pub mod amsq;
 pub mod config;
+pub mod deep_link;
 pub mod fs;
 
 pub use amsq::*;
 pub use config::*;
+pub use deep_link::*;
 pub use fs::*;
 
 static NEXT_WINDOW_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);

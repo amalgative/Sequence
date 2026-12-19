@@ -259,10 +259,10 @@ export function presentSibling(
  * read. ⚠ A symlink to a directory counts: a checkout linked into the workspace is a
  * checkout, and `locateSibling` already resolves through one.
  */
-export function workspaceDirs(): string[] {
+export function workspaceDirs(root: string = ROOT): string[] {
   try {
-    return readdirSync(ROOT, { withFileTypes: true })
-      .filter((e) => e.isDirectory() || (e.isSymbolicLink() && isDir(join(ROOT, e.name))))
+    return readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory() || (e.isSymbolicLink() && isDir(join(root, e.name))))
       .map((e) => e.name);
   } catch {
     return [];

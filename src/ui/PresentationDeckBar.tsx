@@ -12,7 +12,7 @@ import {
 import { useStudioModeStore } from "../state/studioModeStore";
 import { useCollabStore } from "../state/collabStore";
 import { useSheetStore } from "../store/sheetStore";
-import { showBoard, showGrid } from "../model/viewSurfaces";
+import { openPanel, showBoard, showGrid } from "../model/viewSurfaces";
 import { useT } from "../i18n";
 
 function isMoodboardSheet(s: ReturnType<typeof useSheetStore.getState>["sheet"]): boolean {
@@ -1003,6 +1003,18 @@ export function PresentationDeckBar() {
           }}
         >
           <span>{tr("Live presentation sync refused (role) — author workspace permissions in Permissions panel.")}</span>
+          <button
+            type="button"
+            className="tool"
+            data-presentation-open-permissions
+            onClick={() => {
+              stop();
+              openPanel("permissions");
+            }}
+            style={{ color: "#78350f", borderColor: "#d97706", padding: "0 6px", flexShrink: 0, fontWeight: 600 }}
+          >
+            {tr("Open Permissions")}
+          </button>
           <button
             type="button"
             className="tool"

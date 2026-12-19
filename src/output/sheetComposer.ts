@@ -24,6 +24,9 @@ export interface ComposedSheetSpec {
   readonly layout?: SheetComposerLayout;
   readonly sections: readonly SheetComposerItemKind[];
   readonly notes?: string;
+  readonly showNorthArrow?: boolean;
+  readonly showScaleBar?: boolean;
+  readonly stampText?: string;
 }
 
 export interface SheetComposerOptions {
@@ -461,7 +464,14 @@ export function composeArchitecturalSheets(
   const date = opts.date?.trim() || new Date().toISOString().slice(0, 10);
   const firm = opts.firmName?.trim() || "AMALGATIVE SEQUENCE";
 
-  const drafts: Array<{ page: PlottedPage; sheetNo: string; title: string }> = [];
+  const drafts: Array<{
+    page: PlottedPage;
+    sheetNo: string;
+    title: string;
+    showNorthArrow?: boolean;
+    showScaleBar?: boolean;
+    stampText?: string;
+  }> = [];
 
   for (let specIdx = 0; specIdx < effectiveSpecs.length; specIdx++) {
     const spec = effectiveSpecs[specIdx]!;
@@ -522,6 +532,9 @@ export function composeArchitecturalSheets(
     drafts.push({
       sheetNo: baseNo,
       title: spec.title || activeSheet.name || "Project Sheet",
+      showNorthArrow: spec.showNorthArrow,
+      showScaleBar: spec.showScaleBar,
+      stampText: spec.stampText,
       page: {
         index: 1,
         total: 1,
@@ -556,6 +569,9 @@ export function composeArchitecturalSheets(
       drafts.push({
         sheetNo: contNo,
         title: contTitle,
+        showNorthArrow: spec.showNorthArrow,
+        showScaleBar: spec.showScaleBar,
+        stampText: spec.stampText,
         page: {
           index: 1,
           total: 1,
@@ -592,6 +608,9 @@ export function composeArchitecturalSheets(
       date,
       logoDataUrl: opts.logoDataUrl ?? null,
       revisions,
+      showNorthArrow: d.showNorthArrow,
+      showScaleBar: d.showScaleBar,
+      stampText: d.stampText,
     });
     return withTb!;
   });

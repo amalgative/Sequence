@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -546,4 +546,24 @@ test("⚠⚠ ROOT resolves to the directory this repo sits IN", () => {
       "level and every check here early-returns on every machine — testing NOTHING.",
   );
   assert.equal(dirname(REPO), ROOT, "REPO and ROOT disagree about where the workspace is");
+});
+
+test("workspaceDirs keeps directories and symlinks to directories, excluding files and symlinks to files", () => {
+  const base = mkdtempSync(join(REPO, "node_modules", ".test-sibling-dirs-"));
+  try {
+    const realDir = join(base, "real-dir");
+    const targetDir = join(base, "target-dir");
+    const realFile = join(base, "plain-file.txt");
+    mkdirSync(realDir);
+    mkdirSync(targetDir);
+    writeFileSync(realFile, "hi");
+    symlinkSync(targetDir, join(base, "link-to-dir"));
+    symlinkSync(realFile, join(base, "link-to-file"));
+    symlinkSync(join(base, "does-not-exist"), join(base, "broken-link"));
+
+    const found = workspaceDirs(base).sort();
+    assert.deepEqual(found, ["link-to-dir", "real-dir", "target-dir"]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

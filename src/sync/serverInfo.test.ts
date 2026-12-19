@@ -216,3 +216,25 @@ test("summarizeCloudCapabilities handles absent, disabled, and active cloud flag
     "Oidc role mapping (entra, google-workspace)",
   ]);
 });
+
+test("fetchServerInfo preserves additive deepLinks metadata (Server v0.2.13+)", async () => {
+  const res = await fetchServerInfo("wss://cloud.amalgative.example", async () =>
+    new Response(
+      JSON.stringify({
+        name: "Amalgative Server",
+        version: "0.2.13",
+        rooms: 4,
+        deepLinks: { enabled: true, openPath: "/open/resource", scheme: "amalgative://open" },
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal("ok" in res && res.ok, true);
+  if ("ok" in res) {
+    assert.deepEqual(res.info.deepLinks, {
+      enabled: true,
+      openPath: "/open/resource",
+      scheme: "amalgative://open",
+    });
+  }
+});

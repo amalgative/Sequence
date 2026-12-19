@@ -50,3 +50,19 @@ export function summarizeCloudCapabilities(
   }
   return { enabled: features.length > 0, features };
 }
+
+export interface CloudOwnerCheckable {
+  readonly defaultRole?: string;
+  readonly roles?: readonly string[];
+  readonly org?: { readonly defaultRole?: string };
+}
+
+/** True when a Cloud user profile holds org-owner access (`defaultRole: "owner"`). */
+export function isCloudOrgOwner(profile: CloudOwnerCheckable | null | undefined): boolean {
+  if (!profile) return false;
+  return (
+    profile.org?.defaultRole === "owner" ||
+    profile.defaultRole === "owner" ||
+    Boolean(profile.roles?.includes("owner"))
+  );
+}

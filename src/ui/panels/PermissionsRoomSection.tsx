@@ -6,10 +6,18 @@ import { useSecretsStore } from "../../state/secretsStore";
 import { askConsent } from "../consent";
 import { conductor } from "../../conductor/actions";
 import { SpecRef } from "../specRef";
-import { summarizeCloudCapabilities, type CloudCapabilitiesMap } from "../../model/cloudCapabilities";
+import { isCloudOrgOwner, summarizeCloudCapabilities, type CloudCapabilitiesMap } from "../../model/cloudCapabilities";
+import { buildResourceOpenUrl } from "../../state/authCallback";
 import { useT } from "../../i18n";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
+
+interface CloudOrgSummary {
+  id: string;
+  name: string;
+  plan?: string;
+  defaultRole?: string;
+}
 
 interface ServerDiscoverySummary {
   version: string;
@@ -21,6 +29,7 @@ interface ServerDiscoverySummary {
   loginUrl?: string | null;
   auth?: { mode: string; emailEnabled: boolean; oidcEnabled: boolean };
   capabilities?: CloudCapabilitiesMap;
+  deepLinks?: { enabled: boolean; openPath?: string; scheme?: string } | null;
 }
 
 interface SessionSummary {
@@ -50,8 +59,12 @@ interface DiscoveredRoom {
 export function RoomSection() {
   const { tr } = useT();
   const roomId = useSheetStore((s) => s.sheet.roomId);
+  const sheetName = useSheetStore((s) => s.sheet.name);
   const status = useCollabStore((s) => s.status);
   const serverUrl = useCollabStore((s) => s.serverUrl);
+  const collabServerInfo = useCollabStore((s) => s.serverInfo);
+  const cloudProfile = useCollabStore((s) => s.cloudProfile);
+  const cloudProjects = useCollabStore((s) => s.cloudProjects);
   const peers = useCollabStore((s) => s.peers);
   const pending = useCollabStore((s) => s.pendingCount);
   const sessionToken = useSecretsStore((s) => s.apiKeys["collab.sessionToken"] ?? "");
@@ -65,6 +78,67 @@ export function RoomSection() {
   const [otpCode, setOtpCode] = useState("");
   const [tokenPaste, setTokenPaste] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
+  const [cloudOrg, setCloudOrg] = useState<CloudOrgSummary | null>(null);
+  const [orgNameDraft, setOrgNameDraft] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [billingLink, setBillingLink] = useState<{ label: string; url: string } | null>(null);
+
+  const loadCloudOrg = async () => {
+    const r = (await conductor.dispatch("collab.cloudOrg", {})) as {
+      result?: { error?: string; org?: CloudOrgSummary };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    if (r.result?.org) {
+      setCloudOrg(r.result.org);
+      setOrgNameDraft(r.result.org.name);
+      setNote(null);
+    }
+  };
+
+  const renameCloudOrg = async () => {
+    const name = orgNameDraft.trim();
+    if (!name) return;
+    const r = (await conductor.dispatch("collab.cloudUpdateOrg", { name })) as {
+      result?: { error?: string; org?: CloudOrgSummary };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    if (r.result?.org) {
+      setCloudOrg(r.result.org);
+      setOrgNameDraft(r.result.org.name);
+      setNote(`Renamed organization to "${r.result.org.name}".`);
+    }
+  };
+
+  const deleteOrgProject = async (projectId: string, projectName: string) => {
+    if (askConsent("confirm", `Delete cloud project "${projectName}"`) === null) return;
+    const r = (await conductor.dispatch("collab.cloudDeleteProject", { projectId })) as {
+      result?: { error?: string; deleted?: boolean };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNote(`Deleted cloud project "${projectName}".`);
+  };
+
+  const createOrgProject = async () => {
+    const name = newProjectName.trim();
+    if (!name) return;
+    const r = (await conductor.dispatch("collab.cloudCreateProject", { name })) as {
+      result?: { error?: string; project?: { name: string } };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    setNewProjectName("");
+    setNote(`Created cloud project "${r.result?.project?.name ?? name}".`);
+  };
+
+  const openBilling = async (action: "collab.cloudBillingPortal" | "collab.cloudBillingCheckout", label: string) => {
+    const r = (await conductor.dispatch(action, {})) as {
+      result?: { error?: string; url?: string };
+    };
+    if (r.result?.error) return setNote(r.result.error);
+    if (r.result?.url) {
+      setBillingLink({ label, url: r.result.url });
+      setNote(null);
+    }
+  };
 
   const dispatch = async (action: string, params: unknown = {}) => {
     const r = (await conductor.dispatch(action, params)) as { result?: { error?: string } };
@@ -155,6 +229,25 @@ export function RoomSection() {
             >
               {tr("Copy invite")}
             </button>
+            <button
+              type="button"
+              data-room-copy-deeplink
+              onClick={() => {
+                const links = buildResourceOpenUrl(
+                  serverUrl,
+                  { kind: "sequence_room", id: roomId, label: sheetName },
+                  serverInfo?.deepLinks ?? collabServerInfo?.deepLinks,
+                );
+                const toCopy = links.webOpenUrl ?? links.openUrl;
+                void navigator.clipboard
+                  ?.writeText(toCopy)
+                  .then(() => setNote("Copied cross-app deep link."))
+                  .catch(() => setNote(toCopy));
+              }}
+              style={{ fontSize: 10, padding: "1px 6px" }}
+            >
+              {tr("Copy deep link")}
+            </button>
           </div>
         ) : (
           <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
@@ -210,6 +303,11 @@ export function RoomSection() {
                 </div>
               );
             })()}
+            {serverInfo.deepLinks?.enabled && (
+              <div data-testid="server-deep-links" style={{ marginTop: 2 }}>
+                Deep links: {serverInfo.deepLinks.scheme ?? "amalgative://open"} · {serverInfo.deepLinks.openPath ?? "/open/resource"}
+              </div>
+            )}
           </div>
         )}
 
@@ -247,6 +345,145 @@ export function RoomSection() {
                     )}
                   </div>
                 )}
+                <div
+                  data-cloud-org-section
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    marginTop: 4,
+                    paddingTop: 6,
+                    borderTop: "1px solid var(--border)",
+                    fontSize: 11,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600 }}>
+                      {tr("Cloud Organization & Billing")}
+                      {(isCloudOrgOwner(cloudProfile) || cloudOrg?.defaultRole === "owner") && (
+                        <span
+                          style={{
+                            marginInlineStart: 6,
+                            fontSize: 9,
+                            padding: "1px 5px",
+                            borderRadius: 999,
+                            border: "1px solid var(--accent)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {tr("Owner")}
+                        </span>
+                      )}
+                    </span>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      <button type="button" data-cloud-load-org onClick={() => void loadCloudOrg()} style={{ fontSize: 10, padding: "1px 6px" }}>
+                        {tr("Load Org")}
+                      </button>
+                      <button type="button" data-cloud-billing-portal onClick={() => void openBilling("collab.cloudBillingPortal", "Billing Portal")} style={{ fontSize: 10, padding: "1px 6px" }}>
+                        {tr("Billing Portal")}
+                      </button>
+                      <button type="button" data-cloud-billing-checkout onClick={() => void openBilling("collab.cloudBillingCheckout", "Upgrade / Checkout")} style={{ fontSize: 10, padding: "1px 6px" }}>
+                        {tr("Upgrade / Checkout")}
+                      </button>
+                    </div>
+                  </div>
+                  {cloudOrg && (
+                    <div style={{ display: "grid", gap: 4 }}>
+                      <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                        {cloudOrg.name}
+                        {cloudOrg.plan ? ` · ${cloudOrg.plan}` : ""}
+                        {cloudOrg.defaultRole ? ` · role: ${cloudOrg.defaultRole}` : ""}
+                      </div>
+                      <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                        <input
+                          type="text"
+                          value={orgNameDraft}
+                          onChange={(e) => setOrgNameDraft(e.target.value)}
+                          placeholder={tr("Organization name")}
+                          aria-label={tr("Organization name")}
+                          style={{ ...field, flex: "1 1 140px", fontSize: 11 }}
+                        />
+                        <button
+                          type="button"
+                          data-cloud-rename-org
+                          disabled={!orgNameDraft.trim() || orgNameDraft.trim() === cloudOrg.name}
+                          onClick={() => void renameCloudOrg()}
+                          style={{ fontSize: 10, padding: "2px 8px" }}
+                        >
+                          {tr("Rename")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <input
+                      type="text"
+                      value={newProjectName}
+                      onChange={(e) => setNewProjectName(e.target.value)}
+                      placeholder={tr("New cloud project")}
+                      aria-label={tr("New cloud project")}
+                      style={{ ...field, flex: "1 1 140px", fontSize: 11 }}
+                    />
+                    <button
+                      type="button"
+                      data-cloud-create-project
+                      disabled={!newProjectName.trim()}
+                      onClick={() => void createOrgProject()}
+                      style={{ fontSize: 10, padding: "2px 8px" }}
+                    >
+                      {tr("Create")}
+                    </button>
+                  </div>
+                  {cloudProjects.length > 0 && (
+                    <div style={{ display: "grid", gap: 3, marginTop: 2 }}>
+                      {cloudProjects.map((cp) => (
+                        <div
+                          key={cp.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 6,
+                            fontSize: 10,
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {cp.name}
+                          </span>
+                          <span style={{ display: "inline-flex", gap: 4, flexShrink: 0 }}>
+                            {cp.roomId && (
+                              <button
+                                type="button"
+                                onClick={() => void dispatch("collab.setRoom", { room: cp.roomId })}
+                                style={{ fontSize: 10, padding: "1px 6px" }}
+                              >
+                                {tr("Join Room")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-cloud-delete-project={cp.id}
+                              onClick={() => void deleteOrgProject(cp.id, cp.name)}
+                              style={{ fontSize: 10, padding: "1px 6px" }}
+                            >
+                              {tr("Delete")}
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {billingLink && (
+                    <a
+                      href={billingLink.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 10, color: "var(--accent)" }}
+                    >
+                      {tr("Open")} {billingLink.label} ↗
+                    </a>
+                  )}
+                </div>
               </div>
             ) : (
               <>

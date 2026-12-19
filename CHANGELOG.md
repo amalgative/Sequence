@@ -21,6 +21,25 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.34 — 2026-12-19
+### Added
+- **Output Preview Folder-Tab Ribbon**: Converted the Output Preview toolbar into a persisted 4-tab opening folder-tab ribbon (`Page` · `Annotate` · `Layout` · `Export`) with rounded page dimensions (`419.9×297 mm` for A3).
+- **Sheet Composer V4**: Added pure-vector **North Arrow**, **Graphic Scale** (`0 / 4' / 8' / 16'`, `SCALE: NTS`), **Submittal Stamp** (`FOR CLIENT REVIEW`, `PRELIMINARY`, `ISSUED FOR PERMIT`, `ISSUED FOR CONSTRUCTION`), and drag-and-drop sheet reordering with live SVG preview and PDF export.
+- **Amalgative Cloud Hub, Pairing & Self-Serve Org/Billing (`Server v0.2.13` / `Cloud v0.1.0`)**: Added the Start Screen **Amalgative Cloud** bar (`Cloud Projects`, `Links` with validated `Open in App` / `Open Web` hub links, `Join Room`, and `Pair Server…`), cross-app deep-link discovery and **Copy deep link** on rooms, desktop launch URI handling (`amalgative://` / `amalgative-sequence://` on Tauri + web query-string handoff), a live **Cloud live feed** in Notifications with category filters (`Draft`, `Sign Requests`, `Uploads`, `Other`) and 7 Server v0.2.13 webhook event titles, org-owner self-serve controls (`Load Org`, inline rename, project create/delete, `Billing Portal`, `Upgrade / Checkout`), and one-click **Open Permissions** on live presentation role-refusal hints.
+- **Interchange Stress Tests & Quality Gates**: Added 3-tier WBS AEC stress round-trip tests for XER and Schedule XML, zero-width Gantt curtain/highlight boundary tests, zero remaining open mutation survivors in `src/`, dual-theme accessibility checks across 15 surfaces (`Calendar` and `Network` added, `0/0/0/0`), ribbon height-stability E2E checks (19 steps), and 44 new phrases across all 19 non-English locale bundles.
+
+### Changed
+- **Zero-Height-Jump Ribbons**: Locked tab, tray, group, button, select, and date-input heights across all ribbons so flipping tabs keeps exact `0px` height variance at `1280×800`.
+- **Start Screen Scrolling Polish**: Centered Start Screen layout now scrolls cleanly on shorter viewports (`1280×800`) so the header never clips when `Pair Server…` or `Cloud Projects` is expanded.
+
+### Fixed
+- **Rust Build Warning**: Marked test-only `read_heads` in `src-tauri/src/commands/fonts.rs` with `#[cfg(test)]` so `cargo check` compiles with 0 warnings.
+- **Live Docs Audit**: Fixed `doc-audit.mjs` `.tsx` path matching and stale live-region export path references (`0` drift findings).
+
+### Removed
+
+---
+
 ## 0.9.33 — 2026-12-19
 ### Added
 - **Unified Opening Folder-Tab / Flag Ribbon Across All 11 Views (`RibbonIcon`, `tokens.css`)**: Grouped toolbar controls into calm, single-row tabbed trays with architectural SVG icons, active count badges, roving keyboard tab navigation (`ArrowLeft` / `ArrowRight` / `Home` / `End`), seamless open-folder tab-to-tray merging with a top accent flag bar and downward caret, remembered collapsed-tab highlights, and persistent per-view tab/collapse state across **Schedule** (`Timeline` · `Analysis` · `Format` · `Tools`), **Kanban** (`Organize` · `Filter` · `Cards` · `Export`), **Design Board** (`Canvas` · `Create` · `Review` · `Export`), **Network** (`Layout` · `Filter` · `Style` · `Export`), **Calendar** (`View` · `Filter` · `Export`), **Milestone Map** (`Map` · `Markers` · `View` · `Export`), **Dashboard** (`Filter` · `Layout` · `Export`), **My Work** (`Filter` · `Export`), **Report** (`Filter` · `Export`), **Snapshot** (`Actions` · `Export`), and **Scenario Compare** (`Versions` · `Export`).

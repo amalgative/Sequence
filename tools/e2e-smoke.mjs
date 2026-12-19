@@ -31,6 +31,65 @@ async function waitForServer(url, timeoutMs = 15000) {
   throw new Error(`Preview server did not respond at ${url} within ${timeoutMs}ms`);
 }
 
+async function verifyRibbonStability(page, viewName, ribbonSelector, note) {
+  const ribbon = page.locator(ribbonSelector).first();
+  await ribbon.waitFor({ state: "visible", timeout: 5000 });
+  const tabs = ribbon.locator("[data-ribbon-tabs='true'] [role='tab']");
+  const tabCount = await tabs.count();
+  if (tabCount < 2) throw new Error(`${viewName}: expected >= 2 ribbon tabs, got ${tabCount}`);
+
+  const heights = [];
+  for (let i = 0; i < tabCount; i++) {
+    const tab = tabs.nth(i);
+    if ((await tab.getAttribute("aria-selected")) !== "true") {
+      await tab.click();
+      await page.waitForTimeout(80);
+    }
+    const box = await ribbon.boundingBox();
+    if (!box) throw new Error(`${viewName}: ribbon boundingBox null on tab ${i}`);
+    heights.push(Math.round(box.height * 10) / 10);
+  }
+  const minH = Math.min(...heights);
+  const maxH = Math.max(...heights);
+  if (maxH - minH > 1) {
+    throw new Error(`${viewName}: ribbon height jumped across tabs: heights=${JSON.stringify(heights)} (delta=${maxH - minH}px)`);
+  }
+
+  // Test roving keyboard ArrowRight navigation from first tab (ensure tab 0 is open first).
+  if ((await tabs.nth(0).getAttribute("aria-selected")) !== "true") {
+    await tabs.nth(0).click();
+    await page.waitForTimeout(80);
+  }
+  await tabs.nth(0).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(80);
+  const secondSelected = await tabs.nth(1).getAttribute("aria-selected");
+  const secondFocused = await tabs.nth(1).evaluate((el) => document.activeElement === el);
+  if (secondSelected !== "true" && !secondFocused) {
+    throw new Error(`${viewName}: ArrowRight did not move ribbon focus/selection to second tab`);
+  }
+  // Reset back to first tab (open).
+  if ((await tabs.nth(0).getAttribute("aria-selected")) !== "true") {
+    await tabs.nth(0).click();
+    await page.waitForTimeout(80);
+  }
+
+  // Test collapse & expand toggle if present.
+  const collapseBtn = ribbon.locator("[data-ribbon-collapse]").first();
+  if ((await collapseBtn.count()) > 0 && (await collapseBtn.isVisible().catch(() => false))) {
+    await collapseBtn.click();
+    await page.waitForTimeout(100);
+    const trayAfterCollapse = await ribbon.locator("[data-ribbon-tray='true']").count();
+    if (trayAfterCollapse > 0 && (await ribbon.locator("[data-ribbon-tray='true']").first().isVisible().catch(() => false))) {
+      throw new Error(`${viewName}: ribbon tray stayed visible after collapse`);
+    }
+    await collapseBtn.click();
+    await page.waitForTimeout(100);
+    await ribbon.locator("[data-ribbon-tray='true']").first().waitFor({ state: "visible", timeout: 3000 });
+  }
+  note(`${viewName} ribbon height stability & keyboard nav`, true, `${tabCount} tabs, h=${minH}–${maxH}px`);
+}
+
 async function main() {
   const server = spawn(
     process.execPath,
@@ -74,7 +133,16 @@ async function main() {
       note("Dismissed first-run tour overlay");
     }
 
-    // 1. Open Canal Branch Library showcase preset if Start Screen is shown.
+    // 1. Check Start Screen Cloud & Pairing bar, then open Canal Branch Library showcase preset.
+    const cloudBar = page.locator("[data-start-cloud-bar]").first();
+    if ((await cloudBar.count()) > 0 && (await cloudBar.isVisible().catch(() => false))) {
+      const pairToggle = cloudBar.locator("[data-start-pair-uri-toggle]").first();
+      await pairToggle.click();
+      await cloudBar.locator("[data-start-pair-uri-input]").first().waitFor({ state: "visible", timeout: 3000 });
+      await pairToggle.click();
+      note("Start Screen Cloud & Pairing bar");
+    }
+
     const canalBtn = page.locator("[data-quickstart-preset='preset-studio-interior']").first();
     if ((await canalBtn.count()) > 0 && (await canalBtn.isVisible().catch(() => false))) {
       await canalBtn.click();
@@ -84,12 +152,14 @@ async function main() {
       note("Workspace ready directly", true, "Start Screen bypassed");
     }
 
-    // 2. Design Board checks (Materials, Revisions, Compare, Touch mode)
+    // 2. Design Board checks (Ribbon stability, Materials, Revisions, Compare, Touch mode)
     const mbTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /60% DD|Design Board/i }).first();
     if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
       await mbTab.click();
       await page.waitForTimeout(600);
     }
+
+    await verifyRibbonStability(page, "Design Board", "[data-board-ribbon='true']:has([aria-label='Design Board ribbon'])", note);
 
     const materialsToggle = page.locator("[data-moodboard-materials-toggle]").first();
     if ((await materialsToggle.count()) > 0 && (await materialsToggle.isVisible().catch(() => false))) {
@@ -175,6 +245,20 @@ async function main() {
       const composerModal = page.locator("[data-sheet-composer-modal]").first();
       await composerModal.waitFor({ state: "visible", timeout: 5000 });
       await composerModal.locator("[data-sheet-composer-preview] svg").first().waitFor({ state: "visible", timeout: 5000 });
+      // Toggle Sheet Composer V4 controls (North Arrow, Graphic Scale, Stamp) and verify live SVG preview.
+      const northToggle = composerModal.locator("[data-composer-north-arrow]").first();
+      const scaleToggle = composerModal.locator("[data-composer-scale-bar]").first();
+      const stampSelect = composerModal.locator("[data-composer-stamp]").first();
+      if ((await northToggle.count()) > 0) await northToggle.check();
+      if ((await scaleToggle.count()) > 0) await scaleToggle.check();
+      if ((await stampSelect.count()) > 0) await stampSelect.selectOption("FOR CLIENT REVIEW");
+      await page.waitForTimeout(200);
+      const previewText = await composerModal.locator("[data-sheet-composer-preview]").first().innerText();
+      const previewSvg = await composerModal.locator("[data-sheet-composer-preview] svg").first().innerHTML();
+      const combined = `${previewText} ${previewSvg}`;
+      if (!combined.includes("SCALE: NTS") || !combined.includes("FOR CLIENT REVIEW")) {
+        throw new Error("Sheet Composer V4 preview missing SCALE: NTS or FOR CLIENT REVIEW stamp");
+      }
       const addSheetBtn = composerModal.locator("[data-sheet-composer-add]").first();
       if ((await addSheetBtn.count()) > 0) await addSheetBtn.click();
       await page.waitForTimeout(150);
@@ -248,17 +332,23 @@ async function main() {
       await txTrigger.click();
     }
 
-    // 3. Schedule / Gantt Client View (switch to Split/Gantt first so toolbar control mounts)
+    // 3. Schedule / Gantt ribbon stability & Client View (switch to Schedule dock tab + Split so toolbar mounts)
     const schedTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /Delivery Schedule/i }).first();
     if ((await schedTab.count()) > 0 && (await schedTab.isVisible().catch(() => false))) {
       await schedTab.click();
       await page.waitForTimeout(700);
+    }
+    const schedDockTab = page.locator(".dv-tab").filter({ hasText: /^Schedule$/i }).first();
+    if ((await schedDockTab.count()) > 0 && (await schedDockTab.isVisible().catch(() => false))) {
+      await schedDockTab.click();
+      await page.waitForTimeout(400);
     }
     const ganttBtn = page.locator("button[aria-label='Split'], button[aria-label='Gantt']").first();
     if ((await ganttBtn.count()) > 0 && (await ganttBtn.isVisible().catch(() => false))) {
       await ganttBtn.click();
       await page.waitForTimeout(400);
     }
+    await verifyRibbonStability(page, "Schedule", "[data-board-ribbon='true']:has([aria-label='Schedule ribbon'])", note);
     const clientViewBtn = page.locator("[data-toolbar-client-view]").first();
     await clientViewBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     if ((await clientViewBtn.count()) > 0 && (await clientViewBtn.isVisible().catch(() => false))) {
@@ -268,18 +358,24 @@ async function main() {
       note("Gantt Client View toggle");
     }
 
-    // 4. Switch to Calendar and Network views via toolbar aria-labels
+    // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability
     const calBtn = page.locator("button[aria-label='Calendar']").first();
     if ((await calBtn.count()) > 0 && (await calBtn.isVisible().catch(() => false))) {
       await calBtn.click();
       await page.waitForTimeout(500);
-      note("Calendar view");
+      await verifyRibbonStability(page, "Calendar", "[data-board-ribbon='true']:has([aria-label='Calendar ribbon'])", note);
     }
     const netBtn = page.locator("button[aria-label='Network']").first();
     if ((await netBtn.count()) > 0 && (await netBtn.isVisible().catch(() => false))) {
       await netBtn.click();
       await page.waitForTimeout(500);
-      note("Network view");
+      await verifyRibbonStability(page, "Network", "[data-board-ribbon='true']:has([aria-label='Network ribbon'])", note);
+    }
+    await page.keyboard.press("Control+6");
+    await page.waitForTimeout(500);
+    const mapRibbon = page.locator("[data-board-ribbon='true']:has([aria-label='Milestone map ribbon'])").first();
+    if ((await mapRibbon.count()) > 0 && (await mapRibbon.isVisible().catch(() => false))) {
+      await verifyRibbonStability(page, "Milestone Map", "[data-board-ribbon='true']:has([aria-label='Milestone map ribbon'])", note);
     }
 
     // 5. Verify theme.scale CSS variable path works cleanly

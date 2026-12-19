@@ -220,6 +220,28 @@ async function main() {
     await setTheme(page, "light");
     record("Schedule / Gantt (light)", await runAxe(page, "Schedule / Gantt (light)"));
 
+    // 9. Calendar (Dark & Light)
+    const calBtn = page.locator("button[aria-label='Calendar']").first();
+    if ((await calBtn.count()) > 0 && (await calBtn.isVisible().catch(() => false))) {
+      await calBtn.click();
+      await page.waitForTimeout(500);
+      await setTheme(page, "dark");
+      record("Calendar (dark)", await runAxe(page, "Calendar (dark)"));
+      await setTheme(page, "light");
+      record("Calendar (light)", await runAxe(page, "Calendar (light)"));
+    }
+
+    // 10. Network (Dark & Light)
+    const netBtn = page.locator("button[aria-label='Network']").first();
+    if ((await netBtn.count()) > 0 && (await netBtn.isVisible().catch(() => false))) {
+      await netBtn.click();
+      await page.waitForTimeout(500);
+      await setTheme(page, "dark");
+      record("Network (dark)", await runAxe(page, "Network (dark)"));
+      await setTheme(page, "light");
+      record("Network (light)", await runAxe(page, "Network (light)"));
+    }
+
     console.log(
       `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor}`,
     );

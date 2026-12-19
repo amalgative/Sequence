@@ -1598,7 +1598,8 @@ html[data-theme="light"] .presentation-deck-hud {
   align-items: flex-end;
   gap: 6px 8px;
   flex-wrap: wrap;
-  min-height: 34px;
+  min-height: 36px;
+  box-sizing: border-box;
   padding: 5px 10px 0;
 }
 
@@ -1712,6 +1713,8 @@ html[data-theme="light"] .presentation-deck-hud {
   align-items: stretch;
   flex-wrap: wrap;
   gap: 6px 0;
+  min-height: 51px;
+  box-sizing: border-box;
   padding: 6px 10px 5px;
   background: var(--bg-elev);
   overflow: visible;
@@ -1749,7 +1752,8 @@ html[data-theme="light"] .presentation-deck-hud {
   align-items: center;
   gap: 5px;
   flex-wrap: nowrap;
-  min-height: 24px;
+  min-height: 26px;
+  box-sizing: border-box;
 }
 
 [data-ribbon-group-label="true"] {
@@ -1765,12 +1769,14 @@ html[data-theme="light"] .presentation-deck-hud {
 }
 
 [data-ribbon-btn],
-[data-board-ribbon="true"] button.tool {
+[data-board-ribbon="true"] button.tool,
+[data-board-ribbon="true"] button.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 24px;
+  height: 26px;
+  box-sizing: border-box;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -1781,6 +1787,21 @@ html[data-theme="light"] .presentation-deck-hud {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+}
+
+[data-board-ribbon="true"] .uisel {
+  height: 26px;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+[data-board-ribbon="true"] input[type="date"],
+[data-board-ribbon="true"] select {
+  height: 26px;
+  box-sizing: border-box;
 }
 
 [data-ribbon-btn]:hover:not(:disabled),
@@ -1813,13 +1834,13 @@ html[data-theme="light"] .presentation-deck-hud {
 
 [data-ribbon-btn="icon"] {
   padding: 0 6px;
-  min-width: 24px;
+  min-width: 26px;
   justify-content: center;
 }
 
 [data-ribbon-btn="pill"] {
   border-radius: 999px;
-  height: 22px;
+  height: 24px;
   padding: 0 9px;
   font-size: 10.5px;
 }
@@ -1834,7 +1855,8 @@ html[data-theme="light"] .presentation-deck-hud {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 26px;
+  box-sizing: border-box;
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -1872,8 +1894,9 @@ html[data-theme="light"] .presentation-deck-hud {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -1892,7 +1915,8 @@ html[data-theme="light"] .presentation-deck-hud {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
+  height: 26px;
+  box-sizing: border-box;
   border: none;
   padding: 0 8px;
   font: inherit;

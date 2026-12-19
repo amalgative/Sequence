@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defaultAppRedirect, extractAuthTokenFromHash, extractConnectUriFromSearch, parseConnectUri } from "./authCallback";
+import {
+  buildResourceOpenUrl,
+  defaultAppRedirect,
+  extractAuthTokenFromHash,
+  extractConnectUriFromSearch,
+  extractDeepLinkFromSearch,
+  isSafeExternalLinkUrl,
+  parseConnectUri,
+  parseDeepLinkUri,
+} from "./authCallback";
 
 test("extractAuthTokenFromHash accepts valid ams_ tokens and rejects empty or non-ams tokens", () => {
   assert.equal(extractAuthTokenFromHash("#token=ams_abc_123"), "ams_abc_123");
@@ -34,4 +43,54 @@ test("parseConnectUri and extractConnectUriFromSearch validate pairing URIs and 
     { serverUrl: "https://cloud.example.com" },
   );
   assert.equal(extractConnectUriFromSearch("?other=1"), null);
+});
+
+test("buildResourceOpenUrl emits cross-app, app-specific, and web handoff URLs (Server v0.2.13+)", () => {
+  const seq = buildResourceOpenUrl(
+    "wss://cloud.example.com/ws",
+    { kind: "sequence_room", id: "canal-dd", code: "CD", label: "Canal DD" },
+    { openPath: "/open/resource", scheme: "amalgative://open" },
+  );
+  assert.equal(seq.openUrl, "amalgative://open?kind=sequence_room&id=canal-dd&code=CD&label=Canal+DD");
+  assert.equal(seq.appUrl, "amalgative-sequence://open?kind=sequence_room&id=canal-dd&code=CD&label=Canal+DD");
+  assert.equal(seq.webOpenUrl, "https://cloud.example.com/open/resource?kind=sequence_room&id=canal-dd&code=CD&label=Canal+DD");
+
+  assert.ok(buildResourceOpenUrl(null, { kind: "planroom", id: "pr_1" }).appUrl.startsWith("amalgative-redline://open?"));
+  assert.ok(buildResourceOpenUrl(null, { kind: "huddle", id: "hd_1" }).appUrl.startsWith("amalgative-redline://open?"));
+  assert.ok(buildResourceOpenUrl(null, { kind: "draft_space", id: "dr_1" }).appUrl.startsWith("amalgative-draft://open?"));
+  assert.equal(buildResourceOpenUrl("", { kind: "sequence_room", id: "r1" }).webOpenUrl, null);
+});
+
+test("parseDeepLinkUri, extractDeepLinkFromSearch, and isSafeExternalLinkUrl validate deep links safely", () => {
+  assert.deepEqual(
+    parseDeepLinkUri("amalgative://open?kind=sequence_room&id=room-42&label=Schedule"),
+    { kind: "sequence_room", id: "room-42", label: "Schedule" },
+  );
+  assert.deepEqual(
+    parseDeepLinkUri("amalgative-draft://open?kind=draft_space&id=ds-7&code=A1"),
+    { kind: "draft_space", id: "ds-7", code: "A1" },
+  );
+  assert.deepEqual(
+    parseDeepLinkUri("https://cloud.example.com/open/resource?kind=planroom&id=pr-9"),
+    { kind: "planroom", id: "pr-9" },
+  );
+  assert.equal(parseDeepLinkUri("amalgative://open?kind=unknown&id=1"), null);
+  assert.equal(parseDeepLinkUri("amalgative://open?kind=huddle"), null);
+  assert.equal(parseDeepLinkUri("javascript:alert(1)"), null);
+
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?open=amalgative%3A%2F%2Fopen%3Fkind%3Dsequence_room%26id%3Dabc"),
+    { kind: "sequence_room", id: "abc" },
+  );
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?kind=huddle&id=h-123"),
+    { kind: "huddle", id: "h-123" },
+  );
+
+  assert.equal(isSafeExternalLinkUrl("https://cloud.example.com/open/resource?kind=sequence_room&id=1"), true);
+  assert.equal(isSafeExternalLinkUrl("amalgative://open?kind=sequence_room&id=1"), true);
+  assert.equal(isSafeExternalLinkUrl("amalgative-sequence://open?kind=sequence_room&id=1"), true);
+  assert.equal(isSafeExternalLinkUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeExternalLinkUrl("data:text/html,<script>"), false);
+  assert.equal(isSafeExternalLinkUrl(""), false);
 });

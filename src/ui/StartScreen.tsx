@@ -4,7 +4,11 @@ import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
 import { useStudioModeStore } from "../state/studioModeStore";
 import { useUpdaterStore } from "../state/updaterStore";
+import { useCollabStore } from "../state/collabStore";
+import { isSafeExternalLinkUrl } from "../state/authCallback";
+import type { CloudProjectLink } from "../sync/cloudClient";
 import { usePwaInstallStore } from "../platform/pwaInstall";
+import { openPanel } from "../model/viewSurfaces";
 import { startScreenUpdateLabel } from "./startScreenUpdateOffer";
 import { showUpdatePanel } from "./updatePanelSurface";
 import { VERSION } from "../version";
@@ -44,11 +48,106 @@ export function StartScreen() {
   const updateLabel = useUpdaterStore((s) => startScreenUpdateLabel(s));
   const canInstallPwa = usePwaInstallStore((s) => s.canInstall);
   const installingPwa = usePwaInstallStore((s) => s.installing);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
+  const cloudProfile = useCollabStore((s) => s.cloudProfile);
+  const cloudProjects = useCollabStore((s) => s.cloudProjects);
+  const cloudStreamStatus = useCollabStore((s) => s.cloudStreamStatus);
   const { setting: languageSetting, t, tr } = useT();
 
   const [failure, setFailure] = useState<string | null>(null);
   const [recentSearch, setRecentSearch] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudMessage, setCloudMessage] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [pairOpen, setPairOpen] = useState(false);
+  const [pairUri, setPairUri] = useState("");
+  const [pairBusy, setPairBusy] = useState(false);
+  const [projectLinksById, setProjectLinksById] = useState<Record<string, CloudProjectLink[]>>({});
+  const [expandedLinksId, setExpandedLinksId] = useState<string | null>(null);
+  const [linksBusyId, setLinksBusyId] = useState<string | null>(null);
+
+  const handleToggleProjectLinks = (projectId: string, existing?: readonly CloudProjectLink[]) => {
+    if (expandedLinksId === projectId) {
+      setExpandedLinksId(null);
+      return;
+    }
+    setExpandedLinksId(projectId);
+    if (projectLinksById[projectId] || (existing && existing.length > 0)) {
+      if (!projectLinksById[projectId] && existing) {
+        setProjectLinksById((prev) => ({ ...prev, [projectId]: [...existing] }));
+      }
+      return;
+    }
+    setLinksBusyId(projectId);
+    setCloudError(null);
+    void conductor
+      .dispatch("collab.cloudProjectLinks", { projectId })
+      .then((r) => {
+        if (r.ok === false) {
+          setCloudError(r.error);
+        } else if (r.result && typeof r.result === "object" && "error" in r.result && typeof r.result.error === "string") {
+          setCloudError(r.result.error);
+        } else if (r.result && typeof r.result === "object" && "links" in r.result && Array.isArray(r.result.links)) {
+          setProjectLinksById((prev) => ({
+            ...prev,
+            [projectId]: (r.result as { links: CloudProjectLink[] }).links,
+          }));
+        }
+      })
+      .catch((err: unknown) => setCloudError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLinksBusyId((cur) => (cur === projectId ? null : cur)));
+  };
+
+  const cloudIdentity =
+    cloudProfile?.email || cloudProfile?.displayName || cloudProfile?.identity || serverUrl || tr("Not connected");
+
+  const handleLoadCloudProjects = () => {
+    const nextOpen = !cloudOpen;
+    setCloudOpen(nextOpen);
+    if (!nextOpen) return;
+    setCloudBusy(true);
+    setCloudError(null);
+    setCloudMessage(null);
+    void conductor
+      .dispatch("collab.cloudProjects", {})
+      .then((r) => {
+        if (r.ok === false) {
+          setCloudError(r.error);
+        } else if (r.result && typeof r.result === "object" && "error" in r.result && typeof r.result.error === "string") {
+          setCloudError(r.result.error);
+        } else if (r.result && typeof r.result === "object" && "projects" in r.result && Array.isArray(r.result.projects)) {
+          setCloudMessage(`${r.result.projects.length} ${tr("projects")}`);
+        }
+      })
+      .catch((err: unknown) => setCloudError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setCloudBusy(false));
+  };
+
+  const handlePairSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = pairUri.trim();
+    if (!trimmed) return;
+    setPairBusy(true);
+    setCloudError(null);
+    setCloudMessage(null);
+    void conductor
+      .dispatch("collab.applyConnectUri", { uri: trimmed })
+      .then((r) => {
+        if (r.ok === false) {
+          setCloudError(r.error);
+        } else if (r.result && typeof r.result === "object" && "error" in r.result && typeof r.result.error === "string") {
+          setCloudError(r.result.error);
+        } else if (r.result && typeof r.result === "object" && "serverUrl" in r.result && typeof r.result.serverUrl === "string") {
+          setCloudMessage(`${tr("Paired with")} ${r.result.serverUrl}`);
+          setPairUri("");
+          setPairOpen(false);
+        }
+      })
+      .catch((err: unknown) => setCloudError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setPairBusy(false));
+  };
 
   /**
    * ⚠⚠ **NOT fire-and-forget, and that is a deliberate departure from how `App` dispatches.**
@@ -101,8 +200,10 @@ export function StartScreen() {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        justifyContent: "center",
-        gap: 28,
+        justifyContent: "flex-start",
+        overflowY: "auto",
+        padding: "32px 16px",
+        boxSizing: "border-box",
         background: "var(--bg-app)",
         color: "var(--text)",
       }}
@@ -144,6 +245,16 @@ export function StartScreen() {
           ))}
         </select>
       </div>
+      <div
+        style={{
+          margin: "auto 0",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 20,
+          width: "100%",
+        }}
+      >
       <div style={{ textAlign: "center" }}>
         <div style={{ fontSize: 22, fontWeight: 600 }}>{VERSION.product}</div>
         <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>
@@ -252,6 +363,263 @@ export function StartScreen() {
             {tr("Full Scheduling")}
           </button>
         </div>
+      </div>
+
+      <div
+        data-start-cloud-bar
+        style={{
+          width: "min(620px, 90vw)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          padding: "8px 12px",
+          borderRadius: 8,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "grid", gap: 2 }}>
+            <strong style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 6 }}>
+              {tr("Amalgative Cloud")}
+              {cloudStreamStatus === "live" && (
+                <span
+                  data-start-cloud-live
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: "1px 6px",
+                    borderRadius: 999,
+                    border: "1px solid var(--accent)",
+                    color: "var(--accent)",
+                  }}
+                >
+                  {tr("Cloud live")}
+                </span>
+              )}
+            </strong>
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{cloudIdentity}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              data-start-cloud-projects
+              aria-expanded={cloudOpen}
+              onClick={handleLoadCloudProjects}
+              style={{
+                padding: "4px 10px",
+                fontSize: 11,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: cloudOpen ? "var(--accent)" : "var(--bg-app)",
+                color: cloudOpen ? "var(--accent-fg)" : "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              {cloudBusy ? tr("Loading…") : tr("Cloud Projects")}
+            </button>
+            <button
+              type="button"
+              data-start-pair-uri-toggle
+              aria-expanded={pairOpen}
+              onClick={() => {
+                setPairOpen((v) => !v);
+                setCloudError(null);
+              }}
+              style={{
+                padding: "4px 10px",
+                fontSize: 11,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: pairOpen ? "var(--accent)" : "var(--bg-app)",
+                color: pairOpen ? "var(--accent-fg)" : "var(--text)",
+                cursor: "pointer",
+              }}
+            >
+              {tr("Pair Server…")}
+            </button>
+          </div>
+        </div>
+
+        {pairOpen && (
+          <form onSubmit={handlePairSubmit} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <input
+              type="text"
+              data-start-pair-uri-input
+              value={pairUri}
+              onChange={(e) => setPairUri(e.target.value)}
+              placeholder="amalgative://connect?url=https://…"
+              aria-label={tr("Server pairing URI")}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 26,
+                padding: "0 8px",
+                fontSize: 11,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--bg-app)",
+                color: "var(--text)",
+              }}
+            />
+            <button
+              type="submit"
+              data-start-pair-uri-submit
+              disabled={pairBusy || pairUri.trim().length === 0}
+              style={{
+                height: 26,
+                padding: "0 10px",
+                fontSize: 11,
+                borderRadius: 6,
+                border: "1px solid var(--accent)",
+                background: "var(--accent)",
+                color: "var(--accent-fg)",
+                cursor: pairBusy || pairUri.trim().length === 0 ? "default" : "pointer",
+              }}
+            >
+              {tr("Connect")}
+            </button>
+          </form>
+        )}
+
+        {cloudError !== null && (
+          <div role="alert" style={{ fontSize: 11, color: "var(--danger, #e06c75)" }}>
+            {cloudError}
+          </div>
+        )}
+        {cloudMessage !== null && cloudError === null && (
+          <div role="status" style={{ fontSize: 11, color: "var(--text-dim)" }}>
+            {cloudMessage}
+          </div>
+        )}
+
+        {cloudOpen && !cloudBusy && cloudError === null && (
+          <div data-start-cloud-project-list style={{ display: "grid", gap: 4 }}>
+            {cloudProjects.length === 0 ? (
+              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                {tr("No cloud projects found.")}
+              </div>
+            ) : (
+              cloudProjects.map((p) => {
+                const links = projectLinksById[p.id] ?? (p.links ? [...p.links] : []);
+                const linksExpanded = expandedLinksId === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: "grid",
+                      gap: 4,
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-app)",
+                      fontSize: 11,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "grid", gap: 1, minWidth: 0 }}>
+                        <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {p.name}
+                        </span>
+                        <span style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                          {[p.role, p.updatedAt !== undefined ? String(p.updatedAt) : null].filter(Boolean).join(" · ") || p.id}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0, flexWrap: "wrap" }}>
+                        {isSafeExternalLinkUrl(p.openUrl) && (
+                          <a href={p.openUrl} style={{ fontSize: 10, color: "var(--accent)", textDecoration: "none", padding: "2px 4px" }}>
+                            {tr("Open in App")}
+                          </a>
+                        )}
+                        {isSafeExternalLinkUrl(p.webOpenUrl) && (
+                          <a href={p.webOpenUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 10, color: "var(--accent)", textDecoration: "none", padding: "2px 4px" }}>
+                            {tr("Open Web")}
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          data-start-cloud-project-links={p.id}
+                          aria-expanded={linksExpanded}
+                          onClick={() => handleToggleProjectLinks(p.id, p.links)}
+                          style={{
+                            padding: "2px 8px",
+                            fontSize: 10,
+                            borderRadius: 4,
+                            border: "1px solid var(--border)",
+                            background: linksExpanded ? "var(--accent)" : "var(--bg-panel)",
+                            color: linksExpanded ? "var(--accent-fg)" : "var(--text)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {linksBusyId === p.id ? tr("Loading…") : tr("Links")}
+                        </button>
+                        {p.roomId && (
+                          <button
+                            type="button"
+                            data-start-cloud-join-room={p.id}
+                            onClick={() => {
+                              run("collab.setRoom", { room: p.roomId });
+                              openPanel("permissions");
+                            }}
+                            style={{
+                              padding: "2px 8px",
+                              fontSize: 10,
+                              borderRadius: 4,
+                              border: "1px solid var(--border)",
+                              background: "var(--bg-panel)",
+                              color: "var(--text)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {tr("Join Room")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openPanel("permissions")}
+                          style={{
+                            padding: "2px 8px",
+                            fontSize: 10,
+                            borderRadius: 4,
+                            border: "1px solid var(--border)",
+                            background: "var(--bg-panel)",
+                            color: "var(--text)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {tr("Open Sync")}
+                        </button>
+                      </div>
+                    </div>
+                    {linksExpanded && linksBusyId !== p.id && (
+                      <div style={{ display: "grid", gap: 3, paddingTop: 4, borderTop: "1px solid var(--border)", fontSize: 10 }}>
+                        {links.length === 0 ? (
+                          <span style={{ color: "var(--text-dim)" }}>{tr("No linked resources.")}</span>
+                        ) : (
+                          links.map((lk, idx) => (
+                            <div key={lk.id ?? `${p.id}-lk-${idx}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                              <span style={{ color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {lk.label || lk.targetId || lk.kind || "Link"}
+                              </span>
+                              <span style={{ display: "inline-flex", gap: 6, flexShrink: 0 }}>
+                                {isSafeExternalLinkUrl(lk.openUrl) && (
+                                  <a href={lk.openUrl} style={{ color: "var(--accent)" }}>{tr("Open in App")}</a>
+                                )}
+                                {isSafeExternalLinkUrl(lk.webOpenUrl) && (
+                                  <a href={lk.webOpenUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>{tr("Open Web")}</a>
+                                )}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       <div data-start-quickstart style={{ width: "min(620px, 90vw)" }}>
@@ -536,6 +904,7 @@ export function StartScreen() {
             </ul>
           );
         })()}
+      </div>
       </div>
     </div>
   );

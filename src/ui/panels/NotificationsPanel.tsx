@@ -80,6 +80,8 @@ export function NotificationsPanel() {
   const notificationsCfg = useSettingsStore((s) => s.settings.notifications);
   const cloudStreamStatus = useCollabStore((s) => s.cloudStreamStatus);
   const cloudProfile = useCollabStore((s) => s.cloudProfile);
+  const cloudNotifications = useCollabStore((s) => s.cloudNotifications);
+  const clearCloudNotifications = useCollabStore((s) => s.clearCloudNotifications);
   const digestDefault = notificationsCfg.digest;
   /** `null` until a programme with a durable identity has been hydrated. */
   const persistedFor = useNotificationsStore((s) => s.sheetId);
@@ -90,6 +92,7 @@ export function NotificationsPanel() {
   const comments = useCommentsStore((s) => s.comments);
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [kindFilter, setKindFilter] = useState<"all" | "unread" | "mention" | "alert" | "workflow">("all");
+  const [cloudFilter, setCloudFilter] = useState<"all" | "draft" | "signrequest" | "upload" | "other">("all");
   const [search, setSearch] = useState("");
   const [exportNote, setExportNote] = useState<string | null>(null);
 
@@ -184,6 +187,104 @@ export function NotificationsPanel() {
           </div>
         </div>
       )}
+
+      {(cloudStreamStatus === "live" || cloudNotifications.length > 0) && (() => {
+        const categoryOf = (ev: string): "draft" | "signrequest" | "upload" | "other" => {
+          if (ev.startsWith("draft.")) return "draft";
+          if (ev.startsWith("signrequest.")) return "signrequest";
+          if (ev.startsWith("upload.")) return "upload";
+          return "other";
+        };
+        const visibleCloud = cloudNotifications.filter(
+          (ev) => cloudFilter === "all" || categoryOf(ev.event) === cloudFilter,
+        );
+        return (
+          <div className="rail-card" data-cloud-activity-feed style={{ display: "grid", gap: 6 }}>
+            <div className="rail-card-head" style={{ gap: 4, flexWrap: "wrap" }}>
+              <span>
+                {tr("Cloud live feed")} ({cloudNotifications.length})
+              </span>
+              <button
+                type="button"
+                className="rail-btn"
+                data-cloud-feed-clear
+                disabled={cloudNotifications.length === 0}
+                onClick={() => clearCloudNotifications()}
+              >
+                {tr("Clear")}
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {(
+                [
+                  ["all", tr("All")],
+                  ["draft", tr("Draft")],
+                  ["signrequest", tr("Sign Requests")],
+                  ["upload", tr("Uploads")],
+                  ["other", tr("Other")],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="rail-btn"
+                  aria-pressed={cloudFilter === id}
+                  onClick={() => setCloudFilter(id)}
+                  style={
+                    cloudFilter === id
+                      ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+                      : undefined
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {visibleCloud.length === 0 ? (
+              <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{tr("No live cloud events yet.")}</div>
+            ) : (
+              <div style={{ display: "grid", gap: 4, maxHeight: 180, overflowY: "auto" }}>
+                {visibleCloud.map((ev, idx) => (
+                  <div
+                    key={ev.id ?? `${ev.event}-${idx}`}
+                    style={{
+                      display: "grid",
+                      gap: 2,
+                      padding: "4px 6px",
+                      borderRadius: 4,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-app)",
+                      fontSize: 11,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                      <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {ev.title || ev.event}
+                      </strong>
+                      <span style={{ fontSize: 9, color: "var(--text-dim)", flexShrink: 0 }}>{ev.event}</span>
+                    </div>
+                    {ev.body && (
+                      <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{ev.body}</div>
+                    )}
+                    {ev.roomId && (
+                      <div>
+                        <button
+                          type="button"
+                          className="rail-btn"
+                          onClick={() => void conductor.dispatch("collab.setRoom", { room: ev.roomId })}
+                          style={{ fontSize: 10, padding: "1px 6px" }}
+                        >
+                          {tr("Open Room")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {!identity && (
         <div className="rail-card" style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.5 }}>

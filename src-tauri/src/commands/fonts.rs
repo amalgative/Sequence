@@ -253,6 +253,7 @@ fn parse_name_and_head(head_table: Option<&[u8]>, name_table: &[u8]) -> Result<F
 }
 
 /// Read all valid `(face_index, FontHead)` entries from an in-memory font or `ttcf` collection.
+#[cfg(test)]
 fn read_heads(bytes: &[u8]) -> Result<Vec<(usize, FontHead)>, &'static str> {
     let entries = sfnt_header_entries(bytes)?;
     let first_is_collection = entries[0].2;

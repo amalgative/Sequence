@@ -570,6 +570,33 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
           text: `${plural(r.projects.length, "cloud project")} available.`,
         }
       : null,
+  "collab.cloudProjectLinks": (r) =>
+    Array.isArray(r.links)
+      ? {
+          kind: "message",
+          text: `${plural(r.links.length, "project link")} loaded.`,
+        }
+      : null,
+  "collab.cloudOrg": (r) => {
+    const name = str(rec(r.org)?.name);
+    return { kind: "message", text: name ? `Cloud organization loaded: ${name}.` : "Cloud organization loaded." };
+  },
+  "collab.cloudCreateProject": (r) => {
+    const name = str(rec(r.project)?.name);
+    return { kind: "message", text: name ? `Created cloud project "${name}".` : "Created cloud project." };
+  },
+  "collab.cloudBillingCheckout": (r) =>
+    str(r.url) ? { kind: "message", text: "Billing checkout URL ready." } : null,
+  "collab.cloudBillingPortal": (r) =>
+    str(r.url) ? { kind: "message", text: "Billing portal URL ready." } : null,
+  "collab.cloudUpdateOrg": (r) => {
+    const name = str(rec(r.org)?.name);
+    return { kind: "message", text: name ? `Updated cloud organization to "${name}".` : "Updated cloud organization." };
+  },
+  "collab.cloudDeleteProject": (r) => {
+    const id = str(r.projectId);
+    return { kind: "message", text: id ? `Deleted cloud project ${id}.` : "Deleted cloud project." };
+  },
   "collab.applyConnectUri": (r) =>
     str(r.serverUrl)
       ? {

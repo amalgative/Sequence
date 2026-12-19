@@ -40,6 +40,8 @@ export function SheetComposerModal() {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [includeRevisions, setIncludeRevisions] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dropIdx, setDropIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,6 +94,17 @@ export function SheetComposerModal() {
       return copy;
     });
     setSelectedIdx(nextIdx);
+  };
+
+  const reorderSpec = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= specs.length || toIdx >= specs.length) return;
+    setSpecs((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, item!);
+      return copy;
+    });
+    setSelectedIdx(toIdx);
   };
 
   const addSpec = () => {
@@ -198,13 +211,46 @@ export function SheetComposerModal() {
             <div
               key={s.id}
               data-sheet-composer-row={s.number}
+              draggable
+              onDragStart={(e) => {
+                setDragIdx(idx);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", String(idx));
+              }}
+              onDragOver={(e) => {
+                if (dragIdx === null) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dropIdx !== idx) setDropIdx(idx);
+              }}
+              onDragLeave={() => {
+                if (dropIdx === idx) setDropIdx(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const raw = e.dataTransfer.getData("text/plain");
+                const from = dragIdx ?? (raw !== "" ? Number(raw) : NaN);
+                if (Number.isInteger(from)) reorderSpec(from, idx);
+                setDragIdx(null);
+                setDropIdx(null);
+              }}
+              onDragEnd={() => {
+                setDragIdx(null);
+                setDropIdx(null);
+              }}
               onClick={() => setSelectedIdx(idx)}
               style={{
                 padding: 6,
                 borderRadius: 6,
-                border: idx === safeIdx ? "1px solid var(--accent)" : "1px solid var(--border)",
+                border:
+                  dropIdx === idx && dragIdx !== idx
+                    ? "2px dashed var(--accent)"
+                    : idx === safeIdx
+                      ? "1px solid var(--accent)"
+                      : "1px solid var(--border)",
                 background: idx === safeIdx ? "var(--bg-elev)" : "var(--bg-app)",
-                cursor: "pointer",
+                opacity: dragIdx === idx ? 0.55 : 1,
+                cursor: "grab",
                 display: "flex",
                 flexDirection: "column",
                 gap: 4,
@@ -282,6 +328,47 @@ export function SheetComposerModal() {
                   onChange={(e) => setIncludeRevisions(e.target.checked)}
                 />
                 <span>{tr("Title-Block Revisions")}</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  data-composer-north-arrow
+                  checked={Boolean(selected.showNorthArrow)}
+                  onChange={(e) => updateSpec(safeIdx, { showNorthArrow: e.target.checked })}
+                />
+                <span>{tr("North Arrow")}</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  data-composer-scale-bar
+                  checked={Boolean(selected.showScaleBar)}
+                  onChange={(e) => updateSpec(safeIdx, { showScaleBar: e.target.checked })}
+                />
+                <span>{tr("Graphic Scale")}</span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <span>{tr("Stamp")}</span>
+                <select
+                  data-composer-stamp
+                  aria-label={tr("Submittal stamp")}
+                  value={selected.stampText ?? ""}
+                  onChange={(e) => updateSpec(safeIdx, { stampText: e.target.value || undefined })}
+                  style={{
+                    padding: "2px 6px",
+                    fontSize: 11,
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "var(--bg-app)",
+                    color: "var(--text)",
+                  }}
+                >
+                  <option value="">{tr("None")}</option>
+                  <option value="FOR CLIENT REVIEW">{tr("FOR CLIENT REVIEW")}</option>
+                  <option value="PRELIMINARY">{tr("PRELIMINARY")}</option>
+                  <option value="ISSUED FOR PERMIT">{tr("ISSUED FOR PERMIT")}</option>
+                  <option value="ISSUED FOR CONSTRUCTION">{tr("ISSUED FOR CONSTRUCTION")}</option>
+                </select>
               </label>
             </div>
             <textarea

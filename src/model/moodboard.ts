@@ -223,6 +223,9 @@ export const MoodboardComposedSheetSchema = z
     layout: z.enum(MOODBOARD_COMPOSED_SHEET_LAYOUTS).optional(),
     sections: z.array(z.enum(MOODBOARD_COMPOSED_SHEET_SECTIONS)).min(1).default(["board", "notes"]),
     notes: z.string().optional(),
+    showNorthArrow: z.boolean().optional(),
+    showScaleBar: z.boolean().optional(),
+    stampText: z.string().max(48).optional(),
   })
   .strict();
 export type MoodboardComposedSheet = z.infer<typeof MoodboardComposedSheetSchema>;

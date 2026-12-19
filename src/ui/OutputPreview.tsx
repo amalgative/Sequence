@@ -43,6 +43,19 @@ import {
 } from "../output/annotation";
 import { pagesToPdf } from "../output/pdf";
 import { pagesToPptx } from "../output/pptx";
+import {
+  RibbonIcon,
+  onRibbonTabListKeyDown,
+  readRibbonCollapsed,
+  readRibbonTab,
+  writeRibbonState,
+  type RibbonIconName,
+} from "../render/RibbonIcon";
+
+type OutputRibbonTab = "page" | "annotate" | "layout" | "export";
+const OUTPUT_RIBBON_TABS: readonly OutputRibbonTab[] = ["page", "annotate", "layout", "export"];
+const OUTPUT_RIBBON_TAB_KEY = "amalgative.sequence.outputRibbonTab";
+const OUTPUT_RIBBON_COLLAPSED_KEY = "amalgative.sequence.outputRibbonCollapsed";
 import { faceLibrary, faceMeasurer, fallbackNote } from "../output/faceStore";
 import { hasTauri } from "../ipc/commands";
 import { pageToPng } from "../output/png";
@@ -183,6 +196,23 @@ export function OutputPreview() {
 
   const [thumbsOpen, setThumbsOpen] = useState(true);
   const [pageJumpDraft, setPageJumpDraft] = useState<string | null>(null);
+  const [outputTab, setOutputTabState] = useState<OutputRibbonTab>(() =>
+    readRibbonTab(OUTPUT_RIBBON_TAB_KEY, OUTPUT_RIBBON_TABS, "page"),
+  );
+  const [ribbonCollapsed, setRibbonCollapsedState] = useState<boolean>(() =>
+    readRibbonCollapsed(OUTPUT_RIBBON_COLLAPSED_KEY),
+  );
+  const setOutputTab = (next: OutputRibbonTab) => {
+    setOutputTabState(next);
+    writeRibbonState(OUTPUT_RIBBON_TAB_KEY, next);
+  };
+  const setRibbonCollapsed = (next: boolean | ((prev: boolean) => boolean)) => {
+    setRibbonCollapsedState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      writeRibbonState(OUTPUT_RIBBON_COLLAPSED_KEY, val ? "1" : "0");
+      return val;
+    });
+  };
   const thumbSvgs = useMemo(() => {
     const map = new Map<number, string>();
     if (!open || !thumbsOpen || pages.length === 0) return map;
@@ -780,618 +810,669 @@ export function OutputPreview() {
           overflow: "hidden",
         }}
       >
-        {/* ---- toolbar ---- */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "7px 10px",
-            borderBottom: "1px solid var(--border)",
-            flex: "0 0 auto",
-          }}
-        >
-          <strong style={{ fontSize: 13, color: "var(--text)" }}>{tr("Output")}</strong>
-
-          <Select
-            ariaLabel="Output template"
-            value={activeId}
-            onChange={(v) => setActive(v)}
-            options={templates.map((t) => ({ value: t.id, label: t.name }))}
-          />
-
-          <span data-output-quick-size>
-            <Select
-              ariaLabel="Quick page size"
-              value={template.page.sizeId}
-              onChange={(sizeId) => {
-                const targetId = ensureEditableTemplate();
-                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
-                updateTemplate(targetId, {
-                  page: {
-                    ...cur.page,
-                    sizeId,
-                  },
-                });
-              }}
-              options={[
-                ...PAGE_SIZES.map((p) => ({ value: p.id, label: p.label })),
-                ...(PAGE_SIZES.some((p) => p.id === template.page.sizeId)
-                  ? []
-                  : [{ value: template.page.sizeId, label: template.page.sizeId.toUpperCase() }]),
-              ]}
-            />
-          </span>
-
-          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-            {current ? `${current.widthMm}×${current.heightMm}mm` : ""}
-          </span>
-
-          <Tooltip content="Toggle page orientation between Landscape and Portrait">
-            <button
-              type="button"
-              data-testid="output-toggle-orientation"
-              onClick={() => {
-                const targetId = ensureEditableTemplate();
-                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
-                updateTemplate(targetId, {
-                  page: {
-                    ...cur.page,
-                    orientation: cur.page.orientation === "landscape" ? "portrait" : "landscape",
-                  },
-                });
-              }}
-              style={navStyle}
-            >
-              {template.page.orientation === "landscape" ? tr("Landscape") : tr("Portrait")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Show or hide collapsible page thumbnail sidebar">
-            <button
-              type="button"
-              data-output-pages-toggle
-              aria-pressed={thumbsOpen}
-              onClick={() => setThumbsOpen((v) => !v)}
-              style={{
-                ...navStyle,
-                borderColor: thumbsOpen ? "var(--accent)" : undefined,
-                color: thumbsOpen ? "var(--accent)" : undefined,
-              }}
-            >
-              {tr("Pages")}
-            </button>
-          </Tooltip>
-
-          <span style={{ flex: 1 }} />
-
-          {pages.length >= 1 && (
-            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {pages.length > 1 && (
-                <button
-                  aria-label="Previous page"
-                  disabled={page <= 0}
-                  onClick={() => setPage(page - 1)}
-                  style={navStyle}
-                >
-                  ‹
-                </button>
-              )}
-              <span style={{ fontSize: 11, color: "var(--text-dim)", minWidth: 72, textAlign: "center" }}>
-                {current?.index === 0 ? tr("Index") : `Page ${current?.index ?? 1} of ${current?.total ?? 1}`}
-              </span>
-              {pages.length > 1 && (
-                <>
-                  <input
-                    type="number"
-                    data-output-page-jump
-                    aria-label={tr("Jump to page")}
-                    min={1}
-                    max={pages.length}
-                    value={pageJumpDraft ?? String(clampedPage + 1)}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setPageJumpDraft(raw);
-                      const n = Number(raw);
-                      if (Number.isInteger(n) && n >= 1 && n <= pages.length) {
-                        setPage(n - 1);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        const n = Number(pageJumpDraft ?? clampedPage + 1);
-                        if (Number.isFinite(n)) {
-                          setPage(Math.max(0, Math.min(pages.length - 1, Math.round(n) - 1)));
-                        }
-                        setPageJumpDraft(null);
-                      } else if (e.key === "Escape") {
-                        setPageJumpDraft(null);
-                      }
-                    }}
-                    onBlur={() => setPageJumpDraft(null)}
-                    style={{
-                      width: 44,
-                      padding: "2px 4px",
-                      fontSize: 11,
-                      background: "var(--bg-app)",
-                      color: "var(--text)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 3,
-                      textAlign: "center",
-                    }}
+        {/* ---- folder-tab ribbon ---- */}
+        {(() => {
+          const tabsMeta: readonly [OutputRibbonTab, string, RibbonIconName][] = [
+            ["page", tr("Page"), "sheet"],
+            ["annotate", tr("Annotate"), "pen"],
+            ["layout", tr("Layout"), "organize"],
+            ["export", tr("Export"), "export"],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  const replaceSel = replaceLogoRef.current;
+                  replaceLogoRef.current = false;
+                  e.target.value = "";
+                  if (f) void handleLogoPicked(f, replaceSel);
+                }}
+              />
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".amout,.json"
+                style={{ display: "none" }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const text = await file.text();
+                  const res = importTemplateJson(text);
+                  if (!res.ok) setExportError(res.error);
+                  else setExportError(null);
+                }}
+              />
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="pdf" />
+                  <strong style={{ fontSize: 13, color: "var(--text)" }}>{tr("Output")}</strong>
+                  <Select
+                    ariaLabel="Output template"
+                    value={activeId}
+                    onChange={(v) => setActive(v)}
+                    options={templates.map((t) => ({ value: t.id, label: t.name }))}
                   />
+                </div>
+                <div
+                  role="tablist"
+                  aria-label={tr("Output ribbon")}
+                  data-ribbon-tablist="true"
+                  onKeyDown={(e) =>
+                    onRibbonTabListKeyDown(e, OUTPUT_RIBBON_TABS, outputTab, (next) => {
+                      setOutputTab(next);
+                      setRibbonCollapsed(false);
+                    })
+                  }
+                >
+                  {tabsMeta.map(([id, label, icon]) => {
+                    const isOpen = !ribbonCollapsed && outputTab === id;
+                    const isRemembered = ribbonCollapsed && outputTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        data-ribbon-tab={id}
+                        data-ribbon-remembered={isRemembered ? "true" : undefined}
+                        aria-selected={isOpen}
+                        onClick={() => {
+                          if (isOpen) {
+                            setRibbonCollapsed(true);
+                          } else {
+                            setOutputTab(id);
+                            setRibbonCollapsed(false);
+                          }
+                        }}
+                      >
+                        <RibbonIcon name={icon} />
+                        <span>{label}</span>
+                        {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
                   <button
-                    aria-label="Next page"
-                    disabled={page >= pages.length - 1}
-                    onClick={() => setPage(page + 1)}
-                    style={navStyle}
+                    type="button"
+                    data-ribbon-btn="icon"
+                    data-testid="output-undo"
+                    disabled={!canUndo}
+                    onClick={undoTemplate}
+                    aria-label="Undo template edit"
+                    title="Undo template edit (Ctrl/Cmd+Z)"
                   >
-                    ›
+                    <RibbonIcon name="undo" />
                   </button>
-                </>
+                  <button
+                    type="button"
+                    data-ribbon-btn="icon"
+                    data-testid="output-redo"
+                    disabled={!canRedo}
+                    onClick={redoTemplate}
+                    aria-label="Redo template edit"
+                    title="Redo template edit (Ctrl/Cmd+Shift+Z)"
+                  >
+                    <RibbonIcon name="redo" />
+                  </button>
+                  {pages.length >= 1 && (
+                    <>
+                      <span data-ribbon-sep="true" aria-hidden="true" />
+                      {pages.length > 1 && (
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          aria-label="Previous page"
+                          disabled={page <= 0}
+                          onClick={() => setPage(page - 1)}
+                        >
+                          <RibbonIcon name="chevronLeft" />
+                        </button>
+                      )}
+                      <span style={{ fontSize: 11, color: "var(--text-dim)", minWidth: 68, textAlign: "center", whiteSpace: "nowrap" }}>
+                        {current?.index === 0 ? tr("Index") : `Page ${current?.index ?? 1} of ${current?.total ?? 1}`}
+                      </span>
+                      {pages.length > 1 && (
+                        <>
+                          <input
+                            type="number"
+                            data-output-page-jump
+                            aria-label={tr("Jump to page")}
+                            min={1}
+                            max={pages.length}
+                            value={pageJumpDraft ?? String(clampedPage + 1)}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setPageJumpDraft(raw);
+                              const n = Number(raw);
+                              if (Number.isInteger(n) && n >= 1 && n <= pages.length) {
+                                setPage(n - 1);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                const n = Number(pageJumpDraft ?? clampedPage + 1);
+                                if (Number.isFinite(n)) {
+                                  setPage(Math.max(0, Math.min(pages.length - 1, Math.round(n) - 1)));
+                                }
+                                setPageJumpDraft(null);
+                              } else if (e.key === "Escape") {
+                                setPageJumpDraft(null);
+                              }
+                            }}
+                            onBlur={() => setPageJumpDraft(null)}
+                            style={{
+                              width: 44,
+                              height: 26,
+                              boxSizing: "border-box",
+                              padding: "0 4px",
+                              fontSize: 11,
+                              background: "var(--bg-app)",
+                              color: "var(--text)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 4,
+                              textAlign: "center",
+                            }}
+                          />
+                          <button
+                            type="button"
+                            data-ribbon-btn="icon"
+                            aria-label="Next page"
+                            disabled={page >= pages.length - 1}
+                            onClick={() => setPage(page + 1)}
+                          >
+                            <RibbonIcon name="chevronRight" />
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                  <span data-ribbon-sep="true" aria-hidden="true" />
+                  <button
+                    type="button"
+                    data-ribbon-btn=""
+                    aria-label={settingsOpen ? "Hide template settings" : "Show template settings"}
+                    aria-pressed={settingsOpen}
+                    onClick={() => setSettingsOpen((s) => !s)}
+                  >
+                    <RibbonIcon name="tools" />
+                    <span>{tr("Settings")}</span>
+                  </button>
+                  <button type="button" data-ribbon-btn="icon" aria-label="Close preview" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    data-ribbon-collapse
+                    aria-expanded={!ribbonCollapsed}
+                    title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    onClick={() => setRibbonCollapsed((v) => !v)}
+                  >
+                    <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                  </button>
+                </div>
+              </div>
+
+              {!ribbonCollapsed && (
+                <div
+                  key={outputTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(
+                    outputTab === "page" ? "Page" : outputTab === "annotate" ? "Annotate" : outputTab === "layout" ? "Layout" : "Export",
+                  )}
+                >
+                  {outputTab === "page" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <span data-output-quick-size>
+                            <Select
+                              ariaLabel="Quick page size"
+                              value={template.page.sizeId}
+                              onChange={(sizeId) => {
+                                const targetId = ensureEditableTemplate();
+                                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+                                updateTemplate(targetId, {
+                                  page: { ...cur.page, sizeId },
+                                });
+                              }}
+                              options={[
+                                ...PAGE_SIZES.map((p) => ({ value: p.id, label: p.label })),
+                                ...(PAGE_SIZES.some((p) => p.id === template.page.sizeId)
+                                  ? []
+                                  : [{ value: template.page.sizeId, label: template.page.sizeId.toUpperCase() }]),
+                              ]}
+                            />
+                          </span>
+                          <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                            {current ? `${Number(current.widthMm.toFixed(1))}×${Number(current.heightMm.toFixed(1))} mm` : ""}
+                          </span>
+                          <Tooltip content="Toggle page orientation between Landscape and Portrait">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-toggle-orientation"
+                              onClick={() => {
+                                const targetId = ensureEditableTemplate();
+                                const cur = useOutputStore.getState().templates.find((x) => x.id === targetId) ?? template;
+                                updateTemplate(targetId, {
+                                  page: {
+                                    ...cur.page,
+                                    orientation: cur.page.orientation === "landscape" ? "portrait" : "landscape",
+                                  },
+                                });
+                              }}
+                            >
+                              {template.page.orientation === "landscape" ? tr("Landscape") : tr("Portrait")}
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Show or hide collapsible page thumbnail sidebar">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-output-pages-toggle
+                              aria-pressed={thumbsOpen}
+                              onClick={() => setThumbsOpen((v) => !v)}
+                            >
+                              <RibbonIcon name="layers" />
+                              <span>{tr("Pages")}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Size & Orientation")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Tooltip content="Switch page to 11×17 ANSI B landscape architectural sheet with submittal title block">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-preset-11x17"
+                              aria-pressed={archTitleBlock && template.page.sizeId === "ansi-b"}
+                              onClick={() => {
+                                const targetId = ensureEditableTemplate();
+                                updateTemplate(targetId, {
+                                  page: { ...template.page, sizeId: "ansi-b", orientation: "landscape" },
+                                });
+                                setArchTitleBlock(true);
+                              }}
+                            >
+                              11×17
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Switch page to ARCH D landscape architectural sheet with submittal title block">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-preset-arch-d"
+                              aria-pressed={archTitleBlock && template.page.sizeId === "arch-d"}
+                              onClick={() => {
+                                const targetId = ensureEditableTemplate();
+                                updateTemplate(targetId, {
+                                  page: { ...template.page, sizeId: "arch-d", orientation: "landscape" },
+                                });
+                                setArchTitleBlock(true);
+                              }}
+                            >
+                              ARCH D
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Toggle architectural sheet border & bottom-right submittal title block">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-arch-titleblock"
+                              aria-pressed={archTitleBlock}
+                              onClick={() => setArchTitleBlock((v) => !v)}
+                            >
+                              <RibbonIcon name="sheet" />
+                              <span>{tr("Title Block")}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Architectural Sheets")}</div>
+                      </div>
+                    </>
+                  )}
+
+                  {outputTab === "annotate" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Tooltip content="Place a text note onto this sheet (auto-duplicates shipped templates)">
+                            <button type="button" data-ribbon-btn="" data-testid="output-add-text" onClick={() => addAnnotation("text")}>
+                              <RibbonIcon name="label" />
+                              <span>{tr("+ Text")}</span>
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Place a callout annotation with leader arrow onto this sheet">
+                            <button type="button" data-ribbon-btn="" data-testid="output-add-callout" onClick={() => addAnnotation("callout")}>
+                              <RibbonIcon name="note" />
+                              <span>{tr("+ Callout")}</span>
+                            </button>
+                          </Tooltip>
+                          <button type="button" data-ribbon-btn="" data-testid="output-pin-row-callout" onClick={() => addAnnotation("rowCallout")} title={tr("Pin callout to selected Gantt row")}>
+                            <RibbonIcon name="milestone" />
+                            <span>{tr("Pin row")}</span>
+                          </button>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Text & Callouts")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <button type="button" data-ribbon-btn="" data-testid="output-add-rect" onClick={() => addAnnotation("rect")} title={tr("Add highlight rectangle")}>
+                            <RibbonIcon name="shape" />
+                            <span>{tr("+ Rect")}</span>
+                          </button>
+                          <button type="button" data-ribbon-btn="" data-testid="output-add-arrow" onClick={() => addAnnotation("arrow")} title={tr("Add arrow pointer")}>
+                            <RibbonIcon name="connect" />
+                            <span>{tr("+ Arrow")}</span>
+                          </button>
+                          <button type="button" data-ribbon-btn="" data-testid="output-add-qr" onClick={() => addAnnotation("qr")} title={tr("Add live QR code stamp")}>
+                            <RibbonIcon name="key" />
+                            <span>{tr("+ QR")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-testid="output-add-logo"
+                            onClick={() => {
+                              replaceLogoRef.current = false;
+                              logoInputRef.current?.click();
+                            }}
+                            title={tr("Add page logo or image stamp")}
+                          >
+                            <RibbonIcon name="image" />
+                            <span>{tr("+ Logo")}</span>
+                          </button>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Shapes & Media")}</div>
+                      </div>
+                    </>
+                  )}
+
+                  {outputTab === "layout" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Tooltip content="Flip title block between top and bottom of the printed sheet">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-dock-title"
+                              aria-pressed={template.titleBlockPosition === "bottom"}
+                              onClick={() => {
+                                const targetId = ensureEditableTemplate();
+                                updateTemplate(targetId, {
+                                  titleBlockPosition: template.titleBlockPosition === "top" ? "bottom" : "top",
+                                });
+                              }}
+                            >
+                              {template.titleBlockPosition === "top" ? tr("Title: Top") : tr("Title: Bottom")}
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Flip legend strip between bottom and top of the printed sheet">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-dock-legend"
+                              aria-pressed={template.legendPosition === "top"}
+                              onClick={() => {
+                                const targetId = ensureEditableTemplate();
+                                updateTemplate(targetId, {
+                                  legendPosition: template.legendPosition === "bottom" ? "top" : "bottom",
+                                });
+                              }}
+                            >
+                              {template.legendPosition === "bottom" ? tr("Legend: Bottom") : tr("Legend: Top")}
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Snap annotations to margins, page center, and sibling guides while dragging">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-testid="output-snap-toggle"
+                              aria-pressed={snapGuidesEnabled}
+                              onClick={() => setSnapGuidesEnabled((v) => !v)}
+                            >
+                              <RibbonIcon name="snap" />
+                              <span>{tr("Snap guides")}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Dock & Guides")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-testid="output-export-amout"
+                            onClick={async () => {
+                              setExportError(null);
+                              try {
+                                const json = exportTemplateJson(template);
+                                await saveArtifact({
+                                  defaultName: `${stem(template.name)}.amout`,
+                                  data: new Blob([json], { type: "application/json" }),
+                                  mime: "application/json",
+                                  format: { label: "Sequence Output Template", extensions: ["amout", "json"] },
+                                  title: "Export output template",
+                                });
+                              } catch (e) {
+                                setExportError(e instanceof Error ? e.message : String(e));
+                              }
+                            }}
+                            title={tr("Export output template (.amout)")}
+                          >
+                            <RibbonIcon name="upload" size={11} />
+                            <span>.amout</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-testid="output-import-amout"
+                            onClick={() => importInputRef.current?.click()}
+                            title={tr("Import output template (.amout)")}
+                          >
+                            <RibbonIcon name="download" size={11} />
+                            <span>.amout</span>
+                          </button>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Template File")}</div>
+                      </div>
+                    </>
+                  )}
+
+                  {outputTab === "export" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Tooltip content={`Every page in one vector PDF — the deliverable${specRef("§12.11")}`}>
+                            <button
+                              type="button"
+                              data-ribbon-btn="primary"
+                              onClick={async () => {
+                                if (!pages.length) return;
+                                setExportError(null);
+                                try {
+                                  await saveArtifact({
+                                    defaultName: `${stem(template.name)}.pdf`,
+                                    data: pagesToPdf(pages, { library: faceLibrary() }),
+                                    mime: "application/pdf",
+                                    format: ARTIFACT_FORMATS.pdf,
+                                    title: "Export as PDF",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!pages.length}
+                            >
+                              <RibbonIcon name="pdf" />
+                              <span>{tr("Export PDF")}</span>
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Every page as an editable slide deck">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              onClick={async () => {
+                                if (!pages.length) return;
+                                setExportError(null);
+                                try {
+                                  await saveArtifact({
+                                    defaultName: `${stem(template.name)}.pptx`,
+                                    data: pagesToPptx(pages, { title: template.name }),
+                                    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                    format: ARTIFACT_FORMATS.pptx,
+                                    title: "Export as PPTX",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!pages.length}
+                            >
+                              <RibbonIcon name="present" />
+                              <span>{tr("Export PPTX")}</span>
+                            </button>
+                          </Tooltip>
+                          <Tooltip content={`This page as a bitmap — the drop-into-a-deck path${specRef("§12.11")}`}>
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              onClick={async () => {
+                                if (!current) return;
+                                setExportError(null);
+                                try {
+                                  const scale = useSettingsStore.getState().settings.output.rasterScale;
+                                  const blob = await pageToPng(current, { scale });
+                                  await saveArtifact({
+                                    defaultName: `${stem(template.name)}_p${current.index}.png`,
+                                    data: blob,
+                                    mime: "image/png",
+                                    format: ARTIFACT_FORMATS.png,
+                                    title: "Export page as PNG",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!current}
+                            >
+                              <RibbonIcon name="image" />
+                              <span>{tr("Export PNG")}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Documents")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Tooltip content={`Vector, one file per page${specRef("§12.11")}`}>
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              onClick={async () => {
+                                if (!current) return;
+                                setExportError(null);
+                                try {
+                                  await saveArtifact({
+                                    defaultName: `${stem(template.name)}_p${current.index}.svg`,
+                                    data: pageToSvg(current),
+                                    mime: "image/svg+xml",
+                                    format: ARTIFACT_FORMATS.svg,
+                                    title: "Export page as SVG",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!current}
+                            >
+                              <RibbonIcon name="file" />
+                              <span>{tr("Export SVG")}</span>
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Editable SVG with named vector layers for design and layout tools">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              onClick={async () => {
+                                if (!current) return;
+                                setExportError(null);
+                                try {
+                                  await saveArtifact({
+                                    defaultName: `${stem(template.name)}_p${current.index}_layered.svg`,
+                                    data: pageToSvg(current, { layered: true, title: template.name }),
+                                    mime: "image/svg+xml",
+                                    format: ARTIFACT_FORMATS.svg,
+                                    title: "Export layered SVG",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!current}
+                            >
+                              <RibbonIcon name="layers" />
+                              <span>{tr("Layered SVG")}</span>
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Bundle every page as editable layered SVGs in one ZIP archive">
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              onClick={async () => {
+                                if (!pages.length) return;
+                                setExportError(null);
+                                try {
+                                  const docs = pagesToSvg(pages, { layered: true, title: template.name });
+                                  const enc = new TextEncoder();
+                                  const fileStem = stem(template.name);
+                                  const archive = zipFiles(
+                                    docs.map((svg, i) => ({
+                                      name: docs.length === 1 ? `${fileStem}.svg` : `${fileStem}-page${i + 1}.svg`,
+                                      data: enc.encode(svg),
+                                    })),
+                                    new Date(),
+                                  );
+                                  await saveArtifact({
+                                    defaultName: `${fileStem}-svg.zip`,
+                                    data: archive,
+                                    mime: "application/zip",
+                                    format: ARTIFACT_FORMATS.zip,
+                                    title: "Export layered SVG ZIP",
+                                  });
+                                } catch (e) {
+                                  setExportError(e instanceof Error ? e.message : String(e));
+                                }
+                              }}
+                              disabled={!pages.length}
+                            >
+                              <RibbonIcon name="archive" />
+                              <span>{tr("Layered SVG ZIP")}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Vector")}</div>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
-            </span>
-          )}
-
-          <Tooltip content={`This page as a bitmap — the drop-into-a-deck path${specRef("§12.11")}`}>
-            <button
-              onClick={async () => {
-                if (!current) return;
-                setExportError(null);
-                try {
-                  /**
-                   * §18.2.1's Output ▸ Export. ⚠⚠ **This was the literal `2`,
-                   * and `output.exportPng`'s own parameter documented it as
-                   * "2 is the UI's default"** — a resolution the product had
-                   * chosen for everybody with no way to reach it. Same shape as
-                   * §5.4's quality thresholds, which the engine took and nothing
-                   * supplied.
-                   */
-                  const scale = useSettingsStore.getState().settings.output.rasterScale;
-                  const blob = await pageToPng(current, { scale });
-                  await saveArtifact({
-                    defaultName: `${stem(template.name)}_p${current.index}.png`,
-                    data: blob,
-                    mime: "image/png",
-                    format: ARTIFACT_FORMATS.png,
-                    title: "Export page as PNG",
-                  });
-                } catch (e) {
-                  /**
-                   * Rasterising is the one step in `output/` that can fail at
-                   * runtime — no canvas, or a webview that refuses the data URL.
-                   * Saying so beats a button that silently does nothing.
-                   *
-                   * ⚠ The WRITE is inside this try now, and deliberately: a
-                   * failed save was the defect, and it has to reach the same
-                   * line as a failed raster rather than being thrown into a
-                   * promise nobody awaits.
-                   */
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!current}
-              style={navStyle}
-            >
-              {tr("Export PNG")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content={`Every page in one vector PDF — the deliverable${specRef("§12.11")}`}>
-            <button
-              onClick={async () => {
-                if (!pages.length) return;
-                setExportError(null);
-                try {
-                  await saveArtifact({
-                    defaultName: `${stem(template.name)}.pdf`,
-                    data: pagesToPdf(pages, { library: faceLibrary() }),
-                    mime: "application/pdf",
-                    format: ARTIFACT_FORMATS.pdf,
-                    title: "Export as PDF",
-                  });
-                } catch (e) {
-                  // ⚠ The same line the PNG button uses. A write that fails must
-                  // SAY so — the defect being fixed here is a save that failed
-                  // and told nobody.
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!pages.length}
-              style={navStyle}
-            >
-              {tr("Export PDF")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Every page as an editable slide deck">
-            <button
-              onClick={async () => {
-                if (!pages.length) return;
-                setExportError(null);
-                try {
-                  await saveArtifact({
-                    defaultName: `${stem(template.name)}.pptx`,
-                    data: pagesToPptx(pages, { title: template.name }),
-                    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    format: ARTIFACT_FORMATS.pptx,
-                    title: "Export as PPTX",
-                  });
-                } catch (e) {
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!pages.length}
-              style={navStyle}
-            >
-              {tr("Export PPTX")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content={`Vector, one file per page${specRef("§12.11")}`}>
-            <button
-              onClick={async () => {
-                if (!current) return;
-                setExportError(null);
-                try {
-                  await saveArtifact({
-                    defaultName: `${stem(template.name)}_p${current.index}.svg`,
-                    data: pageToSvg(current),
-                    mime: "image/svg+xml",
-                    format: ARTIFACT_FORMATS.svg,
-                    title: "Export page as SVG",
-                  });
-                } catch (e) {
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!current}
-              style={navStyle}
-            >
-              {tr("Export SVG")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Editable SVG with named vector layers for design and layout tools">
-            <button
-              onClick={async () => {
-                if (!current) return;
-                setExportError(null);
-                try {
-                  await saveArtifact({
-                    defaultName: `${stem(template.name)}_p${current.index}_layered.svg`,
-                    data: pageToSvg(current, { layered: true, title: template.name }),
-                    mime: "image/svg+xml",
-                    format: ARTIFACT_FORMATS.svg,
-                    title: "Export layered SVG",
-                  });
-                } catch (e) {
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!current}
-              style={navStyle}
-            >
-              {tr("Layered SVG")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Bundle every page as editable layered SVGs in one ZIP archive">
-            <button
-              onClick={async () => {
-                if (!pages.length) return;
-                setExportError(null);
-                try {
-                  const docs = pagesToSvg(pages, { layered: true, title: template.name });
-                  const enc = new TextEncoder();
-                  const fileStem = stem(template.name);
-                  const archive = zipFiles(
-                    docs.map((svg, i) => ({
-                      name: docs.length === 1 ? `${fileStem}.svg` : `${fileStem}-page${i + 1}.svg`,
-                      data: enc.encode(svg),
-                    })),
-                    new Date(),
-                  );
-                  await saveArtifact({
-                    defaultName: `${fileStem}-svg.zip`,
-                    data: archive,
-                    mime: "application/zip",
-                    format: ARTIFACT_FORMATS.zip,
-                    title: "Export layered SVG ZIP",
-                  });
-                } catch (e) {
-                  setExportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-              disabled={!pages.length}
-              style={navStyle}
-            >
-              {tr("Layered SVG ZIP")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Place a text note onto this sheet (auto-duplicates shipped templates)">
-            <button
-              type="button"
-              data-testid="output-add-text"
-              onClick={() => addAnnotation("text")}
-              style={navStyle}
-            >
-              {tr("+ Text")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Place a callout annotation with leader arrow onto this sheet">
-            <button
-              type="button"
-              data-testid="output-add-callout"
-              onClick={() => addAnnotation("callout")}
-              style={navStyle}
-            >
-              {tr("+ Callout")}
-            </button>
-          </Tooltip>
-
-          <button
-            type="button"
-            data-testid="output-pin-row-callout"
-            onClick={() => addAnnotation("rowCallout")}
-            style={navStyle}
-            title={tr("Pin callout to selected Gantt row")}
-          >
-            {tr("Pin row")}
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-add-rect"
-            onClick={() => addAnnotation("rect")}
-            style={navStyle}
-            title={tr("Add highlight rectangle")}
-          >
-            {tr("+ Rect")}
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-add-arrow"
-            onClick={() => addAnnotation("arrow")}
-            style={navStyle}
-            title={tr("Add arrow pointer")}
-          >
-            {tr("+ Arrow")}
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-add-qr"
-            onClick={() => addAnnotation("qr")}
-            style={navStyle}
-            title={tr("Add live QR code stamp")}
-          >
-            {tr("+ QR")}
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-add-logo"
-            onClick={() => {
-              replaceLogoRef.current = false;
-              logoInputRef.current?.click();
-            }}
-            style={navStyle}
-            title={tr("Add page logo or image stamp")}
-          >
-            {tr("+ Logo")}
-          </button>
-          <input
-            ref={logoInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              const replaceSel = replaceLogoRef.current;
-              replaceLogoRef.current = false;
-              e.target.value = "";
-              if (f) void handleLogoPicked(f, replaceSel);
-            }}
-          />
-
-          <button
-            type="button"
-            data-testid="output-undo"
-            disabled={!canUndo}
-            onClick={undoTemplate}
-            style={navStyle}
-            title="Undo template edit (Ctrl/Cmd+Z)"
-          >
-            ↶
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-redo"
-            disabled={!canRedo}
-            onClick={redoTemplate}
-            style={navStyle}
-            title="Redo template edit (Ctrl/Cmd+Shift+Z)"
-          >
-            ↷
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-export-amout"
-            onClick={async () => {
-              setExportError(null);
-              try {
-                const json = exportTemplateJson(template);
-                await saveArtifact({
-                  defaultName: `${stem(template.name)}.amout`,
-                  data: new Blob([json], { type: "application/json" }),
-                  mime: "application/json",
-                  format: { label: "Sequence Output Template", extensions: ["amout", "json"] },
-                  title: "Export output template",
-                });
-              } catch (e) {
-                setExportError(e instanceof Error ? e.message : String(e));
-              }
-            }}
-            style={navStyle}
-            title={tr("Export output template (.amout)")}
-          >
-            .amout ↗
-          </button>
-
-          <button
-            type="button"
-            data-testid="output-import-amout"
-            onClick={() => importInputRef.current?.click()}
-            style={navStyle}
-            title={tr("Import output template (.amout)")}
-          >
-            .amout ↙
-          </button>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".amout,.json"
-            style={{ display: "none" }}
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
-              const text = await file.text();
-              const res = importTemplateJson(text);
-              if (!res.ok) setExportError(res.error);
-              else setExportError(null);
-            }}
-          />
-
-          <Tooltip content="Flip title block between top and bottom of the printed sheet">
-            <button
-              type="button"
-              data-testid="output-dock-title"
-              aria-pressed={template.titleBlockPosition === "bottom"}
-              onClick={() => {
-                const targetId = ensureEditableTemplate();
-                updateTemplate(targetId, {
-                  titleBlockPosition: template.titleBlockPosition === "top" ? "bottom" : "top",
-                });
-              }}
-              style={navStyle}
-            >
-              {template.titleBlockPosition === "top" ? tr("Title: Top") : tr("Title: Bottom")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Flip legend strip between bottom and top of the printed sheet">
-            <button
-              type="button"
-              data-testid="output-dock-legend"
-              aria-pressed={template.legendPosition === "top"}
-              onClick={() => {
-                const targetId = ensureEditableTemplate();
-                updateTemplate(targetId, {
-                  legendPosition: template.legendPosition === "bottom" ? "top" : "bottom",
-                });
-              }}
-              style={navStyle}
-            >
-              {template.legendPosition === "bottom" ? tr("Legend: Bottom") : tr("Legend: Top")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Snap annotations to margins, page center, and sibling guides while dragging">
-            <button
-              type="button"
-              data-testid="output-snap-toggle"
-              aria-pressed={snapGuidesEnabled}
-              onClick={() => setSnapGuidesEnabled((v) => !v)}
-              style={{
-                ...navStyle,
-                borderColor: snapGuidesEnabled ? "var(--accent)" : undefined,
-                color: snapGuidesEnabled ? "var(--accent)" : undefined,
-              }}
-            >
-              {tr("Snap guides")}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Switch page to 11×17 ANSI B landscape architectural sheet with submittal title block">
-            <button
-              type="button"
-              data-testid="output-preset-11x17"
-              aria-pressed={archTitleBlock && template.page.sizeId === "ansi-b"}
-              onClick={() => {
-                const targetId = ensureEditableTemplate();
-                updateTemplate(targetId, {
-                  page: { ...template.page, sizeId: "ansi-b", orientation: "landscape" },
-                });
-                setArchTitleBlock(true);
-              }}
-              style={{
-                ...navStyle,
-                borderColor: archTitleBlock && template.page.sizeId === "ansi-b" ? "var(--accent)" : undefined,
-                color: archTitleBlock && template.page.sizeId === "ansi-b" ? "var(--accent)" : undefined,
-              }}
-            >
-              11×17
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Switch page to ARCH D landscape architectural sheet with submittal title block">
-            <button
-              type="button"
-              data-testid="output-preset-arch-d"
-              aria-pressed={archTitleBlock && template.page.sizeId === "arch-d"}
-              onClick={() => {
-                const targetId = ensureEditableTemplate();
-                updateTemplate(targetId, {
-                  page: { ...template.page, sizeId: "arch-d", orientation: "landscape" },
-                });
-                setArchTitleBlock(true);
-              }}
-              style={{
-                ...navStyle,
-                borderColor: archTitleBlock && template.page.sizeId === "arch-d" ? "var(--accent)" : undefined,
-                color: archTitleBlock && template.page.sizeId === "arch-d" ? "var(--accent)" : undefined,
-              }}
-            >
-              ARCH D
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Toggle architectural sheet border & bottom-right submittal title block">
-            <button
-              type="button"
-              data-testid="output-arch-titleblock"
-              aria-pressed={archTitleBlock}
-              onClick={() => setArchTitleBlock((v) => !v)}
-              style={{
-                ...navStyle,
-                borderColor: archTitleBlock ? "var(--accent)" : undefined,
-                color: archTitleBlock ? "var(--accent)" : undefined,
-              }}
-            >
-              {tr("Title Block")}
-            </button>
-          </Tooltip>
-
-          <button
-            aria-label={settingsOpen ? "Hide template settings" : "Show template settings"}
-            aria-pressed={settingsOpen}
-            onClick={() => setSettingsOpen((s) => !s)}
-            style={navStyle}
-          >
-            {tr("Settings")}
-          </button>
-
-          <button aria-label="Close preview" onClick={close} style={navStyle}>
-            ✕
-          </button>
-        </div>
+            </div>
+          );
+        })()}
 
         {selectedAnn && (
           <div

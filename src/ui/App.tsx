@@ -26,7 +26,13 @@ import { applyTheme, resolveTheme } from "../theme/themes";
 import { applyDocumentLocale, t, useT } from "../i18n";
 import { useSettingsStore } from "../state/settingsStore";
 import { useSecretsStore } from "../state/secretsStore";
-import { extractAuthTokenFromHash } from "../state/authCallback";
+import {
+  extractAuthTokenFromHash,
+  extractConnectUriFromSearch,
+  extractDeepLinkFromSearch,
+  parseConnectUri,
+  parseDeepLinkUri,
+} from "../state/authCallback";
 import { startSilentUpdateChecks } from "./silentUpdateCheck";
 import { useUpdaterStore } from "../state/updaterStore";
 import { detailPaneOnDemand, detailPanePlacement } from "./detailPane";
@@ -231,7 +237,7 @@ import { hydrateRecentFiles, useRecentFilesStore } from "../state/recentFilesSto
 import { useKeybindingsStore } from "../state/keybindingsStore";
 import { useWorkspaceSettingsStore } from "../state/workspaceSettingsStore";
 import { focusComposer } from "./composerFocus";
-import { hasTauri, setUnsaved } from "../ipc/commands";
+import { hasTauri, setUnsaved, takeLaunchDeepLink } from "../ipc/commands";
 import { launchAction } from "./startup";
 import { shouldAutosave } from "./autosave";
 import { canSaveInPlace } from "../platform/file";
@@ -372,6 +378,69 @@ export default function App() {
     captureHashToken();
     window.addEventListener("hashchange", captureHashToken);
     return () => window.removeEventListener("hashchange", captureHashToken);
+  }, []);
+
+  useEffect(() => {
+    const search = window.location.search;
+    if (!search) return;
+    const params = new URLSearchParams(search);
+    let touched = false;
+
+    const connectTarget = extractConnectUriFromSearch(search);
+    if (connectTarget) {
+      params.delete("connect");
+      touched = true;
+      const uri = `amalgative://connect?url=${encodeURIComponent(connectTarget.serverUrl)}${connectTarget.room ? `&room=${encodeURIComponent(connectTarget.room)}` : ""}`;
+      void conductor.dispatch("collab.applyConnectUri", { uri });
+      useNoticeStore.getState().show(`Paired with ${connectTarget.serverUrl}`);
+    }
+
+    const deepLink = extractDeepLinkFromSearch(search);
+    if (deepLink) {
+      for (const k of ["open", "kind", "id", "code", "label"]) params.delete(k);
+      touched = true;
+      if (deepLink.kind === "sequence_room") {
+        void conductor.dispatch("collab.setRoom", { room: deepLink.id });
+        useNoticeStore.getState().show(`Opened linked room ${deepLink.label || deepLink.id}`);
+      }
+    }
+
+    if (touched) {
+      const nextQs = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}${window.location.hash}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasTauri()) return;
+    const handleIncomingAppUri = (uri: string) => {
+      const hashIdx = uri.indexOf("#");
+      if (hashIdx >= 0) {
+        const token = extractAuthTokenFromHash(uri.slice(hashIdx));
+        if (token) {
+          useSecretsStore.getState().setKey("collab.sessionToken", token);
+          useNoticeStore.getState().show("Signed in via desktop handoff (vouched session).");
+          if (useSettingsStore.getState().settings.collab.serverUrl) {
+            void conductor.dispatch("collab.checkSession", {});
+          }
+          return;
+        }
+      }
+      const pairing = parseConnectUri(uri);
+      if (pairing) {
+        void conductor.dispatch("collab.applyConnectUri", { uri });
+        useNoticeStore.getState().show(`Paired with ${pairing.serverUrl}`);
+        return;
+      }
+      const dl = parseDeepLinkUri(uri);
+      if (dl && dl.kind === "sequence_room") {
+        void conductor.dispatch("collab.setRoom", { room: dl.id });
+        useNoticeStore.getState().show(`Opened linked room ${dl.label || dl.id}`);
+      }
+    };
+    void takeLaunchDeepLink().then((uri) => {
+      if (uri) handleIncomingAppUri(uri);
+    });
   }, []);
   /**
    * ⚠ A schedule opened from the start screen puts keyboard focus on its GRID (2026-10-06, the

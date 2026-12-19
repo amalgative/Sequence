@@ -1,10 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  SERVER_WEBHOOK_EVENTS,
+  createCloudBillingCheckout,
+  createCloudBillingPortal,
+  createCloudProject,
+  deleteCloudProject,
+  describeWebhookEvent,
   fetchCloudMe,
+  fetchCloudOrg,
+  fetchCloudProjectLinks,
   fetchCloudProjects,
+  isCloudOrgOwner,
+  isKnownWebhookEvent,
   parseSseBuffer,
   subscribeCloudNotifications,
+  updateCloudOrg,
   type CloudNotificationEvent,
 } from "./cloudClient";
 
@@ -97,4 +108,107 @@ test("subscribeCloudNotifications streams SSE frames and aborts cleanly on close
   assert.equal(received[0]?.id, "n1");
   assert.equal(received[0]?.title, "New comment");
   assert.equal(received[0]?.body, "Updated lobby");
+});
+
+test("Cloud v0.1.0 hub links, org/project CRUD, billing URLs, and webhook event registry", async () => {
+  // /cloud/me merges top-level org and links
+  const me = await fetchCloudMe("https://cloud.example.com", "ams_owner", async () =>
+    new Response(
+      JSON.stringify({
+        user: { id: "u1", email: "owner@example.com" },
+        org: { id: "org_1", name: "Canal Studio", defaultRole: "owner" },
+        links: [{ kind: "sequence_room", label: "Main", openUrl: "amalgative://open?kind=sequence_room&id=r1", webOpenUrl: "https://cloud.example.com/open/resource?kind=sequence_room&id=r1" }],
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.ok("ok" in me && me.ok);
+  assert.equal(isCloudOrgOwner(me.profile), true);
+  assert.equal(me.profile.links?.[0]?.openUrl, "amalgative://open?kind=sequence_room&id=r1");
+  assert.equal(isCloudOrgOwner({ org: { defaultRole: "member" } }), false);
+
+  // /cloud/projects/:id/links
+  const links = await fetchCloudProjectLinks("https://cloud.example.com", "ams_owner", "proj/1", async (url) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/projects/proj%2F1/links");
+    return new Response(
+      JSON.stringify({
+        links: [
+          { id: "l1", kind: "draft_space", label: "Plans", openUrl: "amalgative://open?kind=draft_space&id=d1", webOpenUrl: "https://cloud.example.com/open/resource?kind=draft_space&id=d1" },
+        ],
+      }),
+      { status: 200 },
+    );
+  });
+  assert.ok("ok" in links && links.ok);
+  assert.equal(links.links[0]?.webOpenUrl, "https://cloud.example.com/open/resource?kind=draft_space&id=d1");
+
+  // /cloud/org GET & PATCH
+  const org = await fetchCloudOrg("https://cloud.example.com", "ams_owner", async (url, init) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/org");
+    assert.equal(init?.method, "GET");
+    return new Response(JSON.stringify({ org: { id: "org_1", name: "Canal Studio", plan: "studio", defaultRole: "owner" } }), { status: 200 });
+  });
+  assert.ok("ok" in org && org.ok && org.org.plan === "studio");
+
+  const orgUpd = await updateCloudOrg("https://cloud.example.com", "ams_owner", { name: "Canal Architects" }, async (url, init) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/org");
+    assert.equal(init?.method, "PATCH");
+    return new Response(JSON.stringify({ org: { id: "org_1", name: "Canal Architects", defaultRole: "owner" } }), { status: 200 });
+  });
+  assert.ok("ok" in orgUpd && orgUpd.ok && orgUpd.org.name === "Canal Architects");
+
+  // /cloud/projects POST & DELETE
+  const created = await createCloudProject("https://cloud.example.com", "ams_owner", { name: "Mesa Civic" }, async (url, init) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/projects");
+    assert.equal(init?.method, "POST");
+    return new Response(JSON.stringify({ project: { id: "p_new", name: "Mesa Civic" } }), { status: 201 });
+  });
+  assert.ok("ok" in created && created.ok && created.project.id === "p_new");
+
+  const del = await deleteCloudProject("https://cloud.example.com", "ams_owner", "p_new", async (url, init) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/projects/p_new");
+    assert.equal(init?.method, "DELETE");
+    return new Response(null, { status: 204 });
+  });
+  assert.ok("ok" in del && del.deleted);
+
+  // /cloud/billing/checkout & portal (including rejecting unsafe non-HTTP URLs)
+  const checkout = await createCloudBillingCheckout("https://cloud.example.com", "ams_owner", { plan: "studio" }, async (url) => {
+    assert.equal(String(url), "https://cloud.example.com/cloud/billing/checkout");
+    return new Response(JSON.stringify({ url: "https://billing.example.com/checkout/cs_123" }), { status: 200 });
+  });
+  assert.ok("ok" in checkout && checkout.url === "https://billing.example.com/checkout/cs_123");
+
+  const badPortal = await createCloudBillingPortal("https://cloud.example.com", "ams_owner", {}, async () =>
+    new Response(JSON.stringify({ url: "javascript:alert(1)" }), { status: 200 }),
+  );
+  assert.ok("error" in badPortal);
+
+  // Server v0.2.13 outbound webhook events
+  assert.equal(SERVER_WEBHOOK_EVENTS.length, 7);
+  for (const ev of SERVER_WEBHOOK_EVENTS) {
+    assert.equal(isKnownWebhookEvent(ev), true);
+    assert.notEqual(describeWebhookEvent(ev), ev);
+  }
+  assert.equal(isKnownWebhookEvent("custom.unknown"), false);
+  assert.equal(describeWebhookEvent("custom.unknown"), "custom.unknown");
+
+  // SSE fallback title for webhook event
+  const encoder = new TextEncoder();
+  const hookEvents: CloudNotificationEvent[] = [];
+  const stream = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      ctrl.enqueue(encoder.encode('event: signrequest.completed\ndata: {"body":"Permit signed"}\n\n'));
+      ctrl.close();
+    },
+  });
+  const handle = subscribeCloudNotifications(
+    "https://cloud.example.com",
+    "ams_owner",
+    { onEvent: (e) => hookEvents.push(e) },
+    { fetcher: async () => new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }) },
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  handle.close();
+  assert.equal(hookEvents[0]?.title, "Signature request completed");
 });

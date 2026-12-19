@@ -306,6 +306,10 @@ export interface CollabState {
   /** Status of live SSE `GET /cloud/notifications/stream`. */
   cloudStreamStatus: "idle" | "live" | "error";
   lastCloudNotification: CloudNotificationEvent | null;
+  /** Ring buffer of recent live Cloud SSE events (newest first, capped at 50). */
+  cloudNotifications: readonly CloudNotificationEvent[];
+  recordCloudNotification: (event: CloudNotificationEvent) => void;
+  clearCloudNotifications: () => void;
   connectCloudNotifications: (serverUrl: string, sessionToken: string) => void;
   disconnectCloudNotifications: () => void;
   /** True when the room refused a `__presentation__` `resourceCalendar` op with `reason: "role"`. */
@@ -463,12 +467,20 @@ export const useCollabStore = create<CollabState>((set, get) => {
     setCloudProjects: (projects) => set({ cloudProjects: projects }),
     cloudStreamStatus: "idle",
     lastCloudNotification: null,
+    cloudNotifications: [],
+    recordCloudNotification: (event) => {
+      set((s) => ({
+        lastCloudNotification: event,
+        cloudNotifications: [event, ...s.cloudNotifications].slice(0, 50),
+      }));
+    },
+    clearCloudNotifications: () => set({ cloudNotifications: [], lastCloudNotification: null }),
     connectCloudNotifications: (serverUrl, sessionToken) => {
       cloudStream?.close();
       cloudStream = subscribeCloudNotifications(serverUrl, sessionToken, {
         onStatus: (status) => set({ cloudStreamStatus: status }),
         onEvent: (event) => {
-          set({ lastCloudNotification: event });
+          get().recordCloudNotification(event);
           const summary = [event.title, event.body].filter(Boolean).join(" — ") || `Cloud event: ${event.event}`;
           const identity = get().cloudProfile?.identity;
           useNotificationsStore.getState().recordAutomationAlert(

@@ -18,6 +18,12 @@ export interface AuthConfig {
   readonly legacyJoinAllowed?: boolean;
 }
 
+export interface ServerDeepLinksInfo {
+  readonly enabled: boolean;
+  readonly openPath?: string;
+  readonly scheme?: string;
+}
+
 export interface ServerInfo {
   readonly name: string;
   readonly version: string;
@@ -29,6 +35,8 @@ export interface ServerInfo {
   readonly auth?: AuthConfig;
   /** Optional desktop pairing URI exposed by Amalgative Server v0.2.12+ (`amalgative://connect?url=...`). */
   readonly connectUri?: string;
+  /** Optional cross-app deep-link capability advertised by Amalgative Server v0.2.13+. */
+  readonly deepLinks?: ServerDeepLinksInfo;
   readonly schemas?: Readonly<Record<string, string>>;
   /** Optional additive server capabilities (e.g. `capabilities.cloud` in v0.2.5+). */
   readonly capabilities?: {

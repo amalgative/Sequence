@@ -1,4 +1,4 @@
-import type { PlottedPage } from "./draw";
+import type { DrawOp, PlottedPage } from "./draw";
 import { readImageSrc } from "./image";
 
 export interface ArchitecturalTitleBlockRevision {
@@ -16,6 +16,12 @@ export interface ArchitecturalTitleBlockOptions {
   readonly logoDataUrl?: string | null;
   /** Optional revision rows stamped directly above the title block (up to last 3). */
   readonly revisions?: readonly ArchitecturalTitleBlockRevision[];
+  /** Emit a crisp circular architectural North Arrow in the bottom-left corner. */
+  readonly showNorthArrow?: boolean;
+  /** Emit a graphic scale bar (0 / 4' / 8' / 16', "SCALE: NTS") beside the North Arrow. */
+  readonly showScaleBar?: boolean;
+  /** Optional submittal stamp framed to the left of the title block. */
+  readonly stampText?: string;
 }
 
 /**
@@ -65,7 +71,7 @@ export function applyArchitecturalTitleBlock(
       const hdrH = 13;
       const totalH = hdrH + revRows.length * rowH;
       const ry0 = tbY - totalH;
-      const items = [
+      const items: DrawOp[] = [
         {
           op: "rect" as const,
           x: tbX,
@@ -168,6 +174,202 @@ export function applyArchitecturalTitleBlock(
       });
       return items;
     })();
+    const northArrowOps: DrawOp[] = (() => {
+      if (!opts.showNorthArrow) return [];
+      const r = 18;
+      const cx = margin + 32;
+      const cy = p.heightPx - margin - 32;
+      return [
+        {
+          op: "circle" as const,
+          cx,
+          cy,
+          r,
+          fill: "#ffffff",
+          stroke: "#1b1f24",
+          strokeWidth: 1.2,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "circle" as const,
+          cx,
+          cy,
+          r: r - 3,
+          stroke: "#64748b",
+          strokeWidth: 0.6,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "polygon" as const,
+          points: [
+            [cx, cy - r + 2],
+            [cx - 6, cy + 7],
+            [cx, cy + 2],
+            [cx + 6, cy + 7],
+          ],
+          fill: "#1b1f24",
+          stroke: "#1b1f24",
+          strokeWidth: 0.6,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "line" as const,
+          x1: cx,
+          y1: cy + 2,
+          x2: cx,
+          y2: cy + r - 3,
+          stroke: "#1b1f24",
+          strokeWidth: 0.8,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: cx,
+          y: cy - r - 4,
+          text: "N",
+          size: 8.5,
+          family: "sans-serif",
+          weight: 700,
+          anchor: "middle" as const,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+    })();
+    const scaleBarOps: DrawOp[] = (() => {
+      if (!opts.showScaleBar) return [];
+      const sx = opts.showNorthArrow ? margin + 68 : margin + 16;
+      const sy = p.heightPx - margin - 30;
+      const segW = 28;
+      const barH = 6;
+      const ticks = ["0", "4'", "8'", "16'"];
+      const items: DrawOp[] = [
+        {
+          op: "rect" as const,
+          x: sx,
+          y: sy,
+          w: segW * 3,
+          h: barH,
+          fill: "#ffffff",
+          stroke: "#1b1f24",
+          strokeWidth: 0.8,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "rect" as const,
+          x: sx,
+          y: sy,
+          w: segW,
+          h: barH / 2,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "rect" as const,
+          x: sx + segW,
+          y: sy + barH / 2,
+          w: segW,
+          h: barH / 2,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "rect" as const,
+          x: sx + segW * 2,
+          y: sy,
+          w: segW,
+          h: barH / 2,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: sx,
+          y: sy - 5,
+          text: "SCALE: NTS",
+          size: 6.5,
+          family: "sans-serif",
+          weight: 700,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+      ticks.forEach((label, idx) => {
+        const tx = sx + idx * segW;
+        items.push({
+          op: "text" as const,
+          x: tx,
+          y: sy + barH + 9,
+          text: label,
+          size: 6.5,
+          family: "sans-serif",
+          anchor: idx === 0 ? ("start" as const) : idx === ticks.length - 1 ? ("end" as const) : ("middle" as const),
+          fill: "#475569",
+          layer: "chrome" as const,
+          from: "titleblock",
+        });
+      });
+      return items;
+    })();
+    const stampLabel = opts.stampText?.trim() || "";
+    const stampOps: DrawOp[] = (() => {
+      if (!stampLabel) return [];
+      const stW = Math.min(180, Math.max(118, Math.round(stampLabel.length * 6.4 + 22)));
+      const stH = 30;
+      const stX = Math.max(margin + 12, tbX - stW - 14);
+      const stY = tbY + Math.round((tbH - stH) / 2);
+      const isConstruction = stampLabel.toUpperCase().includes("CONSTRUCTION");
+      const accent = isConstruction ? "#157a3a" : "#b91c1c";
+      const bg = isConstruction ? "#f0fdf4" : "#fef2f2";
+      return [
+        {
+          op: "rect" as const,
+          x: stX,
+          y: stY,
+          w: stW,
+          h: stH,
+          fill: bg,
+          stroke: accent,
+          strokeWidth: 1.5,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "rect" as const,
+          x: stX + 2.5,
+          y: stY + 2.5,
+          w: stW - 5,
+          h: stH - 5,
+          stroke: accent,
+          strokeWidth: 0.6,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: stX + stW / 2,
+          y: stY + stH / 2 + 3,
+          text: stampLabel.toUpperCase().slice(0, 28),
+          size: 8,
+          family: "sans-serif",
+          weight: 700,
+          anchor: "middle" as const,
+          fill: accent,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+    })();
     return {
       ...p,
       ops: [
@@ -232,6 +434,9 @@ export function applyArchitecturalTitleBlock(
         },
         ...logoOps,
         ...revOps,
+        ...northArrowOps,
+        ...scaleBarOps,
+        ...stampOps,
       ],
     };
   });

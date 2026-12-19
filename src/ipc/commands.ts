@@ -684,3 +684,14 @@ export async function openNewWindow(): Promise<{ opened: true; mode: "desktop" |
   }
   return { opened: false, error: "Window creation is unavailable in this environment." };
 }
+
+/** One-shot desktop launch URI (`amalgative://` or `amalgative-sequence://`), or `null` on web. */
+export async function takeLaunchDeepLink(): Promise<string | null> {
+  if (!hasTauri()) return null;
+  try {
+    const uri = await invoke<string | null>("take_launch_deep_link");
+    return typeof uri === "string" && uri.trim() ? uri.trim() : null;
+  } catch {
+    return null;
+  }
+}

@@ -7166,6 +7166,23 @@ export function MoodboardView({
                         {tr("Sync refused (role)")}
                         <button
                           type="button"
+                          data-presentation-open-permissions
+                          onClick={() => openPanel("permissions")}
+                          style={{
+                            border: "1px solid #d97706",
+                            borderRadius: 4,
+                            background: "transparent",
+                            color: "#78350f",
+                            cursor: "pointer",
+                            padding: "0 4px",
+                            fontSize: 10,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {tr("Open Permissions")}
+                        </button>
+                        <button
+                          type="button"
                           onClick={clearPresentationRoleRefused}
                           aria-label={tr("Dismiss")}
                           style={{ border: 0, background: "transparent", color: "#78350f", cursor: "pointer", padding: 0, fontSize: 11 }}

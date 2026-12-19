@@ -67,6 +67,7 @@ pub fn run() {
             closeguard::set_unsaved,
             appmenu::set_app_menu,
             commands::open_new_window,
+            commands::take_launch_deep_link,
         ])
         .on_menu_event(|app, event| appmenu::on_menu_event(app, event))
         /*
