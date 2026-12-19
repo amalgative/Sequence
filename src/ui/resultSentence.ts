@@ -177,6 +177,14 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Exported Submittal Package Index (${plural(num(r.count) ?? 0, "deliverable")}${str(r.filename) ? ` · ${str(r.filename)}` : ""}).`,
   }),
+  "interop.refreshDocumentRevision": (r) => ({
+    kind: "message",
+    text: `Refreshed revision to ${str(r.newRevision) ?? "latest"} (${str(r.newName) ?? "document"}).`,
+  }),
+  "interop.exportTransmittalPdf": (r) => ({
+    kind: "message",
+    text: `Exported Transmittal ${str(r.transmittalNo) ?? "T-001"} (${plural(num(r.count) ?? 0, "item")}${str(r.filename) ? ` · ${str(r.filename)}` : ""}).`,
+  }),
   "schedule.publishCalendarFeed": (r) =>
     r.mode === "feed"
       ? {
@@ -319,9 +327,49 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Aligned ${plural(num(r.count) ?? 0, "swatch")} (${str(r.mode) ?? "align"}).`,
   }),
-  "moodboard.importClientFeedback": (r) => ({
+  "moodboard.importClientFeedback": (r) => {
+    const parts = [
+      plural(num(r.updated) ?? 0, "card stamp"),
+      plural(num(r.commented) ?? 0, "review note"),
+    ];
+    const pins = num(r.pinsAdded) ?? 0;
+    const votes = num(r.votesRecorded) ?? 0;
+    if (pins > 0) parts.push(plural(pins, "pin"));
+    if (votes > 0) parts.push(plural(votes, "vote"));
+    return {
+      kind: "message",
+      text: `Imported client feedback: ${parts.join(", ")}.`,
+    };
+  },
+  "moodboard.exportMeetingRecap": (r) => ({
     kind: "message",
-    text: `Imported client feedback: ${plural(num(r.updated) ?? 0, "card stamp")}, ${plural(num(r.commented) ?? 0, "review note")}.`,
+    text: `Exported meeting recap (${str(r.filename) ?? (r.format === "pdf" ? "recap.pdf" : "recap.md")}).`,
+  }),
+  "view.toggleTouchMode": (r) => ({
+    kind: "message",
+    text: r.enabled ? "Touch / iPad Studio Mode enabled." : "Touch / iPad Studio Mode disabled.",
+  }),
+  "view.openPortfolio": () => ({
+    kind: "message",
+    text: "Opened Studio Portfolio view.",
+  }),
+  "portfolio.summarizeCurrent": (r) => ({
+    kind: "message",
+    text: `Portfolio summary: ${plural(num(r.totalMilestones) ?? 0, "milestone")}, ${num(r.approvalRatePct) ?? 0}% Design Board approved.`,
+  }),
+  "studio.proposePhaseSchedule": (r) => ({
+    kind: "message",
+    text: r.applied
+      ? `Applied SD→DD→CD→CA schedule (${plural(num(r.rowsAdded) ?? 0, "task")}) on “${str(r.sheetName) ?? "Schedule"}”.`
+      : `Drafted SD→DD→CD→CA phase schedule proposal (${str(r.estimatedWeeks) ?? 24}w).`,
+  }),
+  "studio.auditDesignBoard": (r) => ({
+    kind: "message",
+    text: `Design Board readiness: ${num(r.readinessScore) ?? 0}/100 (${plural(num(r.findingCount) ?? 0, "finding")}).`,
+  }),
+  "studio.draftPackNarrative": (r) => ({
+    kind: "message",
+    text: `Drafted cover narrative: ${str(r.headline) ?? "Report Pack Summary"}.`,
   }),
   "moodboard.setPresentationSlides": (r) => ({
     kind: "message",
@@ -399,6 +447,46 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
       text: `Exported ${plural(num(r.count) ?? 0, "finish schedule item")}.`,
     };
   },
+  "studio.getBrandKit": () => ({
+    kind: "message",
+    text: "Loaded Studio Brand Kit.",
+  }),
+  "studio.setBrandKit": () => ({
+    kind: "message",
+    text: "Updated Studio Brand Kit defaults.",
+  }),
+  "materialLibrary.list": (r) => ({
+    kind: "message",
+    text: `Found ${plural(num(r.count) ?? 0, "workspace material")}.`,
+  }),
+  "materialLibrary.save": (r) => ({
+    kind: "message",
+    text: r.updated === true ? "Updated material in library." : "Saved material to library.",
+  }),
+  "materialLibrary.delete": (r) => ({
+    kind: "message",
+    text: r.deleted === true ? "Deleted material from library." : "Material entry not found.",
+  }),
+  "materialLibrary.dropToBoard": (r) => ({
+    kind: "message",
+    text: str(r.name) ? `Dropped "${str(r.name)}" onto Design Board.` : "Dropped material onto Design Board.",
+  }),
+  "moodboard.saveRevision": (r) => ({
+    kind: "message",
+    text: str(r.name) ? `Saved Design Board revision "${str(r.name)}".` : "Saved Design Board revision.",
+  }),
+  "moodboard.restoreRevision": (r) => ({
+    kind: "message",
+    text: r.restored === true ? "Restored Design Board revision." : "Design Board revision not found.",
+  }),
+  "moodboard.deleteRevision": (r) => ({
+    kind: "message",
+    text: r.deleted === true ? "Deleted Design Board revision." : "Design Board revision not found.",
+  }),
+  "moodboard.updateCardTransform": (r) => ({
+    kind: "message",
+    text: r.updated === true ? "Updated card framing." : "Card not found on Design Board.",
+  }),
   "file.forgetRecent": (r) => ({
     kind: "message",
     text: `Removed from recent files${num(r.remaining) !== undefined ? ` — ${num(r.remaining)} left` : ""}.`,

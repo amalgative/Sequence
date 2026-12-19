@@ -677,3 +677,207 @@ export function submittalPackageIndexToCsv(
   }
   return lines.join("\r\n");
 }
+
+function normalizeRevisionToken(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  return s.replace(/^rev[\s._-]*/i, "").replace(/^[rv](?=\d)/i, "").trim().toUpperCase();
+}
+
+function tokenizeRevision(norm: string): (number | string)[] {
+  const parts: (number | string)[] = [];
+  const re = /(\d+|[A-Z]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(norm)) !== null) {
+    const tok = m[1]!;
+    parts.push(/^\d+$/.test(tok) ? Number(tok) : tok);
+  }
+  return parts;
+}
+
+/**
+ * Compare two revision strings (e.g. `Rev A` vs `Rev C`, `Rev 2` vs `Rev 10`, `Rev 2A` vs `Rev 2B`).
+ * Returns `< 0` if `a < b`, `0` if equal, `> 0` if `a > b`.
+ */
+export function compareRevisionCodes(a: string | null | undefined, b: string | null | undefined): number {
+  const na = normalizeRevisionToken(a);
+  const nb = normalizeRevisionToken(b);
+  if (na === nb) return 0;
+  if (!na) return -1;
+  if (!nb) return 1;
+  const pa = tokenizeRevision(na);
+  const pb = tokenizeRevision(nb);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const ta = pa[i];
+    const tb = pb[i];
+    if (ta === undefined) return -1;
+    if (tb === undefined) return 1;
+    if (ta === tb) continue;
+    if (typeof ta === "number" && typeof tb === "number") return ta - tb;
+    if (typeof ta === "string" && typeof tb === "string") {
+      if (ta.length !== tb.length) return ta.length - tb.length;
+      return ta < tb ? -1 : 1;
+    }
+    return String(ta).localeCompare(String(tb));
+  }
+  return 0;
+}
+
+export interface FolderFileCandidate {
+  readonly name: string;
+  readonly path: string;
+  readonly modifiedAt?: number;
+  readonly size?: number;
+}
+
+export interface RevisionUpdateCandidate {
+  readonly kind: "attachment" | "link";
+  readonly rowId: string;
+  readonly rowTitle: string;
+  readonly currentName: string;
+  readonly currentRev: string;
+  readonly latestName: string;
+  readonly latestRev: string;
+  readonly latestPath: string;
+  readonly linkId?: string;
+  readonly attachmentId?: string;
+}
+
+function normalizedDocStem(fileName: string): string {
+  const leaf = fileName.replace(/^.*[/\\]/, "");
+  const base = leaf.replace(/\.[^.]+$/, "");
+  return base
+    .replace(/(?:^|[\s_-])rev[\s._-]?[A-Z0-9]{1,3}(?=$|[\s_-])/gi, "")
+    .replace(/(?:^|[\s_-])[rv][\s._-]?\d{1,3}[A-Z]?(?=$|[\s_-])/gi, "")
+    .replace(/[\s_.-]+/g, "")
+    .toLowerCase();
+}
+
+function normalizeSheetCode(raw: string | null | undefined): string {
+  return (raw ?? "").replace(/[\s_.-]+/g, "").toUpperCase();
+}
+
+/**
+ * Compare linked documents and drawing/PDF attachments on a sheet against files in the
+ * currently watched local folder, returning any items where a strictly newer revision exists.
+ */
+export function detectFolderRevisionUpdates(
+  sheet: SubmittalSheetLike & {
+    readonly documentLinks?: Readonly<
+      Record<
+        string,
+        readonly {
+          id?: string;
+          url: string;
+          title?: string | null;
+          revision?: string | null;
+        }[]
+      >
+    >;
+    readonly attachments?: readonly {
+      id?: string;
+      rowId: unknown;
+      name: string;
+      mime?: string;
+      blobRef?: { url?: string };
+    }[];
+  },
+  folderFiles: readonly FolderFileCandidate[],
+): RevisionUpdateCandidate[] {
+  if (folderFiles.length === 0) return [];
+
+  const titleCol = sheet.columns[0];
+  const rowTitleById = new Map<string, string>();
+  for (const r of sheet.rows) {
+    const label = titleCol ? String(r.cells[String(titleCol.id)] ?? "").trim() : "";
+    rowTitleById.set(String(r.id), label || "Untitled");
+  }
+
+  const bySheet = new Map<string, { file: FolderFileCandidate; rev: string }>();
+  const byStem = new Map<string, { file: FolderFileCandidate; rev: string }>();
+
+  for (const file of folderFiles) {
+    if (!/\.(pdf|amdr|amdpub|dwg|dxf|png|jpe?g|webp)$/i.test(file.name)) continue;
+    const badge = parseDrawingRevisionBadge(file.name);
+    if (!badge.rev) continue;
+    if (badge.sheetNo) {
+      const sk = normalizeSheetCode(badge.sheetNo);
+      const prev = bySheet.get(sk);
+      if (!prev || compareRevisionCodes(badge.rev, prev.rev) > 0) {
+        bySheet.set(sk, { file, rev: badge.rev });
+      }
+    }
+    const stem = normalizedDocStem(file.name);
+    if (stem.length >= 3) {
+      const prev = byStem.get(stem);
+      if (!prev || compareRevisionCodes(badge.rev, prev.rev) > 0) {
+        byStem.set(stem, { file, rev: badge.rev });
+      }
+    }
+  }
+
+  const findLatest = (name: string, explicitRev?: string | null) => {
+    const badge = parseDrawingRevisionBadge(name);
+    const curRev = explicitRev?.trim() || badge.rev || "";
+    const matchBySheet = badge.sheetNo ? bySheet.get(normalizeSheetCode(badge.sheetNo)) : undefined;
+    const matchByStem = byStem.get(normalizedDocStem(name));
+    const best =
+      matchBySheet && matchByStem
+        ? compareRevisionCodes(matchBySheet.rev, matchByStem.rev) >= 0
+          ? matchBySheet
+          : matchByStem
+        : matchBySheet ?? matchByStem;
+    if (!best) return null;
+    if (compareRevisionCodes(best.rev, curRev) <= 0) return null;
+    return { curRev: curRev || "—", best };
+  };
+
+  const updates: RevisionUpdateCandidate[] = [];
+  const seen = new Set<string>();
+
+  for (const [rowId, links] of Object.entries(sheet.documentLinks ?? {})) {
+    for (const link of links) {
+      const curName = (link.title?.trim() || link.url.trim()).replace(/^.*[/\\]/, "");
+      if (!curName) continue;
+      const found = findLatest(curName, link.revision);
+      if (!found) continue;
+      const key = `link:${rowId}:${link.id ?? curName}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      updates.push({
+        kind: "link",
+        rowId,
+        rowTitle: rowTitleById.get(rowId) ?? "Untitled",
+        currentName: curName,
+        currentRev: found.curRev,
+        latestName: found.best.file.name,
+        latestRev: found.best.rev,
+        latestPath: found.best.file.path,
+        ...(link.id ? { linkId: link.id } : {}),
+      });
+    }
+  }
+
+  for (const att of sheet.attachments ?? []) {
+    const rowId = String(att.rowId);
+    const found = findLatest(att.name, null);
+    if (!found) continue;
+    const key = `att:${rowId}:${att.id ?? att.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    updates.push({
+      kind: "attachment",
+      rowId,
+      rowTitle: rowTitleById.get(rowId) ?? "Untitled",
+      currentName: att.name,
+      currentRev: found.curRev,
+      latestName: found.best.file.name,
+      latestRev: found.best.rev,
+      latestPath: found.best.file.path,
+      ...(att.id ? { attachmentId: att.id } : {}),
+    });
+  }
+
+  return updates;
+}

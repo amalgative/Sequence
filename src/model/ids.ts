@@ -142,6 +142,8 @@ const PREFIX = {
   mbShape: "mbp",
   mbPin: "pin",
   mbGroup: "mbg",
+  mbRevision: "mbr",
+  materialEntry: "mat",
 } as const;
 
 export type IdKind = keyof typeof PREFIX;

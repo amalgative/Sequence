@@ -21,6 +21,31 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.28 — 2026-12-18
+### Added
+- **Wave 1 — Studio Brand Kit, Auto-Palette, Material Library, Board Revisions & Card Framing**:
+  - Added workspace **Studio Brand Kit** (`OutputTemplatesSettings`, `studioBrand`, `studioBrandStore`) storing firm name, default subtitle, primary accent, default sheet size, title-block footer, and logo — automatically inherited across Design Board PDF/SVG/PNG/PPTX plots, Report Packs, and HTML Handouts.
+  - Added **Auto-Extract Palette from Image** (`paletteExtract`) in the Design Board card context menu to pull dominant hex swatches directly from dropped renderings or photos.
+  - Added **Workspace Material & Finish Library** (`materialLibrary`, `materialLibraryStore`, Design Board **Materials** drawer & `+Lib` swatch button) with search, create, drop-to-board, delete, and JSON import/export.
+  - Added **Design Board Revisions / Snapshots** (`MoodboardRevision`, **Revisions** drawer) with named checkpoint captures, restore (with undo), delete, and **Compare vs Live** inside Pin-Up Compare.
+  - Added **Card Framing & Rich Markdown Notes** (`cropZoom`, `cropX`/`cropY`, `rotation` tilt/straighten, and interactive markdown checklist notes rendered inline inside note cards).
+- **Wave 2 — Client Presentation & Suite Integration**:
+  - **Interactive Client Review Handout V4** (`clientHandoutHtml`, `moodboard`): Added click-to-drop numbered feedback pins in the lightbox, **Option A vs. Option B** design direction voting, per-card preference pills, `version: 2` feedback JSON export, and drag-back import creating callout pins, preference comments, and approval stamps in one undo step.
+  - **Live Meeting Recap Generator** (`meetingRecap`, `PresentationDeckBar`, `MoodboardView`): Export structured meeting recaps (Approved/Revise/Hold counts, open action items, comments, callout pins, and presenter slide talking points) as **Markdown** or **11×17 PDF**.
+  - **Live Project Folder Sync / Revision Watch** (`suiteInterop`, `fileExplorerStore`, `FileExplorerPanel`, `DocumentsPanel`): Automatically detects newer file revisions in the watched project folder (`Rev A → Rev C`, `Rev 2 → Rev 10`), flags outdated drawings/links, and offers one-click **Refresh Rev** / **Refresh All** with timestamped history comments.
+  - **Formal Transmittal Cover Sheet PDF** (`transmittalPage`, `interopActions`, `DocumentsPanel`): Generates an architectural Letter of Transmittal cover sheet with recipient metadata, **Transmitted For** purpose checkboxes, crisp vector QR code, itemized revision table, remarks, and receiver sign-off block.
+- **Wave 3 — Tablet, Portfolio & AI Studio Workflows**:
+  - **iPad / Touch Studio Mode** (`studioModeStore`, `App`, `tokens.css`, `PresentationDeckBar`, `MoodboardView`): Adds enlarged touch targets (`data-studio-touch="true"`), horizontal swipe navigation on presentation slides, two-finger pinch-to-zoom on the Design Board canvas, and one-tap site **Photo** capture.
+  - **Multi-File Studio Portfolio View** (`portfolio`, `portfolioLoader`, `StudioPortfolioModal`, `DashboardsPanel`, `FileExplorerPanel`): Loads multiple `.amsq`/`.amseq`/`.json` projects side by side into executive KPIs, Design Approval status, upcoming milestones, and cross-project resource load (with Markdown copy & CSV export).
+  - **AI Studio Workflows** (`aiStudioWorkflows`, `aiAssistantLoop`, `AssistantPanel`): One-click **Audit Design Board** (0–100 readiness score & missing stamp/key/caption findings), **Draft Cover Narrative** (grounded Report Pack summary inheriting Brand Kit), and **Propose SD → DD → CD → CA Schedule** from a project brief (works offline without external API keys).
+- **Wave 4 — E2E Smoke, UI Scale Verification, Docs & 19-Language Localization**:
+  - Added automated Playwright browser E2E smoke suite (`tools/e2e-smoke.mjs`, `npm run test:e2e`).
+  - Verified `theme.scale` chrome-only scaling (`src/ui/uiScale.test.ts`).
+  - Added native translations across all 19 non-English locale bundles for every new Wave 1–3 control.
+  - Refreshed `ROADMAP.md`, `NEXT_SESSION.md`, and `RELEASE.md` to reflect `0.9.28`.
+
+---
+
 ## 0.9.27 — 2026-12-18
 ### Added
 - **Design Board Studio Suite (`moodboard`, `moodboardActions`, `MoodboardView`, `clientHandoutHtml`, `finishSchedule`)**:

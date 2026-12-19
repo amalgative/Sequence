@@ -606,12 +606,20 @@ async function takePackSnapshot(packId: string, name?: string): Promise<Record<s
   const dataDate = sheet.schedule.dataDate ?? null;
   const number = nextNumber(sheet.snapshots ?? [], pack.id);
   const snapshotName = name?.trim() || defaultName(pack.name, number, dataDate);
-  const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { producePack }] = await Promise.all([
+  const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { producePack }, { useStudioBrandStore }] = await Promise.all([
     import("../../output/faceStore"),
     import("../pack"),
+    import("../../state/studioBrandStore"),
   ]);
   await ensureFamilyLoaded(SHIPPED_FAMILY);
-  const produced = await producePack(pack, snapshotName, { sheet, sheets, costCodes: useCostCodeStore.getState().codes, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
+  const brand = useStudioBrandStore.getState().brand;
+  const effectivePack = {
+    ...pack,
+    organisation: pack.organisation.trim() || brand.firmName.trim(),
+    logo: pack.logo || (brand.logoDataUrl.trim() || null),
+    accent: pack.accent || brand.primaryAccent,
+  };
+  const produced = await producePack(effectivePack, snapshotName, { sheet, sheets, costCodes: useCostCodeStore.getState().codes, derived, plotPages: packPlot, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined, pool: useResourcePoolStore.getState().pool });
   const content: PackContent = { pages: produced.assembled.pages, sections: produced.assembled.sections, rows: produced.rows, problems: produced.problems };
   const snapshot: Snapshot = SnapshotSchema.parse({
     id: newId("snapshot"),
@@ -1418,14 +1426,19 @@ register({
       dashboard = dashboardData(dash, dashboardInputsFor(dashSheet, dashDerived, dash.id, sheets));
     }
 
-    const { buildClientHandoutHtml } = await import("../../output/clientHandoutHtml");
-    const header = moodboardSheet?.moodboard?.exportHeader ?? s.sheet.moodboard?.exportHeader;
+    const [{ buildClientHandoutHtml }, { useStudioBrandStore }, { mergeExportHeaderWithBrand }] = await Promise.all([
+      import("../../output/clientHandoutHtml"),
+      import("../../state/studioBrandStore"),
+      import("../../model/studioBrand"),
+    ]);
+    const rawHeader = moodboardSheet?.moodboard?.exportHeader ?? s.sheet.moodboard?.exportHeader;
+    const header = mergeExportHeaderWithBrand(rawHeader, useStudioBrandStore.getState().brand);
     const handoutTitle = title?.trim() || schedSheet?.name || s.sheet.name || "Client Review";
     const html = buildClientHandoutHtml({
       title: handoutTitle,
-      clientName: header?.clientName,
-      subtitle: header?.subtitle,
-      logoDataUrl: header?.logoDataUrl ?? null,
+      clientName: header.clientName,
+      subtitle: header.subtitle,
+      logoDataUrl: header.logoDataUrl ?? null,
       generatedDate: new Date().toISOString().slice(0, 10),
       moodboardSheet,
       scheduleSheet: schedSheet,

@@ -1078,3 +1078,136 @@ register({
     };
   },
 });
+
+register({
+  name: "interop.refreshDocumentRevision",
+  title: "Refresh document or drawing revision",
+  summary: "Update a linked document or attachment to a newer revision detected in the watched folder and log history",
+  description:
+    "Updates the target document link revision/title/issuedDate (or renames the attachment) to match a newer file revision found in the project folder, then posts a timestamped revision-history comment on the row in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().min(1),
+    linkId: z.string().optional(),
+    attachmentId: z.string().optional(),
+    newName: z.string().min(1),
+    newRevision: z.string().min(1),
+    newUrl: z.string().optional(),
+    issuedDate: z.string().optional(),
+  }),
+  handler: async ({ rowId, linkId, attachmentId, newName, newRevision, newUrl, issuedDate }) => {
+    const s = store();
+    if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
+      return { error: `Row ${rowId} not found on the active sheet.` };
+    }
+    const { useCommentsStore } = await import("../../state/commentsStore");
+    const today = issuedDate?.trim() || todayDate();
+    let oldLabel = "";
+    let updated = false;
+
+    s.runAsOneStep(() => {
+      const cur = store();
+      if (linkId) {
+        const links = cur.sheet.documentLinks?.[rowId as RowId] ?? [];
+        const existing = links.find((l) => l.id === linkId);
+        if (existing) {
+          oldLabel = existing.revision?.trim() || existing.title || "prior revision";
+          cur.updateDocumentLink(rowId as RowId, linkId, {
+            title: newName.trim(),
+            revision: newRevision.trim(),
+            issuedDate: today,
+            ...(newUrl?.trim() ? { url: newUrl.trim() } : {}),
+          });
+          updated = true;
+        }
+      } else if (attachmentId) {
+        const existing = (cur.sheet.attachments ?? []).find((a) => a.id === attachmentId);
+        if (existing) {
+          oldLabel = existing.name;
+          cur.renameRowAttachment(attachmentId as never, newName.trim());
+          updated = true;
+        }
+      }
+      if (updated) {
+        useCommentsStore.getState().add({
+          rowId,
+          parentId: null,
+          author: "Revision Watch",
+          body: `Revision updated: ${oldLabel} → ${newName.trim()} (${newRevision.trim()}) on ${today}`,
+          at: Date.now(),
+          sheetId: cur.sheet.id,
+        });
+      }
+    });
+
+    if (!updated) {
+      return { error: "Target document link or attachment was not found." };
+    }
+    return { rowId, newName: newName.trim(), newRevision: newRevision.trim(), oldLabel, issuedDate: today };
+  },
+});
+
+register({
+  name: "interop.exportTransmittalPdf",
+  title: "Export formal transmittal cover sheet (PDF)",
+  summary: "Generate a formal Letter of Transmittal PDF with purpose checkboxes, vector QR code, and drawing revision table",
+  description:
+    "Compiles all linked Draft/Redline drawings and attached PDFs across the project into a formal architectural Letter of Transmittal cover sheet PDF, inheriting Studio Brand Kit defaults and embedding a vector QR code.",
+  kind: "read",
+  params: z.object({
+    transmittalNo: z.string().optional(),
+    to: z.string().optional(),
+    attention: z.string().optional(),
+    purpose: z.enum(["approval", "review", "construction", "information", "requested"]).default("review"),
+    remarks: z.string().optional(),
+    referenceUrl: z.string().optional(),
+    size: z.enum(["letter", "11x17 landscape"]).default("11x17 landscape"),
+  }),
+  handler: async ({ transmittalNo, to, attention, purpose, remarks, referenceUrl, size }) => {
+    const s = store();
+    const projectName = s.sheets[0]?.name || s.sheet.name || "Project Submittal";
+    const entries = buildSubmittalPackageIndex(s.sheets.length > 0 ? s.sheets : [s.sheet], s.derived);
+    const [{ useStudioBrandStore }, { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { transmittalCoverToPdfPages }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../state/studioBrandStore"),
+        import("../../output/faceStore"),
+        import("../../output/transmittalPage"),
+        import("../../output/pdf"),
+      ]);
+    const brand = useStudioBrandStore.getState().brand;
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const txNo = transmittalNo?.trim() || "T-001";
+    const issueDate = todayDate();
+    const pages = transmittalCoverToPdfPages(entries, {
+      projectName,
+      transmittalNo: txNo,
+      issueDate,
+      to: to?.trim() || s.sheets.find((sh) => sh.moodboard?.exportHeader?.clientName)?.moodboard?.exportHeader?.clientName || "Client / Recipient",
+      attention: attention?.trim() || "Project Team",
+      from: brand.firmName || "Amalgative Studio",
+      purpose,
+      remarks,
+      referenceUrl,
+      clientName: brand.firmName || undefined,
+      subtitle: brand.subtitle || undefined,
+      accent: brand.primaryAccent || "#2e7d32",
+      footerText: brand.titleBlockFooter || undefined,
+      size,
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    const stem = `${projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project"}-transmittal-${txNo.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    return {
+      filename: `${stem}.pdf`,
+      mime: "application/pdf",
+      artifact: "pdf" as const,
+      transmittalNo: txNo,
+      count: entries.length,
+      pageCount: pages.length,
+      base64: btoa(bin),
+    };
+  },
+});

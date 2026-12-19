@@ -72,6 +72,11 @@ import { isDesktopSurface } from "../../state/surface";
 import { usePresentationDeckStore } from "../../state/presentationDeckStore";
 import { useStudioModeStore } from "../../state/studioModeStore";
 import { useT } from "../../i18n";
+import { useMaterialLibraryStore } from "../../state/materialLibraryStore";
+import { parseMaterialLibraryImport, serializeMaterialLibrary } from "../../model/materialLibrary";
+import { newId } from "../../model/ids";
+import { extractPaletteFromImageUrl } from "./paletteExtract";
+import { looksLikeRichNote, parseRichNoteBlocks, toggleRichNoteChecklistLine } from "./richNote";
 
 const SWATCH_PRESETS = ["#2E7D32", "#0EA5E9", "#C79B6B", "#64748B", "#D97706", "#DC2626", "#7C3AED", "#1E293B"];
 
@@ -226,6 +231,21 @@ export function MoodboardView({
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [selectedSwatchId, setSelectedSwatchId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [materialSearch, setMaterialSearch] = useState("");
+  const [newMatName, setNewMatName] = useState("");
+  const [newMatHex, setNewMatHex] = useState("#8c6d46");
+  const [newMatSpecKey, setNewMatSpecKey] = useState("");
+  const [newMatSpec, setNewMatSpec] = useState("");
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [revNameDraft, setRevNameDraft] = useState("");
+  const [revNoteDraft, setRevNoteDraft] = useState("");
+  const materialImportRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const touchMode = useStudioModeStore((s) => s.touchMode);
+  const toggleTouchMode = useStudioModeStore((s) => s.toggleTouchMode);
+  const libraryEntries = useMaterialLibraryStore((s) => s.entries);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareLeftKey, setCompareLeftKey] = useState("");
   const [compareRightKey, setCompareRightKey] = useState("");
@@ -1158,8 +1178,71 @@ export function MoodboardView({
                 label: `${(curBox.imagePosition ?? "center") === pos ? "✓ " : ""}${tr(label)}`,
                 onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, imagePosition: pos }),
               })),
+              {
+                separatorBefore: true,
+                label: tr("Extract palette from image"),
+                onClick: () => {
+                  const src = rowMedia.thumb || rowMedia.src;
+                  if (!src) return;
+                  void extractPaletteFromImageUrl(src, 5)
+                    .then((swatches) => {
+                      if (swatches.length === 0) {
+                        useNoticeStore.getState().show(tr("No dominant colors found in image."), { tone: "refusal", undoAfter: null });
+                        return;
+                      }
+                      useSheetStore.getState().setMoodboardLayout((prev) => {
+                        const baseX = curBox.x;
+                        const baseY = curBox.y + curBox.h + 18;
+                        return {
+                          ...prev,
+                          swatches: [
+                            ...prev.swatches,
+                            ...swatches.map((sw, idx) => ({
+                              id: newId("mbSwatch"),
+                              label: sw.label,
+                              hex: sw.hex,
+                              x: snapMoodboardCoord(baseX + idx * 196, prev.snapToGrid),
+                              y: snapMoodboardCoord(baseY, prev.snapToGrid),
+                            })),
+                          ],
+                        };
+                      });
+                      useNoticeStore.getState().show(`Extracted ${swatches.length} palette swatches from image.`);
+                    })
+                    .catch(() => {
+                      useNoticeStore.getState().show(tr("Could not sample image pixels (check image origin)."), { tone: "refusal", undoAfter: null });
+                    });
+                },
+              },
+              ...(
+                [
+                  [1, "Crop Zoom: 1×"],
+                  [1.4, "Crop Zoom: 1.4×"],
+                  [1.8, "Crop Zoom: 1.8×"],
+                ] as const
+              ).map(([z, label]) => ({
+                label: `${(curBox.cropZoom ?? 1) === z ? "✓ " : ""}${tr(label)}`,
+                onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, cropZoom: z === 1 ? null : z }),
+              })),
             ]
           : []),
+        {
+          separatorBefore: true,
+          label: `${(curBox.rotation ?? 0) === -3 ? "✓ " : ""}${tr("Tilt left (−3°)")}`,
+          onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, rotation: -3 }),
+        },
+        {
+          label: `${(curBox.rotation ?? 0) === 0 ? "✓ " : ""}${tr("Straighten (0°)")}`,
+          onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, rotation: 0 }),
+        },
+        {
+          label: `${(curBox.rotation ?? 0) === 3 ? "✓ " : ""}${tr("Tilt right (+3°)")}`,
+          onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, rotation: 3 }),
+        },
+        {
+          label: `${curBox.richNote ? "✓ " : ""}${tr("Rich markdown note")}`,
+          onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, richNote: !curBox.richNote }),
+        },
         {
           separatorBefore: true,
           label: tr("Bring to front"),
@@ -2077,6 +2160,53 @@ export function MoodboardView({
               <button
                 type="button"
                 className="tool"
+                data-moodboard-export-recap-md
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  void (async () => {
+                    const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "md", includeDeckNotes: true });
+                    const payload = res.ok
+                      ? (res.result as { filename?: string; mime?: string; markdown?: string; error?: string })
+                      : { error: res.error };
+                    if (payload.error || !payload.filename || !payload.mime || payload.markdown === undefined) {
+                      useNoticeStore.getState().show(payload.error ?? "Meeting recap export failed.", { tone: "refusal", undoAfter: null });
+                      return;
+                    }
+                    const b64 = btoa(unescape(encodeURIComponent(payload.markdown)));
+                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${b64}`, payload.mime);
+                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                  })();
+                }}
+                title={tr("Export meeting recap summary as Markdown")}
+              >
+                {tr("Meeting Recap (.md)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
+                data-moodboard-export-recap-pdf
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  void (async () => {
+                    const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "pdf", includeDeckNotes: true });
+                    const payload = res.ok
+                      ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                      : { error: res.error };
+                    if (payload.error || !payload.filename || !payload.mime || !payload.base64) {
+                      useNoticeStore.getState().show(payload.error ?? "Meeting recap PDF export failed.", { tone: "refusal", undoAfter: null });
+                      return;
+                    }
+                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                  })();
+                }}
+                title={tr("Export meeting recap summary as 11×17 PDF")}
+              >
+                {tr("Meeting Recap (PDF)")}
+              </button>
+              <button
+                type="button"
+                className="tool"
                 data-moodboard-auto-key
                 onClick={() => void conductor.dispatch("moodboard.autoKeySpecs", { overwrite: false })}
                 title={tr("Number Design Board cards (01, 02…) and swatches for legends")}
@@ -2388,6 +2518,36 @@ export function MoodboardView({
         <button
           type="button"
           className="tool"
+          data-moodboard-materials-toggle
+          aria-pressed={materialsOpen}
+          onClick={() => setMaterialsOpen((o) => !o)}
+          style={
+            materialsOpen
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Open workspace Material & Finish Library")}
+        >
+          {tr("Materials")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-revisions-toggle
+          aria-pressed={revisionsOpen}
+          onClick={() => setRevisionsOpen((o) => !o)}
+          style={
+            revisionsOpen
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Save, restore, or compare Design Board revisions")}
+        >
+          {tr("Revisions")}{(layout.revisions?.length ?? 0) > 0 ? ` (${layout.revisions!.length})` : ""}
+        </button>
+        <button
+          type="button"
+          className="tool"
           data-moodboard-layers-toggle
           aria-pressed={layersOpen}
           onClick={() => setLayersOpen((o) => !o)}
@@ -2418,6 +2578,51 @@ export function MoodboardView({
         >
           {tr("Studio")}
         </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-touch-toggle
+          aria-pressed={touchMode}
+          onClick={toggleTouchMode}
+          style={
+            touchMode
+              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
+              : undefined
+          }
+          title={tr("Toggle Touch / iPad Studio Mode")}
+        >
+          {tr("Touch")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-moodboard-camera-capture
+          onClick={() => cameraInputRef.current?.click()}
+          title={tr("Capture photo or choose site image for Design Board")}
+        >
+          {tr("Photo")}
+        </button>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            void fileToDataUrl(file).then((dataUrl) =>
+              conductor.dispatch("moodboard.addFileCard", {
+                name: file.name || `photo-${Date.now()}.jpg`,
+                mime: file.type || "image/jpeg",
+                dataUrl,
+                x: Math.round(120 - pan.x / Math.max(0.25, zoom)),
+                y: Math.round(120 - pan.y / Math.max(0.25, zoom)),
+              }),
+            );
+          }}
+        />
         <button
           type="button"
           className="tool"
@@ -2726,6 +2931,25 @@ export function MoodboardView({
           if (e.currentTarget === e.target) setIsDragOver(false);
         }}
         onDrop={(e) => void handleDrop(e)}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            const dx = e.touches[0]!.clientX - e.touches[1]!.clientX;
+            const dy = e.touches[0]!.clientY - e.touches[1]!.clientY;
+            pinchRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && pinchRef.current) {
+            const dx = e.touches[0]!.clientX - e.touches[1]!.clientX;
+            const dy = e.touches[0]!.clientY - e.touches[1]!.clientY;
+            const dist = Math.hypot(dx, dy) || 1;
+            const ratio = dist / pinchRef.current.dist;
+            setZoom(Math.max(0.25, Math.min(2.5, Number((pinchRef.current.zoom * ratio).toFixed(2)))));
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (e.touches.length < 2) pinchRef.current = null;
+        }}
         onMouseDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (e.button === 1 || (e.button === 0 && e.altKey)) {
@@ -3716,7 +3940,8 @@ export function MoodboardView({
                   height: box.h,
                   zIndex: Math.max(1, box.z),
                   opacity: isFilteringBoard && !matchedCardIds.has(rowId) ? 0.22 : 1,
-                  transition: "opacity 140ms ease",
+                  transform: box.rotation ? `rotate(${box.rotation}deg)` : undefined,
+                  transition: "opacity 140ms ease, transform 140ms ease",
                   display: "flex",
                   flexDirection: "column",
                   background: isFrameless ? "transparent" : cardBg,
@@ -3965,7 +4190,11 @@ export function MoodboardView({
                         width: "100%",
                         height: "100%",
                         objectFit: box.imageFit ?? "cover",
-                        objectPosition: box.imagePosition ?? "center",
+                        objectPosition:
+                          box.cropX !== undefined && box.cropY !== undefined
+                            ? `${box.cropX}% ${box.cropY}%`
+                            : (box.imagePosition ?? "center"),
+                        transform: box.cropZoom && box.cropZoom > 1 ? `scale(${box.cropZoom})` : undefined,
                         display: "block",
                       }}
                     />
@@ -4021,11 +4250,77 @@ export function MoodboardView({
                         fontSize: 11,
                         lineHeight: 1.45,
                         color: cardDim,
-                        overflow: "hidden",
+                        overflow: "auto",
                         padding: "4px 2px",
                       }}
                     >
-                      {notes}
+                      {box.richNote || looksLikeRichNote(notes) ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                          {parseRichNoteBlocks(notes).map((blk) => {
+                            const renderSpans = (spans: typeof blk.spans) =>
+                              spans.map((sp, i) =>
+                                sp.kind === "bold" ? (
+                                  <strong key={i}>{sp.text}</strong>
+                                ) : sp.kind === "code" ? (
+                                  <code
+                                    key={i}
+                                    style={{
+                                      background: "rgba(128,128,128,0.16)",
+                                      padding: "0 3px",
+                                      borderRadius: 3,
+                                      fontSize: 10,
+                                    }}
+                                  >
+                                    {sp.text}
+                                  </code>
+                                ) : (
+                                  <span key={i}>{sp.text}</span>
+                                ),
+                              );
+                            if (blk.kind === "heading") {
+                              return (
+                                <div key={blk.lineIndex} style={{ fontWeight: 700, fontSize: 11.5, color: cardText }}>
+                                  {renderSpans(blk.spans)}
+                                </div>
+                              );
+                            }
+                            if (blk.kind === "checklist") {
+                              return (
+                                <label
+                                  key={blk.lineIndex}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  style={{ display: "flex", alignItems: "flex-start", gap: 5, cursor: "pointer" }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={blk.checked}
+                                    onChange={() => {
+                                      if (!notesCol) return;
+                                      const updated = toggleRichNoteChecklistLine(notes, blk.lineIndex);
+                                      setCell(row.id, notesCol.id, updated);
+                                    }}
+                                    style={{ marginTop: 2 }}
+                                  />
+                                  <span style={{ textDecoration: blk.checked ? "line-through" : undefined, opacity: blk.checked ? 0.65 : 1 }}>
+                                    {renderSpans(blk.spans)}
+                                  </span>
+                                </label>
+                              );
+                            }
+                            if (blk.kind === "bullet") {
+                              return (
+                                <div key={blk.lineIndex} style={{ display: "flex", gap: 5, paddingLeft: 2 }}>
+                                  <span>•</span>
+                                  <span>{renderSpans(blk.spans)}</span>
+                                </div>
+                              );
+                            }
+                            return <div key={blk.lineIndex}>{renderSpans(blk.spans)}</div>;
+                          })}
+                        </div>
+                      ) : (
+                        notes
+                      )}
                     </div>
                   )
                 )}
@@ -4721,6 +5016,38 @@ export function MoodboardView({
                 <div style={{ display: "flex", gap: 2, alignItems: "center" }}>
                   <button
                     type="button"
+                    data-moodboard-swatch-save-lib={sw.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void conductor
+                        .dispatch("materialLibrary.save", {
+                          name: sw.label || sw.hex.toUpperCase(),
+                          hex: sw.hex,
+                          specKey: sw.specKey ?? "",
+                          spec: sw.spec ?? "",
+                          ...(sw.textureUrl ? { textureUrl: sw.textureUrl } : {}),
+                        })
+                        .then((r) => {
+                          if (r.ok) {
+                            useNoticeStore.getState().show(`Saved "${sw.label || sw.hex.toUpperCase()}" to Material Library.`);
+                          }
+                        });
+                    }}
+                    title={tr("Save swatch to workspace Material Library")}
+                    style={{
+                      border: `1px solid ${swatchBorder}`,
+                      borderRadius: 3,
+                      background: "transparent",
+                      color: swatchDim,
+                      cursor: "pointer",
+                      fontSize: 9,
+                      padding: "0 4px",
+                    }}
+                  >
+                    +Lib
+                  </button>
+                  <button
+                    type="button"
                     data-moodboard-swatch-layout={sw.id}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -4971,6 +5298,280 @@ export function MoodboardView({
             )}
           </div>
         </div>
+      )}
+      {materialsOpen && !presenting && !deckActive && (
+        <aside
+          data-moodboard-materials-drawer
+          aria-label={tr("Material Library")}
+          style={{
+            width: 260,
+            flex: "0 0 auto",
+            borderLeft: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            overflowY: "auto",
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 600 }}>
+            <span>{tr("Material Library")} ({libraryEntries.length})</span>
+            <button type="button" className="tool" onClick={() => setMaterialsOpen(false)}>
+              ×
+            </button>
+          </div>
+          <input
+            type="search"
+            placeholder={tr("Search materials…")}
+            value={materialSearch}
+            onChange={(e) => setMaterialSearch(e.target.value)}
+            style={{ padding: "3px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-elev)" }}>
+            <input
+              type="text"
+              placeholder={tr("Material name")}
+              value={newMatName}
+              onChange={(e) => setNewMatName(e.target.value)}
+              style={{ padding: "3px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+            />
+            <div style={{ display: "flex", gap: 4 }}>
+              <input type="color" value={newMatHex} onChange={(e) => setNewMatHex(e.target.value)} style={{ width: 26, height: 24, border: "none", padding: 0, background: "transparent" }} />
+              <input
+                type="text"
+                placeholder={tr("Spec key")}
+                value={newMatSpecKey}
+                onChange={(e) => setNewMatSpecKey(e.target.value)}
+                style={{ width: 64, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              />
+              <input
+                type="text"
+                placeholder={tr("Finish spec")}
+                value={newMatSpec}
+                onChange={(e) => setNewMatSpec(e.target.value)}
+                style={{ flex: 1, minWidth: 0, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              />
+            </div>
+            <button
+              type="button"
+              className="tool"
+              disabled={!newMatName.trim()}
+              onClick={() => {
+                void conductor.dispatch("materialLibrary.save", {
+                  name: newMatName.trim(),
+                  hex: newMatHex,
+                  specKey: newMatSpecKey.trim(),
+                  spec: newMatSpec.trim(),
+                });
+                setNewMatName("");
+                setNewMatSpecKey("");
+                setNewMatSpec("");
+              }}
+            >
+              {tr("+ Save Material")}
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: 4 }}>
+            <button
+              type="button"
+              className="tool"
+              style={{ flex: 1 }}
+              disabled={libraryEntries.length === 0}
+              onClick={() => {
+                const json = serializeMaterialLibrary(libraryEntries);
+                const bytes = new TextEncoder().encode(json);
+                let bin = "";
+                for (const b of bytes) bin += String.fromCharCode(b);
+                void saveAttachedFile("material-library.json", `data:application/json;base64,${btoa(bin)}`, "application/json");
+              }}
+            >
+              {tr("Export JSON")}
+            </button>
+            <button type="button" className="tool" style={{ flex: 1 }} onClick={() => materialImportRef.current?.click()}>
+              {tr("Import JSON")}
+            </button>
+            <input
+              ref={materialImportRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                void f.text().then((txt) => {
+                  const parsed = parseMaterialLibraryImport(txt);
+                  if (!parsed.ok) {
+                    useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  const added = useMaterialLibraryStore.getState().importEntries(parsed.entries);
+                  useNoticeStore.getState().show(`Imported ${added} material(s).`);
+                });
+              }}
+            />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {libraryEntries
+              .filter((m) => {
+                const q = materialSearch.trim().toLowerCase();
+                if (!q) return true;
+                return `${m.name} ${m.specKey} ${m.spec} ${m.manufacturer}`.toLowerCase().includes(q);
+              })
+              .map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: 6,
+                    border: "1px solid var(--border)",
+                    borderRadius: 6,
+                    background: "var(--bg-app)",
+                  }}
+                >
+                  <span style={{ width: 24, height: 24, borderRadius: 5, background: m.hex, border: "1px solid rgba(0,0,0,0.16)", flexShrink: 0 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.specKey ? `[${m.specKey}] ` : ""}
+                      {m.name}
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.spec || m.hex.toUpperCase()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="tool"
+                    onClick={() => void conductor.dispatch("materialLibrary.dropToBoard", { id: m.id, x: 96, y: 96 })}
+                    style={{ fontSize: 10, padding: "1px 5px" }}
+                  >
+                    {tr("Drop")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    onClick={() => void conductor.dispatch("materialLibrary.delete", { id: m.id })}
+                    style={{ fontSize: 10, padding: "1px 4px" }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+          </div>
+        </aside>
+      )}
+      {revisionsOpen && !presenting && !deckActive && (
+        <aside
+          data-moodboard-revisions-panel
+          aria-label={tr("Revisions")}
+          style={{
+            width: 260,
+            flex: "0 0 auto",
+            borderLeft: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            overflowY: "auto",
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 600 }}>
+            <span>{tr("Board Revisions")} ({layout.revisions?.length ?? 0})</span>
+            <button type="button" className="tool" onClick={() => setRevisionsOpen(false)}>
+              ×
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-elev)" }}>
+            <input
+              type="text"
+              placeholder={tr("Revision name (e.g. 30% SD)")}
+              value={revNameDraft}
+              onChange={(e) => setRevNameDraft(e.target.value)}
+              style={{ padding: "3px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+            />
+            <input
+              type="text"
+              placeholder={tr("Optional note")}
+              value={revNoteDraft}
+              onChange={(e) => setRevNoteDraft(e.target.value)}
+              style={{ padding: "3px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+            />
+            <button
+              type="button"
+              className="tool"
+              disabled={!revNameDraft.trim()}
+              onClick={() => {
+                void conductor.dispatch("moodboard.saveRevision", {
+                  name: revNameDraft.trim(),
+                  note: revNoteDraft.trim() || undefined,
+                });
+                setRevNameDraft("");
+                setRevNoteDraft("");
+              }}
+            >
+              {tr("Save Revision")}
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {(layout.revisions ?? []).map((rev) => (
+              <div
+                key={rev.id}
+                style={{
+                  padding: 7,
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-app)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
+                  <strong>{rev.name}</strong>
+                  <span style={{ fontSize: 9.5, color: "var(--text-dim)" }}>{rev.createdAt.slice(0, 10)}</span>
+                </div>
+                {rev.note && <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{rev.note}</div>}
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ fontSize: 10, padding: "1px 6px" }}
+                    onClick={() => {
+                      const liveTarget = compareTargets.find((t) => t.kind === "frame") ?? compareTargets.find((t) => t.kind === "card");
+                      setCompareLeftKey(`revision:${rev.id}`);
+                      if (liveTarget) setCompareRightKey(liveTarget.key);
+                      setCompareOpen(true);
+                    }}
+                  >
+                    {tr("Compare")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ fontSize: 10, padding: "1px 6px" }}
+                    onClick={() => void conductor.dispatch("moodboard.restoreRevision", { revisionId: rev.id })}
+                  >
+                    {tr("Restore")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    style={{ fontSize: 10, padding: "1px 5px", marginLeft: "auto" }}
+                    onClick={() => void conductor.dispatch("moodboard.deleteRevision", { revisionId: rev.id })}
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </aside>
       )}
       {layersOpen && !presenting && !deckActive && (
         <aside
@@ -5472,7 +6073,7 @@ export function MoodboardView({
                   >
                     {target.rowIds.map((rid) => {
                       const row = sheet.rows.find((r) => String(r.id) === rid);
-                      const box = layout.cards[rid];
+                      const box = target.cardsOverride?.[rid] ?? layout.cards[rid];
                       if (!row || !box) return null;
                       const m = mediaByRow.get(rid)?.[0];
                       const imgAtt = !m

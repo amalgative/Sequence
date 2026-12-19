@@ -173,6 +173,9 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
                 <button type="button" class="rv-btn${curStamp === "approved" ? " active" : ""}" data-rv="approved">Approved</button>
                 <button type="button" class="rv-btn${curStamp === "revise" ? " active" : ""}" data-rv="revise">Revise</button>
                 <button type="button" class="rv-btn${curStamp === "hold" ? " active" : ""}" data-rv="hold">Hold</button>
+                <button type="button" class="rv-btn rv-vote" data-rv-vote="A" title="Prefer Option A">Pref A</button>
+                <button type="button" class="rv-btn rv-vote" data-rv-vote="B" title="Prefer Option B">Pref B</button>
+                <span class="pin-count-chip" data-pin-count="${escapeHtml(id)}" style="display:none">0 pins</span>
               </div>
               <input type="text" class="rv-note" data-rv-note placeholder="Add client note…" />
             </div>
@@ -193,6 +196,19 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           .join("")}</div>`
       : "";
 
+    const optionLabelA = mb.frames[0]?.title?.trim() || "Option A";
+    const optionLabelB = mb.frames[1]?.title?.trim() || "Option B";
+    const optionVoteHtml = mb.frames.length >= 2
+      ? `<div class="option-vote-card" data-option-vote data-label-a="${escapeHtml(optionLabelA)}" data-label-b="${escapeHtml(optionLabelB)}">
+          <div class="ov-title">Design Direction Vote</div>
+          <div class="ov-buttons">
+            <button type="button" class="ov-btn" data-ov-choice="A">Option A · ${escapeHtml(optionLabelA)}</button>
+            <button type="button" class="ov-btn" data-ov-choice="B">Option B · ${escapeHtml(optionLabelB)}</button>
+          </div>
+          <input type="text" id="ov-note" class="rv-note" placeholder="Optional preference note…" />
+        </div>`
+      : "";
+
     if (swatchesHtml || cardsHtml || pinsHtml) {
       sections.push(`
       <section class="section" data-section-kind="moodboard">
@@ -200,6 +216,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           <h2>${escapeHtml(input.moodboardSheet.name || "Material & Concept Board")}</h2>
           <span>${mb.swatches.length} swatches · ${input.moodboardSheet.rows.length} cards${pinsList.length > 0 ? ` · ${pinsList.length} pin${pinsList.length === 1 ? "" : "s"}` : ""}</span>
         </div>
+        ${optionVoteHtml}
         ${swatchesHtml ? `<div class="swatch-grid">${swatchesHtml}</div>` : ""}
         ${pinsHtml}
         ${cardsHtml ? `<div class="card-grid">${cardsHtml}</div>` : ""}
@@ -340,6 +357,20 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
   .lb-inner { background: #ffffff; padding: 14px; border-radius: 12px; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
   .lb-inner img { max-width: 84vw; max-height: 72vh; object-fit: contain; border-radius: 6px; transition: transform 0.15s ease; }
   .lb-inner img.zoomed { max-width: none; max-height: none; cursor: zoom-out; }
+  .lb-stage { position: relative; display: inline-block; align-self: center; line-height: 0; }
+  .lb-pin-layer { position: absolute; inset: 0; pointer-events: none; }
+  .lb-stage.pin-mode img { cursor: crosshair; }
+  .lb-pin-dot { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 999px; background: #c2410c; color: #fff; font-size: 10px; font-weight: 700; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto; }
+  .lb-pin-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .lb-pin-note { flex: 1 1 200px; padding: 4px 8px; border-radius: 6px; border: 1px solid #d5cec2; font-size: 12px; background: #faf8f4; color: #1f1d1a; }
+  .lb-close.active { background: #c2410c; color: #fff; border-color: #c2410c; }
+  .option-vote-card { background: #ffffff; border: 1px solid #e2dcd2; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .ov-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #3d5245; }
+  .ov-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ov-btn { border: 1px solid #d5cec2; background: #faf8f4; color: #1f1d1a; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .ov-btn.active { background: #3d5245; color: #ffffff; border-color: #3d5245; }
+  .rv-btn.rv-vote.active { background: #1d4ed8; color: #ffffff; border-color: #1d4ed8; }
+  .pin-count-chip { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #fff7ed; color: #c2410c; border: 1px solid #fdba74; }
   .lb-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
   .lb-actions { display: inline-flex; align-items: center; gap: 6px; }
   .lb-cap { font-size: 12px; color: #615b52; margin: 0; }
@@ -389,11 +420,18 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           <span id="lb-count" style="font-size:11px;color:#615b52;"></span>
           <button type="button" id="lb-prev" class="lb-close" aria-label="Previous image">← Prev</button>
           <button type="button" id="lb-next" class="lb-close" aria-label="Next image">Next →</button>
+          <button type="button" id="lb-pin-mode" class="lb-close" aria-pressed="false">Drop Pin</button>
           <button type="button" id="lb-zoom" class="lb-close">Zoom 100%</button>
           <button type="button" id="lb-close" class="lb-close">Close</button>
         </div>
       </div>
-      <img id="lb-img" alt="" />
+      <div id="lb-pin-bar" class="lb-pin-bar" style="display:none">
+        <input type="text" id="lb-pin-note" class="lb-pin-note" placeholder="Pin comment (optional) — click image to place, click pin to remove" />
+      </div>
+      <div id="lb-stage" class="lb-stage">
+        <img id="lb-img" alt="" />
+        <div id="lb-pin-layer" class="lb-pin-layer"></div>
+      </div>
       <p id="lb-caption" class="lb-cap"></p>
     </div>
   </div>
@@ -405,10 +443,61 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
       var capEl = document.getElementById("lb-caption");
       var cntEl = document.getElementById("lb-count");
       var zoomBtn = document.getElementById("lb-zoom");
+      var pinModeBtn = document.getElementById("lb-pin-mode");
+      var pinBar = document.getElementById("lb-pin-bar");
+      var pinNoteEl = document.getElementById("lb-pin-note");
+      var lbStage = document.getElementById("lb-stage");
+      var lbPinLayer = document.getElementById("lb-pin-layer");
       var lbItems = Array.prototype.slice.call(document.querySelectorAll("[data-lightbox-src]"));
       var lbIdx = -1;
       var zoomed = false;
+      var pinMode = false;
       var state = {};
+      var cardVotes = {};
+      var cardPins = {};
+      var optionVote = null;
+      function currentRowId(){
+        if (lbIdx < 0 || !lbItems[lbIdx]) return "";
+        var card = lbItems[lbIdx].closest("[data-row-id]");
+        return card ? (card.getAttribute("data-row-id") || "") : "";
+      }
+      function updatePinCountChip(rowId){
+        var chip = document.querySelector('[data-pin-count="' + rowId + '"]');
+        if (!chip) return;
+        var count = (cardPins[rowId] || []).length;
+        if (count > 0) {
+          chip.style.display = "inline-block";
+          chip.textContent = count + (count === 1 ? " pin" : " pins");
+        } else {
+          chip.style.display = "none";
+        }
+      }
+      function renderLightboxPins(){
+        if (!lbPinLayer) return;
+        lbPinLayer.innerHTML = "";
+        var rowId = currentRowId();
+        var pins = cardPins[rowId] || [];
+        pins.forEach(function(p, idx){
+          var dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = "lb-pin-dot";
+          dot.textContent = String(idx + 1);
+          dot.title = (p.label ? p.label + " — " : "") + "Click to remove pin";
+          dot.style.left = (p.xPct * 100).toFixed(2) + "%";
+          dot.style.top = (p.yPct * 100).toFixed(2) + "%";
+          dot.setAttribute("data-remove-pin", String(idx));
+          lbPinLayer.appendChild(dot);
+        });
+      }
+      function setPinMode(on){
+        pinMode = !!on;
+        if (pinModeBtn) {
+          pinModeBtn.classList.toggle("active", pinMode);
+          pinModeBtn.setAttribute("aria-pressed", pinMode ? "true" : "false");
+        }
+        if (lbStage) lbStage.classList.toggle("pin-mode", pinMode);
+        if (pinBar) pinBar.style.display = pinMode ? "flex" : "none";
+      }
       function setZoom(on){
         zoomed = !!on;
         if (zoomed) img.classList.add("zoomed");
@@ -424,9 +513,10 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
         if (capEl) capEl.textContent = el.getAttribute("data-lightbox-caption") || "";
         if (cntEl) cntEl.textContent = (lbIdx + 1) + " / " + lbItems.length;
         setZoom(false);
+        renderLightboxPins();
         lb.classList.add("open");
       }
-      function close(){ lb.classList.remove("open"); img.removeAttribute("src"); setZoom(false); }
+      function close(){ lb.classList.remove("open"); img.removeAttribute("src"); setZoom(false); setPinMode(false); }
       function collectFeedbackItems(){
         var items = [];
         document.querySelectorAll("[data-row-id]").forEach(function(card){
@@ -438,10 +528,14 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           var approval = Object.prototype.hasOwnProperty.call(state, rowId)
             ? state[rowId]
             : (activeBtn ? activeBtn.getAttribute("data-rv") : undefined);
-          if (approval !== undefined || note) {
+          var vote = Object.prototype.hasOwnProperty.call(cardVotes, rowId) ? cardVotes[rowId] : undefined;
+          var pins = cardPins[rowId] && cardPins[rowId].length ? cardPins[rowId] : undefined;
+          if (approval !== undefined || note || vote !== undefined || pins) {
             var entry = { rowId: rowId, title: title };
             if (approval !== undefined) entry.approval = approval;
             if (note) entry.note = note;
+            if (vote !== undefined) entry.vote = vote;
+            if (pins) entry.pins = pins.map(function(p){ return { xPct: p.xPct, yPct: p.yPct, label: p.label || "" }; });
             items.push(entry);
           }
         });
@@ -498,17 +592,71 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           updateSummary();
           return;
         }
+        var ovBtn = e.target.closest("[data-ov-choice]");
+        if (ovBtn) {
+          var ovCard = ovBtn.closest("[data-option-vote]");
+          var choice = ovBtn.getAttribute("data-ov-choice");
+          var sameOv = ovBtn.classList.contains("active");
+          if (ovCard) ovCard.querySelectorAll("[data-ov-choice]").forEach(function(b){ b.classList.remove("active"); });
+          if (sameOv) {
+            optionVote = null;
+          } else {
+            ovBtn.classList.add("active");
+            optionVote = {
+              choice: choice,
+              labelA: ovCard ? (ovCard.getAttribute("data-label-a") || "Option A") : "Option A",
+              labelB: ovCard ? (ovCard.getAttribute("data-label-b") || "Option B") : "Option B"
+            };
+          }
+          return;
+        }
+        var rvVote = e.target.closest("[data-rv-vote]");
+        if (rvVote) {
+          var vCard = rvVote.closest("[data-row-id]");
+          if (!vCard) return;
+          var vRowId = vCard.getAttribute("data-row-id");
+          var vVal = rvVote.getAttribute("data-rv-vote");
+          var vSame = rvVote.classList.contains("active");
+          vCard.querySelectorAll("[data-rv-vote]").forEach(function(b){ b.classList.remove("active"); });
+          if (vSame) {
+            cardVotes[vRowId] = null;
+          } else {
+            rvVote.classList.add("active");
+            cardVotes[vRowId] = vVal;
+          }
+          return;
+        }
+        var rmPin = e.target.closest("[data-remove-pin]");
+        if (rmPin) {
+          var pRow = currentRowId();
+          var rmIdx = parseInt(rmPin.getAttribute("data-remove-pin") || "-1", 10);
+          if (pRow && rmIdx >= 0 && cardPins[pRow]) {
+            cardPins[pRow].splice(rmIdx, 1);
+            renderLightboxPins();
+            updatePinCountChip(pRow);
+          }
+          return;
+        }
         if (e.target && e.target.id === "rv-download") {
           var items = collectFeedbackItems();
           var reviewerEl = document.getElementById("rv-reviewer");
+          var ovNoteEl = document.getElementById("ov-note");
           var payload = {
             format: "amalgative-client-feedback",
-            version: 1,
+            version: 2,
             project: ${JSON.stringify(input.title)},
             reviewer: reviewerEl ? reviewerEl.value.trim() : "",
             exportedAt: new Date().toISOString(),
             items: items
           };
+          if (optionVote) {
+            payload.optionVote = {
+              choice: optionVote.choice,
+              labelA: optionVote.labelA,
+              labelB: optionVote.labelB,
+              note: ovNoteEl ? ovNoteEl.value.trim() : ""
+            };
+          }
           var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
           var url = URL.createObjectURL(blob);
           var a = document.createElement("a");
@@ -526,10 +674,17 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           var reviewer = revEl && revEl.value.trim() ? revEl.value.trim() : "Client Reviewer";
           var sumText = (document.getElementById("rv-summary") || {}).textContent || "";
           var lines = ["# " + ${JSON.stringify(input.title)} + " — Client Review", "Reviewer: " + reviewer, "Summary: " + sumText, ""];
+          if (optionVote) {
+            var ovNoteText = (document.getElementById("ov-note") || {}).value || "";
+            lines.push("Design Direction Vote: Option " + optionVote.choice + " (" + (optionVote.choice === "A" ? optionVote.labelA : optionVote.labelB) + ")" + (ovNoteText.trim() ? " — " + ovNoteText.trim() : ""));
+            lines.push("");
+          }
           collectFeedbackItems().forEach(function(it){
             var badge = it.approval ? "[" + String(it.approval).toUpperCase() + "] " : "";
+            var vTag = it.vote ? "[Pref " + it.vote + "] " : "";
             var note = it.note ? " — " + it.note : "";
-            lines.push("- " + badge + it.title + note);
+            var pinCount = it.pins && it.pins.length ? " (" + it.pins.length + " pin" + (it.pins.length === 1 ? "" : "s") + ")" : "";
+            lines.push("- " + badge + vTag + it.title + note + pinCount);
           });
           var mdText = lines.join("\n");
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -554,8 +709,27 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
         }
         if (e.target && e.target.id === "lb-prev") { openAt(lbIdx - 1); return; }
         if (e.target && e.target.id === "lb-next") { openAt(lbIdx + 1); return; }
+        if (e.target && e.target.id === "lb-pin-mode") { setPinMode(!pinMode); return; }
         if (e.target && e.target.id === "lb-zoom") { setZoom(!zoomed); return; }
-        if (e.target === img) { setZoom(!zoomed); return; }
+        if (e.target === img) {
+          if (pinMode) {
+            var rId = currentRowId();
+            if (rId) {
+              var rect = img.getBoundingClientRect();
+              var xPct = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5;
+              var yPct = rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.5;
+              var lbl = pinNoteEl && pinNoteEl.value ? pinNoteEl.value.trim() : "";
+              if (!cardPins[rId]) cardPins[rId] = [];
+              cardPins[rId].push({ xPct: Number(xPct.toFixed(4)), yPct: Number(yPct.toFixed(4)), label: lbl });
+              if (pinNoteEl) pinNoteEl.value = "";
+              renderLightboxPins();
+              updatePinCountChip(rId);
+            }
+            return;
+          }
+          setZoom(!zoomed);
+          return;
+        }
         if (e.target === lb || (e.target && e.target.id === "lb-close")) close();
       });
       document.addEventListener("keydown", function(e){

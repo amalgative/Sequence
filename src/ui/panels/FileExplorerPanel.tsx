@@ -35,6 +35,7 @@ import {
 } from "../../state/fileExplorerStore";
 import { useBoardViewStore } from "../../state/boardViewStore";
 import { useNoticeStore } from "../../state/noticeStore";
+import { usePortfolioModalStore } from "../../state/portfolioModalStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { showBoard } from "../../model/viewSurfaces";
 import { formatAttachmentBytes } from "../../model/attachment";
@@ -100,6 +101,26 @@ export function FileExplorerPanel() {
   const webkitInputRef = useRef<HTMLInputElement>(null);
 
   const desktop = isDesktopExplorer();
+
+  // Publish non-directory entries of the open folder to the Revision Watch store.
+  useEffect(() => {
+    const store = useFileExplorerStore.getState();
+    if (!session) {
+      store.setWatchedFolder(null, []);
+      return;
+    }
+    store.setWatchedFolder(
+      session.currentPath,
+      session.entries
+        .filter((e) => !e.isDir)
+        .map((e) => ({
+          name: e.name,
+          path: e.path,
+          ...(e.modified ? { modifiedAt: e.modified } : {}),
+          ...(typeof e.size === "number" ? { size: e.size } : {}),
+        })),
+    );
+  }, [session]);
 
   // Restore last browsed directory on desktop & populate quick places.
   useEffect(() => {
@@ -446,6 +467,36 @@ export function FileExplorerPanel() {
               ...places.map((p) => ({ value: p.path, label: p.label })),
             ]}
           />
+        )}
+        {session && session.entries.some((e) => !e.isDir && /\.(amsq|amseq)$/i.test(e.name)) && (
+          <button
+            type="button"
+            className="tool"
+            data-explorer-open-portfolio
+            title={tr("Open all .amsq projects in this folder in Studio Portfolio")}
+            onClick={() => {
+              const schedFiles = session.entries.filter((e) => !e.isDir && /\.(amsq|amseq)$/i.test(e.name));
+              void (async () => {
+                const payload: { name: string; bytes: Uint8Array }[] = [];
+                for (const entry of schedFiles) {
+                  try {
+                    const dataUrl = await readExplorerEntryDataUrl(entry);
+                    const b64 = dataUrl.split(",")[1] ?? "";
+                    const bin = atob(b64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    payload.push({ name: entry.name, bytes });
+                  } catch {
+                    // skip unreadable file
+                  }
+                }
+                if (payload.length > 0) usePortfolioModalStore.getState().openWithFiles(payload);
+                else usePortfolioModalStore.getState().openModal();
+              })();
+            }}
+          >
+            {tr("Portfolio")}
+          </button>
         )}
       </div>
 

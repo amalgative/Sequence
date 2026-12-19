@@ -245,7 +245,36 @@ export function PresentationDeckBar() {
   const setCustomizerOpen = usePresentationDeckStore((s) => s.setCustomizerOpen);
   const setCoverActive = usePresentationDeckStore((s) => s.setCoverActive);
   const resetSlides = usePresentationDeckStore((s) => s.resetSlides);
+  const touchMode = useStudioModeStore((s) => s.touchMode);
+  const toggleTouchMode = useStudioModeStore((s) => s.toggleTouchMode);
   const sheetName = useSheetStore((s) => s.sheet.name);
+
+  // Horizontal swipe gestures for iPad / touch presentations.
+  useEffect(() => {
+    if (!active) return;
+    let startX = 0;
+    let startY = 0;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0]!.clientX;
+      startY = e.touches[0]!.clientY;
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0]!.clientX - startX;
+      const dy = e.changedTouches[0]!.clientY - startY;
+      if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (dx < 0) next();
+        else prev();
+      }
+    };
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchend", onEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchend", onEnd);
+    };
+  }, [active, next, prev]);
   const sheets = useSheetStore((s) => s.sheets);
   const derived = useSheetStore((s) => s.derived);
   const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | "png" | null>(null);
@@ -431,6 +460,33 @@ export function PresentationDeckBar() {
   const brandHeader =
     sheets.find((s) => s.moodboard?.exportHeader)?.moodboard?.exportHeader ??
     useSheetStore.getState().sheet.moodboard?.exportHeader;
+  const exportMeetingRecap = async (format: "md" | "pdf") => {
+    const r = await conductor.dispatch("moodboard.exportMeetingRecap", { format, includeDeckNotes: true });
+    const payload = r.ok
+      ? (r.result as {
+          error?: string;
+          filename?: string;
+          mime?: string;
+          markdown?: string;
+          base64?: string;
+          actionItemsCount?: number;
+        })
+      : { error: r.error };
+    if (payload.error || !payload.filename || !payload.mime) {
+      useNoticeStore.getState().show(payload.error ?? "Meeting recap export failed.", { tone: "refusal", undoAfter: null });
+      return;
+    }
+    if (format === "md" && payload.markdown !== undefined) {
+      const b64 = btoa(unescape(encodeURIComponent(payload.markdown)));
+      await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${b64}`, payload.mime);
+    } else if (payload.base64) {
+      await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+    }
+    useNoticeStore.getState().show(
+      `Exported meeting recap (${payload.filename} · ${payload.actionItemsCount ?? 0} action item${(payload.actionItemsCount ?? 0) === 1 ? "" : "s"}).`,
+    );
+  };
+
   const openCoverEditor = () => {
     setCoverClientDraft(brandHeader?.clientName ?? "");
     setCoverSubDraft(brandHeader?.subtitle ?? "");
@@ -830,6 +886,26 @@ export function PresentationDeckBar() {
           title={tr("Export self-contained interactive client review package (.html)")}
         >
           {tr("HTML")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-touch-toggle
+          aria-pressed={touchMode}
+          onClick={toggleTouchMode}
+          style={touchMode ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" } : undefined}
+          title={tr("Toggle Touch / iPad Studio Mode (enlarged buttons & swipe navigation)")}
+        >
+          {tr("Touch")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-recap
+          onClick={(e) => void exportMeetingRecap(e.shiftKey ? "pdf" : "md")}
+          title={tr("Export meeting recap Markdown (Shift-click for PDF)")}
+        >
+          {tr("Recap")}
         </button>
         <button
           type="button"

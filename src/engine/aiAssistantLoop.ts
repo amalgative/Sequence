@@ -20,6 +20,9 @@ export const AI_PROMPT_TEMPLATES = [
   "Check float erosion & baseline slip",
   "Prepare 3-week look-ahead standup",
   "Audit cost & earned value variances",
+  "Draft SD → DD → CD → CA phase schedule from brief",
+  "Audit Design Board for unstamped & unkeyed items",
+  "Draft Report Pack executive cover narrative",
 ] as const;
 
 export interface LoopProposal {

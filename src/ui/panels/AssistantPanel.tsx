@@ -136,6 +136,66 @@ export function AssistantPanel() {
     openPanel("settings");
   };
 
+  const runStudioWorkflow = async (kind: "audit" | "narrative" | "schedule") => {
+    if (busy) return;
+    setStatusNote(null);
+    if (kind === "audit") {
+      const r = await conductor.dispatch("studio.auditDesignBoard", {});
+      const out = r.ok ? (r.result as { markdown?: string; readinessScore?: number; findingCount?: number }) : null;
+      setThread((prev) => [
+        ...prev,
+        {
+          id: `st_${Date.now()}`,
+          role: r.ok ? "assistant" : "error",
+          text: r.ok ? (out?.markdown ?? "Audit complete.") : (r.error ?? "Audit failed."),
+        },
+      ]);
+      if (r.ok) setStatusNote(`Design Board readiness: ${out?.readinessScore ?? 0}/100.`);
+      return;
+    }
+    if (kind === "narrative") {
+      const r = await conductor.dispatch("studio.draftPackNarrative", {});
+      const out = r.ok ? (r.result as { markdown?: string; headline?: string }) : null;
+      setThread((prev) => [
+        ...prev,
+        {
+          id: `st_${Date.now()}`,
+          role: r.ok ? "assistant" : "error",
+          text: r.ok ? (out?.markdown ?? "Narrative drafted.") : (r.error ?? "Narrative failed."),
+        },
+      ]);
+      if (r.ok && out?.markdown) {
+        void navigator.clipboard?.writeText(out.markdown).catch(() => {});
+        setStatusNote("Drafted cover narrative (copied to clipboard).");
+      }
+      return;
+    }
+    const brief = input.trim() || `${sheet.name || "Studio Project"} — 24 weeks`;
+    const r = await conductor.dispatch("studio.proposePhaseSchedule", { brief, apply: false });
+    const out = r.ok ? (r.result as { markdown?: string; startDate?: string }) : null;
+    setThread((prev) => [
+      ...prev,
+      {
+        id: `st_${Date.now()}`,
+        role: r.ok ? "assistant" : "error",
+        text: r.ok ? (out?.markdown ?? "Schedule proposal ready.") : (r.error ?? "Proposal failed."),
+        pendingProposals: r.ok
+          ? [
+              {
+                call: {
+                  id: `call_sched_${Date.now()}`,
+                  name: "studio.proposePhaseSchedule",
+                  args: { brief, startDate: out?.startDate, apply: true },
+                },
+                status: "pending",
+              },
+            ]
+          : undefined,
+      },
+    ]);
+    if (r.ok) setStatusNote("Proposed SD → DD → CD → CA schedule. Click Approve to add sheet.");
+  };
+
   const askAssistant = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || busy) return;
@@ -327,6 +387,32 @@ export function AssistantPanel() {
           {statusNote}
         </div>
       )}
+
+      <div
+        data-studio-workflows
+        style={{
+          display: "flex",
+          gap: 4,
+          flexWrap: "wrap",
+          padding: "6px 8px",
+          borderRadius: 6,
+          border: "1px solid var(--border)",
+          background: "var(--bg-panel)",
+        }}
+      >
+        <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-dim)", width: "100%", textTransform: "uppercase" }}>
+          {tr("Studio Workflows")}
+        </span>
+        <button type="button" className="tool" style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void runStudioWorkflow("audit")}>
+          {tr("Audit Design Board")}
+        </button>
+        <button type="button" className="tool" style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void runStudioWorkflow("narrative")}>
+          {tr("Draft Cover Narrative")}
+        </button>
+        <button type="button" className="tool" style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void runStudioWorkflow("schedule")}>
+          {tr("Propose SD–CA Schedule")}
+        </button>
+      </div>
 
       {remoteMcpUrl && (
         <div

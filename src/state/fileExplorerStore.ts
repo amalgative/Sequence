@@ -68,6 +68,13 @@ export async function openExplorerSchedule(target: ExplorerScheduleTarget): Prom
 export type ExplorerSortField = "name" | "modified" | "size";
 export type ExplorerViewMode = "list" | "grid";
 
+export interface WatchedFolderFile {
+  readonly name: string;
+  readonly path: string;
+  readonly modifiedAt?: number;
+  readonly size?: number;
+}
+
 interface FileExplorerUiState {
   search: string;
   category: "all" | "image" | "pdf" | "drawing" | "schedule" | "document" | "other";
@@ -75,12 +82,15 @@ interface FileExplorerUiState {
   viewMode: ExplorerViewMode;
   sortBy: ExplorerSortField;
   sortDir: "asc" | "desc";
+  watchedFolderPath: string | null;
+  watchedFiles: readonly WatchedFolderFile[];
   setSearch: (search: string) => void;
   setCategory: (category: FileExplorerUiState["category"]) => void;
   setShowHidden: (show: boolean) => void;
   setViewMode: (mode: ExplorerViewMode) => void;
   setSortBy: (sortBy: ExplorerSortField) => void;
   setSortDir: (sortDir: "asc" | "desc") => void;
+  setWatchedFolder: (path: string | null, files: readonly WatchedFolderFile[]) => void;
 }
 
 export const useFileExplorerStore = create<FileExplorerUiState>((set) => ({
@@ -90,10 +100,13 @@ export const useFileExplorerStore = create<FileExplorerUiState>((set) => ({
   viewMode: "list",
   sortBy: "name",
   sortDir: "asc",
+  watchedFolderPath: null,
+  watchedFiles: [],
   setSearch: (search) => set({ search }),
   setCategory: (category) => set({ category }),
   setShowHidden: (showHidden) => set({ showHidden }),
   setViewMode: (viewMode) => set({ viewMode }),
   setSortBy: (sortBy) => set({ sortBy }),
   setSortDir: (sortDir) => set({ sortDir }),
+  setWatchedFolder: (watchedFolderPath, watchedFiles) => set({ watchedFolderPath, watchedFiles }),
 }));

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
+import { usePortfolioModalStore } from "../../state/portfolioModalStore";
 import { useOutputStore } from "../../state/outputStore";
 import { conductor } from "../../conductor/actions";
 import { Select } from "../../common/Select";
@@ -146,6 +147,14 @@ export function DashboardsPanel() {
               </button>
               <button type="button" className="rail-btn" onClick={() => (setDraft({ name: "", columns: 3, widgets: [] }), setMessage(null))}>
                 {t("common.create")}
+              </button>
+              <button
+                type="button"
+                className="rail-btn"
+                data-open-studio-portfolio
+                onClick={() => usePortfolioModalStore.getState().openModal()}
+              >
+                {tr("Studio Portfolio…")}
               </button>
               <button
                 type="button"

@@ -1,15 +1,21 @@
 import { z } from "zod";
 import { applyMoodboardPaletteSwatches } from "../../model/moodboardPalette";
 import { valuesFor } from "../../model/dropdownValues";
+import { mergeExportHeaderWithBrand } from "../../model/studioBrand";
+import { useStudioBrandStore } from "../../state/studioBrandStore";
+import { useMaterialLibraryStore } from "../../state/materialLibraryStore";
+import { useStudioModeStore } from "../../state/studioModeStore";
 import { NO_ARGS, register, store } from "./context";
 import {
   alignMoodboardCards,
   alignMoodboardSwatches,
   autoKeyMoodboardSpecs,
   batchUpdateMoodboardCards,
+  captureMoodboardRevision,
   computeMoodboardArrange,
   computeMoodboardCardHeightForRatio,
   defaultMoodboardLayout,
+  deleteMoodboardRevision,
   distributeMoodboardCards,
   duplicateMoodboardNonCardItems,
   fitMoodboardFrameToContents,
@@ -18,6 +24,7 @@ import {
   isPdfFileName,
   isPreviewableImageName,
   matchMoodboardCardSizes,
+  restoreMoodboardRevision,
   MOODBOARD_ALIGN_EDGES,
   MOODBOARD_APPROVALS,
   MOODBOARD_ASPECT_RATIOS,
@@ -720,6 +727,19 @@ register({
   }),
   handler: async ({ size, title, titleBlock, perSection }) => {
     const { sheet } = store();
+    const brand = useStudioBrandStore.getState().brand;
+    const effHdr = mergeExportHeaderWithBrand(sheet.moodboard?.exportHeader, brand);
+    const brandedSheet = {
+      ...sheet,
+      moodboard: {
+        ...(sheet.moodboard ?? defaultMoodboardLayout()),
+        exportHeader: {
+          ...(effHdr.clientName ? { clientName: effHdr.clientName } : {}),
+          ...(effHdr.subtitle ? { subtitle: effHdr.subtitle } : {}),
+          ...(effHdr.logoDataUrl ? { logoDataUrl: effHdr.logoDataUrl } : {}),
+        },
+      },
+    };
     const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage, moodboardSectionPages }, { pagesToPdf }] =
       await Promise.all([
         import("../../output/faceStore"),
@@ -728,7 +748,7 @@ register({
       ]);
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const input = {
-      sheet,
+      sheet: brandedSheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title,
       embedSvg: false,
@@ -761,6 +781,19 @@ register({
   }),
   handler: async ({ size, title, layered, titleBlock }) => {
     const { sheet } = store();
+    const brand = useStudioBrandStore.getState().brand;
+    const effHdr = mergeExportHeaderWithBrand(sheet.moodboard?.exportHeader, brand);
+    const brandedSheet = {
+      ...sheet,
+      moodboard: {
+        ...(sheet.moodboard ?? defaultMoodboardLayout()),
+        exportHeader: {
+          ...(effHdr.clientName ? { clientName: effHdr.clientName } : {}),
+          ...(effHdr.subtitle ? { subtitle: effHdr.subtitle } : {}),
+          ...(effHdr.logoDataUrl ? { logoDataUrl: effHdr.logoDataUrl } : {}),
+        },
+      },
+    };
     const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pagesToSvg }] = await Promise.all([
       import("../../output/faceStore"),
       import("../../output/moodboard"),
@@ -769,7 +802,7 @@ register({
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
-      sheet,
+      sheet: brandedSheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title: boardName,
       embedSvg: true,
@@ -802,6 +835,19 @@ register({
       return { error: "PNG needs a canvas to rasterise into, so this one only works with the app running. Use moodboard.exportSvg headless." };
     }
     const { sheet } = store();
+    const brand = useStudioBrandStore.getState().brand;
+    const effHdr = mergeExportHeaderWithBrand(sheet.moodboard?.exportHeader, brand);
+    const brandedSheet = {
+      ...sheet,
+      moodboard: {
+        ...(sheet.moodboard ?? defaultMoodboardLayout()),
+        exportHeader: {
+          ...(effHdr.clientName ? { clientName: effHdr.clientName } : {}),
+          ...(effHdr.subtitle ? { subtitle: effHdr.subtitle } : {}),
+          ...(effHdr.logoDataUrl ? { logoDataUrl: effHdr.logoDataUrl } : {}),
+        },
+      },
+    };
     const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pageToPng }] = await Promise.all([
       import("../../output/faceStore"),
       import("../../output/moodboard"),
@@ -810,7 +856,7 @@ register({
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
-      sheet,
+      sheet: brandedSheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title: boardName,
       embedSvg: true,
@@ -840,6 +886,19 @@ register({
   }),
   handler: async ({ size, title }) => {
     const { sheet } = store();
+    const brand = useStudioBrandStore.getState().brand;
+    const effHdr = mergeExportHeaderWithBrand(sheet.moodboard?.exportHeader, brand);
+    const brandedSheet = {
+      ...sheet,
+      moodboard: {
+        ...(sheet.moodboard ?? defaultMoodboardLayout()),
+        exportHeader: {
+          ...(effHdr.clientName ? { clientName: effHdr.clientName } : {}),
+          ...(effHdr.subtitle ? { subtitle: effHdr.subtitle } : {}),
+          ...(effHdr.logoDataUrl ? { logoDataUrl: effHdr.logoDataUrl } : {}),
+        },
+      },
+    };
     const [{ ensureFamilyLoaded, faceMeasurer, SHIPPED_FAMILY }, { moodboardPage }, { pagesToPptx }] = await Promise.all([
       import("../../output/faceStore"),
       import("../../output/moodboard"),
@@ -848,7 +907,7 @@ register({
     await ensureFamilyLoaded(SHIPPED_FAMILY);
     const boardName = title?.trim() || sheet.name || "Design Board";
     const page = moodboardPage({
-      sheet,
+      sheet: brandedSheet,
       style: { size, family: SHIPPED_FAMILY, measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined },
       title: boardName,
       embedSvg: false,
@@ -1352,6 +1411,8 @@ register({
     let updated = 0;
     let commented = 0;
     let unmatched = 0;
+    let pinsAdded = 0;
+    let votesRecorded = 0;
 
     st.runAsOneStep(() => {
       const s = store();
@@ -1364,8 +1425,10 @@ register({
       }
 
       const patchCards: Record<string, MoodboardCardLayout> = { ...(s.sheet.moodboard?.cards ?? {}) };
+      const nextPins = [...(s.sheet.moodboard?.pins ?? [])];
       let layoutDirty = false;
       const now = Date.now();
+      let pinSeq = nextPins.length + 1;
 
       for (const item of parsed.data.items) {
         const directRow = item.rowId && s.sheet.rows.some((r) => String(r.id) === item.rowId) ? item.rowId : null;
@@ -1375,16 +1438,16 @@ register({
           unmatched++;
           continue;
         }
+        const existingBox = patchCards[matchedRowId] ?? {
+          x: 64,
+          y: 64,
+          w: 248,
+          h: 232,
+          z: Object.keys(patchCards).length + 1,
+          frame: "card" as const,
+        };
         if (item.approval !== undefined) {
-          const existing = patchCards[matchedRowId] ?? {
-            x: 64,
-            y: 64,
-            w: 248,
-            h: 232,
-            z: Object.keys(patchCards).length + 1,
-            frame: "card" as const,
-          };
-          const nextCard = { ...existing };
+          const nextCard = { ...existingBox };
           if (item.approval === null) delete nextCard.approval;
           else nextCard.approval = item.approval;
           patchCards[matchedRowId] = nextCard;
@@ -1402,6 +1465,40 @@ register({
             if (matchedStatus) s.setCell(matchedRowId as never, statusCol.id, matchedStatus);
           }
         }
+        if (item.pins && item.pins.length > 0) {
+          for (const cp of item.pins) {
+            const px = Math.round(existingBox.x + cp.xPct * existingBox.w);
+            const py = Math.round(existingBox.y + cp.yPct * existingBox.h);
+            const lbl = cp.label.trim() ? `${author}: ${cp.label.trim()}` : `${author} pin`;
+            nextPins.push(
+              MoodboardPinSchema.parse({
+                id: newId("mbPin"),
+                x: px,
+                y: py,
+                targetX: px,
+                targetY: py,
+                code: String(pinSeq).padStart(2, "0"),
+                label: lbl,
+                color: "#c2410c",
+              }),
+            );
+            pinSeq++;
+            pinsAdded++;
+            layoutDirty = true;
+          }
+        }
+        if (item.vote) {
+          useCommentsStore.getState().add({
+            rowId: matchedRowId,
+            parentId: null,
+            author,
+            body: `Preferred Option ${item.vote}`,
+            at: now,
+            sheetId: s.sheet.id,
+          });
+          votesRecorded++;
+          commented++;
+        }
         const noteText = item.note?.trim();
         if (noteText) {
           useCommentsStore.getState().add({
@@ -1416,15 +1513,32 @@ register({
         }
       }
 
+      if (parsed.data.optionVote && s.sheet.rows.length > 0) {
+        const ov = parsed.data.optionVote;
+        const chosenLabel = ov.choice === "A" ? ov.labelA || "Option A" : ov.labelB || "Option B";
+        const body = `Design Direction Vote: Option ${ov.choice} (${chosenLabel})${ov.note?.trim() ? ` — ${ov.note.trim()}` : ""}`;
+        useCommentsStore.getState().add({
+          rowId: String(s.sheet.rows[0]!.id),
+          parentId: null,
+          author,
+          body,
+          at: now,
+          sheetId: s.sheet.id,
+        });
+        votesRecorded++;
+        commented++;
+      }
+
       if (layoutDirty) {
         s.setMoodboardLayout((prev) => ({
           ...prev,
           cards: patchCards,
+          pins: nextPins,
         }));
       }
     });
 
-    return { updated, commented, unmatched, reviewer: author };
+    return { updated, commented, unmatched, pinsAdded, votesRecorded, reviewer: author };
   },
 });
 
@@ -1940,5 +2054,440 @@ register({
       filename: `${stem}-finish-schedule.csv`,
       csv,
     };
+  },
+});
+
+register({
+  name: "studio.getBrandKit",
+  title: "Read Studio Brand Kit",
+  summary: "Read workspace-level Studio Brand Kit (firm name, logo, accents, default page size)",
+  description: "Returns the active Studio Brand Kit inherited across Design Board, PDF, PPTX, Pack, and HTML Handout exports.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => ({ brand: useStudioBrandStore.getState().brand }),
+});
+
+register({
+  name: "studio.setBrandKit",
+  title: "Update Studio Brand Kit",
+  summary: "Update workspace-level Studio Brand Kit defaults",
+  description: "Sets firm name, subtitle, logo data URL, primary/secondary accent colors, default sheet size, or title-block footer.",
+  kind: "mutate",
+  params: z.object({
+    firmName: z.string().optional(),
+    subtitle: z.string().optional(),
+    logoDataUrl: z.string().optional(),
+    primaryAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    secondaryAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    defaultPageSize: z.enum(PACK_PAGE_SIZES).optional(),
+    titleBlockFooter: z.string().optional(),
+  }),
+  handler: (patch) => {
+    const brand = useStudioBrandStore.getState().update(patch);
+    return { brand };
+  },
+});
+
+register({
+  name: "materialLibrary.list",
+  title: "List workspace materials",
+  summary: "List reusable Material & Finish Library swatches across projects",
+  description: "Returns all saved workspace Material & Finish Library entries.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: () => {
+    const entries = useMaterialLibraryStore.getState().entries;
+    return { count: entries.length, entries };
+  },
+});
+
+register({
+  name: "materialLibrary.save",
+  title: "Save material to library",
+  summary: "Add or update a swatch inside the workspace Material & Finish Library",
+  description: "Saves a reusable finish/material swatch with name, hex color, spec key, specification, manufacturer, and category.",
+  kind: "mutate",
+  params: z.object({
+    id: z.string().optional(),
+    name: z.string().min(1),
+    hex: z.string().min(1).default("#8b7355"),
+    specKey: z.string().max(16).default(""),
+    spec: z.string().default(""),
+    manufacturer: z.string().default(""),
+    category: z.string().default("Finish"),
+    textureUrl: z.string().optional(),
+  }),
+  handler: (input) => {
+    const lib = useMaterialLibraryStore.getState();
+    if (input.id && lib.entries.some((e) => e.id === input.id)) {
+      const existing = lib.entries.find((e) => e.id === input.id)!;
+      const updated = { ...existing, ...input, id: existing.id };
+      lib.update(updated);
+      return { saved: updated, updated: true };
+    }
+    const created = lib.add({
+      name: input.name,
+      hex: input.hex,
+      specKey: input.specKey,
+      spec: input.spec,
+      manufacturer: input.manufacturer,
+      category: input.category,
+      ...(input.textureUrl ? { textureUrl: input.textureUrl } : {}),
+    });
+    return { saved: created, updated: false };
+  },
+});
+
+register({
+  name: "materialLibrary.delete",
+  title: "Delete material from library",
+  summary: "Remove a material swatch from the workspace Material & Finish Library",
+  description: "Deletes the named material library entry by id.",
+  kind: "mutate",
+  params: z.object({ id: z.string().min(1) }),
+  handler: ({ id }) => {
+    const before = useMaterialLibraryStore.getState().entries.length;
+    useMaterialLibraryStore.getState().remove(id);
+    const after = useMaterialLibraryStore.getState().entries.length;
+    return { deleted: after < before, remaining: after };
+  },
+});
+
+register({
+  name: "materialLibrary.dropToBoard",
+  title: "Drop library material onto Design Board",
+  summary: "Place a saved workspace material swatch onto the active Design Board",
+  description: "Creates a Design Board swatch pre-filled with the library entry's name, hex color, spec key, spec notes, and texture.",
+  kind: "mutate",
+  params: z.object({
+    id: z.string().min(1),
+    x: z.number().finite().default(80),
+    y: z.number().finite().default(80),
+    layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).default("tall"),
+  }),
+  handler: ({ id, x, y, layout }) => {
+    const entry = useMaterialLibraryStore.getState().entries.find((e) => e.id === id);
+    if (!entry) return { error: `No material entry found for ${id}.` };
+    const swatchId = newId("mbSwatch");
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      swatches: [
+        ...prev.swatches,
+        {
+          id: swatchId,
+          label: entry.name,
+          hex: entry.hex,
+          ...(entry.specKey ? { specKey: entry.specKey } : {}),
+          ...(entry.spec || entry.manufacturer
+            ? { spec: [entry.spec, entry.manufacturer].filter(Boolean).join(" · ") }
+            : {}),
+          ...(entry.textureUrl ? { textureUrl: entry.textureUrl } : {}),
+          layout,
+          x: snapMoodboardCoord(x, prev.snapToGrid),
+          y: snapMoodboardCoord(y, prev.snapToGrid),
+        },
+      ],
+    }));
+    return { swatchId, name: entry.name };
+  },
+});
+
+register({
+  name: "moodboard.saveRevision",
+  title: "Save Design Board revision",
+  summary: "Freeze the current Design Board state as a named revision snapshot",
+  description: "Captures current cards, frames, swatches, and callout pins into a named revision for side-by-side comparison or restore.",
+  kind: "mutate",
+  params: z.object({
+    name: z.string().min(1),
+    note: z.string().optional(),
+  }),
+  handler: ({ name, note }) => {
+    const id = newId("mbRevision");
+    const createdAt = new Date().toISOString();
+    let count = 0;
+    store().setMoodboardLayout((prev) => {
+      const next = captureMoodboardRevision(prev, { id, name, createdAt, note });
+      count = next.revisions?.length ?? 0;
+      return next;
+    });
+    return { revisionId: id, name: name.trim(), count };
+  },
+});
+
+register({
+  name: "moodboard.restoreRevision",
+  title: "Restore Design Board revision",
+  summary: "Restore a saved Design Board revision (undoable, preserves revision history)",
+  description: "Replaces live cards, frames, swatches, and callout pins with the saved revision snapshot while preserving all revisions.",
+  kind: "mutate",
+  params: z.object({ revisionId: z.string().min(1) }),
+  handler: ({ revisionId }) => {
+    let restored = false;
+    store().setMoodboardLayout((prev) => {
+      const res = restoreMoodboardRevision(prev, revisionId);
+      restored = res.restored;
+      return res.layout;
+    });
+    return { revisionId, restored };
+  },
+});
+
+register({
+  name: "moodboard.deleteRevision",
+  title: "Delete Design Board revision",
+  summary: "Remove a saved Design Board revision",
+  description: "Deletes the specified revision snapshot from the active Design Board.",
+  kind: "mutate",
+  params: z.object({ revisionId: z.string().min(1) }),
+  handler: ({ revisionId }) => {
+    let deleted = false;
+    store().setMoodboardLayout((prev) => {
+      const res = deleteMoodboardRevision(prev, revisionId);
+      deleted = res.deleted;
+      return res.layout;
+    });
+    return { revisionId, deleted };
+  },
+});
+
+register({
+  name: "moodboard.updateCardTransform",
+  title: "Update Design Board card framing & rotation",
+  summary: "Adjust a Design Board card's tilt angle, image crop zoom/focal point, or rich note mode",
+  description: "Updates rotation (-15°..15°), cropZoom (1..3), cropX/cropY (0..100), and richNote mode on a Design Board card in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    rowId: z.string().min(1),
+    rotation: z.number().min(-15).max(15).nullable().optional(),
+    cropZoom: z.number().min(1).max(3).nullable().optional(),
+    cropX: z.number().min(0).max(100).nullable().optional(),
+    cropY: z.number().min(0).max(100).nullable().optional(),
+    richNote: z.boolean().nullable().optional(),
+  }),
+  handler: ({ rowId, rotation, cropZoom, cropX, cropY, richNote }) => {
+    let updated = false;
+    store().setMoodboardLayout((prev) => {
+      const box = prev.cards[rowId];
+      if (!box) return prev;
+      updated = true;
+      const next = { ...box };
+      if (rotation !== undefined) {
+        if (rotation === null || rotation === 0) delete next.rotation;
+        else next.rotation = rotation;
+      }
+      if (cropZoom !== undefined) {
+        if (cropZoom === null || cropZoom <= 1) delete next.cropZoom;
+        else next.cropZoom = cropZoom;
+      }
+      if (cropX !== undefined) {
+        if (cropX === null) delete next.cropX;
+        else next.cropX = cropX;
+      }
+      if (cropY !== undefined) {
+        if (cropY === null) delete next.cropY;
+        else next.cropY = cropY;
+      }
+      if (richNote !== undefined) {
+        if (richNote === null || richNote === false) delete next.richNote;
+        else next.richNote = true;
+      }
+      return { ...prev, cards: { ...prev.cards, [rowId]: next } };
+    });
+    return { rowId, updated };
+  },
+});
+
+register({
+  name: "moodboard.exportMeetingRecap",
+  title: "Export meeting recap (Markdown or PDF)",
+  summary: "Summarize Design Board approvals, comments, callout pins, and presenter notes into a shareable recap",
+  description:
+    "Generates a structured client review meeting recap listing Approved/Revise/Hold counts, decisions by deliverable, action items, callout pins, and presenter slide talking points as Markdown or an architectural 11×17 PDF.",
+  kind: "read",
+  params: z.object({
+    format: z.enum(["md", "pdf"]).default("md"),
+    reviewer: z.string().optional(),
+    includeDeckNotes: z.boolean().default(true),
+  }),
+  handler: async ({ format, reviewer, includeDeckNotes }) => {
+    const s = store();
+    const sheets = s.sheets.length > 0 ? s.sheets : [s.sheet];
+    const [{ collectMeetingRecap, formatMeetingRecapMarkdown, meetingRecapToPdfPages }, { useStudioBrandStore }] =
+      await Promise.all([
+        import("../../output/meetingRecap"),
+        import("../../state/studioBrandStore"),
+      ]);
+    const brand = useStudioBrandStore.getState().brand;
+    const commentsByRow: Record<string, { author: string; body: string; at?: number }[]> = {};
+    for (const c of useCommentsStore.getState().comments) {
+      if (!c.rowId || !c.body.trim()) continue;
+      (commentsByRow[c.rowId] ??= []).push({ author: c.author, body: c.body, at: c.at });
+    }
+    const deckSlides = includeDeckNotes ? usePresentationDeckStore.getState().slides : [];
+    const recap = collectMeetingRecap(sheets, s.sheet, {
+      clientName: s.sheet.moodboard?.exportHeader?.clientName || brand.firmName || undefined,
+      subtitle: s.sheet.moodboard?.exportHeader?.subtitle || brand.subtitle || undefined,
+      reviewer,
+      commentsByRow,
+      deckSlides,
+    });
+    const stem = `${(recap.projectName || "meeting").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "meeting"}-recap`;
+    if (format === "md") {
+      const markdown = formatMeetingRecapMarkdown(recap);
+      return {
+        filename: `${stem}.md`,
+        mime: "text/markdown;charset=utf-8",
+        format: "md" as const,
+        markdown,
+        counts: recap.counts,
+        actionItemsCount: recap.actionItems.length,
+      };
+    }
+    const [{ ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { pagesToPdf }] = await Promise.all([
+      import("../../output/faceStore"),
+      import("../../output/pdf"),
+    ]);
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const pages = meetingRecapToPdfPages(recap, {
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      accent: brand.primaryAccent || "#2e7d32",
+      size: "11x17 landscape",
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    return {
+      filename: `${stem}.pdf`,
+      mime: "application/pdf",
+      format: "pdf" as const,
+      pageCount: pages.length,
+      base64: btoa(bin),
+      counts: recap.counts,
+      actionItemsCount: recap.actionItems.length,
+    };
+  },
+});
+
+register({
+  name: "view.toggleTouchMode",
+  title: "Toggle Touch / iPad Studio Mode",
+  summary: "Switch enlarged touch targets, swipeable presentation slides, and pinch-to-zoom Design Board controls",
+  description: "Toggles or sets tablet/touch ergonomics mode persisted in local storage.",
+  kind: "read",
+  params: z.object({
+    enabled: z.boolean().optional(),
+  }),
+  handler: ({ enabled }) => {
+    const st = useStudioModeStore.getState();
+    const next = enabled ?? !st.touchMode;
+    st.setTouchMode(next);
+    return { enabled: next };
+  },
+});
+
+register({
+  name: "view.openPortfolio",
+  title: "Open Studio Portfolio view…",
+  summary: "Open the multi-file Studio Portfolio modal summarizing milestones, design approvals, and resource load",
+  description: "Opens the Studio Portfolio overlay where multiple `.amsq` projects can be aggregated side by side.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const { usePortfolioModalStore } = await import("../../state/portfolioModalStore");
+    usePortfolioModalStore.getState().openModal();
+    return { opened: true };
+  },
+});
+
+register({
+  name: "portfolio.summarizeCurrent",
+  title: "Summarize active project portfolio metrics",
+  summary: "Compute executive milestones, Design Board approval rollup, and resource load for the active project",
+  description: "Runs the pure studio portfolio aggregator over the active project sheets and returns KPI metrics and Markdown summary.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const s = store();
+    const sheets = s.sheets.length > 0 ? s.sheets : [s.sheet];
+    const { summarizePortfolioProjects, portfolioToMarkdown } = await import("../../engine/portfolio");
+    const summary = summarizePortfolioProjects([{ fileName: `${s.sheet.name || "Project"}.amsq`, sheets }]);
+    return { ...summary, markdown: portfolioToMarkdown(summary) };
+  },
+});
+
+register({
+  name: "studio.proposePhaseSchedule",
+  title: "Propose SD → DD → CD → CA phase schedule",
+  summary: "Generate a structured architectural design-phase schedule proposal from a project brief",
+  description: "Drafts an SD→DD→CD→CA task & milestone gate schedule from a brief. Set `apply: true` to create a new schedule sheet with those tasks in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    brief: z.string().min(1),
+    startDate: z.string().optional(),
+    apply: z.boolean().default(false),
+  }),
+  handler: async ({ brief, startDate, apply }) => {
+    const { generateDesignPhaseScheduleProposal } = await import("../../engine/aiStudioWorkflows");
+    const proposal = generateDesignPhaseScheduleProposal(brief, startDate);
+    if (!apply) {
+      return { applied: false, ...proposal };
+    }
+    const s = store();
+    const sheetName = proposal.projectTitle.slice(0, 48) || "Studio Phase Schedule";
+    let added = 0;
+    s.runAsOneStep(() => {
+      const cur = store();
+      cur.addSheet(sheetName);
+      const target = store().sheet;
+      const titleCol = target.columns[0];
+      const durCol = target.columns.find((c) => c.system === "duration" || /^duration$/i.test(c.name.trim()));
+      const startCol = target.columns.find((c) => c.system === "start" || /^start$/i.test(c.name.trim()));
+      for (const task of proposal.tasks) {
+        const rowId = store().addRow();
+        if (rowId && titleCol) {
+          store().setCell(rowId, titleCol.id, task.title);
+          if (durCol) store().setCell(rowId, durCol.id, task.isMilestone ? "0d" : `${task.durationDays}d`);
+          if (startCol && added === 0) store().setCell(rowId, startCol.id, proposal.startDate);
+          added++;
+        }
+      }
+    });
+    return { applied: true, sheetName, rowsAdded: added, ...proposal };
+  },
+});
+
+register({
+  name: "studio.auditDesignBoard",
+  title: "Audit Design Board readiness",
+  summary: "Check Design Board cards, swatches, pins, and linked documents for missing stamps, spec keys, or captions",
+  description: "Evaluates Design Board presentation readiness (0–100 score) and returns actionable findings with a Markdown report.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const s = store();
+    const { auditDesignBoardReadiness } = await import("../../engine/aiStudioWorkflows");
+    return auditDesignBoardReadiness(s.sheets.length > 0 ? s.sheets : [s.sheet], s.sheet);
+  },
+});
+
+register({
+  name: "studio.draftPackNarrative",
+  title: "Draft Report Pack cover narrative",
+  summary: "Generate a client-ready executive cover narrative summarizing schedule progress and Design Board approvals",
+  description: "Drafts a grounded Markdown cover narrative inheriting the workspace Studio Brand Kit firm name.",
+  kind: "read",
+  params: z.object({
+    date: z.string().optional(),
+  }),
+  handler: async ({ date }) => {
+    const s = store();
+    const [{ draftPackCoverNarrative }, { useStudioBrandStore }] = await Promise.all([
+      import("../../engine/aiStudioWorkflows"),
+      import("../../state/studioBrandStore"),
+    ]);
+    const firmName = useStudioBrandStore.getState().brand.firmName || undefined;
+    return draftPackCoverNarrative(s.sheets.length > 0 ? s.sheets : [s.sheet], s.sheet, { firmName, date });
   },
 });

@@ -40,6 +40,9 @@ import { usePermissionsStore } from "../state/permissionsStore";
 import { useRuleSetsStore } from "../state/ruleSetsStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useCostCodeStore } from "../state/costCodeStore";
+import { useStudioBrandStore } from "../state/studioBrandStore";
+import { usePortfolioModalStore } from "../state/portfolioModalStore";
+import { useMaterialLibraryStore } from "../state/materialLibraryStore";
 import { startMcpBridge, stopMcpBridge } from "../conductor/mcpBridge";
 import { conductor } from "../conductor/actions";
 import { startHistoryRecorder, startPermissionsRecorder, startRetentionWatch, useHistoryStore } from "../state/historyStore";
@@ -110,6 +113,7 @@ const MyWorkView = lazy(() => import("./MyWorkView").then((m) => ({ default: m.M
 const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default: m.SnapshotView })));
 const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) => ({ default: m.ScenarioCompareView })));
 const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
+const StudioPortfolioModal = lazy(() => import("./StudioPortfolioModal").then((m) => ({ default: m.StudioPortfolioModal })));
 const ShortcutsTable = lazy(() => import("./ShortcutsTable").then((m) => ({ default: m.ShortcutsTable })));
 const ActionResult = lazy(() => import("./ActionResult").then((m) => ({ default: m.ActionResult })));
 const WhyPanel = lazy(() => import("./panels/WhyPanel").then((m) => ({ default: m.WhyPanel })));
@@ -339,6 +343,8 @@ export default function App() {
   const mediaModalOpen = useMilestoneMapViewStore((s) => s.mediaId !== null);
   const focusMode = useStudioModeStore((s) => s.focusMode);
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
+  const touchMode = useStudioModeStore((s) => s.touchMode);
+  const portfolioOpen = usePortfolioModalStore((s) => s.open);
   const deckActive = usePresentationDeckStore((s) => s.active);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
@@ -640,6 +646,8 @@ export default function App() {
     void useResourcePoolStore.getState().hydrate();
     // §8.3's chart of accounts, workspace-level for the same reason.
     void useCostCodeStore.getState().hydrate();
+    void useStudioBrandStore.getState().hydrate();
+    void useMaterialLibraryStore.getState().hydrate();
     // The shell layout (rail, menus, toolbar) and the saved profiles — never saved until 2026-09-24; see there.
     void hydrateLayout();
   }, []);
@@ -1685,7 +1693,11 @@ export default function App() {
   };
 
   return (
-    <div data-studio-compact={compactToolbar ? "true" : undefined} style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+    <div
+      data-studio-compact={compactToolbar ? "true" : undefined}
+      data-studio-touch={touchMode ? "true" : undefined}
+      style={{ display: "flex", flexDirection: "column", height: "100vh" }}
+    >
       {/*
         ⚠⚠ **THE BAR'S HEIGHT SCALES IN CSS; ONLY ITS CONTENTS ZOOM.** The
         obvious version — `zoom` on this element — was built first and DRIVEN,
@@ -2019,6 +2031,7 @@ export default function App() {
         {/* Compare scenarios — what-if versions side by side, with Adopt. */}
         <ScenarioCompareView />
         <LevellingReview />
+        {portfolioOpen && <StudioPortfolioModal />}
         <ImportWizardDialog />
       </Suspense>
 

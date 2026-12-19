@@ -4,7 +4,13 @@ import { conductor } from "../../conductor/actions";
 import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interopBridge";
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
-import { companionAppFor, parseDrawingRevisionBadge } from "../../model/suiteInterop";
+import {
+  companionAppFor,
+  detectFolderRevisionUpdates,
+  parseDrawingRevisionBadge,
+  type RevisionUpdateCandidate,
+} from "../../model/suiteInterop";
+import { useFileExplorerStore } from "../../state/fileExplorerStore";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
 import { formatDocumentsSummaryMarkdown } from "../../model/panelSummaries";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
@@ -61,6 +67,13 @@ export function DocumentsPanel() {
   const [issuedDate, setIssuedDate] = useState("");
   const [recordDocumentId, setRecordDocumentId] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [txOpen, setTxOpen] = useState(false);
+  const [txNo, setTxNo] = useState("T-001");
+  const [txTo, setTxTo] = useState("");
+  const [txPurpose, setTxPurpose] = useState<"approval" | "review" | "construction" | "information" | "requested">("review");
+  const [txRemarks, setTxRemarks] = useState("");
+  const watchedFolderPath = useFileExplorerStore((s) => s.watchedFolderPath);
+  const watchedFiles = useFileExplorerStore((s) => s.watchedFiles);
   const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
   const redlineTakeoffInputRef = useRef<HTMLInputElement>(null);
   const draftPublishInputRef = useRef<HTMLInputElement>(null);
@@ -75,6 +88,10 @@ export function DocumentsPanel() {
   }, [sheet.documentLinks]);
 
   const entries = useMemo(() => computeDaysOfCover(sheet, derived, asOf), [sheet, derived, asOf]);
+  const revisionUpdates = useMemo(
+    () => detectFolderRevisionUpdates(sheet, watchedFiles),
+    [sheet, watchedFiles],
+  );
 
   const counts = useMemo(() => {
     let late = 0;
@@ -306,6 +323,52 @@ export function DocumentsPanel() {
     setMessage({ text: `Exported Submittal Package Index (${res.count ?? 0} deliverable${(res.count ?? 0) === 1 ? "" : "s"}).` });
   };
 
+  const refreshRevision = async (cand: RevisionUpdateCandidate) => {
+    const r = await conductor.dispatch("interop.refreshDocumentRevision", {
+      rowId: cand.rowId,
+      ...(cand.linkId ? { linkId: cand.linkId } : {}),
+      ...(cand.attachmentId ? { attachmentId: cand.attachmentId } : {}),
+      newName: cand.latestName,
+      newRevision: cand.latestRev,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as { error?: string };
+    if (res.error) setMessage({ text: res.error, error: true });
+    else setMessage({ text: `Refreshed ${cand.currentName} → ${cand.latestRev} and logged history.` });
+  };
+
+  const exportTransmittal = async () => {
+    const r = await conductor.dispatch("interop.exportTransmittalPdf", {
+      transmittalNo: txNo.trim() || "T-001",
+      to: txTo.trim() || undefined,
+      purpose: txPurpose,
+      remarks: txRemarks.trim() || undefined,
+      size: "11x17 landscape",
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      filename?: string;
+      mime?: string;
+      base64?: string;
+      transmittalNo?: string;
+    };
+    if (res.error || !res.base64) {
+      setMessage({ text: res.error ?? "Transmittal PDF export failed.", error: true });
+      return;
+    }
+    const raw = atob(res.base64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    await saveArtifact({
+      defaultName: res.filename ?? "transmittal.pdf",
+      data: bytes,
+      mime: res.mime ?? "application/pdf",
+      format: ARTIFACT_FORMATS.pdf,
+      title: "Export Transmittal Cover Sheet (PDF)",
+    });
+    setTxOpen(false);
+    setMessage({ text: `Exported Transmittal ${res.transmittalNo ?? txNo}.` });
+  };
+
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: "2px 7px",
     borderRadius: 999,
@@ -461,7 +524,67 @@ export function DocumentsPanel() {
           >
             {tr("Submittal Index (CSV)")}
           </button>
+          <button
+            type="button"
+            className="tool"
+            data-export-transmittal-pdf
+            onClick={() => setTxOpen((v) => !v)}
+          >
+            {tr("Transmittal PDF…")}
+          </button>
         </div>
+        {txOpen && (
+          <div
+            data-transmittal-form
+            style={{
+              marginTop: 6,
+              padding: 8,
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              background: "var(--bg-app)",
+              display: "grid",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 6 }}>
+              <label style={lab}>
+                {tr("Transmittal #")}
+                <input value={txNo} onChange={(e) => setTxNo(e.target.value)} style={field} />
+              </label>
+              <label style={lab}>
+                {tr("To / Recipient")}
+                <input value={txTo} placeholder={tr("Client / Architect / Contractor")} onChange={(e) => setTxTo(e.target.value)} style={field} />
+              </label>
+            </div>
+            <label style={lab}>
+              {tr("Purpose")}
+              <Select
+                ariaLabel={tr("Transmittal purpose")}
+                value={txPurpose}
+                onChange={(v) => setTxPurpose(v as typeof txPurpose)}
+                options={[
+                  { value: "review", label: tr("For Review & Comment") },
+                  { value: "approval", label: tr("For Approval") },
+                  { value: "construction", label: tr("For Construction") },
+                  { value: "information", label: tr("For Information") },
+                  { value: "requested", label: tr("As Requested") },
+                ]}
+              />
+            </label>
+            <label style={lab}>
+              {tr("Remarks")}
+              <input value={txRemarks} placeholder={tr("Optional cover remarks…")} onChange={(e) => setTxRemarks(e.target.value)} style={field} />
+            </label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" className="btn" onClick={() => void exportTransmittal()}>
+                {tr("Export Transmittal PDF")}
+              </button>
+              <button type="button" className="tool" onClick={() => setTxOpen(false)}>
+                {tr("Cancel")}
+              </button>
+            </div>
+          </div>
+        )}
         <input
           ref={redlineMarkupsInputRef}
           type="file"
@@ -496,6 +619,56 @@ export function DocumentsPanel() {
           }}
         />
       </div>
+
+      {revisionUpdates.length > 0 && (
+        <div
+          data-revision-watch
+          style={{
+            margin: "2px 12px 8px",
+            padding: "8px 10px",
+            border: "1px solid var(--warn, #e09132)",
+            borderRadius: 6,
+            background: "rgba(224, 145, 50, 0.08)",
+            display: "grid",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text)" }}>
+              {tr("Folder Revision Watch")} ({revisionUpdates.length})
+            </span>
+            {revisionUpdates.length > 1 && (
+              <button
+                type="button"
+                className="tool"
+                onClick={() => void (async () => {
+                  for (const cand of revisionUpdates) await refreshRevision(cand);
+                })()}
+              >
+                {tr("Refresh All")}
+              </button>
+            )}
+          </div>
+          {watchedFolderPath && (
+            <div style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {watchedFolderPath}
+            </div>
+          )}
+          {revisionUpdates.map((cand) => (
+            <div
+              key={`${cand.kind}:${cand.rowId}:${cand.linkId ?? cand.attachmentId ?? cand.currentName}`}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11 }}
+            >
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <strong>{cand.currentName}</strong>: {cand.currentRev} → <strong>{cand.latestRev}</strong>
+              </span>
+              <button type="button" className="tool" onClick={() => void refreshRevision(cand)}>
+                {tr("Refresh Rev")}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {message && (
         <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>

@@ -111,6 +111,11 @@ export const MoodboardCardLayoutSchema = z
     specKey: z.string().max(16).optional(),
     approval: z.enum(MOODBOARD_APPROVALS).optional(),
     groupId: z.string().max(48).optional(),
+    rotation: z.number().min(-15).max(15).optional(),
+    cropZoom: z.number().min(1).max(3).optional(),
+    cropX: z.number().min(0).max(100).optional(),
+    cropY: z.number().min(0).max(100).optional(),
+    richNote: z.boolean().optional(),
   })
   .strict();
 export type MoodboardCardLayout = z.infer<typeof MoodboardCardLayoutSchema>;
@@ -182,6 +187,22 @@ export const MoodboardPinSchema = z
   .strict();
 export type MoodboardPin = z.infer<typeof MoodboardPinSchema>;
 
+export const MoodboardRevisionSchema = z
+  .object({
+    id: idSchema("mbRevision"),
+    name: z.string().min(1),
+    createdAt: z.string(),
+    note: z.string().default(""),
+    cards: z.record(MoodboardCardLayoutSchema).default({}),
+    frames: z.array(MoodboardSectionFrameSchema).default([]),
+    swatches: z.array(MoodboardSwatchSchema).default([]),
+    pins: z.array(MoodboardPinSchema).default([]),
+  })
+  .strict();
+export type MoodboardRevision = z.infer<typeof MoodboardRevisionSchema>;
+
+export const MAX_MOODBOARD_REVISIONS = 24;
+
 export const MoodboardLayoutSchema = z
   .object({
     background: z.enum(MOODBOARD_BACKGROUNDS).default("dots"),
@@ -195,6 +216,7 @@ export const MoodboardLayoutSchema = z
     pins: z.array(MoodboardPinSchema).optional(),
     exportHeader: MoodboardExportHeaderSchema.optional(),
     presentationSlides: z.array(MoodboardPresentationSlideSchema).optional(),
+    revisions: z.array(MoodboardRevisionSchema).optional(),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;
@@ -1736,12 +1758,33 @@ export function alignMoodboardSwatches(
   return swatches.map((s) => byId.get(s.id) ?? s);
 }
 
+export const ClientFeedbackPinSchema = z
+  .object({
+    xPct: z.number().finite().min(0).max(1),
+    yPct: z.number().finite().min(0).max(1),
+    label: z.string().max(400).default(""),
+  })
+  .strict();
+export type ClientFeedbackPin = z.infer<typeof ClientFeedbackPinSchema>;
+
+export const ClientFeedbackOptionVoteSchema = z
+  .object({
+    choice: z.enum(["A", "B"]),
+    labelA: z.string().max(120).optional(),
+    labelB: z.string().max(120).optional(),
+    note: z.string().max(600).optional(),
+  })
+  .strict();
+export type ClientFeedbackOptionVote = z.infer<typeof ClientFeedbackOptionVoteSchema>;
+
 export const ClientFeedbackItemSchema = z
   .object({
     rowId: z.string().min(1).optional(),
     title: z.string().optional(),
     approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
     note: z.string().optional(),
+    vote: z.enum(["A", "B"]).nullable().optional(),
+    pins: z.array(ClientFeedbackPinSchema).optional(),
   })
   .strict();
 export type ClientFeedbackItem = z.infer<typeof ClientFeedbackItemSchema>;
@@ -1749,10 +1792,11 @@ export type ClientFeedbackItem = z.infer<typeof ClientFeedbackItemSchema>;
 export const ClientFeedbackPayloadSchema = z
   .object({
     format: z.literal("amalgative-client-feedback"),
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     project: z.string().optional(),
     reviewer: z.string().optional(),
     exportedAt: z.string().optional(),
+    optionVote: ClientFeedbackOptionVoteSchema.nullable().optional(),
     items: z.array(ClientFeedbackItemSchema),
   })
   .strict();
@@ -1925,18 +1969,69 @@ export function collectMoodboardMaterialLegend(sheet: {
 
 export interface MoodboardCompareTarget {
   readonly key: string;
-  readonly kind: "frame" | "card";
+  readonly kind: "frame" | "card" | "revision";
   readonly id: string;
   readonly title: string;
   readonly color?: string;
   readonly rowIds: readonly string[];
   readonly swatches: readonly MoodboardSwatch[];
   readonly pins: readonly MoodboardPin[];
+  readonly cardsOverride?: Readonly<Record<string, MoodboardCardLayout>>;
+}
+
+/** Freeze the current Design Board cards, frames, swatches, and pins as a named revision. */
+export function captureMoodboardRevision(
+  layout: MoodboardLayout,
+  meta: { id: MoodboardRevision["id"]; name: string; createdAt: string; note?: string },
+): MoodboardLayout {
+  const rev: MoodboardRevision = {
+    id: meta.id,
+    name: meta.name.trim() || "Revision",
+    createdAt: meta.createdAt,
+    note: meta.note?.trim() ?? "",
+    cards: Object.fromEntries(Object.entries(layout.cards).map(([k, v]) => [k, { ...v }])),
+    frames: layout.frames.map((f) => ({ ...f })),
+    swatches: layout.swatches.map((s) => ({ ...s })),
+    pins: (layout.pins ?? []).map((p) => ({ ...p })),
+  };
+  const nextRevs = [rev, ...(layout.revisions ?? [])].slice(0, MAX_MOODBOARD_REVISIONS);
+  return { ...layout, revisions: nextRevs };
+}
+
+/** Restore a saved Design Board revision while keeping the revision history intact. */
+export function restoreMoodboardRevision(
+  layout: MoodboardLayout,
+  revisionId: string,
+): { layout: MoodboardLayout; restored: boolean } {
+  const rev = (layout.revisions ?? []).find((r) => r.id === revisionId);
+  if (!rev) return { layout, restored: false };
+  return {
+    restored: true,
+    layout: {
+      ...layout,
+      cards: Object.fromEntries(Object.entries(rev.cards).map(([k, v]) => [k, { ...v }])),
+      frames: rev.frames.map((f) => ({ ...f })),
+      swatches: rev.swatches.map((s) => ({ ...s })),
+      pins: rev.pins.map((p) => ({ ...p })),
+    },
+  };
+}
+
+/** Remove a saved Design Board revision by id. */
+export function deleteMoodboardRevision(
+  layout: MoodboardLayout,
+  revisionId: string,
+): { layout: MoodboardLayout; deleted: boolean } {
+  const prev = layout.revisions ?? [];
+  const next = prev.filter((r) => r.id !== revisionId);
+  if (next.length === prev.length) return { layout, deleted: false };
+  return { deleted: true, layout: { ...layout, revisions: next } };
 }
 
 /**
  * List selectable side-by-side Pin-Up Compare targets: Section Frames first (capturing all
- * visible cards, swatches, and callout pins centered inside each frame), then individual cards.
+ * visible cards, swatches, and callout pins centered inside each frame), then saved Revisions,
+ * then individual visible cards.
  */
 export function listMoodboardCompareTargets(
   rows: ReadonlyArray<{ id: string; cells: Record<string, unknown> }>,
@@ -1973,6 +2068,22 @@ export function listMoodboardCompareTargets(
       rowIds,
       swatches,
       pins,
+    });
+  }
+
+  for (const rev of layout.revisions ?? []) {
+    const rowIds = Object.entries(rev.cards)
+      .filter(([rid, box]) => !box.hidden && rowTitleById.has(rid))
+      .map(([rid]) => rid);
+    targets.push({
+      key: `revision:${rev.id}`,
+      kind: "revision",
+      id: rev.id,
+      title: rev.name,
+      rowIds,
+      swatches: rev.swatches,
+      pins: rev.pins,
+      cardsOverride: rev.cards,
     });
   }
 

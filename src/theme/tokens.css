@@ -1525,4 +1525,21 @@ html[data-theme="light"] .presentation-deck-hud {
   z-index: 9500;
 }
 
+/* Touch / iPad Studio Mode — attribute-scoped so no unused class selector exists. */
+[data-studio-touch="true"] .tool,
+[data-studio-touch="true"] .btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  touch-action: manipulation;
+}
+[data-studio-touch="true"] button {
+  touch-action: manipulation;
+}
+[data-studio-touch="true"] input[type="checkbox"],
+[data-studio-touch="true"] input[type="radio"] {
+  width: 18px;
+  height: 18px;
+}
+
+
 

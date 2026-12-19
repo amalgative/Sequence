@@ -28,10 +28,13 @@
 import { useState } from "react";
 import { useOutputStore } from "../state/outputStore";
 import { useSettingsStore } from "../state/settingsStore";
+import { useStudioBrandStore } from "../state/studioBrandStore";
+import { PACK_PAGE_SIZES, type PackPageSize } from "../model/pack";
 import { PAGE_SIZE_LABELS } from "../model/pageSize";
 import { pageSize } from "../output/template";
 import { heading, hint, label, metaBtn } from "./settingsType";
 import { specRef } from "./specRef";
+import { useT } from "../i18n";
 
 /** Shared with `ProfilesSettings`, which lists records the same way. */
 const row: React.CSSProperties = {
@@ -44,9 +47,13 @@ const row: React.CSSProperties = {
 };
 
 export function OutputTemplatesSettings() {
+  const { tr } = useT();
   const templates = useOutputStore((s) => s.templates);
   const defaultId = useOutputStore((s) => s.defaultId);
   const defaultPageSize = useSettingsStore((s) => s.settings.output.defaultPageSize);
+  const brand = useStudioBrandStore((s) => s.brand);
+  const updateBrand = useStudioBrandStore((s) => s.update);
+  const resetBrand = useStudioBrandStore((s) => s.reset);
   const [newName, setNewName] = useState("");
 
   /**
@@ -59,6 +66,118 @@ export function OutputTemplatesSettings() {
 
   return (
     <div>
+      <div
+        data-studio-brand-kit
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 16,
+          background: "var(--bg-elev)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={heading}>{tr("Studio Brand Kit")}</div>
+          <button type="button" style={metaBtn} onClick={() => resetBrand()}>
+            {tr("Reset")}
+          </button>
+        </div>
+        <div style={hint}>
+          {tr("Workspace defaults inherited by Design Board exports, PDF plots, PPTX decks, Report Packs, and HTML Handouts.")}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+            <span>{tr("Firm name")}</span>
+            <input
+              type="text"
+              data-brand-firm-name
+              value={brand.firmName}
+              placeholder="e.g. Desert Studio Architects"
+              onChange={(e) => updateBrand({ firmName: e.target.value })}
+              style={{ padding: "4px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+            <span>{tr("Default subtitle")}</span>
+            <input
+              type="text"
+              data-brand-subtitle
+              value={brand.subtitle}
+              placeholder="e.g. Client Design Review"
+              onChange={(e) => updateBrand({ subtitle: e.target.value })}
+              style={{ padding: "4px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+            <span>{tr("Primary accent")}</span>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input
+                type="color"
+                value={brand.primaryAccent}
+                onChange={(e) => updateBrand({ primaryAccent: e.target.value })}
+                style={{ width: 28, height: 24, border: "1px solid var(--border)", borderRadius: 4, padding: 0, background: "transparent" }}
+              />
+              <span style={{ fontSize: 11, fontFamily: "monospace" }}>{brand.primaryAccent}</span>
+            </div>
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+            <span>{tr("Default sheet size")}</span>
+            <select
+              value={brand.defaultPageSize}
+              onChange={(e) => updateBrand({ defaultPageSize: e.target.value as PackPageSize })}
+              style={{ padding: "4px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+            >
+              {PACK_PAGE_SIZES.map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
+          <span>{tr("Title-block footer")}</span>
+          <input
+            type="text"
+            value={brand.titleBlockFooter}
+            placeholder="e.g. Issue for Client Review · Not for Construction"
+            onChange={(e) => updateBrand({ titleBlockFooter: e.target.value })}
+            style={{ padding: "4px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
+          />
+        </label>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
+          <label style={{ ...metaBtn, cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+            {tr("Upload logo…")}
+            <input
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === "string") updateBrand({ logoDataUrl: reader.result });
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+          </label>
+          {brand.logoDataUrl && (
+            <>
+              <img src={brand.logoDataUrl} alt="Studio logo" style={{ height: 22, borderRadius: 3, border: "1px solid var(--border)" }} />
+              <button type="button" style={metaBtn} onClick={() => updateBrand({ logoDataUrl: "" })}>
+                {tr("Clear")}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
       <div style={{ ...hint, marginBottom: 10 }}>
         An output template owns its page setup, columns, timescale and styles
         {specRef("§12.5")}, and owns no data — which is why one schedule can
