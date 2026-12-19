@@ -1773,6 +1773,17 @@ const fr: LocaleBundle = {
     "Slides": "Diapositives",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Minuteur (clic : pause/reprise, Maj+clic : réinitialiser)",
     "Slide jump strip": "Bande de diapositives",
+    "Title-Block Revisions": "Révisions du cartouche",
+    "Replace logo…": "Remplacer le logo…",
+    "Choose logo…": "Choisir un logo…",
+    "Prompt templates": "Modèles de requêtes",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Parcours rapide du tableau de design (utilisez Affichage → Présenter le deck client pour le mode complet, minuteur et annotations)",
+    "More": "Plus",
+    "Presentation tools": "Outils de présentation",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Synchronisation en direct refusée (rôle) — définissez les autorisations dans le panneau Autorisations.",
+    "Sync refused (role)": "Synchro refusée (rôle)",
+    "Cloud live": "Cloud en direct",
+    "Dismiss": "Ignorer",
   },
 };
 

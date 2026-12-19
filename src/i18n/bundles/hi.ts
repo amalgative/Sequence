@@ -1757,6 +1757,17 @@ const hi: LocaleBundle = {
     "Slides": "स्लाइड्स",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "वक्ता टाइमर (रोकने/जारी रखने के लिए क्लिक, रीसेट के लिए Shift-क्लिक)",
     "Slide jump strip": "स्लाइड जंप पट्टी",
+    "Title-Block Revisions": "शीर्षक-ब्लॉक संशोधन",
+    "Replace logo…": "लोगो बदलें…",
+    "Choose logo…": "लोगो चुनें…",
+    "Prompt templates": "प्रॉम्प्ट टेम्प्लेट",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "त्वरित डिज़ाइन बोर्ड वॉकथ्रू (पूर्ण डेक, टाइमर और मार्कअप के लिए दृश्य → क्लाइंट डेक प्रस्तुत करें उपयोग करें)",
+    "More": "अधिक",
+    "Presentation tools": "प्रस्तुति उपकरण",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "लाइव प्रस्तुति सिंक अस्वीकृत (भूमिका) — अनुमतियाँ पैनल में कार्यक्षेत्र अनुमतियाँ निर्धारित करें।",
+    "Sync refused (role)": "सिंक अस्वीकृत (भूमिका)",
+    "Cloud live": "क्लाउड लाइव",
+    "Dismiss": "ख़ारिज करें",
   },
 };
 

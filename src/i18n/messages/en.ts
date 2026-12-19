@@ -1399,6 +1399,17 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Slides",
   "Speaker timer (click to pause/resume, Shift-click to reset)",
   "Slide jump strip",
+  "Title-Block Revisions",
+  "More",
+  "Presentation tools",
+  "Live presentation sync refused (role) — author workspace permissions in Permissions panel.",
+  "Sync refused (role)",
+  "Cloud live",
+  "Dismiss",
+  "Replace logo…",
+  "Choose logo…",
+  "Prompt templates",
+  "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)",
 ] as const;
 
 export interface LocaleBundle {

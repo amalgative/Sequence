@@ -52,8 +52,8 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
     const pad = 6;
     let left = x;
     let top = y;
-    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, x - r.width);
-    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, y - r.height);
+    if (left + r.width > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - pad - r.width);
+    if (top + r.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - pad - r.height);
     setPos({ left, top });
   }, [x, y]);
 
@@ -66,7 +66,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
       }
     };
     const onScroll = (e: Event) => {
-      if (ref.current?.contains(e.target as Node)) return;
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
       onClose();
     };
     window.addEventListener("keydown", onKey, true);

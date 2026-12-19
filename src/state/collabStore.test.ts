@@ -621,3 +621,37 @@ test("⚠ and with NO identity the field is absent, not `undefined` — the cont
   assert.equal("identity" in hello, false, "an unstated identity was sent as a key");
   collab().disconnect();
 });
+
+test("presentationRoleRefused flips true when __presentation__ op is refused with reason role and clears cleanly", () => {
+  const { socket } = connected();
+  assert.equal(collab().presentationRoleRefused, false);
+  socket.onmessage?.({
+    data: JSON.stringify({
+      t: "sheetRefused",
+      refused: [
+        {
+          reason: "role",
+          op: { kind: "resourceCalendar", sheetId: SHEET, resourceId: "__presentation__", value: null, ts: 1, author: "me" },
+        },
+      ],
+    }),
+  });
+  assert.equal(collab().presentationRoleRefused, true);
+  collab().clearPresentationRoleRefused();
+  assert.equal(collab().presentationRoleRefused, false);
+
+  socket.onmessage?.({
+    data: JSON.stringify({
+      t: "sheetRefused",
+      refused: [
+        {
+          reason: "role",
+          op: { kind: "resourceCalendar", sheetId: SHEET, resourceId: "__presentation__", value: null, ts: 2, author: "me" },
+        },
+      ],
+    }),
+  });
+  assert.equal(collab().presentationRoleRefused, true);
+  collab().disconnect();
+  assert.equal(collab().presentationRoleRefused, false);
+});

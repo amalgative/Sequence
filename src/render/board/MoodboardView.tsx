@@ -278,6 +278,8 @@ export function MoodboardView({
   const castCompareVote = usePresentationDeckStore((s) => s.castCompareVote);
   const clearCompareVotes = usePresentationDeckStore((s) => s.clearCompareVotes);
   const collabStatus = useCollabStore((s) => s.status);
+  const presentationRoleRefused = useCollabStore((s) => s.presentationRoleRefused);
+  const clearPresentationRoleRefused = useCollabStore((s) => s.clearPresentationRoleRefused);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [dockMoreOpen, setDockMoreOpen] = useState(false);
   const [headerDialogOpen, setHeaderDialogOpen] = useState(false);
@@ -2705,7 +2707,7 @@ export function MoodboardView({
             setPresenting(true);
             goSlide(0);
           }}
-          title={tr("Full-screen presentation mode through frames and cards")}
+          title={tr("Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)")}
         >
           {tr("Present")}
         </button>
@@ -4900,6 +4902,11 @@ export function MoodboardView({
               className="moodboard-swatch-card"
               data-moodboard-swatch={sw.id}
               data-swatch-layout={isTall ? "tall" : "compact"}
+              data-moodboard-swatch-editing={
+                editingSwatchMetaId === sw.id || editingSwatchKeyId === sw.id || editingSwatchId === sw.id
+                  ? "true"
+                  : undefined
+              }
               onDragOver={(e) => {
                 if ((e.dataTransfer?.files?.length ?? 0) > 0) {
                   e.preventDefault();
@@ -5292,14 +5299,14 @@ export function MoodboardView({
                         placeholder={tr("Cost")}
                         value={swMetaCost}
                         onChange={(e) => setSwMetaCost(e.target.value)}
-                        style={{ width: 52, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                        style={{ flex: 1, minWidth: 0, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
                       />
                       <input
                         type="text"
                         placeholder={tr("Unit")}
                         value={swMetaUnit}
                         onChange={(e) => setSwMetaUnit(e.target.value)}
-                        style={{ width: 36, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                        style={{ flex: "0 0 38px", minWidth: 0, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
                       />
                       <input
                         type="number"
@@ -5308,7 +5315,7 @@ export function MoodboardView({
                         placeholder={tr("Lead (wks)")}
                         value={swMetaLead}
                         onChange={(e) => setSwMetaLead(e.target.value)}
-                        style={{ width: 46, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                        style={{ flex: "1.2", minWidth: 0, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
                       />
                     </div>
                     <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
@@ -5791,7 +5798,7 @@ export function MoodboardView({
                 placeholder={tr("Lead (wks)")}
                 value={newMatLead}
                 onChange={(e) => setNewMatLead(e.target.value)}
-                style={{ width: 64, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+                style={{ flex: "0 0 82px", minWidth: 0, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
               />
             </div>
             <button
@@ -5826,7 +5833,34 @@ export function MoodboardView({
             className="tool"
             data-material-flag-long-lead
             onClick={() => {
-              void conductor.dispatch("moodboard.flagLongLeadOnSchedule", { thresholdWeeks: 6 });
+              void (async () => {
+                const res = await conductor.dispatch("moodboard.flagLongLeadOnSchedule", { thresholdWeeks: 6 });
+                if (!res.ok) {
+                  useNoticeStore.getState().show(res.error ?? "Failed to flag long-lead materials.", { tone: "refusal", undoAfter: null });
+                  return;
+                }
+                const payload = res.result as {
+                  error?: string;
+                  created?: number;
+                  updated?: number;
+                  thresholdWeeks?: number;
+                  targetSheet?: string;
+                };
+                if (payload.error) {
+                  useNoticeStore.getState().show(payload.error, { tone: "refusal", undoAfter: null });
+                  return;
+                }
+                const created = payload.created ?? 0;
+                const updated = payload.updated ?? 0;
+                const total = created + updated;
+                if (total === 0) {
+                  useNoticeStore.getState().show(`No swatches exceed ${payload.thresholdWeeks ?? 6} weeks lead time.`);
+                } else {
+                  useNoticeStore
+                    .getState()
+                    .show(`Flagged ${total} long-lead material(s) on ${payload.targetSheet ?? "Schedule"} (${created} added, ${updated} updated).`);
+                }
+              })();
             }}
             style={{ fontSize: 11 }}
           >
@@ -5967,7 +6001,30 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
-                    onClick={() => void conductor.dispatch("materialLibrary.dropToBoard", { id: m.id, x: 96, y: 96 })}
+                    onClick={() => {
+                      let dropX = 96;
+                      let dropY = 96;
+                      if (layout.swatches.length > 0) {
+                        const lastSw = layout.swatches[layout.swatches.length - 1]!;
+                        const maxBottom = Math.max(
+                          ...layout.swatches.map((s) => s.y + (s.layout === "tall" ? 196 : 92)),
+                        );
+                        dropX = lastSw.x;
+                        dropY = maxBottom + 18;
+                      } else {
+                        const boxes = Object.values(layout.cards);
+                        if (boxes.length > 0) {
+                          const maxRight = Math.max(...boxes.map((b) => b.x + b.w));
+                          dropX = maxRight + 36;
+                          dropY = 96;
+                        }
+                      }
+                      void conductor.dispatch("materialLibrary.dropToBoard", {
+                        id: m.id,
+                        x: Math.round(dropX),
+                        y: Math.round(dropY),
+                      });
+                    }}
                     style={{ fontSize: 10, padding: "1px 5px" }}
                   >
                     {tr("Drop")}
@@ -6118,14 +6175,14 @@ export function MoodboardView({
             </button>
           </div>
           {layout.frames.length > 0 && (
-            <div style={{ display: "grid", gap: 3 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 3 }}>
               <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Sections")}</div>
               {layout.frames.map((fr) => (
-                <div key={fr.id} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
+                <div key={fr.id} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
                   <button
                     type="button"
                     className="tool"
-                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                     onClick={() => viewportRef.current?.scrollTo({ left: Math.max(0, fr.x - 24), top: Math.max(0, fr.y - 24), behavior: "smooth" })}
                   >
                     {fr.title}
@@ -6134,7 +6191,7 @@ export function MoodboardView({
               ))}
             </div>
           )}
-          <div style={{ display: "grid", gap: 3 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 3 }}>
             <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Shapes & Labels")}</div>
             {(layout.shapes ?? []).length === 0 ? (
               <div style={{ color: "var(--text-dim)", fontSize: 10 }}>{tr("None")}</div>
@@ -6146,6 +6203,7 @@ export function MoodboardView({
                     display: "flex",
                     alignItems: "center",
                     gap: 4,
+                    minWidth: 0,
                     padding: "2px 4px",
                     border: selectedShapeId === sh.id ? "1px solid var(--accent)" : "1px solid var(--border)",
                     borderRadius: 4,
@@ -6154,7 +6212,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
-                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                     onClick={() => {
                       setSelectedShapeId(sh.id);
                       viewportRef.current?.scrollTo({ left: Math.max(0, sh.x - 24), top: Math.max(0, sh.y - 24), behavior: "smooth" });
@@ -6165,6 +6223,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
+                    style={{ flexShrink: 0, padding: "1px 4px" }}
                     title={sh.locked ? tr("Unlock") : tr("Lock")}
                     onClick={() => void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, locked: !sh.locked })}
                   >
@@ -6173,6 +6232,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
+                    style={{ flexShrink: 0, padding: "1px 4px" }}
                     title={sh.hidden ? tr("Show") : tr("Hide")}
                     onClick={() => void conductor.dispatch("moodboard.updateShape", { shapeId: sh.id, hidden: !sh.hidden })}
                   >
@@ -6182,17 +6242,17 @@ export function MoodboardView({
               ))
             )}
           </div>
-          <div style={{ display: "grid", gap: 3 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 3 }}>
             <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Cards")}</div>
             {cardPlacements.map(({ row, box }) => {
               const id = String(row.id);
               const title = (titleCol ? String(row.cells[titleCol.id] ?? "").trim() : "") || tr("Untitled Card");
               return (
-                <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
+                <div key={id} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 4 }}>
                   <button
                     type="button"
                     className="tool"
-                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                     onClick={() => {
                       select(row.id, titleCol?.id ?? null);
                       viewportRef.current?.scrollTo({ left: Math.max(0, box.x - 24), top: Math.max(0, box.y - 24), behavior: "smooth" });
@@ -6203,6 +6263,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
+                    style={{ flexShrink: 0, padding: "1px 4px" }}
                     title={box.pinned ? tr("Unlock") : tr("Lock")}
                     onClick={() => void conductor.dispatch("moodboard.placeCard", { rowId: id, pinned: !box.pinned })}
                   >
@@ -6211,6 +6272,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
+                    style={{ flexShrink: 0, padding: "1px 4px" }}
                     title={box.hidden ? tr("Show") : tr("Hide")}
                     onClick={() => void conductor.dispatch("moodboard.placeCard", { rowId: id, hidden: !box.hidden })}
                   >
@@ -6221,7 +6283,7 @@ export function MoodboardView({
             })}
           </div>
           {(layout.pins?.length ?? 0) > 0 && (
-            <div style={{ display: "grid", gap: 3 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 3 }}>
               <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase" }}>{tr("Callout Pins")}</div>
               {(layout.pins ?? []).map((pin) => (
                 <div
@@ -6230,6 +6292,7 @@ export function MoodboardView({
                     display: "flex",
                     alignItems: "center",
                     gap: 4,
+                    minWidth: 0,
                     padding: "2px 4px",
                     border: selectedPinId === pin.id ? "1px solid var(--accent)" : "1px solid var(--border)",
                     borderRadius: 4,
@@ -6238,7 +6301,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
-                    style={{ flex: 1, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                     onClick={() => {
                       setSelectedPinId(pin.id);
                       viewportRef.current?.scrollTo({ left: Math.max(0, pin.x - 40), top: Math.max(0, pin.y - 40), behavior: "smooth" });
@@ -6249,6 +6312,7 @@ export function MoodboardView({
                   <button
                     type="button"
                     className="tool"
+                    style={{ flexShrink: 0, padding: "1px 4px" }}
                     title={tr("Remove pin")}
                     onClick={() => void conductor.dispatch("moodboard.removePin", { pinId: pin.id })}
                   >
@@ -6831,6 +6895,33 @@ export function MoodboardView({
                     >
                       {tr("Vote A")} ({tally.optionA})
                     </button>
+                    {presentationRoleRefused && (
+                      <span
+                        data-presentation-role-hint
+                        title={tr("Live presentation sync refused (role) — author workspace permissions in Permissions panel.")}
+                        style={{
+                          fontSize: 10,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: "#fef3c7",
+                          color: "#78350f",
+                          border: "1px solid #f59e0b",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                        }}
+                      >
+                        {tr("Sync refused (role)")}
+                        <button
+                          type="button"
+                          onClick={clearPresentationRoleRefused}
+                          aria-label={tr("Dismiss")}
+                          style={{ border: 0, background: "transparent", color: "#78350f", cursor: "pointer", padding: 0, fontSize: 11 }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    )}
                     <button
                       type="button"
                       className="tool"

@@ -2633,8 +2633,9 @@ register({
   kind: "read",
   params: z.object({
     specsJson: z.string().optional(),
+    includeRevisions: z.boolean().optional(),
   }),
-  handler: async ({ specsJson }) => {
+  handler: async ({ specsJson, includeRevisions }) => {
     const s = store();
     const [
       { composeArchitecturalSheets, defaultComposedSheets },
@@ -2666,6 +2667,7 @@ register({
         logoDataUrl: brand.logoDataUrl || s.sheet.moodboard?.exportHeader?.logoDataUrl || undefined,
         accent: brand.primaryAccent || "#2e7d32",
         date: new Date().toISOString().slice(0, 10),
+        includeRevisions,
         family: SHIPPED_FAMILY,
         measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
       },

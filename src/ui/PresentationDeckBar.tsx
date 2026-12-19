@@ -251,6 +251,8 @@ export function PresentationDeckBar() {
   const compareVotes = usePresentationDeckStore((s) => s.compareVotes);
   const setFollowPresenter = usePresentationDeckStore((s) => s.setFollowPresenter);
   const collabStatus = useCollabStore((s) => s.status);
+  const presentationRoleRefused = useCollabStore((s) => s.presentationRoleRefused);
+  const clearPresentationRoleRefused = useCollabStore((s) => s.clearPresentationRoleRefused);
   const touchMode = useStudioModeStore((s) => s.touchMode);
   const toggleTouchMode = useStudioModeStore((s) => s.toggleTouchMode);
   const sheetName = useSheetStore((s) => s.sheet.name);
@@ -293,6 +295,7 @@ export function PresentationDeckBar() {
   const [pinPopoverOpen, setPinPopoverOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState("");
   const [stripOpen, setStripOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [timerPaused, setTimerPaused] = useState(false);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
@@ -828,25 +831,21 @@ export function PresentationDeckBar() {
         >
           ←
         </button>
-        <div style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-          {visibleSlides.map((s, idx) => {
-            const on = !coverActive && idx === safeIndex;
-            const numPrefix = String(idx + 1).padStart(2, "0");
-            return (
-              <button
-                key={s.id}
-                type="button"
-                className={on ? "btn" : "tool"}
-                data-deck-slide={s.id}
-                aria-pressed={on}
-                onClick={() => goTo(idx)}
-                style={{ fontSize: 11, padding: "2px 8px" }}
-              >
-                {numPrefix} · {tr(s.label)}
-              </button>
-            );
-          })}
-        </div>
+        <button
+          type="button"
+          className="tool"
+          data-deck-strip-toggle
+          aria-expanded={stripOpen}
+          onClick={() => {
+            setPinPopoverOpen(false);
+            setMoreOpen(false);
+            setStripOpen((v) => !v);
+          }}
+          style={stripOpen ? { borderColor: "var(--accent)", color: "var(--accent)", fontSize: 11, padding: "2px 8px" } : { fontSize: 11, padding: "2px 8px" }}
+          title={tr("Toggle quick slide jump strip")}
+        >
+          {String(safeIndex + 1).padStart(2, "0")} / {String(visibleSlides.length).padStart(2, "0")} · {curSlide ? tr(curSlide.label) : tr("Slides")} ▾
+        </button>
         <button
           type="button"
           className="tool"
@@ -855,20 +854,6 @@ export function PresentationDeckBar() {
           aria-label={tr("Next slide")}
         >
           →
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-strip-toggle
-          aria-expanded={stripOpen}
-          onClick={() => {
-            setPinPopoverOpen(false);
-            setStripOpen((v) => !v);
-          }}
-          style={stripOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
-          title={tr("Toggle quick slide jump strip")}
-        >
-          {tr("Slides")}
         </button>
         <button
           type="button"
@@ -897,19 +882,6 @@ export function PresentationDeckBar() {
         <button
           type="button"
           className="tool"
-          data-deck-auto-advance
-          aria-pressed={autoAdvanceSec > 0}
-          onClick={() => setAutoAdvanceSec(autoAdvanceSec === 0 ? 15 : autoAdvanceSec === 15 ? 30 : 0)}
-          style={autoAdvanceSec > 0 ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
-          title={tr("Cycle kiosk slide auto-advance timer (Off / 15s / 30s)")}
-        >
-          {autoAdvanceSec > 0
-            ? `${tr("Auto")} ${countdownSec > 0 ? countdownSec : autoAdvanceSec}s`
-            : `${tr("Auto")}: ${tr("Off")}`}
-        </button>
-        <button
-          type="button"
-          className="tool"
           data-deck-laser-toggle
           aria-pressed={laserOn}
           onClick={() => setLaserOn((v) => !v)}
@@ -925,6 +897,8 @@ export function PresentationDeckBar() {
           aria-pressed={markupOn}
           onClick={() => {
             setPinPopoverOpen(false);
+            setStripOpen(false);
+            setMoreOpen(false);
             setMarkupOn((v) => !v);
           }}
           style={markupOn ? { borderColor: markupColor, color: markupColor } : undefined}
@@ -939,23 +913,14 @@ export function PresentationDeckBar() {
           aria-expanded={pinPopoverOpen}
           onClick={() => {
             setMarkupOn(false);
+            setStripOpen(false);
+            setMoreOpen(false);
             setPinPopoverOpen((v) => !v);
           }}
           style={pinPopoverOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
           title={tr("Drop a quick review pin onto the Design Board (feeds Meeting Recap)")}
         >
           {tr("Pin")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-follow-toggle
-          aria-pressed={followPresenter}
-          onClick={() => setFollowPresenter(!followPresenter)}
-          style={followPresenter && remotePresenter ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
-          title={tr("Follow live presenter slide changes")}
-        >
-          {tr("Follow")}
         </button>
         {collabStatus === "live" && (
           <span
@@ -993,86 +958,18 @@ export function PresentationDeckBar() {
         )}
         <button
           type="button"
-          className={coverEditorOpen ? "btn" : "tool"}
-          data-deck-cover-editor-toggle
-          aria-expanded={coverEditorOpen}
-          onClick={openCoverEditor}
-          style={{ fontSize: 11, padding: "2px 8px" }}
-        >
-          {tr("Edit Cover")}
-        </button>
-        <button
-          type="button"
           className="tool"
-          data-deck-customize-toggle
-          aria-expanded={customizerOpen}
+          data-deck-more-toggle
+          aria-expanded={moreOpen}
           onClick={() => {
-            setCoverEditorOpen(false);
-            setCustomizerOpen(!customizerOpen);
+            setStripOpen(false);
+            setPinPopoverOpen(false);
+            setMarkupOn(false);
+            setMoreOpen((v) => !v);
           }}
-          style={customizerOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          style={moreOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
         >
-          {tr("Customize")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-export-pdf
-          disabled={exporting !== null}
-          onClick={() => void exportDeck("pdf")}
-          title={tr("Export client presentation deck as multi-page vector PDF")}
-        >
-          {tr("PDF")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-export-pptx
-          disabled={exporting !== null}
-          onClick={() => void exportDeck("pptx")}
-          title={tr("Export client presentation deck as presentation slides (.pptx)")}
-        >
-          {tr("PPTX")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-export-html
-          disabled={exporting !== null}
-          onClick={() => void exportDeck("html")}
-          title={tr("Export self-contained interactive client review package (.html)")}
-        >
-          {tr("HTML")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-touch-toggle
-          aria-pressed={touchMode}
-          onClick={toggleTouchMode}
-          style={touchMode ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" } : undefined}
-          title={tr("Toggle Touch / iPad Studio Mode (enlarged buttons & swipe navigation)")}
-        >
-          {tr("Touch")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-recap
-          onClick={(e) => void exportMeetingRecap(e.shiftKey ? "pdf" : "md")}
-          title={tr("Export meeting recap Markdown (Shift-click for PDF)")}
-        >
-          {tr("Recap")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-deck-export-slide-png
-          disabled={exporting !== null}
-          onClick={() => void exportCurrentSlidePng()}
-          title={tr("Export the active presentation slide as high-res image / vector")}
-        >
-          {tr("Slide PNG")}
+          {tr("More")} ▾
         </button>
         <button
           type="button"
@@ -1084,6 +981,160 @@ export function PresentationDeckBar() {
           {tr("Exit presentation")}
         </button>
       </div>
+      {presentationRoleRefused && (
+        <div
+          data-presentation-role-hint
+          role="status"
+          style={{
+            position: "fixed",
+            bottom: 72,
+            right: 18,
+            maxWidth: 340,
+            padding: "6px 10px",
+            borderRadius: 8,
+            background: "#fef3c7",
+            color: "#78350f",
+            border: "1px solid #f59e0b",
+            fontSize: 11,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            boxShadow: "0 6px 18px rgba(0,0,0,0.2)",
+          }}
+        >
+          <span>{tr("Live presentation sync refused (role) — author workspace permissions in Permissions panel.")}</span>
+          <button
+            type="button"
+            className="tool"
+            aria-label={tr("Dismiss")}
+            onClick={clearPresentationRoleRefused}
+            style={{ color: "#78350f", borderColor: "#d97706", padding: "0 5px", flexShrink: 0 }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {moreOpen && (
+        <div
+          data-deck-more-popover="true"
+          role="toolbar"
+          aria-label={tr("Presentation tools")}
+          style={{ flexWrap: "wrap", maxWidth: "90vw", justifyContent: "center" }}
+        >
+          <button
+            type="button"
+            className="tool"
+            data-deck-follow-toggle
+            aria-pressed={followPresenter}
+            onClick={() => setFollowPresenter(!followPresenter)}
+            style={followPresenter && remotePresenter ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+            title={tr("Follow live presenter slide changes")}
+          >
+            {tr("Follow")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-auto-advance
+            aria-pressed={autoAdvanceSec > 0}
+            onClick={() => setAutoAdvanceSec(autoAdvanceSec === 0 ? 15 : autoAdvanceSec === 15 ? 30 : 0)}
+            style={autoAdvanceSec > 0 ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+            title={tr("Cycle kiosk slide auto-advance timer (Off / 15s / 30s)")}
+          >
+            {autoAdvanceSec > 0
+              ? `${tr("Auto")} ${countdownSec > 0 ? countdownSec : autoAdvanceSec}s`
+              : `${tr("Auto")}: ${tr("Off")}`}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-touch-toggle
+            aria-pressed={touchMode}
+            onClick={toggleTouchMode}
+            style={touchMode ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" } : undefined}
+            title={tr("Toggle Touch / iPad Studio Mode (enlarged buttons & swipe navigation)")}
+          >
+            {tr("Touch")}
+          </button>
+          <button
+            type="button"
+            className={coverEditorOpen ? "btn" : "tool"}
+            data-deck-cover-editor-toggle
+            aria-expanded={coverEditorOpen}
+            onClick={() => {
+              setMoreOpen(false);
+              openCoverEditor();
+            }}
+            style={{ fontSize: 11, padding: "2px 8px" }}
+          >
+            {tr("Edit Cover")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-customize-toggle
+            aria-expanded={customizerOpen}
+            onClick={() => {
+              setMoreOpen(false);
+              setCoverEditorOpen(false);
+              setCustomizerOpen(!customizerOpen);
+            }}
+            style={customizerOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          >
+            {tr("Customize")}
+          </button>
+          <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
+          <button
+            type="button"
+            className="tool"
+            data-deck-export-pdf
+            disabled={exporting !== null}
+            onClick={() => { setMoreOpen(false); void exportDeck("pdf"); }}
+            title={tr("Export client presentation deck as multi-page vector PDF")}
+          >
+            {tr("PDF")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-export-pptx
+            disabled={exporting !== null}
+            onClick={() => { setMoreOpen(false); void exportDeck("pptx"); }}
+            title={tr("Export client presentation deck as presentation slides (.pptx)")}
+          >
+            {tr("PPTX")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-export-html
+            disabled={exporting !== null}
+            onClick={() => { setMoreOpen(false); void exportDeck("html"); }}
+            title={tr("Export self-contained interactive client review package (.html)")}
+          >
+            {tr("HTML")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-recap
+            onClick={(e) => { setMoreOpen(false); void exportMeetingRecap(e.shiftKey ? "pdf" : "md"); }}
+            title={tr("Export meeting recap Markdown (Shift-click for PDF)")}
+          >
+            {tr("Recap")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-deck-export-slide-png
+            disabled={exporting !== null}
+            onClick={() => { setMoreOpen(false); void exportCurrentSlidePng(); }}
+            title={tr("Export the active presentation slide as high-res image / vector")}
+          >
+            {tr("Slide PNG")}
+          </button>
+        </div>
+      )}
       {markupOn && (
         <>
           <svg
@@ -1173,6 +1224,7 @@ export function PresentationDeckBar() {
               <button
                 key={s.id}
                 type="button"
+                data-deck-slide={s.id}
                 data-deck-strip-item={s.id}
                 className={on ? "btn" : "tool"}
                 onClick={() => {

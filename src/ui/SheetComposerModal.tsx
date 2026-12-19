@@ -38,6 +38,7 @@ export function SheetComposerModal() {
       : defaultComposedSheets(),
   );
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [includeRevisions, setIncludeRevisions] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -58,9 +59,10 @@ export function SheetComposerModal() {
       logoDataUrl: brand.logoDataUrl || activeSheet.moodboard?.exportHeader?.logoDataUrl || undefined,
       accent: brand.primaryAccent || "#2e7d32",
       date: new Date().toISOString().slice(0, 10),
+      includeRevisions,
     });
     return pagesToSvg(pages)[0] ?? "";
-  }, [open, selected, sheets, activeSheet, brand]);
+  }, [open, selected, sheets, activeSheet, brand, includeRevisions]);
 
   if (!open) return null;
 
@@ -127,6 +129,7 @@ export function SheetComposerModal() {
       await conductor.dispatch("moodboard.setComposedSheets", { specs });
       const res = await conductor.dispatch("sheetComposer.exportPdf", {
         specsJson: JSON.stringify(specs),
+        includeRevisions,
       });
       const payload = res.ok
         ? (res.result as { filename?: string; base64?: string; pageCount?: number; error?: string })
@@ -155,6 +158,7 @@ export function SheetComposerModal() {
   return (
     <Dialog
       title={tr("Sheet Composer")}
+      className="modal-wide"
       onCancel={closeModal}
       onConfirm={() => void exportPdf()}
       confirmLabel={exporting ? tr("Exporting…") : tr("Export PDF")}
@@ -163,10 +167,10 @@ export function SheetComposerModal() {
         data-sheet-composer-modal
         style={{
           display: "grid",
-          gridTemplateColumns: "220px 1fr",
+          gridTemplateColumns: "220px minmax(0, 1fr)",
           gap: 14,
-          minWidth: 620,
-          maxWidth: "82vw",
+          width: "100%",
+          minWidth: 0,
           maxHeight: "68vh",
           overflow: "auto",
           fontSize: 12,
@@ -270,6 +274,15 @@ export function SheetComposerModal() {
                   <span>{tr(SECTION_LABELS[kind])}</span>
                 </label>
               ))}
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  data-sheet-composer-revisions
+                  checked={includeRevisions}
+                  onChange={(e) => setIncludeRevisions(e.target.checked)}
+                />
+                <span>{tr("Title-Block Revisions")}</span>
+              </label>
             </div>
             <textarea
               rows={2}

@@ -1840,6 +1840,17 @@ const pl: LocaleBundle = {
     "Slides": "Slajdy",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Czasomierz mówcy (klik: pauza/wznów, Shift+klik: reset)",
     "Slide jump strip": "Pasek przełączania slajdów",
+    "Title-Block Revisions": "Rewizje tabelki rysunkowej",
+    "Replace logo…": "Zastąp logo…",
+    "Choose logo…": "Wybierz logo…",
+    "Prompt templates": "Szablony promptów",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Szybki przegląd tablicy projektu (użyj Widok → Prezentuj deck klienta, aby otworzyć pełny deck, timer i adnotacje)",
+    "More": "Więcej",
+    "Presentation tools": "Narzędzia prezentacji",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Odrzucono synchronizację prezentacji na żywo (rola) — utwórz uprawnienia w panelu Uprawnienia.",
+    "Sync refused (role)": "Odrzucono synchr. (rola)",
+    "Cloud live": "Chmura na żywo",
+    "Dismiss": "Odrzuć",
   },
 };
 

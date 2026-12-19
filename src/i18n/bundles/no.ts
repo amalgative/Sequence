@@ -1839,6 +1839,17 @@ const no: LocaleBundle = {
     "Slides": "Lysbilder",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Taletimer (klikk: pause/fortsett, Shift-klikk: nullstill)",
     "Slide jump strip": "Lysbilde-hurtigliste",
+    "Title-Block Revisions": "Tittelfeltrevisjoner",
+    "Replace logo…": "Bytt logo…",
+    "Choose logo…": "Velg logo…",
+    "Prompt templates": "Promptmaler",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Rask gjennomgang av designtavle (bruk Vis → Presenter klientdekk for fullt dekk, timer og markering)",
+    "More": "Mer",
+    "Presentation tools": "Presentasjonsverktøy",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Direktesynkronisering av presentasjon avvist (rolle) — angi arbeidsområdetillatelser i Tillatelser-panelet.",
+    "Sync refused (role)": "Synk avvist (rolle)",
+    "Cloud live": "Cloud live",
+    "Dismiss": "Avvis",
   },
 };
 

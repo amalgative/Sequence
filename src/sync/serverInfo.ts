@@ -27,6 +27,8 @@ export interface ServerInfo {
   readonly adminConfigured?: boolean;
   readonly pkiRelay?: { readonly enabled: boolean };
   readonly auth?: AuthConfig;
+  /** Optional desktop pairing URI exposed by Amalgative Server v0.2.12+ (`amalgative://connect?url=...`). */
+  readonly connectUri?: string;
   readonly schemas?: Readonly<Record<string, string>>;
   /** Optional additive server capabilities (e.g. `capabilities.cloud` in v0.2.5+). */
   readonly capabilities?: {

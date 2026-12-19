@@ -1773,6 +1773,17 @@ const he: LocaleBundle = {
     "Slides": "שקופיות",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "טיימר מציג (לחיצה להשהיה/המשך, Shift+לחיצה לאיפוס)",
     "Slide jump strip": "פס מעבר מהיר לשקופיות",
+    "Title-Block Revisions": "מהדורות בלוק כותרת",
+    "Replace logo…": "החלפת לוגו…",
+    "Choose logo…": "בחירת לוגו…",
+    "Prompt templates": "תבניות הנחיה",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "סיור מהיר בלוח העיצוב (השתמש בתצוגה ← הצג מצגת לקוח למצגת מלאה, טיימר וסימונים)",
+    "More": "עוד",
+    "Presentation tools": "כלי מצגת",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "סנכרון מצגת חיה נדחה (תפקיד) — הגדר הרשאות סביבת עבודה בחלונית ההרשאות.",
+    "Sync refused (role)": "סנכרון נדחה (תפקיד)",
+    "Cloud live": "ענן פעיל",
+    "Dismiss": "סגור",
   },
 };
 

@@ -209,4 +209,7 @@ export function applyTheme(colors: ThemeColors): void {
    * keeps working for a "custom" preset, which no hardcoded pair would.
    */
   root.style.setProperty("--wash-rgb", rgbTriplet(colors.text));
+  if (root.dataset) {
+    root.dataset.theme = contrastColor(colors.bgPanel) === "#0a0a0a" ? "light" : "dark";
+  }
 }

@@ -88,6 +88,15 @@ import type { CellValue, ColumnId, RowId } from "../model";
 import type { ServerInfo } from "../sync/serverInfo";
 import { serverSupportsAttachmentSync } from "../sync/attachmentBridge";
 import { createExtendedSyncBridge, type ExtendedSyncBridge } from "../sync/extendedSyncBridge";
+import { PRESENTATION_SYNC_RESOURCE_ID } from "../sync/presentationSync";
+import {
+  subscribeCloudNotifications,
+  type CloudNotificationEvent,
+  type CloudNotificationStreamHandle,
+  type CloudProjectSummary,
+  type CloudUserProfile,
+} from "../sync/cloudClient";
+import { useNotificationsStore } from "./notificationsStore";
 
 /**
  * Where §15.4's outbox is written — the config directory on the desktop, local storage in a browser.
@@ -288,6 +297,20 @@ export interface CollabState {
   setWorkspaceRooms: (rooms: { roomId: string; projectId: string; sheetIds: string[]; updatedAt: number }[]) => void;
   serverInfo: ServerInfo | null;
   setServerInfo: (info: ServerInfo | null) => void;
+  /** Cloud profile from Amalgative Server v0.2.12+ `GET /cloud/me`. */
+  cloudProfile: CloudUserProfile | null;
+  setCloudProfile: (profile: CloudUserProfile | null) => void;
+  /** Member-filtered cloud projects from `GET /cloud/projects`. */
+  cloudProjects: readonly CloudProjectSummary[];
+  setCloudProjects: (projects: readonly CloudProjectSummary[]) => void;
+  /** Status of live SSE `GET /cloud/notifications/stream`. */
+  cloudStreamStatus: "idle" | "live" | "error";
+  lastCloudNotification: CloudNotificationEvent | null;
+  connectCloudNotifications: (serverUrl: string, sessionToken: string) => void;
+  disconnectCloudNotifications: () => void;
+  /** True when the room refused a `__presentation__` `resourceCalendar` op with `reason: "role"`. */
+  presentationRoleRefused: boolean;
+  clearPresentationRoleRefused: () => void;
   /** Live sync readiness & outbox depth for 1.5.0+ attachments, checklists, and network canvas ops. */
   extendedSyncStatus: { supported: boolean; pendingCount: number };
 
@@ -359,6 +382,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
   let detachExtended: (() => void) | null = null;
   let extendedBridge: ExtendedSyncBridge | null = null;
   let activeBridge: SheetBridge | null = null;
+  let cloudStream: CloudNotificationStreamHandle | null = null;
   /**
    * ⚠ The sheet store, kept for `restore` — see `connect`.
    *
@@ -433,6 +457,40 @@ export const useCollabStore = create<CollabState>((set, get) => {
     workspaceRooms: [],
     setWorkspaceRooms: (rooms) => set({ workspaceRooms: rooms }),
     serverInfo: null,
+    cloudProfile: null,
+    setCloudProfile: (profile) => set({ cloudProfile: profile }),
+    cloudProjects: [],
+    setCloudProjects: (projects) => set({ cloudProjects: projects }),
+    cloudStreamStatus: "idle",
+    lastCloudNotification: null,
+    connectCloudNotifications: (serverUrl, sessionToken) => {
+      cloudStream?.close();
+      cloudStream = subscribeCloudNotifications(serverUrl, sessionToken, {
+        onStatus: (status) => set({ cloudStreamStatus: status }),
+        onEvent: (event) => {
+          set({ lastCloudNotification: event });
+          const summary = [event.title, event.body].filter(Boolean).join(" — ") || `Cloud event: ${event.event}`;
+          const identity = get().cloudProfile?.identity;
+          useNotificationsStore.getState().recordAutomationAlert(
+            {
+              rowId: null,
+              ruleId: `cloud:${event.event}`,
+              cause: summary,
+              recipients: identity ? [identity] : [],
+              actor: "cloud",
+            },
+            Date.now(),
+          );
+        },
+      });
+    },
+    disconnectCloudNotifications: () => {
+      cloudStream?.close();
+      cloudStream = null;
+      set({ cloudStreamStatus: "idle" });
+    },
+    presentationRoleRefused: false,
+    clearPresentationRoleRefused: () => set({ presentationRoleRefused: false }),
     extendedSyncStatus: { supported: false, pendingCount: 0 },
     setServerInfo: (info) => {
       extendedBridge?.setServerInfo(info);
@@ -570,7 +628,16 @@ export const useCollabStore = create<CollabState>((set, get) => {
         onPeers: (peers) => set({ peers }),
         onConflicts: (conflicts) => set({ conflicts: [...conflicts] }),
         onRefused: (refused) => {
-          set({ refusals: [...get().refusals, ...dedupeRefusals(get().refusals, refused)] });
+          const hitPresentationRole = refused.some(
+            (r) =>
+              r.reason === "role" &&
+              r.op.kind === "resourceCalendar" &&
+              r.op.resourceId === PRESENTATION_SYNC_RESOURCE_ID,
+          );
+          set({
+            refusals: [...get().refusals, ...dedupeRefusals(get().refusals, refused)],
+            ...(hitPresentationRole ? { presentationRoleRefused: true } : {}),
+          });
           writeOutbox();
           // ⚠ A refused SHARE means the scenario is not shared (0.6.6) — said in the refusals, and no
           // longer claimed by the panel.
@@ -807,6 +874,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
         serverUrl: null,
         room: null,
         sheetId: null,
+        presentationRoleRefused: false,
         extendedSyncStatus: { supported: false, pendingCount: 0 },
       });
     },

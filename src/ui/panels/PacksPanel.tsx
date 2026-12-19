@@ -98,6 +98,7 @@ export function PacksPanel() {
   const [message, setMessage] = useState<{ text: string; error?: boolean; open?: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const logoRef = useRef<HTMLInputElement | null>(null);
   const packs = sheet.packs ?? [];
   const snapshots = sheet.snapshots ?? [];
   const nowIso = new Date().toISOString();
@@ -218,7 +219,7 @@ export function PacksPanel() {
     // ⚠ Scrolls itself, like every rail panel — see the same note in `ReportsPanel`.
     <div style={{ overflow: "auto", height: "100%", fontSize: 12, boxSizing: "border-box" }}>
       <p style={{ ...note, paddingTop: 8 }}>
-        Print several outputs as one numbered document ({specRef("§12.10")}). Producing a pack freezes the pages for identical reprints.
+        Print several outputs as one numbered document{specRef("§12.10")}. Producing a pack freezes the pages for identical reprints.
       </p>
       {message && (
         <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
@@ -403,9 +404,22 @@ export function PacksPanel() {
               <label style={lab}>
                 Logo
                 <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <input type="file" accept="image/png,image/jpeg" aria-label="Pack logo" onChange={(e) => readLogo(e.target.files?.[0])} />
+                  <input
+                    ref={logoRef}
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    aria-label="Pack logo"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      readLogo(e.target.files?.[0]);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                  <button type="button" className="tool" onClick={() => logoRef.current?.click()}>
+                    {draft.logo ? tr("Replace logo…") : tr("Choose logo…")}
+                  </button>
                   {draft.logo && (
-                    <button className="tool" onClick={() => setDraft({ ...draft, logo: null })}>
+                    <button type="button" className="tool" onClick={() => setDraft({ ...draft, logo: null })}>
                       Remove
                     </button>
                   )}

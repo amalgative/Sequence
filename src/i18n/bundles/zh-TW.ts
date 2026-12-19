@@ -1839,6 +1839,17 @@ const zhTw: LocaleBundle = {
     "Slides": "投影片",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "簡報計時器（點擊暫停/繼續，Shift+點擊重設）",
     "Slide jump strip": "投影片跳轉列",
+    "Title-Block Revisions": "標題欄修訂",
+    "Replace logo…": "替換標誌…",
+    "Choose logo…": "選擇標誌…",
+    "Prompt templates": "提示範本",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "快速瀏覽設計板（使用「檢視 → 簡報客戶投影片」以啟用完整簡報、計時器與標註）",
+    "More": "更多",
+    "Presentation tools": "簡報工具",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "即時簡報同步被拒絕（角色）— 請在權限面板中設定工作區權限。",
+    "Sync refused (role)": "同步被拒絕（角色）",
+    "Cloud live": "雲端即時",
+    "Dismiss": "關閉",
   },
 };
 

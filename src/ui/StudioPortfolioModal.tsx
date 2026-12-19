@@ -93,11 +93,12 @@ export function StudioPortfolioModal() {
   return (
     <Dialog
       title={tr("Studio Portfolio")}
+      className="modal-wide"
       onCancel={closeModal}
       onConfirm={closeModal}
       confirmLabel={tr("Close")}
     >
-      <div data-studio-portfolio-modal style={{ display: "grid", gap: 12, fontSize: 12, maxHeight: "68vh", minWidth: 560, maxWidth: "82vw", overflow: "auto" }}>
+      <div data-studio-portfolio-modal style={{ display: "grid", gap: 12, fontSize: 12, width: "100%", minWidth: 0, maxHeight: "68vh", overflow: "auto" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
@@ -237,11 +238,11 @@ export function StudioPortfolioModal() {
                     {p.averagePercentComplete !== null ? ` · ${p.averagePercentComplete}% avg` : ""}
                   </span>
                 </div>
-                <div style={{ fontSize: 11, display: "flex", gap: 10 }}>
-                  <span style={{ color: "#15803d" }}>A: {p.approvals.approved}</span>
-                  <span style={{ color: "#b45309" }}>R: {p.approvals.revise}</span>
-                  <span style={{ color: "#b91c1c" }}>H: {p.approvals.hold}</span>
-                  <span style={{ color: "var(--text-dim)" }}>P: {p.approvals.pending}</span>
+                <div style={{ fontSize: 11, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ padding: "1px 6px", borderRadius: 999, background: "#dcfce7", color: "#14532d", fontWeight: 600 }}>A: {p.approvals.approved}</span>
+                  <span style={{ padding: "1px 6px", borderRadius: 999, background: "#fef3c7", color: "#78350f", fontWeight: 600 }}>R: {p.approvals.revise}</span>
+                  <span style={{ padding: "1px 6px", borderRadius: 999, background: "#fee2e2", color: "#7f1d1d", fontWeight: 600 }}>H: {p.approvals.hold}</span>
+                  <span style={{ padding: "1px 6px", borderRadius: 999, background: "#e2e8f0", color: "#1e293b", fontWeight: 600 }}>P: {p.approvals.pending}</span>
                 </div>
               </div>
             ))}

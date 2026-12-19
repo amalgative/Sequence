@@ -740,7 +740,7 @@ function buildCanalBranchLibraryBoardSheet(customName?: string): Sheet {
       h: 240,
       frame: "card",
       caption: "Canal frontage section — overhang depth & desert thermal mass",
-      svg: `<rect width="360" height="220" fill="#f2ece1"/><rect x="0" y="164" width="360" height="56" fill="#6d8b99" fill-opacity="0.45"/><rect x="28" y="64" width="304" height="22" fill="#2a2e33"/><rect x="48" y="86" width="144" height="78" fill="#525860"/><rect x="192" y="86" width="120" height="78" fill="#9e988e"/><line x1="48" y1="112" x2="192" y2="112" stroke="#cbd5e1" stroke-dasharray="4 3"/><text x="28" y="44" fill="#2a2e33" font-family="sans-serif" font-size="12" font-weight="bold">CANAL FRONTAGE · SUNNYSLOPE &amp; CENTRAL</text>`,
+      svg: `<rect width="360" height="220" fill="#f2ece1"/><rect x="0" y="164" width="360" height="56" fill="#6d8b99" fill-opacity="0.45"/><rect x="28" y="64" width="304" height="22" fill="#2a2e33"/><rect x="48" y="86" width="144" height="78" fill="#525860"/><rect x="192" y="86" width="120" height="78" fill="#9e988e"/><line x1="48" y1="112" x2="192" y2="112" stroke="#cbd5e1" stroke-dasharray="4 3"/><text x="180" y="44" text-anchor="middle" fill="#2a2e33" font-family="sans-serif" font-size="11" font-weight="bold">CANAL FRONTAGE · SUNNYSLOPE &amp; CENTRAL</text>`,
     },
     {
       title: "Daylight Reading Room",

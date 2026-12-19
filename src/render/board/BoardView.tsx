@@ -1527,6 +1527,7 @@ export function BoardView() {
                     background: isDropTarget
                       ? "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))"
                       : "var(--bg-panel)",
+                    color: "var(--text)",
                     border: isDropTarget
                       ? "1.5px dashed var(--accent)"
                       : lane.wipExceeded
@@ -1534,7 +1535,7 @@ export function BoardView() {
                         : "1px solid var(--border)",
                     borderRadius: 6,
                     padding: 8,
-                    transition: resizingCard?.movedX ? "border-color 120ms ease, background 120ms ease" : "border-color 120ms ease, background 120ms ease",
+                    transition: "border-color 120ms ease",
                   }}
                 >
                   <div

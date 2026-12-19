@@ -21,6 +21,21 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.32 — 2026-12-19
+### Added
+- **Amalgative Server v0.2.12 Cloud & Pairing Client Parity (`cloudClient`, `serverInfo`, `authCallback`, `collabStore`, `workspaceCollabActions`, `NotificationsPanel`, `resultSentence`)**: Added `ServerInfo.connectUri` discovery, validated `parseConnectUri` / `extractConnectUriFromSearch` helpers (`amalgative://connect?url=…`), `src/sync/cloudClient.ts` (`fetchCloudMe`, `fetchCloudProjects`, `parseSseBuffer`, `subscribeCloudNotifications` over streaming `fetch` + `AbortController`), registered `collab.cloudMe`, `collab.cloudProjects`, and `collab.applyConnectUri` (with friendly `resultSentence.ts` entries), live Cloud SSE notification forwarding (`Cloud live` status pill in `NotificationsPanel`), and dismissible role-refusal hints when `__presentation__` ops are refused with `reason: "role"` (`PresentationDeckBar` and Pin-Up Compare).
+- **Sheet Composer Title-Block Revisions Toggle (`SheetComposerModal`, `moodboardActions`)**: Added the **`Title-Block Revisions`** checkbox (`includeRevisions`, forwarded to `sheetComposer.exportPdf`) so the architectural `REVISIONS` mini-table toggles live in the SVG preview and exported PDFs.
+- **19-Language Localization**: Added native translations across all 19 non-English locale bundles for 11 new Wave F and Wave G UI phrases.
+
+### Fixed
+- **Wide Studio Modals & Contrast (`SheetComposerModal`, `StudioPortfolioModal`)**: Opted both modals into `.modal-wide` (`820px` / `92vw`) so live SVG previews, controls, and the Executive Milestones table no longer clamp at `420px`, and converted Studio Portfolio approval counters (`A:`/`R:`/`H:`/`P:`) to high-contrast pastel pills (WCAG 2.1 AA `0/0/0/0` across all 11 dual-theme surfaces).
+- **Design Board Swatch Editor, Material Library Drop & Layers Drawer (`MoodboardView`, `tokens.css`)**: Elevated active inline swatch editors (`data-moodboard-swatch-editing="true"` → `z-index: 30`) so sibling swatches never occlude `$/wk` inputs/Save/Cancel, widened `Lead (wks)` (`82px`), prevented Material Library **Drop** from overlapping existing cards, added a confirmation toast on **Flag Long-Lead**, improved hover pill contrast, and fixed right-edge clipping of Lock/Visibility buttons in the `240px` **Layers** drawer.
+- **Presentation Deck Compact Single-Row HUD (`PresentationDeckBar`, `tokens.css`)**: Replaced the wide inline slide list with a compact current-slide **`Slides ▾`** button and moved secondary actions (`Follow`, `Auto`, `Touch`, `Edit Cover`, `Customize`, exports) into **`More ▾`** (`[data-deck-more-popover="true"]`), fitting the entire HUD cleanly in one `40px` row at both `1440×900` and `1280×800` with popovers anchored `14px` above it.
+- **Light-Theme Kanban Lanes & Lazy Rail Panel Loading (`themes.ts`, `BoardView`, `App.tsx`)**: Synced `root.dataset.theme` in `applyTheme`, removed lagged background transitions on Kanban lanes so Light theme renders crisp white panels immediately, and added a `Loading…` Suspense fallback on lazy rail panels (fixing blank initial render on **Impact and recovery**).
+- **General UI & Resize Safety (`Select`, `ContextMenu`, `StatusBar`, `projectPresets`, `PacksPanel`, `DocumentsPanel`, `AssistantPanel`)**: Guarded `contains(e.target)` calls with `instanceof Node` so window `resize` events never throw `TypeError`; clamped tall context menus inside the viewport; displayed the active sheet name instead of `Untitled •` in the status bar; centered the `CANAL FRONTAGE` preset SVG title; removed empty `( )` punctuation artifacts in **Report Packs** and **Linked documents**; replaced the native white Pack logo file input with a themed **`Choose logo…`** button; and updated **AI Assistant** to auto-collapse `Prompt templates` and render clean formatted headings/bullets.
+
+---
+
 ## 0.9.31 — 2026-12-19
 ### Added
 - **Sheet Composer V3 Layouts, Overflow & Revision History (`sheetComposer`, `titleBlock`, `waveDStudio.test`, `waveEStudio.test`)**: Added `stacked`, `twoColumn`, and `pinupGrid` sheet layouts with Finish Table multi-page overflow continuation (`(Cont.)` / `(Continued)`), card framing metadata pills (`cropZoom`/`rotation`), and a compact architectural title-block `REVISIONS` mini-table showing the last 3 Design Board revisions.

@@ -1839,6 +1839,17 @@ const it: LocaleBundle = {
     "Slides": "Diapositive",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Timer relatore (clic: pausa/riprendi, Maiusc+clic: azzera)",
     "Slide jump strip": "Striscia diapositive",
+    "Title-Block Revisions": "Revisioni cartiglio",
+    "Replace logo…": "Sostituisci logo…",
+    "Choose logo…": "Scegli logo…",
+    "Prompt templates": "Modelli di prompt",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Anteprima rapida della tavola di design (usa Visualizza → Presenta deck cliente per deck completo, timer e markup)",
+    "More": "Altro",
+    "Presentation tools": "Strumenti di presentazione",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Sincronizzazione live rifiutata (ruolo): configura i permessi dell'area di lavoro nel pannello Permessi.",
+    "Sync refused (role)": "Sync rifiutato (ruolo)",
+    "Cloud live": "Cloud live",
+    "Dismiss": "Ignora",
   },
 };
 

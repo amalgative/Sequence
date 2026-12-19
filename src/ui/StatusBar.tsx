@@ -313,7 +313,7 @@ export function StatusBar() {
   const caps = fileCapabilities();
   const { bcp47, t } = useT();
   const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
-  const name = path ? path.split(/[/\\]/).pop() : t("status.noFile");
+  const name = path ? path.split(/[/\\]/).pop() : sheet.name?.trim() || t("status.noFile");
 
   return (
     /*

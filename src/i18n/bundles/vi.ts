@@ -1757,6 +1757,17 @@ const vi: LocaleBundle = {
     "Slides": "Trang chiếu",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Bộ đếm thời gian (nhấp: tạm dừng/tiếp tục, Shift+nhấp: đặt lại)",
     "Slide jump strip": "Thanh chuyển trang chiếu",
+    "Title-Block Revisions": "Sửa đổi khung tên",
+    "Replace logo…": "Thay logo…",
+    "Choose logo…": "Chọn logo…",
+    "Prompt templates": "Mẫu câu lệnh",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Xem nhanh bảng thiết kế (dùng Xem → Trình chiếu bộ slide khách hàng cho bộ đầy đủ, hẹn giờ và đánh dấu)",
+    "More": "Thêm",
+    "Presentation tools": "Công cụ trình chiếu",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Đồng bộ trình chiếu trực tiếp bị từ chối (vai trò) — hãy thiết lập quyền trong bảng Quyền.",
+    "Sync refused (role)": "Từ chối đồng bộ (vai trò)",
+    "Cloud live": "Đám mây trực tiếp",
+    "Dismiss": "Bỏ qua",
   },
 };
 

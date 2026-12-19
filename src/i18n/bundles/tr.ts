@@ -1797,6 +1797,17 @@ const tr: LocaleBundle = {
     "Slides": "Slaytlar",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Konuşmacı zamanlayıcısı (tık: duraklat/sürdür, Shift+tık: sıfırla)",
     "Slide jump strip": "Slayt geçiş şeridi",
+    "Title-Block Revisions": "Antet revizyonları",
+    "Replace logo…": "Logoyu değiştir…",
+    "Choose logo…": "Logo seç…",
+    "Prompt templates": "İstem şablonları",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Hızlı tasarım panosu turu (tam deck, zamanlayıcı ve işaretleme için Görünüm → Müşteri deckini sun)",
+    "More": "Daha fazla",
+    "Presentation tools": "Sunum araçları",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Canlı sunum senkronizasyonu reddedildi (rol) — İzinler panelinde çalışma alanı izinlerini tanımlayın.",
+    "Sync refused (role)": "Senkr. reddedildi (rol)",
+    "Cloud live": "Bulut canlı",
+    "Dismiss": "Kapat",
   },
 };
 

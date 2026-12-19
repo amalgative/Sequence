@@ -1773,6 +1773,17 @@ const ar: LocaleBundle = {
     "Slides": "الشرائح",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "مؤقت العرض (انقر للإيقاف المؤقت/الاستئناف، Shift+نقر لإعادة التعيين)",
     "Slide jump strip": "شريط الانتقال بين الشرائح",
+    "Title-Block Revisions": "مراجعات كتلة العنوان",
+    "Replace logo…": "استبدال الشعار…",
+    "Choose logo…": "اختيار شعار…",
+    "Prompt templates": "قوالب الأوامر",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "عرض سريع للوحة التصميم (استخدم عرض ← عرض مجموعة العميل للعرض الكامل والمؤقت والتأشير)",
+    "More": "المزيد",
+    "Presentation tools": "أدوات العرض",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "تم رفض مزامنة العرض المباشر (الدور) — أنشئ أذونات مساحة العمل في لوحة الأذونات.",
+    "Sync refused (role)": "تم رفض المزامنة (الدور)",
+    "Cloud live": "السحابة مباشرة",
+    "Dismiss": "تجاهل",
   },
 };
 

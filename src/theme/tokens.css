@@ -1364,6 +1364,16 @@ html[data-theme="light"] .presentation-deck-hud {
   opacity: 1;
 }
 
+.moodboard-swatch-card[data-moodboard-swatch-editing="true"] {
+  z-index: 30 !important;
+}
+
+.moodboard-swatch-actions button {
+  color: var(--text);
+  background: var(--bg-panel);
+  border-color: var(--border);
+}
+
 .moodboard-studio-dock {
   position: absolute;
   left: 50%;
@@ -1553,7 +1563,8 @@ html[data-theme="light"] .presentation-deck-hud {
 
 [data-deck-markup-bar="true"],
 [data-deck-pin-popover="true"],
-[data-deck-strip-popover="true"] {
+[data-deck-strip-popover="true"],
+[data-deck-more-popover="true"] {
   position: fixed;
   bottom: 72px;
   left: 50%;

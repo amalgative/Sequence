@@ -17,6 +17,7 @@
 
 import { useState } from "react";
 import { useCommentsStore } from "../../state/commentsStore";
+import { useCollabStore } from "../../state/collabStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -77,6 +78,8 @@ export function NotificationsPanel() {
   const unsubscribe = useNotificationsStore((s) => s.unsubscribe);
   const setCadence = useNotificationsStore((s) => s.setCadence);
   const notificationsCfg = useSettingsStore((s) => s.settings.notifications);
+  const cloudStreamStatus = useCollabStore((s) => s.cloudStreamStatus);
+  const cloudProfile = useCollabStore((s) => s.cloudProfile);
   const digestDefault = notificationsCfg.digest;
   /** `null` until a programme with a durable identity has been hydrated. */
   const persistedFor = useNotificationsStore((s) => s.sheetId);
@@ -196,6 +199,23 @@ export function NotificationsPanel() {
         <div className="rail-card-head" style={{ gap: 4, flexWrap: "wrap" }}>
           <span>
             {unread} unread{notifications.length !== unread ? ` of ${notifications.length}` : ""}
+            {cloudStreamStatus === "live" && (
+              <span
+                data-cloud-notifications-status
+                title={cloudProfile?.identity ? `${cloudProfile.identity}` : undefined}
+                style={{
+                  marginLeft: 6,
+                  padding: "1px 6px",
+                  borderRadius: 999,
+                  fontSize: 9,
+                  fontWeight: 700,
+                  background: "#dcfce7",
+                  color: "#14532d",
+                }}
+              >
+                ● {tr("Cloud live")}
+              </span>
+            )}
           </span>
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
             <button

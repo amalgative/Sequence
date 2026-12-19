@@ -1840,6 +1840,17 @@ const nl: LocaleBundle = {
     "Slides": "Dia’s",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Sprekerstimer (klik: pauze/hervat, Shift-klik: reset)",
     "Slide jump strip": "Dia-navigatiestrip",
+    "Title-Block Revisions": "Titelblokrevisies",
+    "Replace logo…": "Logo vervangen…",
+    "Choose logo…": "Logo kiezen…",
+    "Prompt templates": "Promptsjablonen",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Snelle Design Board-walkthrough (gebruik Beeld → Klantdeck presenteren voor volledig deck, timer en markering)",
+    "More": "Meer",
+    "Presentation tools": "Presentatietools",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Live presentatiesynchronisatie geweigerd (rol) — stel werkruimterechten in via het paneel Rechten.",
+    "Sync refused (role)": "Sync geweigerd (rol)",
+    "Cloud live": "Cloud live",
+    "Dismiss": "Sluiten",
   },
 };
 

@@ -32,6 +32,54 @@ interface PendingProposal {
   readonly outcome?: string;
 }
 
+function renderInlineBold(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  if (parts.length === 1) return text;
+  return parts.map((p, i) =>
+    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
+      <strong key={i}>{p.slice(2, -2)}</strong>
+    ) : (
+      <span key={i}>{p}</span>
+    ),
+  );
+}
+
+function AssistantMarkdown({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3, lineHeight: 1.45 }}>
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={i} style={{ height: 4 }} />;
+        if (trimmed.startsWith("### ")) {
+          return (
+            <div key={i} style={{ fontWeight: 700, fontSize: 11, marginTop: 4 }}>
+              {renderInlineBold(trimmed.slice(4))}
+            </div>
+          );
+        }
+        if (trimmed.startsWith("## ") || trimmed.startsWith("# ")) {
+          const content = trimmed.replace(/^#+\s+/, "");
+          return (
+            <div key={i} style={{ fontWeight: 700, fontSize: 12, marginTop: 4, color: "var(--text)" }}>
+              {renderInlineBold(content)}
+            </div>
+          );
+        }
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+          return (
+            <div key={i} style={{ display: "flex", gap: 6, paddingLeft: 4 }}>
+              <span style={{ color: "var(--accent)" }}>•</span>
+              <span>{renderInlineBold(trimmed.slice(2))}</span>
+            </div>
+          );
+        }
+        return <div key={i}>{renderInlineBold(trimmed)}</div>;
+      })}
+    </div>
+  );
+}
+
 export function AssistantPanel() {
   const { tr } = useT();
   const ai = useSettingsStore((s) => s.settings.ai);
@@ -501,20 +549,25 @@ export function AssistantPanel() {
         </span>
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-        {AI_PROMPT_TEMPLATES.map((q) => (
-          <button
-            key={q}
-            type="button"
-            className="tool"
-            data-ai-quick-prompt={q}
-            onClick={() => void askAssistant(q)}
-            style={{ fontSize: 11, padding: "2px 7px" }}
-          >
-            {q}
-          </button>
-        ))}
-      </div>
+      <details open={thread.length === 0} style={{ fontSize: 11 }}>
+        <summary style={{ cursor: "pointer", fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>
+          {tr("Prompt templates")} ({AI_PROMPT_TEMPLATES.length})
+        </summary>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {AI_PROMPT_TEMPLATES.map((q) => (
+            <button
+              key={q}
+              type="button"
+              className="tool"
+              data-ai-quick-prompt={q}
+              onClick={() => void askAssistant(q)}
+              style={{ fontSize: 11, padding: "2px 7px" }}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      </details>
 
       <div
         data-ai-thread
@@ -550,13 +603,16 @@ export function AssistantPanel() {
                       ? "color-mix(in srgb, var(--danger, #e5534b) 14%, transparent)"
                       : "var(--bg-panel)",
                 fontSize: 11,
-                whiteSpace: "pre-wrap",
               }}
             >
               <div style={{ fontWeight: 600, marginBottom: 3, fontSize: 10, color: "var(--text-dim)" }}>
                 {item.role === "user" ? "You" : item.role === "error" ? "Notice" : "Assistant"}
               </div>
-              <div>{item.text}</div>
+              {item.role === "assistant" ? (
+                <AssistantMarkdown text={item.text} />
+              ) : (
+                <div style={{ whiteSpace: "pre-wrap" }}>{item.text}</div>
+              )}
               {item.results && (
                 <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
                   {item.results.map((r, i) => (

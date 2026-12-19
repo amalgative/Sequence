@@ -559,6 +559,24 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     const id = str(rec(r.session)?.identity);
     return { kind: "message", text: id ? `Signed in as ${id}.` : "Vouched session is active." };
   },
+  "collab.cloudMe": (r) => {
+    const id = str(rec(r.profile)?.identity);
+    return { kind: "message", text: id ? `Cloud profile loaded for ${id}.` : "Cloud profile loaded." };
+  },
+  "collab.cloudProjects": (r) =>
+    Array.isArray(r.projects)
+      ? {
+          kind: "message",
+          text: `${plural(r.projects.length, "cloud project")} available.`,
+        }
+      : null,
+  "collab.applyConnectUri": (r) =>
+    str(r.serverUrl)
+      ? {
+          kind: "message",
+          text: `Configured collaboration server: ${str(r.serverUrl)}${str(r.room) ? ` (room ${str(r.room)})` : ""}.`,
+        }
+      : null,
   "collab.listSessions": (r) =>
     Array.isArray(r.sessions)
       ? {

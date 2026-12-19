@@ -1908,7 +1908,7 @@ export default function App() {
                 </button>
               </div>
               <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
-                <Suspense fallback={null}>
+                <Suspense fallback={<div style={{ padding: 12, fontSize: 11, color: "var(--text-dim)" }}>Loading…</div>}>
                   <RailPanelContent panel={panel} onResult={showResult} />
                 </Suspense>
               </div>

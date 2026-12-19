@@ -1773,6 +1773,17 @@ const ja: LocaleBundle = {
     "Slides": "スライド",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "発表タイマー（クリックで一時停止/再開、Shift+クリックでリセット）",
     "Slide jump strip": "スライドジャンプバー",
+    "Title-Block Revisions": "表題欄リビジョン",
+    "Replace logo…": "ロゴを置換…",
+    "Choose logo…": "ロゴを選択…",
+    "Prompt templates": "プロンプトテンプレート",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "デザインボードの簡易ウォークスルー（フルデッキ・タイマー・マークアップは表示 → クライアントデッキを提示）",
+    "More": "その他",
+    "Presentation tools": "プレゼンテーションツール",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "ライブプレゼン同期が拒否されました（ロール）— 権限パネルでワークスペース権限を設定してください。",
+    "Sync refused (role)": "同期拒否（ロール）",
+    "Cloud live": "クラウドライブ",
+    "Dismiss": "閉じる",
   },
 };
 

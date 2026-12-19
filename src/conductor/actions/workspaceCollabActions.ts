@@ -17,7 +17,8 @@ import { BUILTIN_PROFILES, builtinProfileById, isBuiltinProfileId } from "../../
 import { resolveVisible, unknownIds } from "../../model/workspace";
 import { useSettingsStore } from "../../state/settingsStore";
 import { hasTauri } from "../../ipc/commands";
-import { defaultAppRedirect } from "../../state/authCallback";
+import { defaultAppRedirect, parseConnectUri } from "../../state/authCallback";
+import { fetchCloudMe, fetchCloudProjects } from "../../sync/cloudClient";
 import { withShareDefaults } from "../../model/shareDefaults";
 import { usePermissionsStore } from "../../state/permissionsStore";
 import { type PublishedLinkRow, bytesToBase64, listPublishedLinks, mintPublishedLink, publishPreflight, revokePublishedLink } from "../../sync/publish";
@@ -572,6 +573,7 @@ register({
       clientSchema: WIRE_SCHEMA_VERSION,
       serverSchema,
       schemaCompatible: !serverSchema || serverSchema.split(".")[0] === WIRE_SCHEMA_VERSION.split(".")[0],
+      connectUri: res.info.connectUri ?? null,
       oidcStartUrl: getOidcStartUrl(serverUrl),
       loginUrl: getBrowserLoginUrl(serverUrl, redirect || undefined),
     };
@@ -1109,5 +1111,59 @@ register({
         ? "Counts only. Equal counts are not proof the two models agree."
         : "The server is enforcing NOTHING, which grants nobody anything.",
     };
+  },
+});
+
+register({
+  name: "collab.cloudMe",
+  title: "Load cloud user profile",
+  summary: "Fetch signed-in Cloud profile from GET /cloud/me (Server v0.2.12+)",
+  description: "Query `GET /cloud/me` using the stored `ams_…` session token and store the profile in `collabStore`.",
+  kind: "read",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    const res = await fetchCloudMe(serverUrl, token);
+    if ("error" in res) return res;
+    useCollabStore.getState().setCloudProfile(res.profile);
+    return { ok: true, profile: res.profile };
+  },
+});
+
+register({
+  name: "collab.cloudProjects",
+  title: "List cloud projects",
+  summary: "Fetch member-filtered Cloud projects from GET /cloud/projects (Server v0.2.12+)",
+  description: "Query `GET /cloud/projects` using the stored `ams_…` session token and store the projects in `collabStore`.",
+  kind: "read",
+  params: z.object({ url: z.string().optional() }).strict(),
+  handler: async ({ url }) => {
+    const serverUrl = url ?? useSettingsStore.getState().settings.collab.serverUrl;
+    if (!serverUrl) return { error: "No server address is set (Settings ▸ Collaboration)." };
+    const token = useSecretsStore.getState().apiKeys["collab.sessionToken"] ?? "";
+    const res = await fetchCloudProjects(serverUrl, token);
+    if ("error" in res) return res;
+    useCollabStore.getState().setCloudProjects(res.projects);
+    return { ok: true, projects: res.projects };
+  },
+});
+
+register({
+  name: "collab.applyConnectUri",
+  title: "Apply server pairing URI",
+  summary: "Configure collaboration server URL from amalgative://connect?url=… pairing URI",
+  description: "Validate an `amalgative://connect?url=…` pairing URI (or direct HTTP/WS server URL) and save it to `Settings ▸ Collaboration`.",
+  kind: "mutate",
+  params: z.object({ uri: z.string().min(1) }).strict(),
+  handler: ({ uri }) => {
+    const parsed = parseConnectUri(uri);
+    if (!parsed) return { error: "Invalid pairing URI — expected amalgative://connect?url=… with an http/https/ws/wss target." };
+    useSettingsStore.getState().update((s) => ({
+      ...s,
+      collab: { ...s.collab, serverUrl: parsed.serverUrl },
+    }));
+    return { ok: true, serverUrl: parsed.serverUrl, ...(parsed.room ? { room: parsed.room } : {}) };
   },
 });

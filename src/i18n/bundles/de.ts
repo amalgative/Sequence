@@ -1773,6 +1773,17 @@ const de: LocaleBundle = {
     "Slides": "Folien",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Vortragstimer (Klick: Pause/Weiter, Shift-Klick: Zurücksetzen)",
     "Slide jump strip": "Folien-Schnellauswahl",
+    "Title-Block Revisions": "Schriftfeld-Revisionen",
+    "Replace logo…": "Logo ersetzen…",
+    "Choose logo…": "Logo wählen…",
+    "Prompt templates": "Prompt-Vorlagen",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Schneller Design-Board-Durchgang (Ansicht → Kundenpräsentation für Vollmodus, Timer & Markup)",
+    "More": "Mehr",
+    "Presentation tools": "Präsentationswerkzeuge",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Live-Präsentationssynchronisation abgelehnt (Rolle) — Workspace-Berechtigungen im Bereich Berechtigungen festlegen.",
+    "Sync refused (role)": "Sync abgelehnt (Rolle)",
+    "Cloud live": "Cloud live",
+    "Dismiss": "Schließen",
   },
 };
 

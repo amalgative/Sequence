@@ -1773,6 +1773,17 @@ const zhCN: LocaleBundle = {
     "Slides": "幻灯片",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "演讲计时器（点击暂停/继续，Shift+点击重置）",
     "Slide jump strip": "幻灯片跳转条",
+    "Title-Block Revisions": "标题栏修订",
+    "Replace logo…": "替换徽标…",
+    "Choose logo…": "选择徽标…",
+    "Prompt templates": "提示模板",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "快速浏览设计板（使用“视图 → 演示客户幻灯片”以启用完整演示、计时器与标注）",
+    "More": "更多",
+    "Presentation tools": "演示工具",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "实时演示同步被拒绝（角色）— 请在权限面板中配置工作区权限。",
+    "Sync refused (role)": "同步被拒绝（角色）",
+    "Cloud live": "云端实时",
+    "Dismiss": "忽略",
   },
 };
 

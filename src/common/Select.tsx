@@ -121,8 +121,9 @@ export function Select<T extends string>({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!btnRef.current?.contains(t) && !popRef.current?.contains(t)) close(false);
+      const t = e.target;
+      if (t instanceof Node && (btnRef.current?.contains(t) || popRef.current?.contains(t))) return;
+      close(false);
     };
     // Scrolling WITHIN the (overflowing) list is reading it — never a dismissal.
     // ⚠⚠ SEQUENCE DIVERGENCE (2026-09-23): a page scroll MOVES the popup with its button
@@ -132,7 +133,7 @@ export function Select<T extends string>({
     // dismissed it (found driving the Dashboards editor). ⚠ The reasoning stays HERE, as
     // SHARED_UI.md asks; its index gains nothing but a line count. Redline has the same code.
     const onScroll = (e: Event) => {
-      if (popRef.current?.contains(e.target as Node)) return;
+      if (e.target instanceof Node && popRef.current?.contains(e.target)) return;
       const r = btnRef.current?.getBoundingClientRect();
       if (r && r.bottom > 0 && r.top < window.innerHeight) place();
       else close(false);

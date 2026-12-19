@@ -1773,6 +1773,17 @@ const ko: LocaleBundle = {
     "Slides": "슬라이드",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "발표 타이머(클릭: 일시정지/재개, Shift+클릭: 초기화)",
     "Slide jump strip": "슬라이드 이동 바",
+    "Title-Block Revisions": "표제란 리비전",
+    "Replace logo…": "로고 교체…",
+    "Choose logo…": "로고 선택…",
+    "Prompt templates": "프롬프트 템플릿",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "디자인 보드 빠른 둘러보기(전체 덱·타이머·마크업은 보기 → 클라이언트 덱 발표 사용)",
+    "More": "더 보기",
+    "Presentation tools": "프레젠테이션 도구",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "실시간 프레젠테이션 동기화가 거부되었습니다(역할) — 권한 패널에서 워크스페이스 권한을 작성하세요.",
+    "Sync refused (role)": "동기화 거부(역할)",
+    "Cloud live": "클라우드 라이브",
+    "Dismiss": "닫기",
   },
 };
 

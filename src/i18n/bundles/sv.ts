@@ -1839,6 +1839,17 @@ const sv: LocaleBundle = {
     "Slides": "Bilder",
     "Speaker timer (click to pause/resume, Shift-click to reset)": "Talartimer (klick: pausa/fortsätt, Shift-klick: återställ)",
     "Slide jump strip": "Bildhoppslist",
+    "Title-Block Revisions": "Revisionsruta i namnruta",
+    "Replace logo…": "Ersätt logotyp…",
+    "Choose logo…": "Välj logotyp…",
+    "Prompt templates": "Promptmallar",
+    "Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)": "Snabb genomgång av designtavlan (använd Visa → Presentera kunddeck för fullt deck, timer och markering)",
+    "More": "Mer",
+    "Presentation tools": "Presentationsverktyg",
+    "Live presentation sync refused (role) — author workspace permissions in Permissions panel.": "Livesynkronisering av presentation nekades (roll) — ange behörigheter i panelen Behörigheter.",
+    "Sync refused (role)": "Synk nekad (roll)",
+    "Cloud live": "Cloud live",
+    "Dismiss": "Stäng",
   },
 };
 

@@ -409,7 +409,7 @@ export function DocumentsPanel() {
   return (
     <div style={{ overflow: "auto", height: "100%", fontSize: 12, boxSizing: "border-box" }}>
       <p style={{ ...note, paddingTop: 8 }}>
-        Drawings, submittals and URLs bound to tasks ({specRef("§10.3")}). Days of cover are evaluated against task start as of {asOf}.
+        Drawings, submittals and URLs bound to tasks{specRef("§10.3")}. Days of cover are evaluated against task start as of {asOf}.
       </p>
 
       <div style={{ padding: "4px 12px 6px", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
