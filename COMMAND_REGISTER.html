@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.28 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.29 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,7 +210,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">616</span><span class="l">actions</span></div>
+  <div><span class="n">617</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
   <div><span class="n">68</span><span class="l">settings</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>238 read</strong> / <strong>378 mutate</strong>. Consent guards: 604 none, 10 proposal,
+<p class="meta">Actions split <strong>238 read</strong> / <strong>379 mutate</strong>. Consent guards: 605 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -280,7 +280,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">37</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+31 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">43</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+37 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">44</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+38 more</span></td></tr>
 <tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">104</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+98 more</span></td></tr>
 <tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">85</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+79 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 616, grouped by namespace, with the chord that reaches each one where there is
+<p>All 617, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-581 are reached by menu, panel or agent only.</strong></p>
+582 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1656,9 +1656,9 @@ one. <strong>35 have a chord;
 <tr>
 <td><code>interop.exportTransmittalPdf</code></td>
 <td>Export formal transmittal cover sheet (PDF)</td>
-<td><span class="tag tag-read">read</span></td>
+<td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
-<td class="desc">Compiles all linked Draft/Redline drawings and attached PDFs across the project into a formal architectural Letter of Transmittal cover sheet PDF, inheriting Studio Brand Kit defaults and embedding a vector QR code.</td>
+<td class="desc">Compiles all linked Draft/Redline drawings and attached PDFs across the project into a formal architectural Letter of Transmittal cover sheet PDF, inheriting Studio Brand Kit defaults, embedding a vector QR code and logo, and optionally logging the issue to a Transmittal Log sheet.</td>
 </tr>
 <tr>
 <td><code>interop.importChangeFragnet</code></td>
@@ -2934,7 +2934,7 @@ one. <strong>35 have a chord;
 <td class="desc">Set a dynamic view's exposed columns, editable columns or name, and report what it would then expose. &#9888; An editable column that is NOT exposed is reported back as `editableButHidden` rather than silently accepted &#8212; it reads as 'they can edit it' while the field is not on their screen.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-portfolio"><code>portfolio</code> <span class="count">3</span></h3>
+<h3 id="ns-portfolio"><code>portfolio</code> <span class="count">4</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2944,6 +2944,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Computes cross-sheet portfolio metrics (tasks, milestones, completion, overdue, critical, span) and exports them as RFC 4180 CSV.</td>
+</tr>
+<tr>
+<td><code>portfolio.exportPdf</code></td>
+<td>Export Studio Portfolio PDF</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Accepts an optional serialized `StudioPortfolioSummary` JSON (`summaryJson`) or summarizes the active project, returning an 11&#215;17 landscape PDF.</td>
 </tr>
 <tr>
 <td><code>portfolio.exportXlsx</code></td>

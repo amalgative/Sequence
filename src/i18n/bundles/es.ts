@@ -1712,6 +1712,12 @@ const es: LocaleBundle = {
     "Resource": "Recurso",
     "Load": "Carga",
     "High": "Alta",
+    "Reframe & Rotate…": "Reencuadrar y rotar…",
+    "Zoom": "Zoom",
+    "Rotate": "Rotar",
+    "Export Studio Portfolio PDF": "Exportar PDF de portafolio",
+    "Export PDF…": "Exportar PDF…",
+    "Log to Transmittal Log sheet": "Registrar en hoja de envíos",
   },
 };
 

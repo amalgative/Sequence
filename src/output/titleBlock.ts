@@ -1,10 +1,13 @@
 import type { PlottedPage } from "./draw";
+import { readImageSrc } from "./image";
 
 export interface ArchitecturalTitleBlockOptions {
   readonly clientName?: string;
   readonly title: string;
   readonly sheetLabel: string;
   readonly date?: string;
+  /** Optional PDF-embeddable PNG data URL rendered inside the title block. */
+  readonly logoDataUrl?: string | null;
 }
 
 /**
@@ -17,12 +20,36 @@ export function applyArchitecturalTitleBlock(
 ): PlottedPage[] {
   const client = opts.clientName?.trim() || "AMALGATIVE SEQUENCE";
   const dateSuffix = opts.date?.trim() ? `  ·  ${opts.date.trim()}` : "";
+  const logoSrc = opts.logoDataUrl?.trim() || "";
+  const logoPng = logoSrc ? readImageSrc(logoSrc) : null;
   return pages.map((p) => {
     const margin = 20;
     const tbW = Math.min(380, Math.max(240, Math.round(p.widthPx * 0.34)));
     const tbH = 64;
     const tbX = p.widthPx - margin - tbW;
     const tbY = p.heightPx - margin - tbH;
+    const logoOps = (() => {
+      if (!logoPng || logoPng.width <= 0 || logoPng.height <= 0) return [];
+      const maxW = 88;
+      const maxH = tbH - 14;
+      const scale = Math.min(maxW / logoPng.width, maxH / logoPng.height);
+      const w = Math.max(12, Math.round(logoPng.width * scale));
+      const h = Math.max(12, Math.round(logoPng.height * scale));
+      return [
+        {
+          op: "image" as const,
+          x: tbX + tbW - w - 8,
+          y: tbY + Math.round((tbH - h) / 2),
+          w,
+          h,
+          src: logoSrc,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+    })();
+    const maxTitleChars = logoOps.length > 0 ? 30 : 46;
+    const maxClientChars = logoOps.length > 0 ? 28 : 42;
     return {
       ...p,
       ops: [
@@ -54,7 +81,7 @@ export function applyArchitecturalTitleBlock(
           op: "text" as const,
           x: tbX + 10,
           y: tbY + 18,
-          text: client.toUpperCase().slice(0, 42),
+          text: client.toUpperCase().slice(0, maxClientChars),
           size: 8,
           family: "sans-serif",
           weight: 700,
@@ -66,7 +93,7 @@ export function applyArchitecturalTitleBlock(
           op: "text" as const,
           x: tbX + 10,
           y: tbY + 36,
-          text: opts.title.slice(0, 46),
+          text: opts.title.slice(0, maxTitleChars),
           size: 11,
           family: "sans-serif",
           weight: 700,
@@ -85,6 +112,7 @@ export function applyArchitecturalTitleBlock(
           layer: "chrome" as const,
           from: "titleblock",
         },
+        ...logoOps,
       ],
     };
   });

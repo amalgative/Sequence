@@ -1,5 +1,6 @@
 import type { SubmittalIndexEntry } from "../model/suiteInterop";
 import { estimateTextWidth, fitText, type DrawOp, type MeasureText, type PlottedPage } from "./draw";
+import { readImageSrc } from "./image";
 import { packPageGeometry } from "./packPages";
 import { encodeQr } from "./qrEncode";
 import { applyArchitecturalTitleBlock } from "./titleBlock";
@@ -20,6 +21,7 @@ export interface TransmittalPdfOptions {
   readonly subtitle?: string;
   readonly accent?: string;
   readonly footerText?: string;
+  readonly logoDataUrl?: string | null;
   readonly size?: "letter" | "11x17 landscape";
   readonly family?: string;
   readonly measure?: MeasureText;
@@ -176,9 +178,20 @@ export function transmittalCoverToPdfPages(
     // Accent bar & header
     ops.push({ op: "rect", x: margin, y: margin, w: innerW, h: 6, fill: accent });
     const headerY = margin + 28;
+    const hdrLogo = opts.logoDataUrl?.trim() ? readImageSrc(opts.logoDataUrl.trim()) : null;
+    let textX = margin;
+    if (hdrLogo && hdrLogo.width > 0 && hdrLogo.height > 0 && pageIdx === 0) {
+      const maxH = 44;
+      const maxW = 84;
+      const sc = Math.min(maxW / hdrLogo.width, maxH / hdrLogo.height);
+      const lw = Math.max(16, Math.round(hdrLogo.width * sc));
+      const lh = Math.max(16, Math.round(hdrLogo.height * sc));
+      ops.push({ op: "image", x: margin, y: margin + 16, w: lw, h: lh, src: opts.logoDataUrl!.trim(), from: "transmittal-logo" });
+      textX = margin + lw + 14;
+    }
     ops.push({
       op: "text",
-      x: margin,
+      x: textX,
       y: headerY,
       text: (opts.from?.trim() || opts.clientName?.trim() || "AMALGATIVE STUDIO").toUpperCase(),
       size: 10,
@@ -188,7 +201,7 @@ export function transmittalCoverToPdfPages(
     });
     ops.push({
       op: "text",
-      x: margin,
+      x: textX,
       y: headerY + 28,
       text: "LETTER OF TRANSMITTAL",
       size: size === "letter" ? 20 : 24,
@@ -198,12 +211,12 @@ export function transmittalCoverToPdfPages(
     });
     ops.push({
       op: "text",
-      x: margin,
+      x: textX,
       y: headerY + 46,
       text: fitText(
         `${opts.projectName.trim() || "Project"}${opts.subtitle?.trim() ? `  ·  ${opts.subtitle.trim()}` : ""}`,
         11,
-        innerW - qrSize - 24,
+        Math.max(120, dims.widthPx - margin - qrSize - 24 - textX),
         measure,
       ),
       size: 11,
@@ -433,5 +446,6 @@ export function transmittalCoverToPdfPages(
     title: `Transmittal ${opts.transmittalNo || "T-001"} — ${opts.projectName || "Project"}`,
     sheetLabel: `TR-${opts.transmittalNo || "001"} · ${size.toUpperCase()}`,
     date: opts.issueDate,
+    logoDataUrl: opts.logoDataUrl,
   });
 }

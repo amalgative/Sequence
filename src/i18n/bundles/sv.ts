@@ -1778,6 +1778,12 @@ const sv: LocaleBundle = {
     "Resource": "Resurs",
     "Load": "Belastning",
     "High": "Hög",
+    "Reframe & Rotate…": "Beskär och rotera…",
+    "Zoom": "Zoom",
+    "Rotate": "Rotera",
+    "Export Studio Portfolio PDF": "Exportera studioportfölj PDF",
+    "Export PDF…": "Exportera PDF…",
+    "Log to Transmittal Log sheet": "Logga i följebrevslogg",
   },
 };
 

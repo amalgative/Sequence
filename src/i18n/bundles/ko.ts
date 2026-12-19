@@ -1712,6 +1712,12 @@ const ko: LocaleBundle = {
     "Resource": "리소스",
     "Load": "부하",
     "High": "높음",
+    "Reframe & Rotate…": "프레임 조정 및 회전…",
+    "Zoom": "확대/축소",
+    "Rotate": "회전",
+    "Export Studio Portfolio PDF": "스튜디오 포트폴리오 PDF 내보내기",
+    "Export PDF…": "PDF 내보내기…",
+    "Log to Transmittal Log sheet": "송부서 로그 시트에 기록",
   },
 };
 

@@ -30,7 +30,20 @@ const i16 = (b: Uint8Array, at: number) => {
 const u32 = (b: Uint8Array, at: number) =>
   ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
 
+export interface CffInfo {
+  /** Byte offset of the `CFF ` table within the original font/collection buffer. */
+  offset: number;
+  /** Length in bytes of the `CFF ` table. */
+  length: number;
+  /** True when the CFF Top DICT contains the two-byte ROS operator (`12 30`). */
+  isCidKeyed: boolean;
+}
+
 export interface ParsedFont {
+  /** Outline container format — TrueType (`glyf`/`loca`) or OpenType CFF (`CFF `). */
+  format: "truetype" | "cff";
+  /** Present when `format === "cff"`. */
+  cff?: CffInfo;
   /** The design grid the metrics are in — 1000 or 2048 in practice. */
   unitsPerEm: number;
   numGlyphs: number;
@@ -47,6 +60,83 @@ export interface ParsedFont {
   advances: Uint16Array;
 }
 
+/** Skip a CFF INDEX structure starting at `at`, returning `{ entries, end }`. */
+function readCffIndex(b: Uint8Array, at: number): { entries: Array<{ off: number; len: number }>; end: number } | null {
+  if (at + 2 > b.length) return null;
+  const count = u16(b, at);
+  if (count === 0) return { entries: [], end: at + 2 };
+  if (at + 3 > b.length) return null;
+  const offSize = b[at + 2]!;
+  if (offSize < 1 || offSize > 4) return null;
+  const offsetsStart = at + 3;
+  const dataStart = offsetsStart + (count + 1) * offSize;
+  if (dataStart > b.length) return null;
+  const readOff = (idx: number): number => {
+    let val = 0;
+    const pos = offsetsStart + idx * offSize;
+    for (let j = 0; j < offSize; j++) val = val * 256 + b[pos + j]!;
+    return val;
+  };
+  const entries: Array<{ off: number; len: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const s = dataStart + readOff(i) - 1;
+    const e = dataStart + readOff(i + 1) - 1;
+    if (s < dataStart || e < s || e > b.length) return null;
+    entries.push({ off: s, len: e - s });
+  }
+  const end = dataStart + readOff(count) - 1;
+  return end <= b.length ? { entries, end } : null;
+}
+
+/** Return true when a raw CFF v1 table defines a CID-keyed font (Top DICT ROS operator `12 30`). */
+export function isCidKeyedCff(cffBytes: Uint8Array): boolean {
+  if (cffBytes.length < 4) return false;
+  const major = cffBytes[0]!;
+  const hdrSize = cffBytes[2]!;
+  if (major !== 1 || hdrSize < 4 || hdrSize >= cffBytes.length) return false;
+  const nameIdx = readCffIndex(cffBytes, hdrSize);
+  if (!nameIdx) return false;
+  const topDictIdx = readCffIndex(cffBytes, nameIdx.end);
+  if (!topDictIdx || topDictIdx.entries.length === 0) return false;
+  const d = topDictIdx.entries[0]!;
+  let i = d.off;
+  const limit = d.off + d.len;
+  while (i < limit) {
+    const b0 = cffBytes[i]!;
+    if (b0 === 12) {
+      if (i + 1 < limit && cffBytes[i + 1] === 30) return true;
+      i += 2;
+    } else if (b0 <= 21) {
+      i += 1;
+    } else if (b0 === 28) {
+      i += 3;
+    } else if (b0 === 29) {
+      i += 5;
+    } else if (b0 === 30) {
+      i += 1;
+      while (i < limit) {
+        const nib = cffBytes[i++]!;
+        if ((nib & 0xf0) === 0xf0 || (nib & 0x0f) === 0x0f) break;
+      }
+    } else if (b0 >= 32 && b0 <= 246) {
+      i += 1;
+    } else if (b0 >= 247 && b0 <= 254) {
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  return false;
+}
+
+/** Extract the raw `CFF ` table bytes for a parsed OpenType CFF / TTC face. */
+export function extractCffTable(bytes: Uint8Array, parsed: ParsedFont): Uint8Array | null {
+  if (parsed.format !== "cff" || !parsed.cff) return null;
+  const { offset, length } = parsed.cff;
+  if (offset < 0 || length <= 0 || offset + length > bytes.length) return null;
+  return bytes.subarray(offset, offset + length);
+}
+
 /** The 4-byte tag at `at`, as ASCII. */
 function tag(b: Uint8Array, at: number): string {
   return String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3]);
@@ -61,18 +151,28 @@ function tag(b: Uint8Array, at: number): string {
  * wearing a fallback's clothes. `pdf.ts` embeds or it does not; the caller is
  * told which.
  */
-export function parseFont(bytes: Uint8Array): ParsedFont | null {
+export function parseFont(bytes: Uint8Array, faceIndex = 0): ParsedFont | null {
   if (bytes.length < 12) return null;
-  const version = u32(bytes, 0);
-  // 0x00010000 is TrueType outlines; 'true' is the old Apple tag. ⚠ 'OTTO' is
-  // CFF outlines, which a CIDFontType2 CANNOT carry — refused rather than
-  // embedded into a PDF that would fail to render it.
-  if (version !== 0x00010000 && tag(bytes, 0) !== "true") return null;
+  let sfntOff = 0;
+  if (tag(bytes, 0) === "ttcf") {
+    const numFonts = u32(bytes, 8);
+    if (!numFonts || faceIndex < 0 || faceIndex >= numFonts) return null;
+    const ptr = 12 + faceIndex * 4;
+    if (ptr + 4 > bytes.length) return null;
+    sfntOff = u32(bytes, ptr);
+    if (sfntOff + 12 > bytes.length) return null;
+  }
 
-  const numTables = u16(bytes, 4);
+  const version = u32(bytes, sfntOff);
+  const sfntTag = tag(bytes, sfntOff);
+  const isTrueType = version === 0x00010000 || sfntTag === "true";
+  const isOtto = sfntTag === "OTTO";
+  if (!isTrueType && !isOtto) return null;
+
+  const numTables = u16(bytes, sfntOff + 4);
   const tables = new Map<string, { off: number; len: number }>();
   for (let i = 0; i < numTables; i++) {
-    const rec = 12 + i * 16;
+    const rec = sfntOff + 12 + i * 16;
     if (rec + 16 > bytes.length) return null;
     tables.set(tag(bytes, rec), { off: u32(bytes, rec + 8), len: u32(bytes, rec + 12) });
   }
@@ -83,8 +183,29 @@ export function parseFont(bytes: Uint8Array): ParsedFont | null {
   const maxp = tables.get("maxp");
   const cmapT = tables.get("cmap");
   if (!head || !hhea || !hmtx || !maxp || !cmapT) return null;
-  // `glyf`/`loca` absent means CFF outlines even if the version said otherwise.
-  if (!tables.has("glyf") || !tables.has("loca")) return null;
+
+  let format: ParsedFont["format"] = "truetype";
+  let cff: CffInfo | undefined;
+  const cffT = tables.get("CFF ");
+  if (isOtto) {
+    // An OTTO font without a `CFF ` table cannot be embedded as CIDFontType0.
+    if (!cffT || cffT.len <= 0 || cffT.off + cffT.len > bytes.length) return null;
+    format = "cff";
+    cff = {
+      offset: cffT.off,
+      length: cffT.len,
+      isCidKeyed: isCidKeyedCff(bytes.subarray(cffT.off, cffT.off + cffT.len)),
+    };
+  } else if (!tables.has("glyf") || !tables.has("loca")) {
+    // Non-OTTO font missing `glyf`/`loca` is only valid if it carries a `CFF ` table.
+    if (!cffT || cffT.len <= 0 || cffT.off + cffT.len > bytes.length) return null;
+    format = "cff";
+    cff = {
+      offset: cffT.off,
+      length: cffT.len,
+      isCidKeyed: isCidKeyedCff(bytes.subarray(cffT.off, cffT.off + cffT.len)),
+    };
+  }
 
   const unitsPerEm = u16(bytes, head.off + 18);
   const bbox: [number, number, number, number] = [
@@ -132,7 +253,19 @@ export function parseFont(bytes: Uint8Array): ParsedFont | null {
     fixedPitch = u32(bytes, post.off + 12) !== 0;
   }
 
-  return { unitsPerEm, numGlyphs, bbox, ascent, descent, italicAngle, fixedPitch, cmap, advances };
+  return {
+    format,
+    ...(cff ? { cff } : {}),
+    unitsPerEm,
+    numGlyphs,
+    bbox,
+    ascent,
+    descent,
+    italicAngle,
+    fixedPitch,
+    cmap,
+    advances,
+  };
 }
 
 /**

@@ -30,6 +30,7 @@ import { readImageSrc, type EmbeddedPng } from "./image";
 import type { FontLibrary } from "./fontLibrary";
 import {
   descriptorFlags,
+  extractCffTable,
   glyphFor,
   subsetFont,
   toUnicodeCMap,
@@ -410,6 +411,30 @@ export function pagesToPdf(
       `<< /Type /Font /Subtype /Type0 /BaseFont /${psName} /Encoding /Identity-H ` +
         `/DescendantFonts [${base + 1} 0 R] /ToUnicode ${base + 4} 0 R >>`,
     );
+    if (f.format === "cff") {
+      const cffBytes = extractCffTable(face.bytes, f);
+      if (cffBytes) {
+        put(
+          base + 1,
+          `<< /Type /Font /Subtype /CIDFontType0 /BaseFont /${psName} ` +
+            `/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> ` +
+            `/FontDescriptor ${base + 2} 0 R /DW 1000 /W ${widthsArray(f, glyphs.keys())} >>`,
+        );
+        put(
+          base + 2,
+          `<< /Type /FontDescriptor /FontName /${psName} /Flags ${descriptorFlags(f)} ` +
+            `/FontBBox [${sc(f.bbox[0])} ${sc(f.bbox[1])} ${sc(f.bbox[2])} ${sc(f.bbox[3])}] ` +
+            `/ItalicAngle ${n(f.italicAngle)} /Ascent ${sc(f.ascent)} /Descent ${sc(f.descent)} ` +
+            `/CapHeight ${sc(f.ascent)} /StemV 80 /FontFile3 ${base + 3} 0 R >>`,
+        );
+        let raw = "";
+        for (let i = 0; i < cffBytes.length; i++) raw += String.fromCharCode(cffBytes[i]!);
+        put(base + 3, `<< /Subtype /CIDFontType0C /Length ${raw.length} >>\nstream\n${raw}\nendstream`);
+        const cmap = toUnicodeCMap(glyphs);
+        put(base + 4, `<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
+        return;
+      }
+    }
     put(
       base + 1,
       `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${psName} ` +

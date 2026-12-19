@@ -1778,6 +1778,12 @@ const zhTw: LocaleBundle = {
     "Resource": "資源",
     "Load": "負載",
     "High": "高",
+    "Reframe & Rotate…": "重新取景與旋轉…",
+    "Zoom": "縮放",
+    "Rotate": "旋轉",
+    "Export Studio Portfolio PDF": "匯出工作室專案組合 PDF",
+    "Export PDF…": "匯出 PDF…",
+    "Log to Transmittal Log sheet": "記錄至移交日誌工作表",
   },
 };
 

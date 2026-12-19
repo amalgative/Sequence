@@ -1696,6 +1696,12 @@ const vi: LocaleBundle = {
     "Resource": "Nguồn lực",
     "Load": "Tải",
     "High": "Cao",
+    "Reframe & Rotate…": "Cắt khung & Xoay…",
+    "Zoom": "Thu phóng",
+    "Rotate": "Xoay",
+    "Export Studio Portfolio PDF": "Xuất PDF danh mục studio",
+    "Export PDF…": "Xuất PDF…",
+    "Log to Transmittal Log sheet": "Ghi vào trang Nhật ký giao nhận",
   },
 };
 

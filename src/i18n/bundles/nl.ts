@@ -1779,6 +1779,12 @@ const nl: LocaleBundle = {
     "Resource": "Resource",
     "Load": "Belasting",
     "High": "Hoog",
+    "Reframe & Rotate…": "Herkaderen en draaien…",
+    "Zoom": "Zoom",
+    "Rotate": "Draaien",
+    "Export Studio Portfolio PDF": "Studioportfolio PDF exporteren",
+    "Export PDF…": "PDF exporteren…",
+    "Log to Transmittal Log sheet": "Vastleggen in verzendlogblad",
   },
 };
 

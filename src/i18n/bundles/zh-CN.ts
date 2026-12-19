@@ -1712,6 +1712,12 @@ const zhCN: LocaleBundle = {
     "Resource": "资源",
     "Load": "负载",
     "High": "高",
+    "Reframe & Rotate…": "重新取景与旋转…",
+    "Zoom": "缩放",
+    "Rotate": "旋转",
+    "Export Studio Portfolio PDF": "导出工作室项目组合 PDF",
+    "Export PDF…": "导出 PDF…",
+    "Log to Transmittal Log sheet": "记录到移交日志工作表",
   },
 };
 

@@ -69,6 +69,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run audit
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: cargo check --manifest-path src-tauri/Cargo.toml
       - run: npm run notices:check

@@ -7,6 +7,7 @@ import {
   type PortfolioProjectInput,
 } from "../engine/portfolio";
 import { parsePortfolioProjectBytes } from "../conductor/portfolioLoader";
+import { conductor } from "../conductor/actions";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { usePortfolioModalStore } from "../state/portfolioModalStore";
 import { useNoticeStore } from "../state/noticeStore";
@@ -115,6 +116,38 @@ export function StudioPortfolioModal() {
             }}
           >
             {tr("Copy Summary (MD)")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-portfolio-export-pdf
+            onClick={() => {
+              void (async () => {
+                const res = await conductor.dispatch("portfolio.exportPdf", {
+                  summaryJson: JSON.stringify(summary),
+                });
+                const payload = res.ok
+                  ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                  : { error: res.error };
+                if (payload.error || !payload.base64) {
+                  useNoticeStore.getState().show(payload.error ?? "Portfolio PDF export failed.", { tone: "refusal", undoAfter: null });
+                  return;
+                }
+                const raw = atob(payload.base64);
+                const bytes = new Uint8Array(raw.length);
+                for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                await saveArtifact({
+                  defaultName: payload.filename ?? "studio-portfolio.pdf",
+                  data: bytes,
+                  mime: payload.mime ?? "application/pdf",
+                  format: ARTIFACT_FORMATS.pdf,
+                  title: tr("Export Studio Portfolio PDF"),
+                });
+                useNoticeStore.getState().show(`Exported ${payload.filename ?? "studio-portfolio.pdf"}.`);
+              })();
+            }}
+          >
+            {tr("Export PDF…")}
           </button>
           <button
             type="button"

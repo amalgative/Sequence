@@ -1696,6 +1696,12 @@ const hi: LocaleBundle = {
     "Resource": "संसाधन",
     "Load": "भार",
     "High": "उच्च",
+    "Reframe & Rotate…": "रीफ़्रेम और घुमाएँ…",
+    "Zoom": "ज़ूम",
+    "Rotate": "घुमाएँ",
+    "Export Studio Portfolio PDF": "स्टूडियो पोर्टफ़ोलियो PDF निर्यात करें",
+    "Export PDF…": "PDF निर्यात करें…",
+    "Log to Transmittal Log sheet": "प्रेषण लॉग शीट में दर्ज करें",
   },
 };
 

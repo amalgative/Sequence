@@ -213,6 +213,31 @@ async function decodePdfOnCanvas(data: Uint8Array, page: number): Promise<Decode
   return pictureFromBitmap(await createImageBitmap(rendered.canvas as CanvasImageSource));
 }
 
+/** Render page 1 of a PDF data URL into a PNG data URL (used by Revision Watch thumbnail refresh). */
+export async function renderPdfFirstPageDataUrl(src: string): Promise<string | null> {
+  const m = DATA_URL.exec(src.trim());
+  if (!m || (m[1] ?? "").toLowerCase() !== "application/pdf") return null;
+  if (typeof document === "undefined" && typeof OffscreenCanvas !== "function") return null;
+  try {
+    const raw = /;base64/i.test(m[2] ?? "") ? base64ToBytes(m[3]) : decodeURIComponent(m[3]);
+    const data = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+    const pdfjs = await (await import("../io/pdfjsLoader")).loadPdfjs();
+    const rendered = await renderPdfPage(pdfjs, data, 1, MEDIA_EDGES[1] ?? MEDIA_EDGES[0], (width, height) => {
+      const canvas =
+        typeof document !== "undefined"
+          ? Object.assign(document.createElement("canvas"), { width, height })
+          : new OffscreenCanvas(width, height);
+      return { canvas, context: canvas.getContext("2d") };
+    });
+    const c = rendered.canvas as HTMLCanvasElement;
+    if (typeof c.toDataURL === "function") return c.toDataURL("image/png");
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function safeDecode(decode: NonNullable<PictureDeps["decode"]>, src: string): Promise<DecodedPicture | null> {
   const m = DATA_URL.exec(src.trim());
   if (!m) return null;

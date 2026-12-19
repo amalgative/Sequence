@@ -21,6 +21,19 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.29 — 2026-12-18
+### Added
+- **Expanded Browser E2E Smoke & CI Gate Integration (`tools/e2e-smoke.mjs`, `.github/workflows/gate.yml`, `tools/local-gate.mjs`)**: Expanded Playwright smoke coverage to save Design Board revision snapshots and verify Portfolio / AI Studio Workflows / Transmittal controls, wired `npm run test:e2e` into both `gate.yml` and `tools/local-gate.mjs`, and fixed `releaseWorkflows.test.ts` script matching for digits (`test:e2e`).
+- **Studio Brand Kit Logos in Architectural PDFs (`OutputTemplatesSettings`, `titleBlock`, `transmittalPage`, `meetingRecap`, `submittalIndex`, `moodboardActions`, `interopActions`)**: Automatically normalizes uploaded Brand Kit logos to PDF-embeddable RGB PNGs and stamps aspect-fit logos onto architectural title blocks, Letters of Transmittal, Meeting Recaps, and Submittal Package Indexes.
+- **Design Board Interactive Drag-to-Reframe & Rotation Sliders (`MoodboardView`)**: Added **Reframe & Rotate…** mode on image cards with direct drag panning (`cropX`/`cropY`), live zoom (`1×–2.5×`) & rotation (`−15°..+15°`) sliders, **Reset**, and single-commit **Done**.
+- **Studio Portfolio Executive PDF Export (`portfolioPage`, `portfolio.exportPdf`, `StudioPortfolioModal`)**: One-click **Export PDF…** inside Studio Portfolio generating an architectural 11×17 landscape summary with KPI cards, stacked Design Approval bars, executive milestones, cross-project resource load, and Brand Kit title block.
+- **CJK OpenType CFF / TTC Vector PDF Emitter (`font`, `pdf`, `faceStore`, `cffPdf.test`)**: Added standalone `OTTO` (CFF) and `ttcf` collection parsing (`isCidKeyedCff`, `extractCffTable`) plus the `/Subtype /CIDFontType0` + `/FontFile3` (`/Subtype /CIDFontType0C`) vector PDF emitter path alongside TrueType, and updated custom font registration messaging for `.ttf`, `.otf`, and `.ttc`.
+- **Live Revision Watch Thumbnail Refresh (`fileExplorerStore`, `FileExplorerPanel`, `milestoneMap`, `DocumentsPanel`, `interopActions`)**: When refreshing an outdated drawing/PDF revision from the watched folder, automatically re-renders page 1 of `.pdf` files (or uses updated image bytes) to refresh the linked Design Board card preview thumbnail in one undo step.
+- **Round-Trip Transmittal Log Sheet (`interopActions`, `DocumentsPanel`)**: Added a `logToSheet` option (default enabled) on **Export Transmittal PDF** that appends each issued transmittal (`Transmittal #`, `Issue Date`, `To / Recipient`, `Purpose`, `Count`, `Included Sheets`, `Remarks`, `Status`) to a dedicated `"Transmittal Log"` sheet while keeping the user's active sheet unchanged.
+- **19-Language Localization**: Added native translations across all 19 non-English locale bundles for all 6 new UI strings.
+
+---
+
 ## 0.9.28 — 2026-12-18
 ### Added
 - **Wave 1 — Studio Brand Kit, Auto-Palette, Material Library, Board Revisions & Card Framing**:

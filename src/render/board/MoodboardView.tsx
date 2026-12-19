@@ -243,6 +243,9 @@ export function MoodboardView({
   const materialImportRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const [reframingRowId, setReframingRowId] = useState<string | null>(null);
+  const [reframeDraft, setReframeDraft] = useState<{ cropZoom: number; cropX: number; cropY: number; rotation: number } | null>(null);
+  const reframeDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const touchMode = useStudioModeStore((s) => s.touchMode);
   const toggleTouchMode = useStudioModeStore((s) => s.toggleTouchMode);
   const libraryEntries = useMaterialLibraryStore((s) => s.entries);
@@ -1212,6 +1215,18 @@ export function MoodboardView({
                     .catch(() => {
                       useNoticeStore.getState().show(tr("Could not sample image pixels (check image origin)."), { tone: "refusal", undoAfter: null });
                     });
+                },
+              },
+              {
+                label: tr("Reframe & Rotate…"),
+                onClick: () => {
+                  setReframingRowId(rowId);
+                  setReframeDraft({
+                    cropZoom: curBox.cropZoom ?? 1,
+                    cropX: curBox.cropX ?? 50,
+                    cropY: curBox.cropY ?? 50,
+                    rotation: curBox.rotation ?? 0,
+                  });
                 },
               },
               ...(
@@ -4186,18 +4201,126 @@ export function MoodboardView({
                       src={primaryMedia.thumb || primaryMedia.src}
                       alt={displayTitle}
                       draggable={false}
+                      onMouseDown={(ev) => {
+                        if (reframingRowId !== rowId || !reframeDraft) return;
+                        ev.stopPropagation();
+                        ev.preventDefault();
+                        reframeDragRef.current = {
+                          startX: ev.clientX,
+                          startY: ev.clientY,
+                          origX: reframeDraft.cropX,
+                          origY: reframeDraft.cropY,
+                        };
+                        const onMove = (mv: MouseEvent) => {
+                          if (!reframeDragRef.current) return;
+                          const dx = mv.clientX - reframeDragRef.current.startX;
+                          const dy = mv.clientY - reframeDragRef.current.startY;
+                          const nextX = Math.max(0, Math.min(100, Math.round(reframeDragRef.current.origX - dx * 0.4)));
+                          const nextY = Math.max(0, Math.min(100, Math.round(reframeDragRef.current.origY - dy * 0.4)));
+                          setReframeDraft((d) => (d ? { ...d, cropX: nextX, cropY: nextY } : d));
+                        };
+                        const onUp = () => {
+                          reframeDragRef.current = null;
+                          window.removeEventListener("mousemove", onMove);
+                          window.removeEventListener("mouseup", onUp);
+                        };
+                        window.addEventListener("mousemove", onMove);
+                        window.addEventListener("mouseup", onUp);
+                      }}
                       style={{
                         width: "100%",
                         height: "100%",
                         objectFit: box.imageFit ?? "cover",
                         objectPosition:
-                          box.cropX !== undefined && box.cropY !== undefined
-                            ? `${box.cropX}% ${box.cropY}%`
-                            : (box.imagePosition ?? "center"),
-                        transform: box.cropZoom && box.cropZoom > 1 ? `scale(${box.cropZoom})` : undefined,
+                          reframingRowId === rowId && reframeDraft
+                            ? `${reframeDraft.cropX}% ${reframeDraft.cropY}%`
+                            : box.cropX !== undefined && box.cropY !== undefined
+                              ? `${box.cropX}% ${box.cropY}%`
+                              : (box.imagePosition ?? "center"),
+                        transform: (() => {
+                          const z = reframingRowId === rowId && reframeDraft ? reframeDraft.cropZoom : (box.cropZoom ?? 1);
+                          return z > 1 ? `scale(${z})` : undefined;
+                        })(),
+                        cursor: reframingRowId === rowId ? "grab" : undefined,
                         display: "block",
                       }}
                     />
+                    {reframingRowId === rowId && reframeDraft && (
+                      <div
+                        data-moodboard-reframe-bar
+                        onMouseDown={(ev) => ev.stopPropagation()}
+                        onClick={(ev) => ev.stopPropagation()}
+                        style={{
+                          position: "absolute",
+                          left: 6,
+                          right: 6,
+                          bottom: 6,
+                          padding: "6px 8px",
+                          borderRadius: 6,
+                          background: "color-mix(in srgb, var(--bg-panel) 94%, transparent)",
+                          border: "1px solid var(--border)",
+                          display: "grid",
+                          gap: 4,
+                          fontSize: 10,
+                          color: "var(--text)",
+                        }}
+                      >
+                        <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 42 }}>{tr("Zoom")}</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={2.5}
+                            step={0.05}
+                            value={reframeDraft.cropZoom}
+                            onChange={(ev) => setReframeDraft((d) => (d ? { ...d, cropZoom: Number(ev.target.value) } : d))}
+                            style={{ flex: 1 }}
+                          />
+                          <span>{reframeDraft.cropZoom.toFixed(2)}×</span>
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 42 }}>{tr("Rotate")}</span>
+                          <input
+                            type="range"
+                            min={-15}
+                            max={15}
+                            step={1}
+                            value={reframeDraft.rotation}
+                            onChange={(ev) => setReframeDraft((d) => (d ? { ...d, rotation: Number(ev.target.value) } : d))}
+                            style={{ flex: 1 }}
+                          />
+                          <span>{reframeDraft.rotation}°</span>
+                        </label>
+                        <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="tool"
+                            style={{ fontSize: 10, padding: "1px 6px" }}
+                            onClick={() => setReframeDraft({ cropZoom: 1, cropX: 50, cropY: 50, rotation: 0 })}
+                          >
+                            {tr("Reset")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ fontSize: 10, padding: "1px 8px" }}
+                            onClick={() => {
+                              void conductor.dispatch("moodboard.updateCardTransform", {
+                                rowId,
+                                cropZoom: reframeDraft.cropZoom <= 1 ? null : reframeDraft.cropZoom,
+                                cropX: reframeDraft.cropX,
+                                cropY: reframeDraft.cropY,
+                                rotation: reframeDraft.rotation === 0 ? null : reframeDraft.rotation,
+                              });
+                              setReframingRowId(null);
+                              setReframeDraft(null);
+                            }}
+                          >
+                            {tr("Done")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : primaryFile ? (
                   <div

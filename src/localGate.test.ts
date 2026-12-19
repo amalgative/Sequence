@@ -19,7 +19,7 @@ test("⛔ tools/local-gate.mjs runs every check gate.yml runs", () => {
   const yml = readFileSync(join(REPO, ".github/workflows/gate.yml"), "utf8");
   const runs = [...yml.matchAll(/^\s*-\s*run:\s*(.+)$/gm)].map((m) => m[1]!.trim());
   assert.ok(runs.length >= 5, `only ${runs.length} run: lines read from gate.yml`);
-  const SETUP = /^(npm ci|rustup |sudo |apt-get )/;
+  const SETUP = /^(npm ci|rustup |sudo |apt-get |npx playwright )/;
   const checks = runs.filter((r) => !SETUP.test(r));
   const ours = new Set((STEPS as { cmd: string }[]).map((s) => s.cmd));
   const missing = checks.filter((c) => !ours.has(c));

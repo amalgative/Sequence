@@ -35,6 +35,7 @@ export const STEPS = [
   { name: "npm test", cmd: "npm test", job: "typescript" },
   { name: "production build", cmd: "npm run build", job: "typescript", slow: true },
   { name: "bundle audit", cmd: "npm run audit", job: "typescript", slow: true },
+  { name: "e2e smoke", cmd: "npm run test:e2e", job: "typescript", slow: true },
   { name: "cargo test", cmd: "cargo test --manifest-path src-tauri/Cargo.toml", job: "rust", rust: true },
   { name: "cargo check", cmd: "cargo check --manifest-path src-tauri/Cargo.toml", job: "rust", rust: true },
   { name: "third-party notices", cmd: "npm run notices:check", job: "rust", rust: true },

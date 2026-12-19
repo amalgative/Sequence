@@ -1736,6 +1736,12 @@ const tr: LocaleBundle = {
     "Resource": "Kaynak",
     "Load": "Yük",
     "High": "Yüksek",
+    "Reframe & Rotate…": "Yeniden Kadrajla ve Döndür…",
+    "Zoom": "Yakınlaştır",
+    "Rotate": "Döndür",
+    "Export Studio Portfolio PDF": "Stüdyo Portföyü PDF Dışa Aktar",
+    "Export PDF…": "PDF Dışa Aktar…",
+    "Log to Transmittal Log sheet": "Gönderim Günlüğü sayfasına kaydet",
   },
 };
 

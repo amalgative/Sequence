@@ -65,6 +65,19 @@ export async function openExplorerSchedule(target: ExplorerScheduleTarget): Prom
   return registeredScheduleOpener(target);
 }
 
+export type WatchedFileReader = (path: string) => Promise<string | null>;
+
+let registeredWatchedFileReader: WatchedFileReader | null = null;
+
+export function registerWatchedFileReader(reader: WatchedFileReader | null): void {
+  registeredWatchedFileReader = reader;
+}
+
+export async function readWatchedFileDataUrl(path: string): Promise<string | null> {
+  if (!registeredWatchedFileReader) return null;
+  return registeredWatchedFileReader(path);
+}
+
 export type ExplorerSortField = "name" | "modified" | "size";
 export type ExplorerViewMode = "list" | "grid";
 

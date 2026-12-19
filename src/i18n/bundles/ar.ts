@@ -1712,6 +1712,12 @@ const ar: LocaleBundle = {
     "Resource": "المورد",
     "Load": "الحمل",
     "High": "مرتفع",
+    "Reframe & Rotate…": "إعادة تأطير وتدوير…",
+    "Zoom": "تكبير",
+    "Rotate": "تدوير",
+    "Export Studio Portfolio PDF": "تصدير PDF لمحفظة الاستوديو",
+    "Export PDF…": "تصدير PDF…",
+    "Log to Transmittal Log sheet": "تسجيل في ورقة سجل الإرسالات",
   },
 };
 

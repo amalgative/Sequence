@@ -1712,6 +1712,12 @@ const ptBR: LocaleBundle = {
     "Resource": "Recurso",
     "Load": "Carga",
     "High": "Alta",
+    "Reframe & Rotate…": "Reenquadrar e girar…",
+    "Zoom": "Zoom",
+    "Rotate": "Girar",
+    "Export Studio Portfolio PDF": "Exportar PDF do portfólio",
+    "Export PDF…": "Exportar PDF…",
+    "Log to Transmittal Log sheet": "Registrar na planilha de envios",
   },
 };
 

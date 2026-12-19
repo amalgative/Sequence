@@ -82,7 +82,7 @@ test("⛔⛔⛔ no workflow step runs an npm script or names a config file THIS 
     const text = wf(f);
     for (const line of text.split("\n")) {
       if (/^\s*#/.test(line)) continue;
-      for (const m of line.matchAll(/npm run ([a-z:-]+)/g)) {
+      for (const m of line.matchAll(/npm run ([a-z0-9:-]+)/g)) {
         if (!scripts.has(m[1])) problems.push(`${f}: \`npm run ${m[1]}\` is not a script in package.json`);
       }
       for (const m of line.matchAll(/--config\s+(\S+)/g)) {

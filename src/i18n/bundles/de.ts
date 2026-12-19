@@ -1712,6 +1712,12 @@ const de: LocaleBundle = {
     "Resource": "Ressource",
     "Load": "Auslastung",
     "High": "Hoch",
+    "Reframe & Rotate…": "Ausschnitt & Drehen…",
+    "Zoom": "Zoom",
+    "Rotate": "Drehen",
+    "Export Studio Portfolio PDF": "Studio-Portfolio PDF exportieren",
+    "Export PDF…": "PDF exportieren…",
+    "Log to Transmittal Log sheet": "In Begleitschreiben-Protokoll eintragen",
   },
 };
 

@@ -1736,6 +1736,12 @@ const da: LocaleBundle = {
     "Resource": "Ressource",
     "Load": "Belastning",
     "High": "Høj",
+    "Reframe & Rotate…": "Omram og roter…",
+    "Zoom": "Zoom",
+    "Rotate": "Roter",
+    "Export Studio Portfolio PDF": "Eksporter studioportefølje PDF",
+    "Export PDF…": "Eksporter PDF…",
+    "Log to Transmittal Log sheet": "Logfør i Følgeseddellog",
   },
 };
 

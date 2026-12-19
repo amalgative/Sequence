@@ -28,6 +28,7 @@
 import { useState } from "react";
 import { useOutputStore } from "../state/outputStore";
 import { useSettingsStore } from "../state/settingsStore";
+import { normaliseImage } from "./OutputSettings";
 import { useStudioBrandStore } from "../state/studioBrandStore";
 import { PACK_PAGE_SIZES, type PackPageSize } from "../model/pack";
 import { PAGE_SIZE_LABELS } from "../model/pageSize";
@@ -159,11 +160,15 @@ export function OutputTemplatesSettings() {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  if (typeof reader.result === "string") updateBrand({ logoDataUrl: reader.result });
-                };
-                reader.readAsDataURL(file);
+                void normaliseImage(file, "#ffffff")
+                  .then((out) => updateBrand({ logoDataUrl: out.src }))
+                  .catch(() => {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") updateBrand({ logoDataUrl: reader.result });
+                    };
+                    reader.readAsDataURL(file);
+                  });
               }}
             />
           </label>

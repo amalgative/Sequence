@@ -2353,6 +2353,7 @@ register({
       family: SHIPPED_FAMILY,
       measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
       accent: brand.primaryAccent || "#2e7d32",
+      logoDataUrl: s.sheet.moodboard?.exportHeader?.logoDataUrl || brand.logoDataUrl || undefined,
       size: "11x17 landscape",
     });
     const bytes = pagesToPdf(pages, { library: faceLibrary() });
@@ -2414,6 +2415,56 @@ register({
     const { summarizePortfolioProjects, portfolioToMarkdown } = await import("../../engine/portfolio");
     const summary = summarizePortfolioProjects([{ fileName: `${s.sheet.name || "Project"}.amsq`, sheets }]);
     return { ...summary, markdown: portfolioToMarkdown(summary) };
+  },
+});
+
+register({
+  name: "portfolio.exportPdf",
+  title: "Export Studio Portfolio PDF",
+  summary: "Render an architectural 11×17 Studio Portfolio executive summary PDF with approval bars and Studio Brand Kit logo",
+  description:
+    "Accepts an optional serialized `StudioPortfolioSummary` JSON (`summaryJson`) or summarizes the active project, returning an 11×17 landscape PDF.",
+  kind: "read",
+  params: z.object({
+    summaryJson: z.string().optional(),
+  }),
+  handler: async ({ summaryJson }) => {
+    const s = store();
+    const [{ summarizePortfolioProjects }, { portfolioSummaryToPdfPages }, { useStudioBrandStore }, { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../engine/portfolio"),
+        import("../../output/portfolioPage"),
+        import("../../state/studioBrandStore"),
+        import("../../output/faceStore"),
+        import("../../output/pdf"),
+      ]);
+    let summary: ReturnType<typeof summarizePortfolioProjects>;
+    if (summaryJson?.trim()) {
+      summary = JSON.parse(summaryJson) as ReturnType<typeof summarizePortfolioProjects>;
+    } else {
+      const sheets = s.sheets.length > 0 ? s.sheets : [s.sheet];
+      summary = summarizePortfolioProjects([{ fileName: `${s.sheet.name || "Project"}.amsq`, sheets }]);
+    }
+    const brand = useStudioBrandStore.getState().brand;
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const pages = portfolioSummaryToPdfPages(summary, {
+      firmName: brand.firmName || undefined,
+      logoDataUrl: brand.logoDataUrl || s.sheet.moodboard?.exportHeader?.logoDataUrl || undefined,
+      accent: brand.primaryAccent || "#2e7d32",
+      date: new Date().toISOString().slice(0, 10),
+      family: SHIPPED_FAMILY,
+      measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+    });
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    return {
+      filename: "studio-portfolio.pdf",
+      mime: "application/pdf",
+      artifact: "pdf" as const,
+      pageCount: pages.length,
+      base64: btoa(bin),
+    };
   },
 });
 

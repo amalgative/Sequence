@@ -10,7 +10,7 @@ import {
   parseDrawingRevisionBadge,
   type RevisionUpdateCandidate,
 } from "../../model/suiteInterop";
-import { useFileExplorerStore } from "../../state/fileExplorerStore";
+import { readWatchedFileDataUrl, useFileExplorerStore } from "../../state/fileExplorerStore";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
 import { formatDocumentsSummaryMarkdown } from "../../model/panelSummaries";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
@@ -72,6 +72,7 @@ export function DocumentsPanel() {
   const [txTo, setTxTo] = useState("");
   const [txPurpose, setTxPurpose] = useState<"approval" | "review" | "construction" | "information" | "requested">("review");
   const [txRemarks, setTxRemarks] = useState("");
+  const [txLogToSheet, setTxLogToSheet] = useState(true);
   const watchedFolderPath = useFileExplorerStore((s) => s.watchedFolderPath);
   const watchedFiles = useFileExplorerStore((s) => s.watchedFiles);
   const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
@@ -324,16 +325,40 @@ export function DocumentsPanel() {
   };
 
   const refreshRevision = async (cand: RevisionUpdateCandidate) => {
+    let mediaDataUrl: string | undefined;
+    let mediaMime: string | undefined;
+    try {
+      const dataUrl = await readWatchedFileDataUrl(cand.latestPath);
+      if (dataUrl) {
+        if (dataUrl.startsWith("data:image/")) {
+          mediaDataUrl = dataUrl;
+          mediaMime = /^data:([^;,]+)/.exec(dataUrl)?.[1] || "image/png";
+        } else if (/\.pdf$/i.test(cand.latestName)) {
+          const { renderPdfFirstPageDataUrl } = await import("../../conductor/milestoneMap");
+          const renderedUrl = await renderPdfFirstPageDataUrl(dataUrl);
+          if (renderedUrl) {
+            mediaDataUrl = renderedUrl;
+            mediaMime = "image/png";
+          }
+        }
+      }
+    } catch {
+      // thumbnail refresh is best-effort; revision metadata still updates
+    }
     const r = await conductor.dispatch("interop.refreshDocumentRevision", {
       rowId: cand.rowId,
       ...(cand.linkId ? { linkId: cand.linkId } : {}),
       ...(cand.attachmentId ? { attachmentId: cand.attachmentId } : {}),
       newName: cand.latestName,
       newRevision: cand.latestRev,
+      ...(mediaDataUrl ? { mediaDataUrl, mediaMime } : {}),
     });
-    const res = (r.ok ? r.result : { error: r.error }) as { error?: string };
+    const res = (r.ok ? r.result : { error: r.error }) as { error?: string; thumbnailUpdated?: boolean };
     if (res.error) setMessage({ text: res.error, error: true });
-    else setMessage({ text: `Refreshed ${cand.currentName} → ${cand.latestRev} and logged history.` });
+    else
+      setMessage({
+        text: `Refreshed ${cand.currentName} → ${cand.latestRev}${res.thumbnailUpdated ? " (thumbnail updated)" : ""} and logged history.`,
+      });
   };
 
   const exportTransmittal = async () => {
@@ -343,6 +368,7 @@ export function DocumentsPanel() {
       purpose: txPurpose,
       remarks: txRemarks.trim() || undefined,
       size: "11x17 landscape",
+      logToSheet: txLogToSheet,
     });
     const res = (r.ok ? r.result : { error: r.error }) as {
       error?: string;
@@ -574,6 +600,14 @@ export function DocumentsPanel() {
             <label style={lab}>
               {tr("Remarks")}
               <input value={txRemarks} placeholder={tr("Optional cover remarks…")} onChange={(e) => setTxRemarks(e.target.value)} style={field} />
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={txLogToSheet}
+                onChange={(e) => setTxLogToSheet(e.target.checked)}
+              />
+              {tr("Log to Transmittal Log sheet")}
             </label>
             <div style={{ display: "flex", gap: 6 }}>
               <button type="button" className="btn" onClick={() => void exportTransmittal()}>

@@ -102,9 +102,9 @@ export function registerCustomFont(
 ): { ok: true; name: string } | { ok: false; error: string } {
   const cleanName = familyName.replace(/\.(ttf|otf|ttc)$/i, "").trim();
   if (!cleanName) return { ok: false, error: "Font name is empty." };
-  if (bytes.byteLength < 12) return { ok: false, error: "File is too small to be a TrueType font." };
+  if (bytes.byteLength < 12) return { ok: false, error: "File is too small to be a TrueType or OpenType font." };
   const parsed = parseFont(bytes);
-  if (!parsed) return { ok: false, error: "Not a valid TrueType (.ttf) font with embeddable glyphs." };
+  if (!parsed) return { ok: false, error: "Not a valid TrueType (.ttf), OpenType CFF (.otf), or collection (.ttc) font with embeddable glyphs." };
   const existing = customFaces.get(cleanName);
   const loaded: LoadedFace = { bytes: new Uint8Array(bytes), parsed };
   customFaces.set(cleanName, existing ? { ...existing, regular: loaded } : { regular: loaded });

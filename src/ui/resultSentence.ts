@@ -357,6 +357,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Portfolio summary: ${plural(num(r.totalMilestones) ?? 0, "milestone")}, ${num(r.approvalRatePct) ?? 0}% Design Board approved.`,
   }),
+  "portfolio.exportPdf": (r) => ({
+    kind: "message",
+    text: `Exported Studio Portfolio PDF (${str(r.filename) ?? "studio-portfolio.pdf"}).`,
+  }),
   "studio.proposePhaseSchedule": (r) => ({
     kind: "message",
     text: r.applied

@@ -1712,6 +1712,12 @@ const he: LocaleBundle = {
     "Resource": "משאב",
     "Load": "עומס",
     "High": "גבוה",
+    "Reframe & Rotate…": "מסגור מחדש וסיבוב…",
+    "Zoom": "זום",
+    "Rotate": "סיבוב",
+    "Export Studio Portfolio PDF": "ייצוא PDF של הפורטפוליו",
+    "Export PDF…": "ייצוא PDF…",
+    "Log to Transmittal Log sheet": "רישום בגיליון יומן משלוחים",
   },
 };
 

@@ -102,8 +102,16 @@ async function main() {
     const revToggle = page.locator("[data-moodboard-revisions-toggle]").first();
     if ((await revToggle.count()) > 0 && (await revToggle.isVisible().catch(() => false))) {
       await revToggle.click();
-      await page.locator("[data-moodboard-revisions-panel]").first().waitFor({ state: "visible", timeout: 5000 });
-      note("Design Board Revisions drawer");
+      const revPanel = page.locator("[data-moodboard-revisions-panel]").first();
+      await revPanel.waitFor({ state: "visible", timeout: 5000 });
+      const revInput = revPanel.locator("input").first();
+      if ((await revInput.count()) > 0) {
+        await revInput.fill("E2E Checkpoint");
+        const saveRevBtn = revPanel.locator("button").filter({ hasText: /Save Revision/i }).first();
+        if ((await saveRevBtn.count()) > 0) await saveRevBtn.click();
+        await page.waitForTimeout(200);
+      }
+      note("Design Board Revisions drawer & save snapshot");
       await revToggle.click();
     }
 
@@ -127,6 +135,60 @@ async function main() {
       if (touchAttr === 0) throw new Error("Touch Studio Mode did not set data-studio-touch='true'");
       await touchToggle.click();
       note("Touch / iPad Studio Mode toggle");
+    }
+
+    // 2b. Rail panel workflows: Dashboards -> Studio Portfolio modal, AI Assistant -> Audit, Documents -> Transmittal form
+    const openRailByLabel = async (labelRe) => {
+      const btn = page.locator(".activity-bar button, aside button, [role='tablist'] button").filter({ hasText: labelRe }).first();
+      if ((await btn.count()) > 0 && (await btn.isVisible().catch(() => false))) {
+        await btn.click();
+        await page.waitForTimeout(350);
+        return true;
+      }
+      const ariaBtn = page.locator("button[aria-label], button[title]").filter({ hasText: labelRe }).first();
+      if ((await ariaBtn.count()) > 0 && (await ariaBtn.isVisible().catch(() => false))) {
+        await ariaBtn.click();
+        await page.waitForTimeout(350);
+        return true;
+      }
+      return false;
+    };
+
+    const portfolioTrigger = page.locator("[data-open-studio-portfolio]").first();
+    if (!(await portfolioTrigger.isVisible().catch(() => false))) {
+      await openRailByLabel(/Dashboards/i);
+    }
+    if ((await portfolioTrigger.count()) > 0 && (await portfolioTrigger.isVisible().catch(() => false))) {
+      await portfolioTrigger.click();
+      const pfModal = page.locator("[data-studio-portfolio-modal]").first();
+      await pfModal.waitFor({ state: "visible", timeout: 5000 });
+      note("Studio Portfolio modal");
+      await page.keyboard.press("Escape");
+      await pfModal.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    const workflowStrip = page.locator("[data-studio-workflows]").first();
+    if (!(await workflowStrip.isVisible().catch(() => false))) {
+      await openRailByLabel(/Assistant|AI/i);
+    }
+    if ((await workflowStrip.count()) > 0 && (await workflowStrip.isVisible().catch(() => false))) {
+      const auditBtn = workflowStrip.locator("button").filter({ hasText: /Audit Design Board/i }).first();
+      if ((await auditBtn.count()) > 0) {
+        await auditBtn.click();
+        await page.waitForTimeout(400);
+      }
+      note("AI Studio Workflows (Audit Design Board)");
+    }
+
+    const txTrigger = page.locator("[data-export-transmittal-pdf]").first();
+    if (!(await txTrigger.isVisible().catch(() => false))) {
+      await openRailByLabel(/Documents|Linked documents/i);
+    }
+    if ((await txTrigger.count()) > 0 && (await txTrigger.isVisible().catch(() => false))) {
+      await txTrigger.click();
+      await page.locator("[data-transmittal-form]").first().waitFor({ state: "visible", timeout: 5000 });
+      note("Documents Transmittal PDF form");
+      await txTrigger.click();
     }
 
     // 3. Schedule / Gantt Client View

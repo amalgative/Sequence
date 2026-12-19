@@ -281,6 +281,7 @@ export interface MeetingRecapPdfOptions {
   readonly family?: string;
   readonly measure?: MeasureText;
   readonly accent?: string;
+  readonly logoDataUrl?: string | null;
   readonly size?: "A4 landscape" | "11x17 landscape";
 }
 
@@ -359,5 +360,6 @@ export function meetingRecapToPdfPages(
     title: `${recap.projectName} — Meeting Recap`,
     sheetLabel: `MR-01 · ${size.toUpperCase()}`,
     date: recap.date,
+    logoDataUrl: opts.logoDataUrl,
   });
 }

@@ -331,6 +331,7 @@
     "permission.shareView",
     "permission.updateView",
     "portfolio.exportCsv",
+    "portfolio.exportPdf",
     "portfolio.exportXlsx",
     "portfolio.summarizeCurrent",
     "project.addChangeSheet",

@@ -10,6 +10,7 @@ export interface SubmittalIndexPdfOptions {
   readonly family?: string;
   readonly measure?: MeasureText;
   readonly accent?: string;
+  readonly logoDataUrl?: string | null;
 }
 
 /**
@@ -80,5 +81,6 @@ export function submittalPackageIndexToPdfPages(
     title: `${opts.projectName || "Project"} — Submittal Index`,
     sheetLabel: "G-001 · 11X17 LANDSCAPE",
     date: opts.generatedDate,
+    logoDataUrl: opts.logoDataUrl,
   });
 }

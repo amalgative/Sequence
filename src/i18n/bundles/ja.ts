@@ -1712,6 +1712,12 @@ const ja: LocaleBundle = {
     "Resource": "リソース",
     "Load": "負荷",
     "High": "高",
+    "Reframe & Rotate…": "トリミングと回転…",
+    "Zoom": "ズーム",
+    "Rotate": "回転",
+    "Export Studio Portfolio PDF": "スタジオポートフォリオ PDF 書き出し",
+    "Export PDF…": "PDF 書き出し…",
+    "Log to Transmittal Log sheet": "送付状ログシートに記録",
   },
 };
 

@@ -30,6 +30,7 @@ import {
   EXPLORER_DRAG_MIME,
   getDraggedExplorerFile,
   openExplorerSchedule,
+  registerWatchedFileReader,
   setDraggedExplorerFile,
   useFileExplorerStore,
 } from "../../state/fileExplorerStore";
@@ -107,6 +108,7 @@ export function FileExplorerPanel() {
     const store = useFileExplorerStore.getState();
     if (!session) {
       store.setWatchedFolder(null, []);
+      registerWatchedFileReader(null);
       return;
     }
     store.setWatchedFolder(
@@ -120,6 +122,14 @@ export function FileExplorerPanel() {
           ...(typeof e.size === "number" ? { size: e.size } : {}),
         })),
     );
+    registerWatchedFileReader(async (targetPath) => {
+      const hit = session.entries.find((e) => !e.isDir && e.path === targetPath);
+      if (!hit) return null;
+      return readExplorerEntryDataUrl(hit);
+    });
+    return () => {
+      registerWatchedFileReader(null);
+    };
   }, [session]);
 
   // Restore last browsed directory on desktop & populate quick places.

@@ -1338,6 +1338,12 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Resource",
   "Load",
   "High",
+  "Reframe & Rotate…",
+  "Zoom",
+  "Rotate",
+  "Export Studio Portfolio PDF",
+  "Export PDF…",
+  "Log to Transmittal Log sheet",
 ] as const;
 
 export interface LocaleBundle {
