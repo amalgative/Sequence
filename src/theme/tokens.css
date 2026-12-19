@@ -269,14 +269,6 @@ body {
   letter-spacing: 0.02em;
 }
 
-.toolbar-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--border);
-  flex: 0 0 auto;
-  margin: 0 2px;
-}
-
 /* Dockview host fills the stage; align its theme vars to our tokens. */
 .dockroot {
   width: 100%;
@@ -1579,6 +1571,354 @@ html[data-theme="light"] .presentation-deck-hud {
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   font-size: 11px;
+}
+
+/* ── Schedule, Kanban & Design Board folder-tab ribbon ── */
+@keyframes ribbonFolderOpen {
+  from {
+    opacity: 0.72;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-board-ribbon="true"] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+[data-ribbon-tabs="true"] {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  min-height: 34px;
+  padding: 5px 10px 0;
+}
+
+[data-board-ribbon="true"][data-ribbon-open="true"] [data-ribbon-tabs="true"] {
+  border-bottom: 1px solid var(--border);
+}
+
+[data-board-ribbon="true"][data-ribbon-open="false"] [data-ribbon-tabs="true"] {
+  align-items: center;
+  padding: 4px 10px;
+}
+
+[data-ribbon-strip-item="true"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: center;
+}
+
+[data-board-ribbon="true"][data-ribbon-open="true"] [data-ribbon-strip-item="true"] {
+  margin-bottom: 4px;
+}
+
+[data-ribbon-tablist="true"] {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+[data-ribbon-tab] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 5px 11px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+[data-ribbon-tab]:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-elev) 62%, transparent);
+  border-color: color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+[data-board-ribbon="true"][data-ribbon-open="true"] [data-ribbon-tab][aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--bg-elev);
+  margin-bottom: -1px;
+  padding: 5px 12px 7px;
+  box-shadow: inset 0 2.5px 0 var(--accent);
+}
+
+[data-board-ribbon="true"][data-ribbon-open="true"] [data-ribbon-tab][aria-selected="true"] svg {
+  color: var(--accent);
+}
+
+[data-board-ribbon="true"][data-ribbon-open="false"] [data-ribbon-tab] {
+  border-radius: 5px;
+  border: 1px solid transparent;
+  padding: 4px 10px;
+  margin-bottom: 0;
+}
+
+[data-board-ribbon="true"][data-ribbon-open="false"] [data-ribbon-tab][data-ribbon-remembered="true"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-elev) 55%, transparent);
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+[data-ribbon-badge="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+[data-ribbon-tab-flag="true"] {
+  width: 0;
+  height: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 3.5px solid var(--accent);
+  opacity: 0.85;
+  margin-left: 1px;
+}
+
+[data-ribbon-tray="true"] {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  padding: 6px 10px 5px;
+  background: var(--bg-elev);
+  overflow: visible;
+  font-size: 11px;
+  animation: ribbonFolderOpen 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ribbon-tray="true"] {
+    animation: none;
+  }
+}
+
+[data-ribbon-group="true"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 0 10px;
+  border-right: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  flex: 0 0 auto;
+}
+
+[data-ribbon-group="true"]:first-child {
+  padding-left: 0;
+}
+
+[data-ribbon-group="true"]:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
+[data-ribbon-group-controls="true"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  min-height: 24px;
+}
+
+[data-ribbon-group-label="true"] {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  text-align: center;
+  line-height: 1.1;
+  user-select: none;
+  opacity: 0.88;
+}
+
+[data-ribbon-btn],
+[data-board-ribbon="true"] button.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-ribbon-btn]:hover:not(:disabled),
+[data-board-ribbon="true"] button.tool:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+[data-ribbon-btn][aria-pressed="true"],
+[data-ribbon-btn][data-active="true"],
+[data-board-ribbon="true"] button.tool[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-panel));
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+[data-ribbon-btn="primary"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+[data-ribbon-btn="primary"]:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.06);
+}
+
+[data-ribbon-btn="icon"] {
+  padding: 0 6px;
+  min-width: 24px;
+  justify-content: center;
+}
+
+[data-ribbon-btn="pill"] {
+  border-radius: 999px;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 10.5px;
+}
+
+[data-ribbon-btn]:disabled,
+[data-board-ribbon="true"] button.tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+[data-ribbon-search="true"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-app);
+  color: var(--text-dim);
+}
+
+[data-ribbon-search="true"]:focus-within {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+[data-ribbon-search="true"] input {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 0;
+  height: 100%;
+  min-width: 0;
+}
+
+[data-ribbon-sep="true"] {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  opacity: 0.75;
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+[data-ribbon-collapse] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+[data-ribbon-collapse]:hover {
+  color: var(--text);
+  background: var(--bg-elev);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+[data-ribbon-mode-btn] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  border: none;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+[data-ribbon-mode-btn] + [data-ribbon-mode-btn] {
+  border-left: 1px solid var(--border);
+}
+
+[data-ribbon-mode-btn][aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+[data-ribbon-mode-btn][aria-pressed="false"] {
+  background: var(--bg-app);
+  color: var(--text);
+  font-weight: 400;
+}
+
+[data-ribbon-mode-btn][aria-pressed="false"]:hover {
+  background: var(--bg-elev);
 }
 
 

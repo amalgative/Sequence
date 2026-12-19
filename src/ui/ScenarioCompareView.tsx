@@ -21,6 +21,11 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { fileStem } from "./resultSentence";
 import { hasTauri } from "../ipc/commands";
 import { rescueFocusSoon } from "./focusRescue";
+import { useT } from "../i18n";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../render/RibbonIcon";
+
+type CompareRibbonTab = "versions" | "export";
+const COMPARE_RIBBON_TABS: readonly CompareRibbonTab[] = ["versions", "export"];
 
 /**
  * Compare scenarios — two to four versions side by side, the first being the one the others are
@@ -31,6 +36,7 @@ import { rescueFocusSoon } from "./focusRescue";
  * merge-back taken whole, one undo step — after saying what it will change.
  */
 export function ScenarioCompareView() {
+  const { tr } = useT();
   const open = useScenarioCompareStore((s) => s.open);
   const versions = useScenarioCompareStore((s) => s.versions);
   const setVersions = useScenarioCompareStore((s) => s.setVersions);
@@ -48,6 +54,8 @@ export function ScenarioCompareView() {
   const [deltaFilter, setDeltaFilter] = useState<DeltaFilter>("all");
   const [adopting, setAdopting] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const [compareTab, setCompareTab] = useState<CompareRibbonTab>("versions");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
 
   // ⚠ Versions that no longer exist (a scenario discarded while the view was open) drop out.
   const live = versions.filter((v) => v === CURRENT_SCHEDULE || sheet.scenarios.some((s) => s.id === v));
@@ -186,52 +194,142 @@ export function ScenarioCompareView() {
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Compare scenarios" data-scenario-compare style={backdrop} onClick={close}>
       <div style={frame} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <strong style={{ fontSize: 14 }}>Compare scenarios</strong>
-          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-            {live.length >= 1 ? `Changes are measured against ${nameOf(options, live[0])}.` : ""}
-          </span>
-          <span style={{ flex: 1 }} />
-          {/*
-            ⚠ A polite live region that is ALWAYS there (0.6.5 accessibility re-walk): "Adopted …",
-            "Downloaded …", "Could not write the file" were shown and never said, because the note
-            arrived already holding its text and a live region speaks only when its text changes.
-          */}
-          <span data-compare-note role="status" style={{ fontSize: 11, color: note?.error ? "var(--danger)" : "var(--text-dim)" }}>
-            {note?.text ?? ""}
-          </span>
-          <button className="btn" disabled={!cmp || "error" in cmp || !!cmp.blocked} onClick={() => void exportIt("xlsx")}>
-            Export as XLSX…
-          </button>
-          <button className="btn" disabled={!cmp || "error" in cmp || !!cmp.blocked} onClick={() => void exportIt("csv")}>
-            Export as CSV…
-          </button>
-          <button className="tool" onClick={close}>
-            Close
-          </button>
-        </div>
+        {(() => {
+          const tabsMeta: readonly [CompareRibbonTab, string, RibbonIconName][] = [
+            ["versions", tr("Versions"), "compare"],
+            ["export", tr("Export"), "export"],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="compare" />
+                  <strong style={{ fontSize: 13 }}>Compare scenarios</strong>
+                  {live.length >= 1 && (
+                    <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                      vs {nameOf(options, live[0])}
+                    </span>
+                  )}
+                </div>
+                <div
+                  role="tablist"
+                  aria-label={tr("Scenario comparison ribbon")}
+                  data-ribbon-tablist="true"
+                  onKeyDown={(e) =>
+                    onRibbonTabListKeyDown(e, COMPARE_RIBBON_TABS, compareTab, (next) => {
+                      setCompareTab(next);
+                      setRibbonCollapsed(false);
+                    })
+                  }
+                >
+                  {tabsMeta.map(([id, label, icon]) => {
+                    const isOpen = !ribbonCollapsed && compareTab === id;
+                    const isRemembered = ribbonCollapsed && compareTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        data-ribbon-tab={id}
+                        data-ribbon-remembered={isRemembered ? "true" : undefined}
+                        aria-selected={isOpen}
+                        onClick={() => {
+                          if (isOpen) {
+                            setRibbonCollapsed(true);
+                          } else {
+                            setCompareTab(id);
+                            setRibbonCollapsed(false);
+                          }
+                        }}
+                      >
+                        <RibbonIcon name={icon} />
+                        <span>{label}</span>
+                        {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
+                  {/*
+                    ⚠ A polite live region that is ALWAYS there (0.6.5 accessibility re-walk): "Adopted …",
+                    "Downloaded …", "Could not write the file" were shown and never said, because the note
+                    arrived already holding its text and a live region speaks only when its text changes.
+                  */}
+                  <span data-compare-note role="status" style={{ fontSize: 11, color: note?.error ? "var(--danger)" : "var(--text-dim)" }}>
+                    {note?.text ?? ""}
+                  </span>
+                  <button type="button" data-ribbon-btn="" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                    <span>Close</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-ribbon-collapse
+                    aria-expanded={!ribbonCollapsed}
+                    title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    onClick={() => setRibbonCollapsed((v) => !v)}
+                  >
+                    <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                  </button>
+                </div>
+              </div>
 
-        <div style={{ display: "flex", gap: 8, padding: "8px 14px", borderBottom: "1px solid var(--border)", alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
-          {Array.from({ length: slots }, (_, i) => (
-            <label key={i} style={{ display: "flex", gap: 4, alignItems: "center" }}>
-              <span style={{ color: "var(--text-dim)" }}>{i === 0 ? "Measure against" : `Version ${i + 1}`}</span>
-              <select
-                aria-label={i === 0 ? "The version the others are measured against" : `Version ${i + 1}`}
-                value={live[i] ?? ""}
-                onChange={(e) => setSlot(i, e.target.value)}
-                style={field}
-              >
-                {i >= 2 && <option value="">(none)</option>}
-                {i >= live.length && i < 2 && <option value="">Choose…</option>}
-                {options.map((o) => (
-                  <option key={o.id} value={o.id} disabled={live.includes(o.id) && live[i] !== o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
+              {!ribbonCollapsed && (
+                <div
+                  key={compareTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(compareTab === "versions" ? "Versions" : "Export")}
+                >
+                  {compareTab === "versions" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true" style={{ flexWrap: "wrap" }}>
+                        {Array.from({ length: slots }, (_, i) => (
+                          <label key={i} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+                            <span style={{ color: "var(--text-dim)" }}>{i === 0 ? "Measure against" : `Version ${i + 1}`}</span>
+                            <select
+                              aria-label={i === 0 ? "The version the others are measured against" : `Version ${i + 1}`}
+                              value={live[i] ?? ""}
+                              onChange={(e) => setSlot(i, e.target.value)}
+                              style={{ ...field, height: 24, fontSize: 11, padding: "0 6px" }}
+                            >
+                              {i >= 2 && <option value="">(none)</option>}
+                              {i >= live.length && i < 2 && <option value="">Choose…</option>}
+                              {options.map((o) => (
+                                <option key={o.id} value={o.id} disabled={live.includes(o.id) && live[i] !== o.id}>
+                                  {o.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Compare Against")}</div>
+                    </div>
+                  )}
+
+                  {compareTab === "export" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" disabled={!cmp || "error" in cmp || !!cmp.blocked} onClick={() => void exportIt("xlsx")}>
+                          <RibbonIcon name="csv" />
+                          <span>Export as XLSX…</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" disabled={!cmp || "error" in cmp || !!cmp.blocked} onClick={() => void exportIt("csv")}>
+                          <RibbonIcon name="csv" />
+                          <span>Export as CSV…</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Spreadsheets")}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div ref={setBodyEl} style={{ overflow: "auto", flex: 1, padding: 12, fontSize: 12 }}>
           {!cmp ? (

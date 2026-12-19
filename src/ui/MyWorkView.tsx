@@ -16,6 +16,10 @@ import { useSheetStore } from "../store/sheetStore";
 import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { fileStem } from "./resultSentence";
 import { useT } from "../i18n";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../render/RibbonIcon";
+
+type MyWorkRibbonTab = "filter" | "export";
+const MY_WORK_RIBBON_TABS: readonly MyWorkRibbonTab[] = ["filter", "export"];
 
 type MyWorkSortKey = "bucket" | "dueAsc" | "sheet" | "pctAsc" | "criticalFirst";
 
@@ -59,6 +63,8 @@ export function MyWorkView() {
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pctDrafts, setPctDrafts] = useState<Record<string, string>>({});
+  const [myWorkTab, setMyWorkTab] = useState<MyWorkRibbonTab>("filter");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
 
   const asOf = sheet.schedule.dataDate ?? localTodayDate();
 
@@ -238,97 +244,184 @@ export function MyWorkView() {
       onClick={close}
     >
       <div style={box} onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 10,
-            padding: "10px 14px",
-            borderBottom: "1px solid var(--border)",
-          }}
-        >
-          <strong style={{ fontSize: 14 }}>{tr("My Work")}</strong>
-          <span style={{ color: "var(--text-dim)", fontSize: 11 }}>
-            As of {data.asOf} · {data.sheetCount} project sheet{data.sheetCount === 1 ? "" : "s"}
-          </span>
-          <span style={{ flex: 1 }} />
-          <input
-            type="search"
-            aria-label="Search My Work tasks"
-            data-my-work-search
-            placeholder={tr("Filter tasks…")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: 145,
-              padding: "3px 7px",
-              fontSize: 11,
-              background: "var(--bg-app)",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              color: "var(--text)",
-              fontFamily: "inherit",
-            }}
-          />
-          <div style={{ width: 140 }} data-my-work-sort>
-            <Select
-              ariaLabel="Sort my work"
-              value={sortBy}
-              options={[
-                { value: "bucket", label: tr("Bucket (default)") },
-                { value: "dueAsc", label: tr("Due date ↑") },
-                { value: "sheet", label: tr("Sheet") },
-                { value: "pctAsc", label: tr("% Complete ↑") },
-                { value: "criticalFirst", label: tr("Critical first") },
-              ]}
-              onChange={(v) => setSortBy(v as MyWorkSortKey)}
-            />
-          </div>
-          <div style={{ width: 170 }}>
-            <Select
-              ariaLabel="Filter by person"
-              value={person}
-              options={personOptions}
-              onChange={(v) => setPerson(v)}
-            />
-          </div>
-          <div style={{ width: 150 }}>
-            <Select
-              ariaLabel="Filter by role"
-              value={role}
-              options={MY_WORK_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
-              onChange={(v) => setRole(v as MyWorkRoleFilter)}
-            />
-          </div>
-          {sheets.length > 1 && (
-            <div style={{ width: 160 }}>
-              <Select
-                ariaLabel="Filter by sheet"
-                value={sheetFilter}
-                options={sheetOptions}
-                onChange={(v) => setSheetFilter(v)}
-              />
+        {(() => {
+          const filterCount =
+            (search.trim() ? 1 : 0) +
+            (role !== "all" ? 1 : 0) +
+            (person ? 1 : 0) +
+            (sheetFilter ? 1 : 0) +
+            (includeCompleted ? 1 : 0);
+          const tabsMeta: readonly [MyWorkRibbonTab, string, RibbonIconName, number][] = [
+            ["filter", tr("Filter"), "filter", filterCount],
+            ["export", tr("Export"), "export", 0],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="cards" />
+                  <strong style={{ fontSize: 13 }}>{tr("My Work")}</strong>
+                  <span style={{ color: "var(--text-dim)", fontSize: 11, whiteSpace: "nowrap" }}>
+                    As of {data.asOf} · {data.sheetCount} project sheet{data.sheetCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div
+                  role="tablist"
+                  aria-label={tr("My Work ribbon")}
+                  data-ribbon-tablist="true"
+                  onKeyDown={(e) =>
+                    onRibbonTabListKeyDown(e, MY_WORK_RIBBON_TABS, myWorkTab, (next) => {
+                      setMyWorkTab(next);
+                      setRibbonCollapsed(false);
+                    })
+                  }
+                >
+                  {tabsMeta.map(([id, label, icon, badge]) => {
+                    const isOpen = !ribbonCollapsed && myWorkTab === id;
+                    const isRemembered = ribbonCollapsed && myWorkTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        data-ribbon-tab={id}
+                        data-ribbon-remembered={isRemembered ? "true" : undefined}
+                        aria-selected={isOpen}
+                        onClick={() => {
+                          if (isOpen) {
+                            setRibbonCollapsed(true);
+                          } else {
+                            setMyWorkTab(id);
+                            setRibbonCollapsed(false);
+                          }
+                        }}
+                      >
+                        <RibbonIcon name={icon} />
+                        <span>{label}</span>
+                        {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                        {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
+                  <div data-ribbon-search="true">
+                    <RibbonIcon name="search" size={12} />
+                    <input
+                      type="search"
+                      aria-label="Search My Work tasks"
+                      data-my-work-search
+                      placeholder={tr("Filter tasks…")}
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      style={{ width: 145 }}
+                    />
+                  </div>
+                  <button type="button" data-ribbon-btn="" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                    <span>Close</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-ribbon-collapse
+                    aria-expanded={!ribbonCollapsed}
+                    title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    onClick={() => setRibbonCollapsed((v) => !v)}
+                  >
+                    <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                  </button>
+                </div>
+              </div>
+
+              {!ribbonCollapsed && (
+                <div
+                  key={myWorkTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(myWorkTab === "filter" ? "Filter" : "Export")}
+                >
+                  {myWorkTab === "filter" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true" data-my-work-sort style={{ minWidth: 140 }}>
+                          <Select
+                            ariaLabel="Sort my work"
+                            value={sortBy}
+                            options={[
+                              { value: "bucket", label: tr("Bucket (default)") },
+                              { value: "dueAsc", label: tr("Due date ↑") },
+                              { value: "sheet", label: tr("Sheet") },
+                              { value: "pctAsc", label: tr("% Complete ↑") },
+                              { value: "criticalFirst", label: tr("Critical first") },
+                            ]}
+                            onChange={(v) => setSortBy(v as MyWorkSortKey)}
+                          />
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Order")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <div style={{ width: 165 }}>
+                            <Select
+                              ariaLabel="Filter by person"
+                              value={person}
+                              options={personOptions}
+                              onChange={(v) => setPerson(v)}
+                            />
+                          </div>
+                          <div style={{ width: 145 }}>
+                            <Select
+                              ariaLabel="Filter by role"
+                              value={role}
+                              options={MY_WORK_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
+                              onChange={(v) => setRole(v as MyWorkRoleFilter)}
+                            />
+                          </div>
+                          {sheets.length > 1 && (
+                            <div style={{ width: 155 }}>
+                              <Select
+                                ariaLabel="Filter by sheet"
+                                value={sheetFilter}
+                                options={sheetOptions}
+                                onChange={(v) => setSheetFilter(v)}
+                              />
+                            </div>
+                          )}
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
+                            <input
+                              type="checkbox"
+                              checked={includeCompleted}
+                              onChange={(e) => setIncludeCompleted(e.target.checked)}
+                            />
+                            <span>Show completed</span>
+                          </label>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Scope")}</div>
+                      </div>
+                    </>
+                  )}
+                  {myWorkTab === "export" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" data-my-work-export-csv onClick={() => void exportWork("csv")}>
+                          <RibbonIcon name="csv" />
+                          <span>CSV…</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-my-work-export-xlsx onClick={() => void exportWork("xlsx")}>
+                          <RibbonIcon name="csv" />
+                          <span>XLSX…</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Spreadsheets")}</div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          )}
-          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
-            <input
-              type="checkbox"
-              checked={includeCompleted}
-              onChange={(e) => setIncludeCompleted(e.target.checked)}
-            />
-            Show completed
-          </label>
-          <button type="button" className="btn" data-my-work-export-csv onClick={() => void exportWork("csv")}>
-            CSV…
-          </button>
-          <button type="button" className="btn" data-my-work-export-xlsx onClick={() => void exportWork("xlsx")}>
-            XLSX…
-          </button>
-          <button className="tool" onClick={close}>
-            Close
-          </button>
-        </div>
+          );
+        })()}
 
         <div
           style={{

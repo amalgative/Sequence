@@ -22,6 +22,10 @@ import { fileStem } from "./resultSentence";
 import { hasTauri } from "../ipc/commands";
 import { TakeSnapshot } from "./SnapshotView";
 import { useT } from "../i18n";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../render/RibbonIcon";
+
+type DashboardRibbonTab = "filter" | "layout" | "export";
+const DASHBOARD_RIBBON_TABS: readonly DashboardRibbonTab[] = ["filter", "layout", "export"];
 
 type CrossFilter = { column: string; value: string; sourceWidgetId: string };
 
@@ -106,6 +110,8 @@ export function DashboardView() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
   const [globalFilter, setGlobalFilter] = useState<DashboardGlobalFilter>({});
+  const [dashTab, setDashTab] = useState<DashboardRibbonTab>("filter");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
 
   useEffect(() => {
     setCrossFilter(null);
@@ -227,112 +233,327 @@ export function DashboardView() {
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={dashboard ? `Dashboard: ${dashboard.name}` : "Dashboard"} data-dashboard-view style={backdrop} onClick={close}>
       <div style={frame} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          {dashboards.length > 0 && !showStarterView && dashboard ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {editing ? (
-                <input
-                  aria-label="Dashboard title"
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={() => {
-                    const trimmed = titleDraft.trim();
-                    if (trimmed && trimmed !== dashboard.name) {
-                      void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], dashboard.columns, trimmed);
+        {(() => {
+          const filterCount =
+            (globalFilter.text?.trim() ? 1 : 0) +
+            (globalFilter.owner?.trim() ? 1 : 0) +
+            (globalFilter.startFrom?.trim() ? 1 : 0) +
+            (globalFilter.finishTo?.trim() ? 1 : 0) +
+            (globalFilter.criticalOnly ? 1 : 0);
+          const showTabs = !showStarterView && Boolean(dashboard);
+          const trayOpen = showTabs && !ribbonCollapsed;
+          const dashTabsMeta: readonly [DashboardRibbonTab, string, RibbonIconName, number][] = [
+            ["filter", tr("Filter"), "filter", filterCount],
+            ["layout", tr("Layout"), "dashboard", editing ? 1 : 0],
+            ["export", tr("Export"), "export", 0],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={trayOpen ? "true" : "false"} style={{ borderTopLeftRadius: "inherit", borderTopRightRadius: "inherit" }}>
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  {dashboards.length > 0 && !showStarterView && dashboard ? (
+                    editing ? (
+                      <input
+                        aria-label="Dashboard title"
+                        value={titleDraft}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        onBlur={() => {
+                          const trimmed = titleDraft.trim();
+                          if (trimmed && trimmed !== dashboard.name) {
+                            void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], dashboard.columns, trimmed);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                        }}
+                        style={{ ...inlineInput, fontSize: 13, fontWeight: 600, width: 200, height: 24 }}
+                      />
+                    ) : (
+                      <Select
+                        ariaLabel="Switch dashboard"
+                        value={dashboard.id}
+                        options={dashboards.map((d: Dashboard) => ({ value: d.id, label: d.name }))}
+                        onChange={(id) => id && open(id)}
+                      />
+                    )
+                  ) : (
+                    <strong style={{ fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <RibbonIcon name="dashboard" />
+                      <span>{showStarterView ? "Create Dashboard" : dashboard?.name ?? "Dashboard"}</span>
+                    </strong>
+                  )}
+                  {data && <span style={{ color: "var(--text-dim)", fontSize: 11, whiteSpace: "nowrap" }}>{data.scope}</span>}
+                </div>
+                {showTabs && (
+                  <div
+                    role="tablist"
+                    aria-label={tr("Dashboard ribbon")}
+                    data-ribbon-tablist="true"
+                    onKeyDown={(e) =>
+                      onRibbonTabListKeyDown(e, DASHBOARD_RIBBON_TABS, dashTab, (next) => {
+                        setDashTab(next);
+                        setRibbonCollapsed(false);
+                      })
                     }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                  }}
-                  style={{ ...inlineInput, fontSize: 14, fontWeight: 600, width: 220 }}
-                />
-              ) : (
-                <Select
-                  ariaLabel="Switch dashboard"
-                  value={dashboard.id}
-                  options={dashboards.map((d: Dashboard) => ({ value: d.id, label: d.name }))}
-                  onChange={(id) => id && open(id)}
-                />
+                  >
+                    {dashTabsMeta.map(([id, label, icon, badge]) => {
+                      const isOpen = trayOpen && dashTab === id;
+                      const isRemembered = ribbonCollapsed && dashTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          data-ribbon-tab={id}
+                          data-ribbon-remembered={isRemembered ? "true" : undefined}
+                          aria-selected={isOpen}
+                          onClick={() => {
+                            if (isOpen) {
+                              setRibbonCollapsed(true);
+                            } else {
+                              setDashTab(id);
+                              setRibbonCollapsed(false);
+                            }
+                          }}
+                        >
+                          <RibbonIcon name={icon} />
+                          <span>{label}</span>
+                          {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                          {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
+                  {note && <span style={{ fontSize: 11, color: note.error ? "var(--danger)" : "var(--text-dim)" }}>{note.text}</span>}
+                  {!showStarterView && (
+                    <button type="button" data-ribbon-btn="" onClick={() => (setEditing(false), open("__starter__"))}>
+                      <RibbonIcon name="plus" size={12} />
+                      <span>New</span>
+                    </button>
+                  )}
+                  {showStarterView && dashboards.length > 0 && (
+                    <button type="button" data-ribbon-btn="" onClick={() => open(dashboards[0].id)}>
+                      <RibbonIcon name="chevronLeft" size={12} />
+                      <span>Back to dashboards</span>
+                    </button>
+                  )}
+                  {showTabs && (
+                    <button
+                      type="button"
+                      data-ribbon-btn={editing ? "primary" : ""}
+                      aria-pressed={editing}
+                      onClick={() => {
+                        const next = !editing;
+                        setEditing(next);
+                        setConfigIndex(null);
+                        if (next) {
+                          setDashTab("layout");
+                          setRibbonCollapsed(false);
+                        }
+                      }}
+                    >
+                      <RibbonIcon name="style" size={12} />
+                      <span>{editing ? "Done editing" : "Edit layout"}</span>
+                    </button>
+                  )}
+                  <button type="button" data-ribbon-btn="" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                    <span>{t("common.close")}</span>
+                  </button>
+                  {showTabs && (
+                    <button
+                      type="button"
+                      data-ribbon-collapse
+                      aria-expanded={!ribbonCollapsed}
+                      title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      onClick={() => setRibbonCollapsed((v) => !v)}
+                    >
+                      <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {trayOpen && dashboard && (
+                <div
+                  key={dashTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(dashTab === "filter" ? "Filter" : dashTab === "layout" ? "Layout" : "Export")}
+                >
+                  {dashTab === "filter" && (!deckActive || hasGlobalFilter) && (
+                    <div data-dashboard-filter-bar style={{ display: "contents" }}>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <div data-ribbon-search="true">
+                            <RibbonIcon name="search" size={12} />
+                            <input
+                              type="search"
+                              aria-label="Filter dashboard tasks"
+                              data-dashboard-filter-text
+                              placeholder={tr("Filter tasks…")}
+                              value={globalFilter.text ?? ""}
+                              onChange={(e) => setGlobalFilter((g) => ({ ...g, text: e.target.value }))}
+                              style={{ width: 150 }}
+                            />
+                          </div>
+                          {ownerOptions.length > 0 && (
+                            <div style={{ width: 145 }}>
+                              <Select
+                                ariaLabel="Filter dashboard by owner"
+                                value={globalFilter.owner ?? ""}
+                                options={[{ value: "", label: tr("All owners") }, ...ownerOptions.map((o) => ({ value: o, label: o }))]}
+                                onChange={(v) => setGlobalFilter((g) => ({ ...g, owner: v }))}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Search & Owner")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+                            <span>{tr("From")}</span>
+                            <input
+                              type="date"
+                              aria-label="Dashboard filter start date"
+                              data-dashboard-filter-from
+                              value={globalFilter.startFrom ?? ""}
+                              onChange={(e) => setGlobalFilter((g) => ({ ...g, startFrom: e.target.value }))}
+                              style={{ ...inlineInput, width: 120, fontSize: 11, height: 24, padding: "0 5px" }}
+                            />
+                          </label>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
+                            <span>{tr("To")}</span>
+                            <input
+                              type="date"
+                              aria-label="Dashboard filter finish date"
+                              data-dashboard-filter-to
+                              value={globalFilter.finishTo ?? ""}
+                              onChange={(e) => setGlobalFilter((g) => ({ ...g, finishTo: e.target.value }))}
+                              style={{ ...inlineInput, width: 120, fontSize: 11, height: 24, padding: "0 5px" }}
+                            />
+                          </label>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Date Range")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <button
+                            type="button"
+                            data-ribbon-btn="pill"
+                            data-dashboard-filter-critical
+                            aria-pressed={Boolean(globalFilter.criticalOnly)}
+                            onClick={() => setGlobalFilter((g) => ({ ...g, criticalOnly: !g.criticalOnly }))}
+                          >
+                            {tr("Critical only")}
+                          </button>
+                          {hasGlobalFilter && (
+                            <>
+                              <button
+                                type="button"
+                                data-ribbon-btn="primary"
+                                data-dashboard-apply-grid
+                                onClick={() => {
+                                  const query = (globalFilter.text?.trim() || globalFilter.owner?.trim() || "").trim();
+                                  if (query) void conductor.dispatch("view.filter", { search: query });
+                                  if (globalFilter.criticalOnly) void conductor.dispatch("view.criticalOnly", { on: true });
+                                  close();
+                                }}
+                              >
+                                {tr("Apply to Grid")}
+                              </button>
+                              <button type="button" data-ribbon-btn="" onClick={() => setGlobalFilter({})}>
+                                <RibbonIcon name="clear" size={11} />
+                                <span>{tr("Clear")}</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Focus")}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {dashTab === "layout" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Select
+                            ariaLabel="Dashboard columns"
+                            value={String(dashboard.columns)}
+                            options={["1", "2", "3", "4"].map((c) => ({ value: c, label: `${c} col${c === "1" ? "" : "s"}` }))}
+                            onChange={(c) => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(c))}
+                          />
+                          {[
+                            [2, "Executive 2×"],
+                            [3, "Balanced 3×"],
+                            [4, "Dense 4×"],
+                          ].map(([cols, label]) => (
+                            <button
+                              key={String(cols)}
+                              type="button"
+                              data-ribbon-btn=""
+                              data-dashboard-layout-preset={cols}
+                              aria-pressed={dashboard.columns === cols}
+                              onClick={() => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(cols))}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Columns & Presets")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <button
+                            type="button"
+                            data-ribbon-btn="primary"
+                            aria-expanded={showGallery}
+                            onClick={() => {
+                              if (!editing) setEditing(true);
+                              setShowGallery((v) => !v);
+                            }}
+                          >
+                            <RibbonIcon name="plus" size={12} />
+                            <span>Add widget</span>
+                          </button>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Widgets")}</div>
+                      </div>
+                    </>
+                  )}
+
+                  {dashTab === "export" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <TakeSnapshot key={dashboard.id} source="dashboard" id={dashboard.id} sourceName={dashboard.name} />
+                        <button type="button" data-ribbon-btn="" onClick={() => void exportDashboardFile("pdf", dashboard.id, dashboard.name, setNote)}>
+                          <RibbonIcon name="pdf" />
+                          <span>{tr("Export as PDF…")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-testid="dashboard-export-pptx"
+                          onClick={() => void exportDashboardFile("pptx", dashboard.id, dashboard.name, setNote)}
+                        >
+                          <RibbonIcon name="present" />
+                          <span>{tr("Export as PPTX…")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Deliverables")}</div>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
-          ) : (
-            <strong style={{ fontSize: 14 }}>{showStarterView ? "Create Dashboard" : dashboard?.name ?? "Dashboard"}</strong>
-          )}
-
-          {data && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>{data.scope}</span>}
-
-          {!showStarterView && (
-            <button className="tool" onClick={() => (setEditing(false), open("__starter__"))}>
-              + New
-            </button>
-          )}
-          {showStarterView && dashboards.length > 0 && (
-            <button className="tool" onClick={() => open(dashboards[0].id)}>
-              ← Back to dashboards
-            </button>
-          )}
-
-          <span style={{ flex: 1 }} />
-          {note && <span style={{ fontSize: 11, color: note.error ? "var(--danger)" : "var(--text-dim)" }}>{note.text}</span>}
-
-          {dashboard && !showStarterView && (
-            <>
-              <button
-                className={editing ? "btn" : "tool"}
-                aria-pressed={editing}
-                onClick={() => {
-                  setEditing((v) => !v);
-                  setConfigIndex(null);
-                }}
-              >
-                {editing ? "Done editing" : "Edit layout"}
-              </button>
-              {editing && (
-                <>
-                  <Select
-                    ariaLabel="Dashboard columns"
-                    value={String(dashboard.columns)}
-                    options={["1", "2", "3", "4"].map((c) => ({ value: c, label: `${c} col${c === "1" ? "" : "s"}` }))}
-                    onChange={(c) => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(c))}
-                  />
-                  {[
-                    [2, "Executive 2×"],
-                    [3, "Balanced 3×"],
-                    [4, "Dense 4×"],
-                  ].map(([cols, label]) => (
-                    <button
-                      key={String(cols)}
-                      type="button"
-                      className={dashboard.columns === cols ? "btn" : "tool"}
-                      data-dashboard-layout-preset={cols}
-                      aria-pressed={dashboard.columns === cols}
-                      onClick={() => void mutateWidgets(dashboard.widgets as unknown as Record<string, unknown>[], Number(cols))}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  <button className="btn" aria-expanded={showGallery} onClick={() => setShowGallery((v) => !v)}>
-                    + Add widget
-                  </button>
-                </>
-              )}
-              <TakeSnapshot key={dashboard.id} source="dashboard" id={dashboard.id} sourceName={dashboard.name} />
-              <button className="btn" onClick={() => void exportDashboardFile("pdf", dashboard.id, dashboard.name, setNote)}>
-                {tr("Export as PDF…")}
-              </button>
-              <button
-                className="btn"
-                data-testid="dashboard-export-pptx"
-                onClick={() => void exportDashboardFile("pptx", dashboard.id, dashboard.name, setNote)}
-              >
-                {tr("Export as PPTX…")}
-              </button>
-            </>
-          )}
-          <button className="tool" onClick={close}>
-            {t("common.close")}
-          </button>
-        </div>
+          );
+        })()}
 
         {showStarterView && (
           <div data-dashboard-starters tabIndex={0} role="region" aria-label="Dashboard starters" style={{ overflow: "auto", flex: 1, padding: 18, display: "grid", gap: 16, alignContent: "start" }}>
@@ -411,92 +632,7 @@ export function DashboardView() {
           </div>
         )}
 
-        {!showStarterView && dashboard && (!deckActive || hasGlobalFilter) && (
-          <div
-            data-dashboard-filter-bar
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 8,
-              padding: "6px 14px",
-              borderBottom: "1px solid var(--border)",
-              background: "var(--bg-panel)",
-              fontSize: 11,
-            }}
-          >
-            <input
-              type="search"
-              aria-label="Filter dashboard tasks"
-              data-dashboard-filter-text
-              placeholder={tr("Filter tasks…")}
-              value={globalFilter.text ?? ""}
-              onChange={(e) => setGlobalFilter((g) => ({ ...g, text: e.target.value }))}
-              style={{ ...inlineInput, width: 160, fontSize: 11 }}
-            />
-            {ownerOptions.length > 0 && (
-              <div style={{ width: 150 }}>
-                <Select
-                  ariaLabel="Filter dashboard by owner"
-                  value={globalFilter.owner ?? ""}
-                  options={[{ value: "", label: tr("All owners") }, ...ownerOptions.map((o) => ({ value: o, label: o }))]}
-                  onChange={(v) => setGlobalFilter((g) => ({ ...g, owner: v }))}
-                />
-              </div>
-            )}
-            <label style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
-              <span>{tr("From")}</span>
-              <input
-                type="date"
-                aria-label="Dashboard filter start date"
-                data-dashboard-filter-from
-                value={globalFilter.startFrom ?? ""}
-                onChange={(e) => setGlobalFilter((g) => ({ ...g, startFrom: e.target.value }))}
-                style={{ ...inlineInput, width: 122, fontSize: 11 }}
-              />
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--text-dim)" }}>
-              <span>{tr("To")}</span>
-              <input
-                type="date"
-                aria-label="Dashboard filter finish date"
-                data-dashboard-filter-to
-                value={globalFilter.finishTo ?? ""}
-                onChange={(e) => setGlobalFilter((g) => ({ ...g, finishTo: e.target.value }))}
-                style={{ ...inlineInput, width: 122, fontSize: 11 }}
-              />
-            </label>
-            <button
-              type="button"
-              className={globalFilter.criticalOnly ? "btn" : "tool"}
-              data-dashboard-filter-critical
-              aria-pressed={Boolean(globalFilter.criticalOnly)}
-              onClick={() => setGlobalFilter((g) => ({ ...g, criticalOnly: !g.criticalOnly }))}
-            >
-              {tr("Critical only")}
-            </button>
-            {hasGlobalFilter && (
-              <>
-                <button
-                  type="button"
-                  className="btn"
-                  data-dashboard-apply-grid
-                  onClick={() => {
-                    const query = (globalFilter.text?.trim() || globalFilter.owner?.trim() || "").trim();
-                    if (query) void conductor.dispatch("view.filter", { search: query });
-                    if (globalFilter.criticalOnly) void conductor.dispatch("view.criticalOnly", { on: true });
-                    close();
-                  }}
-                >
-                  {tr("Apply to Grid")}
-                </button>
-                <button type="button" className="tool" onClick={() => setGlobalFilter({})}>
-                  {tr("Clear")}
-                </button>
-              </>
-            )}
-          </div>
-        )}
+
 
         {!showStarterView && dashboard && crossFilter && (
           <div

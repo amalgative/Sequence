@@ -19,6 +19,10 @@ import { usePermissionsStore } from "../state/permissionsStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { useCostCodeStore } from "../state/costCodeStore";
 import { useT } from "../i18n";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../render/RibbonIcon";
+
+type ReportRibbonTab = "filter" | "export";
+const REPORT_RIBBON_TABS: readonly ReportRibbonTab[] = ["filter", "export"];
 
 /**
  * §12.1 — a report, open: its rows (across one or many project sheets, or as a
@@ -26,7 +30,7 @@ import { useT } from "../i18n";
  * a source cell is editable in the grid.
  */
 export function ReportView() {
-  const { t } = useT();
+  const { t, tr } = useT();
   const openId = useReportViewStore((s) => s.openId);
   const close = useReportViewStore((s) => s.close);
   const sheet = useSheetStore((s) => s.sheet);
@@ -42,6 +46,8 @@ export function ReportView() {
   const [search, setSearch] = useState("");
   const [sortState, setSortState] = useState<{ columnId: string; dir: "asc" | "desc" } | null>(null);
   const [exportNote, setExportNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const [reportTab, setReportTab] = useState<ReportRibbonTab>("filter");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const pool = useResourcePoolStore((s) => s.pool);
   const grants = usePermissionsStore((s) => s.assignments);
   const collab = useSettingsStore((s) => s.settings.collab);
@@ -254,91 +260,193 @@ export function ReportView() {
       onClick={close}
     >
       <div style={sheetBox} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <strong style={{ fontSize: 14 }}>{report?.name ?? "Report"}</strong>
-          {result?.ok && (
-            <span
-              data-report-live-badge
-              style={{
-                color: "var(--accent)",
-                fontSize: 10,
-                padding: "1px 6px",
-                borderRadius: 999,
-                border: "1px solid var(--border)",
-              }}
-            >
-              Live · {displayedLines.filter((l) => l.kind === "row").length} / {result.rowCount} rows · {result.scope}
-            </span>
-          )}
-          <span style={{ flex: 1 }} />
-          {result?.ok && (
-            <input
-              type="text"
-              data-report-search
-              aria-label="Filter report rows"
-              placeholder="Filter rows…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{
-                width: 150,
-                padding: "3px 7px",
-                fontSize: 11,
-                background: "var(--bg-panel)",
-                border: "1px solid var(--border)",
-                borderRadius: 4,
-                color: "var(--text)",
-                fontFamily: "inherit",
-              }}
-            />
-          )}
-          {exportNote && (
-            <span role="status" style={{ fontSize: 11, color: exportNote.error ? "var(--danger)" : "var(--text-dim)" }}>
-              {exportNote.text}
-            </span>
-          )}
-          {report && result?.ok && (
-            <>
-              <button
-                type="button"
-                className="tool"
-                data-report-copy-md
-                onClick={async () => {
-                  const md = formatReportMarkdown(
-                    report.name,
-                    result.columns,
-                    displayedLines.map((l) =>
-                      l.kind === "group"
-                        ? { kind: "group", label: l.label }
-                        : { kind: l.kind, text: l.text },
-                    ),
-                  );
-                  try {
-                    if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-                    await navigator.clipboard.writeText(md);
-                    setExportNote({ text: `Copied Markdown report (${displayedLines.filter((l) => l.kind === "row").length} rows).` });
-                  } catch {
-                    setExportNote({ text: "Could not access system clipboard — try CSV instead.", error: true });
-                  }
-                }}
-              >
-                Copy MD
-              </button>
-              <button type="button" className="tool" data-report-export="csv" onClick={() => void exportReport("csv")}>
-                CSV…
-              </button>
-              <button type="button" className="tool" data-report-export="xlsx" onClick={() => void exportReport("xlsx")}>
-                XLSX…
-              </button>
-              <button type="button" className="tool" data-report-export="pdf" onClick={() => void exportReport("pdf")}>
-                PDF…
-              </button>
-              <TakeSnapshot key={report.id} source="report" id={report.id} sourceName={report.name} />
-            </>
-          )}
-          <button className="tool" onClick={close}>
-            {t("common.close")}
-          </button>
-        </div>
+        {(() => {
+          const hasData = Boolean(report && result?.ok);
+          const trayOpen = hasData && !ribbonCollapsed;
+          const tabsMeta: readonly [ReportRibbonTab, string, RibbonIconName, number][] = [
+            ["filter", tr("Filter"), "filter", search.trim() ? 1 : 0],
+            ["export", tr("Export"), "export", 0],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={trayOpen ? "true" : "false"}>
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="report" />
+                  <strong style={{ fontSize: 13 }}>{report?.name ?? "Report"}</strong>
+                  {result?.ok && (
+                    <span
+                      data-report-live-badge
+                      style={{
+                        color: "var(--accent)",
+                        fontSize: 10,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        border: "1px solid var(--border)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Live · {displayedLines.filter((l) => l.kind === "row").length} / {result.rowCount} rows · {result.scope}
+                    </span>
+                  )}
+                </div>
+                {hasData && (
+                  <div
+                    role="tablist"
+                    aria-label={tr("Report ribbon")}
+                    data-ribbon-tablist="true"
+                    onKeyDown={(e) =>
+                      onRibbonTabListKeyDown(e, REPORT_RIBBON_TABS, reportTab, (next) => {
+                        setReportTab(next);
+                        setRibbonCollapsed(false);
+                      })
+                    }
+                  >
+                    {tabsMeta.map(([id, label, icon, badge]) => {
+                      const isOpen = trayOpen && reportTab === id;
+                      const isRemembered = ribbonCollapsed && reportTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          data-ribbon-tab={id}
+                          data-ribbon-remembered={isRemembered ? "true" : undefined}
+                          aria-selected={isOpen}
+                          onClick={() => {
+                            if (isOpen) {
+                              setRibbonCollapsed(true);
+                            } else {
+                              setReportTab(id);
+                              setRibbonCollapsed(false);
+                            }
+                          }}
+                        >
+                          <RibbonIcon name={icon} />
+                          <span>{label}</span>
+                          {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                          {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
+                  {exportNote && (
+                    <span role="status" style={{ fontSize: 11, color: exportNote.error ? "var(--danger)" : "var(--text-dim)" }}>
+                      {exportNote.text}
+                    </span>
+                  )}
+                  <button type="button" data-ribbon-btn="" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                    <span>{t("common.close")}</span>
+                  </button>
+                  {hasData && (
+                    <button
+                      type="button"
+                      data-ribbon-collapse
+                      aria-expanded={!ribbonCollapsed}
+                      title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      onClick={() => setRibbonCollapsed((v) => !v)}
+                    >
+                      <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {trayOpen && report && result?.ok && (
+                <div
+                  key={reportTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(reportTab === "filter" ? "Filter" : "Export")}
+                >
+                  {reportTab === "filter" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <div data-ribbon-search="true">
+                          <RibbonIcon name="search" size={12} />
+                          <input
+                            type="text"
+                            data-report-search
+                            aria-label="Filter report rows"
+                            placeholder="Filter rows…"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            style={{ width: 170 }}
+                          />
+                        </div>
+                        {search.trim() && (
+                          <button type="button" data-ribbon-btn="" onClick={() => setSearch("")}>
+                            <RibbonIcon name="clear" size={11} />
+                            <span>{tr("Clear")}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Search")}</div>
+                    </div>
+                  )}
+
+                  {reportTab === "export" && (
+                    <>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-report-copy-md
+                            onClick={async () => {
+                              const md = formatReportMarkdown(
+                                report.name,
+                                result.columns,
+                                displayedLines.map((l) =>
+                                  l.kind === "group"
+                                    ? { kind: "group", label: l.label }
+                                    : { kind: l.kind, text: l.text },
+                                ),
+                              );
+                              try {
+                                if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+                                await navigator.clipboard.writeText(md);
+                                setExportNote({ text: `Copied Markdown report (${displayedLines.filter((l) => l.kind === "row").length} rows).` });
+                              } catch {
+                                setExportNote({ text: "Could not access system clipboard — try CSV instead.", error: true });
+                              }
+                            }}
+                          >
+                            <RibbonIcon name="copy" />
+                            <span>Copy MD</span>
+                          </button>
+                          <button type="button" data-ribbon-btn="" data-report-export="csv" onClick={() => void exportReport("csv")}>
+                            <RibbonIcon name="csv" />
+                            <span>CSV…</span>
+                          </button>
+                          <button type="button" data-ribbon-btn="" data-report-export="xlsx" onClick={() => void exportReport("xlsx")}>
+                            <RibbonIcon name="csv" />
+                            <span>XLSX…</span>
+                          </button>
+                          <button type="button" data-ribbon-btn="" data-report-export="pdf" onClick={() => void exportReport("pdf")}>
+                            <RibbonIcon name="pdf" />
+                            <span>PDF…</span>
+                          </button>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Copy & Files")}</div>
+                      </div>
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <TakeSnapshot key={report.id} source="report" id={report.id} sourceName={report.name} />
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Archive")}</div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {!report && <p style={pad}>That report is no longer on this schedule.</p>}
         {result && !result.ok && (

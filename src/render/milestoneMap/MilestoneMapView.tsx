@@ -32,6 +32,19 @@ import { specRef } from "../../specRef";
 import { PICTURE_ACCEPT, usePictureChooser } from "./usePictureChooser";
 import { activeUnderlay, underlayLabels } from "../../model/underlay";
 import { useT } from "../../i18n";
+import {
+  RibbonIcon,
+  onRibbonTabListKeyDown,
+  readRibbonCollapsed,
+  readRibbonTab,
+  writeRibbonState,
+  type RibbonIconName,
+} from "../RibbonIcon";
+
+type MapRibbonTab = "map" | "markers" | "view" | "export";
+const MAP_RIBBON_TABS: readonly MapRibbonTab[] = ["map", "markers", "view", "export"];
+const MAP_RIBBON_TAB_KEY = "amalgative.sequence.mapRibbonTab";
+const MAP_RIBBON_COLLAPSED_KEY = "amalgative.sequence.mapRibbonCollapsed";
 
 type Note = { text: string; error?: boolean } | null;
 
@@ -85,6 +98,23 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
   const presenting = useMilestoneMapViewStore((s) => s.presenting);
   /** Whether "Done presenting" shows: only with the pointer over the map or the control focused. */
   const [revealExit, setRevealExit] = useState(false);
+  const [mapTab, setMapTabState] = useState<MapRibbonTab>(() =>
+    readRibbonTab(MAP_RIBBON_TAB_KEY, MAP_RIBBON_TABS, "map"),
+  );
+  const [ribbonCollapsed, setRibbonCollapsedState] = useState<boolean>(() =>
+    readRibbonCollapsed(MAP_RIBBON_COLLAPSED_KEY),
+  );
+  const setMapTab = (next: MapRibbonTab) => {
+    setMapTabState(next);
+    writeRibbonState(MAP_RIBBON_TAB_KEY, next);
+  };
+  const setRibbonCollapsed = (next: boolean | ((prev: boolean) => boolean)) => {
+    setRibbonCollapsedState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      writeRibbonState(MAP_RIBBON_COLLAPSED_KEY, val ? "1" : "0");
+      return val;
+    });
+  };
 
   const savedMap = resolveMap(sheet, undefined, openMapId);
   // ⚠ A sheet with no map yet still SHOWS one — every default, unsaved — so opening the view is
@@ -309,180 +339,335 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
       */}
       {!presenting && (
       <>
-      <div style={bar} data-map-controls>
-        {maps.length > 1 ? (
-          <Select ariaLabel="Milestone map" value={map.id} options={maps.map((m) => ({ value: m.id, label: m.name }))} onChange={(v) => showMap(v)} />
-        ) : (
-          <strong style={{ fontSize: 12 }}>{map.name}</strong>
-        )}
-        {!savedMap && <span style={{ color: "var(--text-dim)" }}>(not saved yet — the first change saves it)</span>}
-        <input aria-label="New map name" placeholder="New map name" value={newName} onChange={(e) => setNewName(e.target.value)} style={{ ...field, width: 120 }} />
-        <button
-          className="tool"
-          disabled={!newName.trim()}
-          onClick={async () => {
-            const r = await run("map.save", { name: newName.trim() }, setNote);
-            if (r?.saved) {
-              showMap(String(r.saved));
-              setNewName("");
-            }
-          }}
-        >
-          New map
-        </button>
-        <span style={{ width: 8 }} />
-        <Select ariaLabel="Page size" value={map.size} options={MAP_PAGE_SIZES.map((s) => ({ value: s, label: s }))} onChange={(v: MapPageSize) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, size: v }, setNote)} />
-        <Select ariaLabel="Phases" value={map.phases} options={MAP_PHASES.map((p) => ({ value: p, label: { top: "Top-level phases", all: "Every phase", none: "No phases" }[p] }))} onChange={(v: MapPhases) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, phases: v }, setNote)} />
-        <Select ariaLabel="Logic" value={map.logic} options={MAP_LOGIC.map((p) => ({ value: p, label: { none: "No logic lines", direct: "Direct links", all: "Links, incl. through hidden rows" }[p] }))} onChange={(v: MapLogic) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, logic: v }, setNote)} />
-        <Select
-          ariaLabel="Connector routing"
-          value={map.connectorRouting ?? "straight"}
-          options={[
-            { value: "straight", label: "Lines: Straight" },
-            { value: "elbow", label: "Lines: Elbow" },
-          ]}
-          onChange={(v: "straight" | "elbow") =>
-            void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, connectorRouting: v }, setNote)
-          }
-        />
-        <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-          <input type="checkbox" checked={map.showMedia} onChange={(e) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, showMedia: e.target.checked }, setNote)} />
-          Media
-        </label>
-        {/* ⚠ It ADDS — said on the button once there is one to add beside (`activeUnderlay`). */}
-        <button className="tool" onClick={() => underlayRef.current?.click()}>
-          {map.underlays.length ? "Add underlay…" : "Underlay…"}
-        </button>
-        <input ref={underlayRef} type="file" accept={PICTURE_ACCEPT} hidden aria-label="Choose an underlay picture" onChange={(e) => void addUnderlay(e)} />
-        <button
-          type="button"
-          className="tool"
-          data-map-snap-toggle
-          aria-pressed={snapEnabled}
-          onClick={() => setSnapEnabled((s) => !s)}
-          title="Snap dragged markers horizontally in alignment with peer markers (hold Alt to bypass)"
-          style={snapEnabled ? { borderColor: "var(--accent)", color: "var(--text)" } : undefined}
-        >
-          Snap
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-map-zoom-out
-          onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
-          title="Zoom out milestone map"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-map-zoom-reset
-          onClick={() => setZoom(1)}
-          title="Fit milestone map to pane"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-map-zoom-fit
-          onClick={() => setZoom(1)}
-          title={tr("Fit milestone map to pane")}
-        >
-          {tr("Fit")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-map-zoom-in
-          onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.25) * 100) / 100))}
-          title="Zoom in milestone map"
-        >
-          +
-        </button>
-        <input
-          type="search"
-          data-map-search
-          aria-label={tr("Search milestones")}
-          placeholder={tr("Search milestones…")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ ...field, width: 120 }}
-        />
-        <button
-          type="button"
-          className="tool"
-          data-map-critical-only
-          aria-pressed={criticalOnly}
-          onClick={() => setCriticalOnly((v) => !v)}
-          style={criticalOnly ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : undefined}
-        >
-          {tr("Critical only")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-map-distribute
-          disabled={layout.markers.length === 0}
-          title={tr("Evenly space visible milestone pins vertically")}
-          onClick={() => {
-            const q = search.trim().toLowerCase();
-            const visible = [...layout.markers]
-              .filter((m) => (!criticalOnly || m.critical) && (!q || m.name.toLowerCase().includes(q)))
-              .sort((a, b) => a.fraction - b.fraction);
-            if (visible.length === 0) return;
-            const markers = { ...map.markers };
-            visible.forEach((m, i) => {
-              const existing = markers[m.rowId];
-              const y = visible.length === 1 ? 0.5 : Math.round((0.12 + (i / (visible.length - 1)) * 0.76) * 1000) / 1000;
-              markers[m.rowId] = existing ? { ...existing, y } : { y };
-            });
-            useSheetStore.getState().saveMilestoneMap({ ...map, markers });
-          }}
-        >
-          {tr("Distribute")}
-        </button>
-        <div data-map-milestone-jump>
-          <Select
-            ariaLabel={tr("Jump to milestone")}
-            value=""
-            options={[
-              { value: "", label: tr("Jump to…") },
-              ...layout.markers
-                .filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase())))
-                .map((m) => ({ value: m.rowId, label: m.name })),
-            ]}
-            onChange={(rowId) => {
-              if (rowId) select(rowId as never, selection.columnId);
-            }}
-          />
-        </div>
-        {(search.trim() || criticalOnly) && (
-          <span data-map-match-count style={{ fontSize: 10, color: "var(--text-dim)" }}>
-            {layout.markers.filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase()))).length} / {layout.markers.length}
-          </span>
-        )}
-        <span style={{ flex: 1 }} />
-        <button type="button" className="tool" title="Show the map without these controls. Esc brings them back." onClick={() => void conductor.dispatch("map.present", { on: true })}>
-          Present
-        </button>
-        <button type="button" className="tool" onClick={() => void exportAs("pdf")}>
-          Export PDF…
-        </button>
-        <button type="button" className="tool" data-map-export-pptx onClick={() => void exportAs("pptx")} title="Editable presentation slide deck (.pptx)">
-          PPTX…
-        </button>
-        <button type="button" className="tool" onClick={() => void exportAs("svg")}>
-          SVG…
-        </button>
-        <button type="button" className="tool" onClick={() => void exportAs("layeredSvg")} title="SVG grouped into semantic vector layers for illustration and page-layout tools">
-          Layered SVG…
-        </button>
-        <button type="button" className="tool" onClick={() => void exportAs("png")}>
-          PNG…
-        </button>
-      </div>
+      {(() => {
+        const markerFilterCount = (search.trim() ? 1 : 0) + (criticalOnly ? 1 : 0);
+        const mapTabsMeta: readonly [MapRibbonTab, string, RibbonIconName, number][] = [
+          ["map", tr("Map"), "milestone", 0],
+          ["markers", tr("Markers"), "filter", markerFilterCount],
+          ["view", tr("View"), "fit", 0],
+          ["export", tr("Export"), "export", 0],
+        ];
+        return (
+          <div data-map-controls data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+            <input ref={underlayRef} type="file" accept={PICTURE_ACCEPT} hidden aria-label="Choose an underlay picture" onChange={(e) => void addUnderlay(e)} />
+            <div data-ribbon-tabs="true">
+              <div data-ribbon-strip-item="true">
+                {maps.length > 1 ? (
+                  <Select ariaLabel="Milestone map" value={map.id} options={maps.map((m) => ({ value: m.id, label: m.name }))} onChange={(v) => showMap(v)} />
+                ) : (
+                  <strong style={{ fontSize: 12, padding: "0 2px", whiteSpace: "nowrap" }}>{map.name}</strong>
+                )}
+              </div>
+              <div
+                role="tablist"
+                aria-label={tr("Milestone map ribbon")}
+                data-ribbon-tablist="true"
+                onKeyDown={(e) =>
+                  onRibbonTabListKeyDown(e, MAP_RIBBON_TABS, mapTab, (next) => {
+                    setMapTab(next);
+                    setRibbonCollapsed(false);
+                  })
+                }
+              >
+                {mapTabsMeta.map(([id, label, icon, badge]) => {
+                  const isOpen = !ribbonCollapsed && mapTab === id;
+                  const isRemembered = ribbonCollapsed && mapTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      data-ribbon-tab={id}
+                      data-ribbon-remembered={isRemembered ? "true" : undefined}
+                      aria-selected={isOpen}
+                      onClick={() => {
+                        if (isOpen) {
+                          setRibbonCollapsed(true);
+                        } else {
+                          setMapTab(id);
+                          setRibbonCollapsed(false);
+                        }
+                      }}
+                    >
+                      <RibbonIcon name={icon} />
+                      <span>{label}</span>
+                      {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                      {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <span style={{ flex: 1 }} />
+              <div data-ribbon-strip-item="true">
+                <button
+                  type="button"
+                  data-ribbon-btn="primary"
+                  title="Show the map without these controls. Esc brings them back."
+                  onClick={() => void conductor.dispatch("map.present", { on: true })}
+                >
+                  <RibbonIcon name="present" />
+                  <span>Present</span>
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-collapse
+                  aria-expanded={!ribbonCollapsed}
+                  title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                  aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                  onClick={() => setRibbonCollapsed((v) => !v)}
+                >
+                  <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                </button>
+              </div>
+            </div>
+
+            {!ribbonCollapsed && (
+              <div
+                key={mapTab}
+                data-ribbon-tray="true"
+                role="tabpanel"
+                aria-label={tr(mapTab === "map" ? "Map" : mapTab === "markers" ? "Markers" : mapTab === "view" ? "View" : "Export")}
+              >
+                {mapTab === "map" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <input
+                          aria-label="New map name"
+                          placeholder="New map name"
+                          value={newName}
+                          onChange={(e) => setNewName(e.target.value)}
+                          style={{ ...field, width: 125, height: 24, background: "var(--bg-app)" }}
+                        />
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          disabled={!newName.trim()}
+                          onClick={async () => {
+                            const r = await run("map.save", { name: newName.trim() }, setNote);
+                            if (r?.saved) {
+                              showMap(String(r.saved));
+                              setNewName("");
+                            }
+                          }}
+                        >
+                          <RibbonIcon name="plus" size={12} />
+                          <span>New map</span>
+                        </button>
+                        {!savedMap && (
+                          <span style={{ color: "var(--text-dim)", fontSize: 10.5 }}>(not saved yet — first change saves it)</span>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Map")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select ariaLabel="Page size" value={map.size} options={MAP_PAGE_SIZES.map((s) => ({ value: s, label: s }))} onChange={(v: MapPageSize) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, size: v }, setNote)} />
+                        <Select ariaLabel="Phases" value={map.phases} options={MAP_PHASES.map((p) => ({ value: p, label: { top: "Top-level phases", all: "Every phase", none: "No phases" }[p] }))} onChange={(v: MapPhases) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, phases: v }, setNote)} />
+                        <Select ariaLabel="Logic" value={map.logic} options={MAP_LOGIC.map((p) => ({ value: p, label: { none: "No logic lines", direct: "Direct links", all: "Links, incl. through hidden rows" }[p] }))} onChange={(v: MapLogic) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, logic: v }, setNote)} />
+                        <Select
+                          ariaLabel="Connector routing"
+                          value={map.connectorRouting ?? "straight"}
+                          options={[
+                            { value: "straight", label: "Lines: Straight" },
+                            { value: "elbow", label: "Lines: Elbow" },
+                          ]}
+                          onChange={(v: "straight" | "elbow") =>
+                            void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, connectorRouting: v }, setNote)
+                          }
+                        />
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Page & Logic")}</div>
+                    </div>
+                  </>
+                )}
+
+                {mapTab === "markers" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <div data-ribbon-search="true">
+                          <RibbonIcon name="search" size={12} />
+                          <input
+                            type="search"
+                            data-map-search
+                            aria-label={tr("Search milestones")}
+                            placeholder={tr("Search milestones…")}
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            style={{ width: 140 }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          data-ribbon-btn="pill"
+                          data-map-critical-only
+                          aria-pressed={criticalOnly}
+                          onClick={() => setCriticalOnly((v) => !v)}
+                        >
+                          {tr("Critical only")}
+                        </button>
+                        {(search.trim() || criticalOnly) && (
+                          <span data-map-match-count style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+                            {layout.markers.filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase()))).length} / {layout.markers.length}
+                          </span>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Filter")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-map-distribute
+                          disabled={layout.markers.length === 0}
+                          title={tr("Evenly space visible milestone pins vertically")}
+                          onClick={() => {
+                            const q = search.trim().toLowerCase();
+                            const visible = [...layout.markers]
+                              .filter((m) => (!criticalOnly || m.critical) && (!q || m.name.toLowerCase().includes(q)))
+                              .sort((a, b) => a.fraction - b.fraction);
+                            if (visible.length === 0) return;
+                            const markers = { ...map.markers };
+                            visible.forEach((m, i) => {
+                              const existing = markers[m.rowId];
+                              const y = visible.length === 1 ? 0.5 : Math.round((0.12 + (i / (visible.length - 1)) * 0.76) * 1000) / 1000;
+                              markers[m.rowId] = existing ? { ...existing, y } : { y };
+                            });
+                            useSheetStore.getState().saveMilestoneMap({ ...map, markers });
+                          }}
+                        >
+                          <RibbonIcon name="distribute" />
+                          <span>{tr("Distribute")}</span>
+                        </button>
+                        <div data-map-milestone-jump>
+                          <Select
+                            ariaLabel={tr("Jump to milestone")}
+                            value=""
+                            options={[
+                              { value: "", label: tr("Jump to…") },
+                              ...layout.markers
+                                .filter((m) => (!criticalOnly || m.critical) && (!search.trim() || m.name.toLowerCase().includes(search.trim().toLowerCase())))
+                                .map((m) => ({ value: m.rowId, label: m.name })),
+                            ]}
+                            onChange={(rowId) => {
+                              if (rowId) select(rowId as never, selection.columnId);
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-map-snap-toggle
+                          aria-pressed={snapEnabled}
+                          onClick={() => setSnapEnabled((s) => !s)}
+                          title="Snap dragged markers horizontally in alignment with peer markers (hold Alt to bypass)"
+                        >
+                          <RibbonIcon name="snap" />
+                          <span>Snap</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Arrange")}</div>
+                    </div>
+                  </>
+                )}
+
+                {mapTab === "view" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          data-map-zoom-out
+                          aria-label={tr("Zoom out")}
+                          onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                          title="Zoom out milestone map"
+                        >
+                          <RibbonIcon name="zoomOut" />
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-map-zoom-reset
+                          onClick={() => setZoom(1)}
+                          title="Fit milestone map to pane"
+                        >
+                          {Math.round(zoom * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-map-zoom-fit
+                          onClick={() => setZoom(1)}
+                          title={tr("Fit milestone map to pane")}
+                        >
+                          <RibbonIcon name="fit" />
+                          <span>{tr("Fit")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          data-map-zoom-in
+                          aria-label={tr("Zoom in")}
+                          onClick={() => setZoom((z) => Math.min(2.5, Math.round((z + 0.25) * 100) / 100))}
+                          title="Zoom in milestone map"
+                        >
+                          <RibbonIcon name="zoomIn" />
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Zoom")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <label style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+                          <input type="checkbox" checked={map.showMedia} onChange={(e) => void run("map.save", { ...(savedMap ? { id: map.id } : {}), name: map.name, showMedia: e.target.checked }, setNote)} />
+                          <span>Media</span>
+                        </label>
+                        {/* ⚠ It ADDS — said on the button once there is one to add beside (`activeUnderlay`). */}
+                        <button type="button" data-ribbon-btn="" onClick={() => underlayRef.current?.click()}>
+                          <RibbonIcon name="image" />
+                          <span>{map.underlays.length ? "Add underlay…" : "Underlay…"}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Media & Underlay")}</div>
+                    </div>
+                  </>
+                )}
+
+                {mapTab === "export" && (
+                  <div data-ribbon-group="true">
+                    <div data-ribbon-group-controls="true">
+                      <button type="button" data-ribbon-btn="" onClick={() => void exportAs("pdf")}>
+                        <RibbonIcon name="pdf" />
+                        <span>Export PDF…</span>
+                      </button>
+                      <button type="button" data-ribbon-btn="" data-map-export-pptx onClick={() => void exportAs("pptx")} title="Editable presentation slide deck (.pptx)">
+                        <RibbonIcon name="present" />
+                        <span>PPTX…</span>
+                      </button>
+                      <button type="button" data-ribbon-btn="" onClick={() => void exportAs("svg")}>
+                        <RibbonIcon name="file" />
+                        <span>SVG…</span>
+                      </button>
+                      <button type="button" data-ribbon-btn="" onClick={() => void exportAs("layeredSvg")} title="SVG grouped into semantic vector layers for illustration and page-layout tools">
+                        <RibbonIcon name="layers" />
+                        <span>Layered SVG…</span>
+                      </button>
+                      <button type="button" data-ribbon-btn="" onClick={() => void exportAs("png")}>
+                        <RibbonIcon name="image" />
+                        <span>PNG…</span>
+                      </button>
+                    </div>
+                    <div data-ribbon-group-label="true">{tr("Deliverables")}</div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/*
         ⚠ ALWAYS present, holding a hint when nothing is selected. Found by driving: a bar that

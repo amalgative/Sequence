@@ -77,6 +77,10 @@ import { parseMaterialLibraryImport, serializeMaterialLibrary } from "../../mode
 import { newId } from "../../model/ids";
 import { extractPaletteFromImageUrl } from "./paletteExtract";
 import { looksLikeRichNote, parseRichNoteBlocks, toggleRichNoteChecklistLine } from "./richNote";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../RibbonIcon";
+
+type DesignBoardRibbonTab = "canvas" | "create" | "review" | "export";
+const DESIGN_BOARD_RIBBON_TABS: readonly DesignBoardRibbonTab[] = ["canvas", "create", "review", "export"];
 
 const SWATCH_PRESETS = ["#2E7D32", "#0EA5E9", "#C79B6B", "#64748B", "#D97706", "#DC2626", "#7C3AED", "#1E293B"];
 
@@ -253,6 +257,8 @@ export function MoodboardView({
   const [swMetaUnit, setSwMetaUnit] = useState("");
   const [swMetaLead, setSwMetaLead] = useState("");
   const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const [boardTab, setBoardTab] = useState<DesignBoardRibbonTab>("canvas");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [revNameDraft, setRevNameDraft] = useState("");
   const [revNoteDraft, setRevNoteDraft] = useState("");
   const materialImportRef = useRef<HTMLInputElement>(null);
@@ -1533,1186 +1539,1531 @@ export function MoodboardView({
         outline: "none",
       }}
     >
-      {/* Top toolbar with Kanban / Mood Board switcher + design tools (hidden in Presentation Mode) */}
-      {!presenting && !deckActive && (
-      <div
-        data-moodboard-toolbar
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: compactToolbar ? "5px 12px" : "6px 10px",
-          borderBottom: "1px solid var(--border)",
-          flex: "0 0 auto",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          flexWrap: "wrap",
-          background: "var(--bg-panel)",
-        }}
-      >
-        <div
-          role="group"
-          aria-label={tr("Board mode")}
-          data-board-mode-toggle
-          style={{
-            display: "inline-flex",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-            overflow: "hidden",
-          }}
-        >
-          <button
-            type="button"
-            data-board-mode="kanban"
-            aria-pressed={mode === "kanban"}
-            onClick={() => onChangeMode("kanban")}
-            style={{
-              border: "none",
-              background: mode === "kanban" ? "var(--accent)" : "var(--bg-app)",
-              color: mode === "kanban" ? "var(--accent-fg)" : "var(--text)",
-              padding: "2px 8px",
-              fontSize: 11,
-              fontWeight: mode === "kanban" ? 600 : 400,
-              cursor: "pointer",
-            }}
-          >
-            {tr("Kanban")}
-          </button>
-          <button
-            type="button"
-            data-board-mode="moodboard"
-            aria-pressed={mode === "moodboard"}
-            onClick={() => onChangeMode("moodboard")}
-            style={{
-              border: "none",
-              borderLeft: "1px solid var(--border)",
-              background: mode === "moodboard" ? "var(--accent)" : "var(--bg-app)",
-              color: mode === "moodboard" ? "var(--accent-fg)" : "var(--text)",
-              padding: "2px 8px",
-              fontSize: 11,
-              fontWeight: mode === "moodboard" ? 600 : 400,
-              cursor: "pointer",
-            }}
-          >
-            {tr("Design Board")}
-          </button>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/*,.pdf,.dwg,.dxf,.rvt,.rfa,.skp,.3dm,.ifc,.amed,.csv,.xlsx,.docx,.txt,*"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const list = Array.from(e.target.files ?? []);
-            const rowOverride = replaceFileRowRef.current ?? undefined;
-            replaceFileRowRef.current = null;
-            e.target.value = "";
-            if (list.length > 0) {
-              void pinFilesAt(list, 64, 64, rowOverride);
-            }
-          }}
-        />
-
-        {!compactToolbar && (
+      {/* Tabbed Design Board Ribbon (hidden in Presentation Mode) */}
+      {!presenting && !deckActive && (() => {
+        const activeBoardFilterCount = (boardSearch.trim() ? 1 : 0) + (boardFilter !== "all" ? 1 : 0);
+        const exportMenuItems = (
           <>
             <button
               type="button"
               className="tool"
-              data-moodboard-add-files
+              data-moodboard-export="pdf"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("pdf"); }}
+              title={tr("Export Design Board as vector PDF")}
+            >
+              {tr("Export PDF")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-sheet-composer
+              onClick={() => { setExportMenuOpen(false); void conductor.dispatch("view.openSheetComposer", {}); }}
+              title={tr("Compose numbered multi-page architectural sheets (ID-01, ID-02…) with live preview")}
+            >
+              {tr("Sheet Composer…")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="pdf-11x17"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true }); }}
+              title={tr("Export 11×17 architectural sheet PDF with title block")}
+            >
+              {tr("PDF 11×17 (Title Block)")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="pdf-arch-d"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("pdf", { size: "ARCH D landscape", titleBlock: true }); }}
+              title={tr("Export ARCH D architectural sheet PDF with title block")}
+            >
+              {tr("PDF ARCH D (Title Block)")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="pdf-sheet-set"
+              disabled={exportingFormat !== null || layout.frames.length === 0}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true, perSection: true }); }}
+              title={tr("Export one numbered architectural PDF sheet (ID-01, ID-02…) per section frame")}
+            >
+              {tr("PDF Sheet Set (ID-01…)")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="png"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("png"); }}
+              title={tr("Export Design Board as PNG image")}
+            >
+              PNG
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="svg"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("svg"); }}
+              title={tr("Export Design Board as vector SVG")}
+            >
+              SVG
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export="pptx"
+              disabled={exportingFormat !== null}
+              onClick={() => { setExportMenuOpen(false); void exportMoodboard("pptx"); }}
+              title={tr("Export Design Board as PPTX")}
+            >
+              PPTX
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export-ffe="csv"
               onClick={() => {
-                replaceFileRowRef.current = null;
-                fileInputRef.current?.click();
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "csv" });
+                  if (!res.ok) {
+                    useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  const payload = res.result as { filename: string; csv?: string; count: number };
+                  if (typeof payload.csv !== "string") return;
+                  const bytes = new TextEncoder().encode(payload.csv);
+                  let bin = "";
+                  for (const b of bytes) bin += String.fromCharCode(b);
+                  await saveAttachedFile(payload.filename, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv");
+                  useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                })();
               }}
-              title={tr("Attach images, PDFs, or drawings onto the board")}
+              title={tr("Export Finish / FF&E Schedule as CSV")}
             >
-              {tr("+ Add Files")}
-            </button>
-            <button type="button" className="tool" data-moodboard-add-note onClick={() => addNoteCard(72, 72)}>
-              {tr("+ Note Card")}
-            </button>
-            <button type="button" className="tool" data-moodboard-add-sticky onClick={() => addStickyCard(96, 96)}>
-              {tr("+ Sticky")}
-            </button>
-            <button type="button" className="tool" data-moodboard-add-swatch onClick={() => addSwatch(96, 96)}>
-              {tr("+ Swatch")}
-            </button>
-            <button type="button" className="tool" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
-              {tr("+ Frame")}
+              {tr("Finish CSV")}
             </button>
             <button
               type="button"
               className="tool"
-              data-moodboard-add-shape
-              onClick={() =>
-                void conductor.dispatch("moodboard.addShape", {
-                  kind: "rect",
-                  x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
-                  y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
-                  w: 180,
-                  h: 96,
-                })
-              }
-              title={tr("Add freeform vector shape (rect / circle / callout)")}
-            >
-              {tr("+ Shape")}
-            </button>
-            <button
-              type="button"
-              className="tool"
-              data-moodboard-add-label
-              onClick={() =>
-                void conductor.dispatch("moodboard.addShape", {
-                  kind: "text",
-                  x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
-                  y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
-                  w: 200,
-                  h: 44,
-                  text: tr("Canvas note"),
-                })
-              }
-              title={tr("Add standalone canvas text label without creating a row")}
-            >
-              {tr("+ Label")}
-            </button>
-            <button
-              type="button"
-              className="tool"
-              data-moodboard-add-heading
-              onClick={() =>
-                void conductor.dispatch("moodboard.addShape", {
-                  kind: "text",
-                  x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
-                  y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
-                  w: 360,
-                  h: 52,
-                  fontSize: 22,
-                  text: tr("Section Heading"),
-                })
-              }
-              title={tr("Add large editorial section heading to canvas")}
-            >
-              {tr("+ Heading")}
-            </button>
-            <button
-              type="button"
-              className="tool"
-              data-moodboard-connect-mode
-              aria-pressed={connectMode}
+              data-moodboard-export-ffe="xlsx"
               onClick={() => {
-                setConnectMode((prev) => !prev);
-                setDrawMode("off");
-                setEyedropperActive(false);
-                setConnectFromRowId(null);
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "xlsx" });
+                  if (!res.ok) {
+                    useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  const payload = res.result as { filename: string; xlsxBase64?: string; count: number };
+                  if (!payload.xlsxBase64) return;
+                  await saveAttachedFile(
+                    payload.filename,
+                    `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${payload.xlsxBase64}`,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  );
+                  useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                })();
               }}
-              title={tr("Click source card then destination card to link with an arrow")}
-              style={{
-                borderColor: connectMode ? "var(--accent)" : undefined,
-                color: connectMode ? "var(--text)" : undefined,
-              }}
+              title={tr("Export Finish / FF&E Schedule as XLSX")}
             >
-              {connectMode ? (connectFromRowId ? tr("Pick Target…") : tr("Pick Source…")) : tr("Connect")}
+              {tr("Finish XLSX")}
             </button>
-
-            {MOODBOARD_STROKE_MODES.map((modeKey) => {
-              const active = drawMode === modeKey;
-              return (
-                <button
-                  key={modeKey}
-                  type="button"
-                  className="tool"
-                  data-moodboard-draw={modeKey}
-                  aria-pressed={active}
-                  onClick={() => {
-                    setDrawMode((cur) => {
-                      const next = cur === modeKey ? "off" : modeKey;
-                      if (next === "highlighter" && drawColor === "#1f2937") setDrawColor("#facc15");
-                      if (next === "pen" && drawColor === "#facc15") setDrawColor("#1f2937");
-                      return next;
-                    });
-                    setConnectMode(false);
-                    setEyedropperActive(false);
-                  }}
-                  title={modeKey === "pen" ? tr("Draw freehand pen annotations on the board") : tr("Highlight areas on the board")}
-                  style={{
-                    borderColor: active ? "var(--accent)" : undefined,
-                    color: active ? "var(--text)" : undefined,
-                  }}
-                >
-                  {modeKey === "pen" ? tr("Pen") : tr("Highlighter")}
-                </button>
-              );
-            })}
-
-            {drawMode !== "off" && (
-              <input
-                type="color"
-                aria-label={tr("Ink color")}
-                data-moodboard-draw-color
-                value={drawColor}
-                onChange={(e) => setDrawColor(e.target.value)}
-                style={{ width: 22, height: 22, padding: 0, border: "1px solid var(--border)", borderRadius: 4, background: "transparent", cursor: "pointer" }}
-              />
-            )}
-
-            {(layout.strokes?.length ?? 0) > 0 && (
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-clear-ink
-                onClick={() => void conductor.dispatch("moodboard.clearStrokes", {})}
-                title={tr("Clear all freehand pen and highlighter ink strokes")}
-              >
-                {tr("Clear ink")}
-              </button>
-            )}
-
             <button
               type="button"
               className="tool"
-              data-moodboard-eyedropper
-              aria-pressed={eyedropperActive}
+              data-moodboard-export-ammb
               onClick={() => {
-                setEyedropperActive((prev) => !prev);
-                setDrawMode("off");
-                setConnectMode(false);
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("moodboard.exportTemplate", {});
+                  if (!res.ok) return;
+                  const payload = res.result as { filename: string; json: string };
+                  const bytes = new TextEncoder().encode(payload.json);
+                  let bin = "";
+                  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+                  await saveAttachedFile(payload.filename, `data:application/json;base64,${btoa(bin)}`, "application/json");
+                  useNoticeStore.getState().show(`Exported Design Board template (${payload.filename}).`);
+                })();
               }}
-              title={tr("Click any pinned image card to sample a color swatch")}
-              style={{
-                borderColor: eyedropperActive ? "var(--accent)" : undefined,
-                color: eyedropperActive ? "var(--text)" : undefined,
-              }}
+              title={tr("Export frames, swatches, and shapes as .ammb template")}
             >
-              {eyedropperActive ? tr("Sample image…") : tr("Eyedropper")}
+              .ammb ↗
             </button>
-
-            <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-import-ammb
+              onClick={() => { setExportMenuOpen(false); ammbInputRef.current?.click(); }}
+              title={tr("Import a .ammb Design Board template")}
+            >
+              .ammb ↙
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export-html
+              onClick={() => {
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("view.exportClientHandout", {});
+                  const payload = res.ok
+                    ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                    : { error: res.error };
+                  if (payload.error || !payload.base64 || !payload.filename || !payload.mime) {
+                    useNoticeStore.getState().show(payload.error ?? "HTML handout export failed.", { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                  useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                })();
+              }}
+              title={tr("Export self-contained interactive HTML client handout")}
+            >
+              {tr("Handout (.html)")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export-recap-md
+              onClick={() => {
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "md", includeDeckNotes: true });
+                  const payload = res.ok
+                    ? (res.result as { filename?: string; mime?: string; markdown?: string; error?: string })
+                    : { error: res.error };
+                  if (payload.error || !payload.filename || !payload.mime || payload.markdown === undefined) {
+                    useNoticeStore.getState().show(payload.error ?? "Meeting recap export failed.", { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  const b64 = btoa(unescape(encodeURIComponent(payload.markdown)));
+                  await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${b64}`, payload.mime);
+                  useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                })();
+              }}
+              title={tr("Export meeting recap summary as Markdown")}
+            >
+              {tr("Meeting Recap (.md)")}
+            </button>
+            <button
+              type="button"
+              className="tool"
+              data-moodboard-export-recap-pdf
+              onClick={() => {
+                setExportMenuOpen(false);
+                void (async () => {
+                  const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "pdf", includeDeckNotes: true });
+                  const payload = res.ok
+                    ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                    : { error: res.error };
+                  if (payload.error || !payload.filename || !payload.mime || !payload.base64) {
+                    useNoticeStore.getState().show(payload.error ?? "Meeting recap PDF export failed.", { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                  useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                })();
+              }}
+              title={tr("Export meeting recap summary as 11×17 PDF")}
+            >
+              {tr("Meeting Recap (PDF)")}
+            </button>
           </>
-        )}
-
-        <Select
-          ariaLabel={tr("Auto-Arrange")}
-          value="masonry"
-          onChange={(v) => void conductor.dispatch("moodboard.autoArrange", { style: v as "masonry" | "grid" | "compact" })}
-          options={[
-            { value: "masonry", label: tr("Arrange: Masonry") },
-            { value: "grid", label: tr("Arrange: Grid") },
-            { value: "compact", label: tr("Arrange: Compact") },
-          ]}
-        />
-        <button
-          type="button"
-          className="tool"
-          onClick={() => void conductor.dispatch("moodboard.autoArrange", { style: "masonry" })}
-          title={tr("Auto-Arrange cards in masonry order")}
-        >
-          {tr("Tidy")}
-        </button>
-
-        <Select
-          ariaLabel={tr("Canvas background")}
-          value={layout.background}
-          onChange={(v) => void conductor.dispatch("moodboard.setBackground", { background: v as MoodboardBackground })}
-          options={MOODBOARD_BACKGROUNDS.map((bg) => ({
-            value: bg,
-            label: `${tr("Backdrop")}: ${tr(bg.charAt(0).toUpperCase() + bg.slice(1))}`,
-          }))}
-        />
-
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-snap-toggle
-          aria-pressed={layout.snapToGrid}
-          onClick={() => void conductor.dispatch("moodboard.setBackground", { snapToGrid: !layout.snapToGrid })}
-          style={{
-            borderColor: layout.snapToGrid ? "var(--accent)" : undefined,
-            color: layout.snapToGrid ? "var(--text)" : undefined,
-          }}
-        >
-          {layout.snapToGrid ? tr("Snap: On") : tr("Snap: Off")}
-        </button>
-
-        <span style={{ flex: 1 }} />
-
-        {peers.length > 0 && (
-          <div
-            data-moodboard-peers
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 6 }}
-            title={peers.map((p) => p.name).join(", ")}
-          >
-            {peers.slice(0, 5).map((peer) => (
-              <span
-                key={peer.clientId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: "1px 6px",
-                  borderRadius: 999,
-                  fontSize: 10,
-                  border: `1px solid ${peer.color}`,
-                  color: "var(--text)",
-                  background: "var(--bg-app)",
-                }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: "50%", background: peer.color }} />
-                {peer.name}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {visibleCards.length < cardPlacements.length && (
-          <span style={{ fontSize: 10, color: "var(--text-dim)" }} data-moodboard-culled-count>
-            {tr("Showing")} {visibleCards.length} / {cardPlacements.length}
-          </span>
-        )}
-
-        <input
-          ref={ammbInputRef}
-          type="file"
-          accept=".ammb,.json,application/json"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            void f.text().then(async (txt) => {
-              const r = await conductor.dispatch("moodboard.importTemplate", { json: txt });
-              const err = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
-              if (err) useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
-            });
-          }}
-        />
-        <input
-          ref={feedbackInputRef}
-          type="file"
-          accept=".json,application/json"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            void f.text().then(async (txt) => {
-              const r = await conductor.dispatch("moodboard.importClientFeedback", { payload: txt });
-              const payload = r.ok
-                ? (r.result as {
-                    updated?: number;
-                    commented?: number;
-                    pinsAdded?: number;
-                    votesRecorded?: number;
-                    reviewer?: string;
-                    error?: string;
-                  })
-                : { error: r.error };
-              if (payload.error) {
-                useNoticeStore.getState().show(payload.error, { tone: "refusal", undoAfter: null });
-              } else {
-                setFeedbackSummary({
-                  updated: payload.updated ?? 0,
-                  commented: payload.commented ?? 0,
-                  pinsAdded: payload.pinsAdded ?? 0,
-                  votesRecorded: payload.votesRecorded ?? 0,
-                  reviewer: payload.reviewer ?? "Client",
+        );
+        return (
+          <div data-moodboard-toolbar data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+            {/* Hidden file inputs remain mounted regardless of active ribbon tab */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/*,.pdf,.dwg,.dxf,.rvt,.rfa,.skp,.3dm,.ifc,.amed,.csv,.xlsx,.docx,.txt,*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const list = Array.from(e.target.files ?? []);
+                const rowOverride = replaceFileRowRef.current ?? undefined;
+                replaceFileRowRef.current = null;
+                e.target.value = "";
+                if (list.length > 0) void pinFilesAt(list, 64, 64, rowOverride);
+              }}
+            />
+            <input
+              ref={ammbInputRef}
+              type="file"
+              accept=".ammb,.json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                void f.text().then(async (txt) => {
+                  const r = await conductor.dispatch("moodboard.importTemplate", { json: txt });
+                  const err = !r.ok ? r.error : (r.result as { error?: string } | null)?.error;
+                  if (err) useNoticeStore.getState().show(err, { tone: "refusal", undoAfter: null });
                 });
-                useNoticeStore.getState().show(
-                  `Applied client review (${payload.updated ?? 0} stamps, ${payload.commented ?? 0} notes).`,
+              }}
+            />
+            <input
+              ref={feedbackInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                void f.text().then(async (txt) => {
+                  const r = await conductor.dispatch("moodboard.importClientFeedback", { payload: txt });
+                  const payload = r.ok
+                    ? (r.result as {
+                        updated?: number;
+                        commented?: number;
+                        pinsAdded?: number;
+                        votesRecorded?: number;
+                        reviewer?: string;
+                        error?: string;
+                      })
+                    : { error: r.error };
+                  if (payload.error) {
+                    useNoticeStore.getState().show(payload.error, { tone: "refusal", undoAfter: null });
+                  } else {
+                    setFeedbackSummary({
+                      updated: payload.updated ?? 0,
+                      commented: payload.commented ?? 0,
+                      pinsAdded: payload.pinsAdded ?? 0,
+                      votesRecorded: payload.votesRecorded ?? 0,
+                      reviewer: payload.reviewer ?? "Client",
+                    });
+                    useNoticeStore.getState().show(
+                      `Applied client review (${payload.updated ?? 0} stamps, ${payload.commented ?? 0} notes).`,
+                    );
+                  }
+                });
+              }}
+            />
+            <input
+              ref={paletteInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                void f.text().then(async (txt) => {
+                  const parsed = parseMoodboardPalette(txt);
+                  if (!parsed.ok) {
+                    useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
+                    return;
+                  }
+                  const r = await conductor.dispatch("moodboard.importPalette", { swatches: parsed.swatches });
+                  if (!r.ok) {
+                    useNoticeStore.getState().show(r.error, { tone: "refusal", undoAfter: null });
+                  } else {
+                    const payload = r.result as { added?: number; total?: number };
+                    useNoticeStore.getState().show(`Imported ${payload.added ?? 0} swatches (${payload.total ?? 0} total).`);
+                  }
+                });
+              }}
+            />
+            <input
+              ref={swatchTextureInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                const targetId = swatchTextureTargetRef.current;
+                e.target.value = "";
+                swatchTextureTargetRef.current = null;
+                if (!f || !targetId) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (typeof reader.result === "string") {
+                    void conductor.dispatch("moodboard.updateSwatch", { swatchId: targetId, textureUrl: reader.result });
+                  }
+                };
+                reader.readAsDataURL(f);
+              }}
+            />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                void fileToDataUrl(file).then((dataUrl) =>
+                  conductor.dispatch("moodboard.addFileCard", {
+                    name: file.name || `photo-${Date.now()}.jpg`,
+                    mime: file.type || "image/jpeg",
+                    dataUrl,
+                    x: Math.round(120 - pan.x / Math.max(0.25, zoom)),
+                    y: Math.round(120 - pan.y / Math.max(0.25, zoom)),
+                  }),
                 );
-              }
-            });
-          }}
-        />
-        <input
-          ref={paletteInputRef}
-          type="file"
-          accept=".json,application/json"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            void f.text().then(async (txt) => {
-              const parsed = parseMoodboardPalette(txt);
-              if (!parsed.ok) {
-                useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
-                return;
-              }
-              const r = await conductor.dispatch("moodboard.importPalette", { swatches: parsed.swatches });
-              if (!r.ok) {
-                useNoticeStore.getState().show(r.error, { tone: "refusal", undoAfter: null });
-              } else {
-                const payload = r.result as { added?: number; total?: number };
-                useNoticeStore.getState().show(`Imported ${payload.added ?? 0} swatches (${payload.total ?? 0} total).`);
-              }
-            });
-          }}
-        />
-        <input
-          ref={swatchTextureInputRef}
-          type="file"
-          accept="image/*"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            const targetId = swatchTextureTargetRef.current;
-            e.target.value = "";
-            swatchTextureTargetRef.current = null;
-            if (!f || !targetId) return;
-            const reader = new FileReader();
-            reader.onload = () => {
-              if (typeof reader.result === "string") {
-                void conductor.dispatch("moodboard.updateSwatch", { swatchId: targetId, textureUrl: reader.result });
-              }
-            };
-            reader.readAsDataURL(f);
-          }}
-        />
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-export="pdf"
-          disabled={exportingFormat !== null}
-          onClick={() => void exportMoodboard("pdf")}
-          title={tr("Export Design Board as vector PDF")}
-        >
-          {tr("Export PDF")}
-        </button>
-        {(() => {
-          const exportIoButtons = (
-            <>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="pdf-11x17"
-                disabled={exportingFormat !== null}
-                onClick={() => void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true })}
-                title={tr("Export 11×17 architectural sheet PDF with title block")}
-              >
-                {tr("PDF 11×17 (Title Block)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="pdf-arch-d"
-                disabled={exportingFormat !== null}
-                onClick={() => void exportMoodboard("pdf", { size: "ARCH D landscape", titleBlock: true })}
-                title={tr("Export ARCH D architectural sheet PDF with title block")}
-              >
-                {tr("PDF ARCH D (Title Block)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="pdf-sheet-set"
-                disabled={exportingFormat !== null || layout.frames.length === 0}
-                onClick={() => void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true, perSection: true })}
-                title={tr("Export one numbered architectural PDF sheet (ID-01, ID-02…) per section frame")}
-              >
-                {tr("PDF Sheet Set (ID-01…)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-sheet-composer
-                onClick={() => void conductor.dispatch("view.openSheetComposer", {})}
-                title={tr("Compose numbered multi-page architectural sheets (ID-01, ID-02…) with live preview")}
-              >
-                {tr("Sheet Composer…")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="png"
-                disabled={exportingFormat !== null}
-                onClick={() => void exportMoodboard("png")}
-                title={tr("Export Design Board as PNG image")}
-              >
-                PNG
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="svg"
-                disabled={exportingFormat !== null}
-                onClick={() => void exportMoodboard("svg")}
-                title={tr("Export Design Board as vector SVG")}
-              >
-                SVG
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export="pptx"
-                disabled={exportingFormat !== null}
-                onClick={() => void exportMoodboard("pptx")}
-                title={tr("Export Design Board as PPTX")}
-              >
-                PPTX
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-ffe="csv"
-                onClick={() => {
-                  void (async () => {
-                    const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "csv" });
-                    if (!res.ok) {
-                      useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
-                      return;
-                    }
-                    const payload = res.result as { filename: string; csv?: string; count: number };
-                    if (typeof payload.csv !== "string") return;
-                    const bytes = new TextEncoder().encode(payload.csv);
-                    let bin = "";
-                    for (const b of bytes) bin += String.fromCharCode(b);
-                    await saveAttachedFile(payload.filename, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv");
-                    useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
-                  })();
-                }}
-                title={tr("Export Finish / FF&E Schedule as CSV")}
-              >
-                {tr("Finish CSV")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-ffe="xlsx"
-                onClick={() => {
-                  void (async () => {
-                    const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "xlsx" });
-                    if (!res.ok) {
-                      useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
-                      return;
-                    }
-                    const payload = res.result as { filename: string; xlsxBase64?: string; count: number };
-                    if (!payload.xlsxBase64) return;
-                    await saveAttachedFile(
-                      payload.filename,
-                      `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${payload.xlsxBase64}`,
-                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    );
-                    useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
-                  })();
-                }}
-                title={tr("Export Finish / FF&E Schedule as XLSX")}
-              >
-                {tr("Finish XLSX")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-ammb
-                onClick={() => {
-                  void (async () => {
-                    const res = await conductor.dispatch("moodboard.exportTemplate", {});
-                    if (!res.ok) return;
-                    const payload = res.result as { filename: string; json: string };
-                    const bytes = new TextEncoder().encode(payload.json);
-                    let bin = "";
-                    bytes.forEach((b) => {
-                      bin += String.fromCharCode(b);
-                    });
-                    await saveAttachedFile(
-                      payload.filename,
-                      `data:application/json;base64,${btoa(bin)}`,
-                      "application/json",
-                    );
-                    useNoticeStore.getState().show(`Exported Design Board template (${payload.filename}).`);
-                  })();
-                }}
-                title={tr("Export frames, swatches, and shapes as .ammb template")}
-              >
-                .ammb ↗
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-import-ammb
-                onClick={() => ammbInputRef.current?.click()}
-                title={tr("Import a .ammb Design Board template")}
-              >
-                .ammb ↙
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-palette-export
-                disabled={layout.swatches.length === 0}
-                onClick={() => {
-                  void (async () => {
-                    const json = serializeMoodboardPalette(sheet.name, layout.swatches, new Date().toISOString());
-                    const bytes = new TextEncoder().encode(json);
-                    let bin = "";
-                    bytes.forEach((b) => {
-                      bin += String.fromCharCode(b);
-                    });
-                    const stem = (sheet.name || "moodboard").replace(/[^\w-]+/g, "_") || "moodboard";
-                    await saveAttachedFile(
-                      `${stem}-palette.json`,
-                      `data:application/json;base64,${btoa(bin)}`,
-                      "application/json",
-                    );
-                    useNoticeStore.getState().show(`Exported ${layout.swatches.length} palette swatches (${stem}-palette.json).`);
-                  })();
-                }}
-                title={tr("Export swatches and material finish specs as reusable JSON palette")}
-              >
-                {tr("Palette ↗")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-palette-import
-                onClick={() => paletteInputRef.current?.click()}
-                title={tr("Import a material color palette (.json)")}
-              >
-                {tr("Palette ↙")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-palette-copy
-                disabled={layout.swatches.length === 0}
-                onClick={() => {
-                  const md = formatPaletteSpecMarkdown(sheet.name, layout.swatches);
-                  void (async () => {
-                    try {
-                      await navigator.clipboard?.writeText(md);
-                      useNoticeStore.getState().show("Copied palette specs (Markdown + CSS variables).");
-                    } catch {
-                      useNoticeStore.getState().show("Could not access clipboard — use Palette ↗ to export.", { tone: "refusal", undoAfter: null });
-                    }
-                  })();
-                }}
-                title={tr("Copy palette table and CSS custom properties to clipboard")}
-              >
-                {tr("Copy specs")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-header-btn
-                onClick={() => {
-                  setHeaderClientDraft(layout.exportHeader?.clientName ?? "");
-                  setHeaderSubtitleDraft(layout.exportHeader?.subtitle ?? "");
-                  setHeaderLogoDraft(layout.exportHeader?.logoDataUrl ?? "");
-                  setHeaderDialogOpen(true);
-                }}
-                style={
-                  layout.exportHeader
-                    ? { borderColor: "var(--accent)", color: "var(--accent)" }
-                    : undefined
-                }
-                title={tr("Set client name, subtitle, and studio logo for exported PDF/PPTX cover headers")}
-              >
-                {tr("Cover…")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-html
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  void (async () => {
-                    const res = await conductor.dispatch("view.exportClientHandout", {});
-                    const payload = res.ok
-                      ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
-                      : { error: res.error };
-                    if (payload.error || !payload.base64 || !payload.filename || !payload.mime) {
-                      useNoticeStore.getState().show(payload.error ?? "HTML handout export failed.", { tone: "refusal", undoAfter: null });
-                      return;
-                    }
-                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
-                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
-                  })();
-                }}
-                title={tr("Export self-contained interactive HTML client handout")}
-              >
-                {tr("Handout (.html)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-recap-md
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  void (async () => {
-                    const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "md", includeDeckNotes: true });
-                    const payload = res.ok
-                      ? (res.result as { filename?: string; mime?: string; markdown?: string; error?: string })
-                      : { error: res.error };
-                    if (payload.error || !payload.filename || !payload.mime || payload.markdown === undefined) {
-                      useNoticeStore.getState().show(payload.error ?? "Meeting recap export failed.", { tone: "refusal", undoAfter: null });
-                      return;
-                    }
-                    const b64 = btoa(unescape(encodeURIComponent(payload.markdown)));
-                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${b64}`, payload.mime);
-                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
-                  })();
-                }}
-                title={tr("Export meeting recap summary as Markdown")}
-              >
-                {tr("Meeting Recap (.md)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-recap-pdf
-                onClick={() => {
-                  setExportMenuOpen(false);
-                  void (async () => {
-                    const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "pdf", includeDeckNotes: true });
-                    const payload = res.ok
-                      ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
-                      : { error: res.error };
-                    if (payload.error || !payload.filename || !payload.mime || !payload.base64) {
-                      useNoticeStore.getState().show(payload.error ?? "Meeting recap PDF export failed.", { tone: "refusal", undoAfter: null });
-                      return;
-                    }
-                    await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
-                    useNoticeStore.getState().show(`Exported ${payload.filename}`);
-                  })();
-                }}
-                title={tr("Export meeting recap summary as 11×17 PDF")}
-              >
-                {tr("Meeting Recap (PDF)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-auto-key
-                onClick={() => void conductor.dispatch("moodboard.autoKeySpecs", { overwrite: false })}
-                title={tr("Number Design Board cards (01, 02…) and swatches for legends")}
-              >
-                {tr("Spec Keys (01…)")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-sync-schedule
-                onClick={() => {
-                  void conductor
-                    .dispatch("moodboard.createScheduleMilestones", selectedIds.length > 0 ? { rowIds: selectedIds } : {})
-                    .then((res) => {
-                      const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
-                      if (out.error) {
-                        useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
-                      } else {
-                        useNoticeStore.getState().show(
-                          `Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added, ${out.skipped ?? 0} already linked.`,
-                        );
-                      }
-                    });
-                }}
-                title={tr("Create linked submittal tasks on the project Schedule")}
-              >
-                {tr("Sync to Schedule")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-import-feedback
-                onClick={() => feedbackInputRef.current?.click()}
-                title={tr("Import client approval stamps & notes from a handout feedback .json file")}
-              >
-                {tr("Import Feedback…")}
-              </button>
-            </>
-          );
-          return compactToolbar ? (
-            <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-export-menu-toggle
-                aria-expanded={exportMenuOpen}
-                onClick={() => setExportMenuOpen((v) => !v)}
-                style={
-                  exportMenuOpen
-                    ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-                    : undefined
-                }
-                title={tr("Export image/vector/templates and import/copy palettes")}
-              >
-                {tr("Export & I/O ▾")}
-              </button>
-              {exportMenuOpen && (
+              }}
+            />
+
+            {/* Tier 1: Mode switcher + folder tabs + always-reachable pinned actions */}
+            <div data-ribbon-tabs="true">
+              <div data-ribbon-strip-item="true">
                 <div
-                  className="toolbar-more-menu"
-                  data-moodboard-export-menu
-                  role="region"
-                  aria-label={tr("Design Board export and templates")}
+                  role="group"
+                  aria-label={tr("Board mode")}
+                  data-board-mode-toggle
+                  style={{
+                    display: "inline-flex",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    overflow: "hidden",
+                  }}
                 >
-                  {exportIoButtons}
+                  <button
+                    type="button"
+                    data-board-mode="kanban"
+                    data-ribbon-mode-btn=""
+                    aria-pressed={mode === "kanban"}
+                    onClick={() => onChangeMode("kanban")}
+                  >
+                    <RibbonIcon name="kanban" size={12} />
+                    <span>{tr("Kanban")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-board-mode="moodboard"
+                    data-ribbon-mode-btn=""
+                    aria-pressed={mode === "moodboard"}
+                    onClick={() => onChangeMode("moodboard")}
+                  >
+                    <RibbonIcon name="designBoard" size={12} />
+                    <span>{tr("Design Board")}</span>
+                  </button>
+                </div>
+              </div>
+              <div
+                role="tablist"
+                aria-label={tr("Design Board ribbon")}
+                data-ribbon-tablist="true"
+                onKeyDown={(e) =>
+                  onRibbonTabListKeyDown(e, DESIGN_BOARD_RIBBON_TABS, boardTab, (next) => {
+                    setBoardTab(next);
+                    setRibbonCollapsed(false);
+                  })
+                }
+              >
+                {(
+                  [
+                    ["canvas", tr("Canvas"), "canvas", 0],
+                    ["create", tr("Create"), "create", 0],
+                    ["review", tr("Review"), "review", activeBoardFilterCount],
+                    ["export", tr("Export"), "export", 0],
+                  ] as readonly [DesignBoardRibbonTab, string, RibbonIconName, number][]
+                ).map(([id, label, icon, badge]) => {
+                  const isOpen = !ribbonCollapsed && boardTab === id;
+                  const isRemembered = ribbonCollapsed && boardTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      data-ribbon-tab={id}
+                      data-ribbon-remembered={isRemembered ? "true" : undefined}
+                      aria-selected={isOpen}
+                      onClick={() => {
+                        if (isOpen) {
+                          setRibbonCollapsed(true);
+                        } else {
+                          setBoardTab(id);
+                          setRibbonCollapsed(false);
+                        }
+                      }}
+                    >
+                      <RibbonIcon name={icon} />
+                      <span>{label}</span>
+                      {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                      {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {peers.length > 0 && (
+                <div
+                  data-ribbon-strip-item="true"
+                  data-moodboard-peers
+                  title={peers.map((p) => p.name).join(", ")}
+                >
+                  {peers.slice(0, 4).map((peer) => (
+                    <span
+                      key={peer.clientId}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        fontSize: 10,
+                        border: `1px solid ${peer.color}`,
+                        color: "var(--text)",
+                        background: "var(--bg-app)",
+                      }}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: peer.color }} />
+                      {peer.name}
+                    </span>
+                  ))}
                 </div>
               )}
+              {visibleCards.length < cardPlacements.length && (
+                <span data-ribbon-strip-item="true" style={{ fontSize: 10, color: "var(--text-dim)" }} data-moodboard-culled-count>
+                  {tr("Showing")} {visibleCards.length} / {cardPlacements.length}
+                </span>
+              )}
+              <span style={{ flex: 1 }} />
+              <div data-ribbon-strip-item="true">
+                {activeBoardFilterCount > 0 && (ribbonCollapsed || boardTab !== "review") && (
+                  <button
+                    type="button"
+                    data-ribbon-btn="pill"
+                    data-active="true"
+                    onClick={() => { setBoardSearch(""); setBoardFilter("all"); }}
+                    title={tr("Clear board filter")}
+                  >
+                    <RibbonIcon name="clear" size={10} />
+                    <span>{tr("Clear")} ({activeBoardFilterCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  data-moodboard-undo
+                  disabled={!canUndo}
+                  onClick={() => useSheetStore.getState().undo()}
+                  aria-label={tr("Undo")}
+                  title={tr("Undo last Design Board change")}
+                >
+                  <RibbonIcon name="undo" />
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  data-moodboard-redo
+                  disabled={!canRedo}
+                  onClick={() => useSheetStore.getState().redo()}
+                  aria-label={tr("Redo")}
+                  title={tr("Redo last undone Design Board change")}
+                >
+                  <RibbonIcon name="redo" />
+                </button>
+                <span data-ribbon-sep="true" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-moodboard-compare-toggle
+                  disabled={compareTargets.length < 2}
+                  aria-pressed={compareOpen}
+                  onClick={openCompareMode}
+                  title={tr("Compare two options side-by-side")}
+                >
+                  <RibbonIcon name="compare" />
+                  <span>{tr("Compare")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-moodboard-materials-toggle
+                  aria-pressed={materialsOpen}
+                  onClick={() => setMaterialsOpen((o) => !o)}
+                  title={tr("Open workspace Material & Finish Library")}
+                >
+                  <RibbonIcon name="materials" />
+                  <span>{tr("Materials")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-moodboard-revisions-toggle
+                  aria-pressed={revisionsOpen}
+                  onClick={() => setRevisionsOpen((o) => !o)}
+                  title={tr("Save, restore, or compare Design Board revisions")}
+                >
+                  <RibbonIcon name="revisions" />
+                  <span>{tr("Revisions")}{(layout.revisions?.length ?? 0) > 0 ? ` (${layout.revisions!.length})` : ""}</span>
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-moodboard-layers-toggle
+                  aria-pressed={layersOpen}
+                  onClick={() => setLayersOpen((o) => !o)}
+                  title={tr("Show or hide Design Board layers drawer")}
+                >
+                  <RibbonIcon name="layers" />
+                  <span>{tr("Layers")}</span>
+                </button>
+                <span data-ribbon-sep="true" aria-hidden="true" />
+                <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    data-ribbon-btn=""
+                    data-moodboard-export-menu-toggle
+                    data-active={exportMenuOpen ? "true" : undefined}
+                    aria-expanded={exportMenuOpen}
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    title={tr("Export image/vector/templates and import/copy palettes")}
+                  >
+                    <RibbonIcon name="export" />
+                    <span>{tr("Export & I/O ▾")}</span>
+                  </button>
+                  {exportMenuOpen && (
+                    <div
+                      className="toolbar-more-menu"
+                      data-moodboard-export-menu
+                      role="region"
+                      aria-label={tr("Design Board export and templates")}
+                    >
+                      {exportMenuItems}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-ribbon-btn="primary"
+                  data-moodboard-present-toggle
+                  onClick={() => {
+                    setLayersOpen(false);
+                    setPresenting(true);
+                    goSlide(0);
+                  }}
+                  title={tr("Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)")}
+                >
+                  <RibbonIcon name="present" />
+                  <span>{tr("Present")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-collapse
+                  aria-expanded={!ribbonCollapsed}
+                  title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                  aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                  onClick={() => setRibbonCollapsed((v) => !v)}
+                >
+                  <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                </button>
+              </div>
             </div>
-          ) : (
-            exportIoButtons
-          );
-        })()}
 
-        {selectedIds.length >= 2 && (
-          <div data-moodboard-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
-            <span style={{ fontSize: 10, color: "var(--text-dim)" }} data-moodboard-selection-count>
-              {selectedIds.length} {tr("selected")}
-            </span>
-            {(["left", "center", "right", "top", "middle", "bottom"] as MoodboardAlignEdge[]).map((edge) => (
-              <button
-                key={edge}
-                type="button"
-                className="tool"
-                data-moodboard-align={edge}
-                onClick={() => void conductor.dispatch("moodboard.alignCards", { rowIds: selectedIds, edge })}
-                title={`${tr("Align")}: ${tr(edge)}`}
+            {/* Tier 2: Open folder drawer */}
+            {!ribbonCollapsed && (
+              <div
+                key={boardTab}
+                data-ribbon-tray="true"
+                role="tabpanel"
+                aria-label={tr(boardTab === "canvas" ? "Canvas" : boardTab === "create" ? "Create" : boardTab === "review" ? "Review" : "Export")}
               >
-                {edge[0]!.toUpperCase()}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="tool"
-              data-moodboard-match="width"
-              onClick={() => void conductor.dispatch("moodboard.matchCardSize", { rowIds: selectedIds, axis: "width" })}
-              title={tr("Match width of selected cards")}
-            >
-              {tr("Match W")}
-            </button>
-            <button
-              type="button"
-              className="tool"
-              data-moodboard-match="height"
-              onClick={() => void conductor.dispatch("moodboard.matchCardSize", { rowIds: selectedIds, axis: "height" })}
-              title={tr("Match height of selected cards")}
-            >
-              {tr("Match H")}
-            </button>
-            {selectedIds.length >= 3 && (
-              <>
-                <button
-                  type="button"
-                  className="tool"
-                  data-moodboard-distribute="horizontal"
-                  onClick={() =>
-                    void conductor.dispatch("moodboard.distributeCards", {
-                      rowIds: selectedIds,
-                      axis: "horizontal",
-                    })
-                  }
-                  title={tr("Distribute horizontally")}
-                >
-                  {tr("Distribute H")}
-                </button>
-                <button
-                  type="button"
-                  className="tool"
-                  data-moodboard-distribute="vertical"
-                  onClick={() =>
-                    void conductor.dispatch("moodboard.distributeCards", {
-                      rowIds: selectedIds,
-                      axis: "vertical",
-                    })
-                  }
-                  title={tr("Distribute vertically")}
-                >
-                  {tr("Distribute V")}
-                </button>
-              </>
+                {boardTab === "canvas" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select
+                          ariaLabel={tr("Auto-Arrange")}
+                          value="masonry"
+                          onChange={(v) => void conductor.dispatch("moodboard.autoArrange", { style: v as "masonry" | "grid" | "compact" })}
+                          options={[
+                            { value: "masonry", label: tr("Arrange: Masonry") },
+                            { value: "grid", label: tr("Arrange: Grid") },
+                            { value: "compact", label: tr("Arrange: Compact") },
+                          ]}
+                        />
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          onClick={() => void conductor.dispatch("moodboard.autoArrange", { style: "masonry" })}
+                          title={tr("Auto-Arrange cards in masonry order")}
+                        >
+                          <RibbonIcon name="tidy" />
+                          <span>{tr("Tidy")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-snap-toggle
+                          aria-pressed={layout.snapToGrid}
+                          onClick={() => void conductor.dispatch("moodboard.setBackground", { snapToGrid: !layout.snapToGrid })}
+                        >
+                          <RibbonIcon name="snap" />
+                          <span>{layout.snapToGrid ? tr("Snap: On") : tr("Snap: Off")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Layout")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select
+                          ariaLabel={tr("Canvas background")}
+                          value={layout.background}
+                          onChange={(v) => void conductor.dispatch("moodboard.setBackground", { background: v as MoodboardBackground })}
+                          options={MOODBOARD_BACKGROUNDS.map((bg) => ({
+                            value: bg,
+                            label: `${tr("Backdrop")}: ${tr(bg.charAt(0).toUpperCase() + bg.slice(1))}`,
+                          }))}
+                        />
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          aria-label={tr("Zoom out")}
+                          onClick={() => setZoom((z) => Math.max(0.4, Math.round((z - 0.15) * 100) / 100))}
+                        >
+                          <RibbonIcon name="zoomOut" />
+                        </button>
+                        <button type="button" data-ribbon-btn="" onClick={fitAll} title={tr("Reset zoom and view all")}>
+                          {Math.round(zoom * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          aria-label={tr("Zoom in")}
+                          onClick={() => setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100))}
+                        >
+                          <RibbonIcon name="zoomIn" />
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Surface")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-compact-toggle
+                          aria-pressed={compactToolbar}
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            toggleCompactToolbar();
+                          }}
+                          title={tr("Collapse export and palette tools into compact Studio menu")}
+                        >
+                          <RibbonIcon name="studio" />
+                          <span>{tr("Studio")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-touch-toggle
+                          aria-pressed={touchMode}
+                          onClick={toggleTouchMode}
+                          title={tr("Toggle Touch / iPad Studio Mode")}
+                        >
+                          <RibbonIcon name="touch" />
+                          <span>{tr("Touch")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-camera-capture
+                          onClick={() => cameraInputRef.current?.click()}
+                          title={tr("Capture photo or choose site image for Design Board")}
+                        >
+                          <RibbonIcon name="camera" />
+                          <span>{tr("Photo")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Workspace")}</div>
+                    </div>
+                  </>
+                )}
+                {boardTab === "create" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-add-files
+                          onClick={() => {
+                            replaceFileRowRef.current = null;
+                            fileInputRef.current?.click();
+                          }}
+                          title={tr("Attach images, PDFs, or drawings onto the board")}
+                        >
+                          <RibbonIcon name="file" />
+                          <span>{tr("+ Add Files")}</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-moodboard-add-note onClick={() => addNoteCard(72, 72)}>
+                          <RibbonIcon name="note" />
+                          <span>{tr("+ Note Card")}</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-moodboard-add-sticky onClick={() => addStickyCard(96, 96)}>
+                          <RibbonIcon name="sticky" />
+                          <span>{tr("+ Sticky")}</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-moodboard-add-swatch onClick={() => addSwatch(96, 96)}>
+                          <RibbonIcon name="swatch" />
+                          <span>{tr("+ Swatch")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Cards & Notes")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" data-moodboard-add-frame onClick={() => addFrame(40, 40)}>
+                          <RibbonIcon name="frame" />
+                          <span>{tr("+ Frame")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-add-shape
+                          onClick={() =>
+                            void conductor.dispatch("moodboard.addShape", {
+                              kind: "rect",
+                              x: 112 + ((layout.shapes?.length ?? 0) * 24) % 160,
+                              y: 96 + ((layout.shapes?.length ?? 0) * 24) % 120,
+                              w: 180,
+                              h: 96,
+                            })
+                          }
+                          title={tr("Add freeform vector shape (rect / circle / callout)")}
+                        >
+                          <RibbonIcon name="shape" />
+                          <span>{tr("+ Shape")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-add-label
+                          onClick={() =>
+                            void conductor.dispatch("moodboard.addShape", {
+                              kind: "text",
+                              x: 128 + ((layout.shapes?.length ?? 0) * 20) % 160,
+                              y: 72 + ((layout.shapes?.length ?? 0) * 20) % 120,
+                              w: 200,
+                              h: 44,
+                              text: tr("Canvas note"),
+                            })
+                          }
+                          title={tr("Add standalone canvas text label without creating a row")}
+                        >
+                          <RibbonIcon name="label" />
+                          <span>{tr("+ Label")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-add-heading
+                          onClick={() =>
+                            void conductor.dispatch("moodboard.addShape", {
+                              kind: "text",
+                              x: 96 + ((layout.shapes?.length ?? 0) * 24) % 140,
+                              y: 44 + ((layout.shapes?.length ?? 0) * 16) % 96,
+                              w: 360,
+                              h: 52,
+                              fontSize: 22,
+                              text: tr("Section Heading"),
+                            })
+                          }
+                          title={tr("Add large editorial section heading to canvas")}
+                        >
+                          <RibbonIcon name="heading" />
+                          <span>{tr("+ Heading")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-connect-mode
+                          aria-pressed={connectMode}
+                          onClick={() => {
+                            setConnectMode((prev) => !prev);
+                            setDrawMode("off");
+                            setEyedropperActive(false);
+                            setConnectFromRowId(null);
+                          }}
+                          title={tr("Click source card then destination card to link with an arrow")}
+                        >
+                          <RibbonIcon name="connect" />
+                          <span>{connectMode ? (connectFromRowId ? tr("Pick Target…") : tr("Pick Source…")) : tr("Connect")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Structure")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        {MOODBOARD_STROKE_MODES.map((modeKey) => {
+                          const active = drawMode === modeKey;
+                          return (
+                            <button
+                              key={modeKey}
+                              type="button"
+                              data-ribbon-btn=""
+                              data-moodboard-draw={modeKey}
+                              aria-pressed={active}
+                              onClick={() => {
+                                setDrawMode((cur) => {
+                                  const next = cur === modeKey ? "off" : modeKey;
+                                  if (next === "highlighter" && drawColor === "#1f2937") setDrawColor("#facc15");
+                                  if (next === "pen" && drawColor === "#facc15") setDrawColor("#1f2937");
+                                  return next;
+                                });
+                                setConnectMode(false);
+                                setEyedropperActive(false);
+                              }}
+                              title={modeKey === "pen" ? tr("Draw freehand pen annotations on the board") : tr("Highlight areas on the board")}
+                            >
+                              <RibbonIcon name={modeKey === "pen" ? "pen" : "highlighter"} />
+                              <span>{modeKey === "pen" ? tr("Pen") : tr("Highlighter")}</span>
+                            </button>
+                          );
+                        })}
+                        {drawMode !== "off" && (
+                          <input
+                            type="color"
+                            aria-label={tr("Ink color")}
+                            data-moodboard-draw-color
+                            value={drawColor}
+                            onChange={(e) => setDrawColor(e.target.value)}
+                            style={{ width: 24, height: 24, padding: 1, border: "1px solid var(--border)", borderRadius: 4, background: "transparent", cursor: "pointer" }}
+                          />
+                        )}
+                        {(layout.strokes?.length ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-moodboard-clear-ink
+                            onClick={() => void conductor.dispatch("moodboard.clearStrokes", {})}
+                            title={tr("Clear all freehand pen and highlighter ink strokes")}
+                          >
+                            <RibbonIcon name="clear" size={11} />
+                            <span>{tr("Clear ink")}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-eyedropper
+                          aria-pressed={eyedropperActive}
+                          onClick={() => {
+                            setEyedropperActive((prev) => !prev);
+                            setDrawMode("off");
+                            setConnectMode(false);
+                          }}
+                          title={tr("Click any pinned image card to sample a color swatch")}
+                        >
+                          <RibbonIcon name="eyedropper" />
+                          <span>{eyedropperActive ? tr("Sample image…") : tr("Eyedropper")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Markup")}</div>
+                    </div>
+                  </>
+                )}
+                {boardTab === "review" && (
+                  <>
+                    <div data-ribbon-group="true" data-moodboard-filter-bar>
+                      <div data-ribbon-group-controls="true">
+                        <div data-ribbon-search="true">
+                          <RibbonIcon name="search" size={12} />
+                          <input
+                            type="search"
+                            data-moodboard-search
+                            aria-label={tr("Search Design Board")}
+                            placeholder={tr("Search board…")}
+                            value={boardSearch}
+                            onChange={(e) => setBoardSearch(e.target.value)}
+                            style={{ width: 132 }}
+                          />
+                        </div>
+                        {MOODBOARD_QUICK_FILTERS.map((f) => {
+                          const active = boardFilter === f;
+                          const label =
+                            f === "all"
+                              ? tr("All")
+                              : f === "approved"
+                                ? tr("Approved")
+                                : f === "revise"
+                                  ? tr("Revise")
+                                  : f === "hold"
+                                    ? tr("Hold")
+                                    : f === "unstamped"
+                                      ? tr("Unstamped")
+                                      : tr("Spec Keyed");
+                          return (
+                            <button
+                              key={f}
+                              type="button"
+                              data-ribbon-btn="pill"
+                              data-moodboard-filter={f}
+                              aria-pressed={active}
+                              onClick={() => setBoardFilter(f)}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                        {isFilteringBoard && (
+                          <>
+                            <span data-moodboard-filter-count style={{ color: "var(--text-dim)", fontSize: 10.5 }}>
+                              {matchedCardIds.size} {tr("matched")}
+                            </span>
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-moodboard-focus-matches
+                              disabled={matchedCardIds.size === 0}
+                              onClick={focusMatches}
+                              title={tr("Pan and zoom to matching cards")}
+                            >
+                              {tr("Focus")}
+                            </button>
+                            <button
+                              type="button"
+                              data-ribbon-btn="icon"
+                              onClick={() => {
+                                setBoardSearch("");
+                                setBoardFilter("all");
+                              }}
+                              aria-label={tr("Clear board filter")}
+                              title={tr("Clear board filter")}
+                            >
+                              <RibbonIcon name="clear" size={11} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Filter")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-auto-key
+                          onClick={() => void conductor.dispatch("moodboard.autoKeySpecs", { overwrite: false })}
+                          title={tr("Number Design Board cards (01, 02…) and swatches for legends")}
+                        >
+                          <RibbonIcon name="key" />
+                          <span>{tr("Spec Keys (01…)")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-palette-copy
+                          disabled={layout.swatches.length === 0}
+                          onClick={() => {
+                            const md = formatPaletteSpecMarkdown(sheet.name, layout.swatches);
+                            void (async () => {
+                              try {
+                                await navigator.clipboard?.writeText(md);
+                                useNoticeStore.getState().show("Copied palette specs (Markdown + CSS variables).");
+                              } catch {
+                                useNoticeStore.getState().show("Could not access clipboard — use Palette ↗ to export.", { tone: "refusal", undoAfter: null });
+                              }
+                            })();
+                          }}
+                          title={tr("Copy palette table and CSS custom properties to clipboard")}
+                        >
+                          <RibbonIcon name="copy" />
+                          <span>{tr("Copy specs")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-palette-export
+                          disabled={layout.swatches.length === 0}
+                          onClick={() => {
+                            void (async () => {
+                              const json = serializeMoodboardPalette(sheet.name, layout.swatches, new Date().toISOString());
+                              const bytes = new TextEncoder().encode(json);
+                              let bin = "";
+                              bytes.forEach((b) => { bin += String.fromCharCode(b); });
+                              const stem = (sheet.name || "moodboard").replace(/[^\w-]+/g, "_") || "moodboard";
+                              await saveAttachedFile(`${stem}-palette.json`, `data:application/json;base64,${btoa(bin)}`, "application/json");
+                              useNoticeStore.getState().show(`Exported ${layout.swatches.length} palette swatches (${stem}-palette.json).`);
+                            })();
+                          }}
+                          title={tr("Export swatches and material finish specs as reusable JSON palette")}
+                        >
+                          <RibbonIcon name="upload" />
+                          <span>{tr("Palette")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-palette-import
+                          onClick={() => paletteInputRef.current?.click()}
+                          title={tr("Import a material color palette (.json)")}
+                        >
+                          <RibbonIcon name="download" />
+                          <span>{tr("Palette")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Specs & Palette")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-sync-schedule
+                          onClick={() => {
+                            void conductor
+                              .dispatch("moodboard.createScheduleMilestones", selectedIds.length > 0 ? { rowIds: selectedIds } : {})
+                              .then((res) => {
+                                const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
+                                if (out.error) {
+                                  useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+                                } else {
+                                  useNoticeStore.getState().show(
+                                    `Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added, ${out.skipped ?? 0} already linked.`,
+                                  );
+                                }
+                              });
+                          }}
+                          title={tr("Create linked submittal tasks on the project Schedule")}
+                        >
+                          <RibbonIcon name="sync" />
+                          <span>{tr("Sync to Schedule")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-import-feedback
+                          onClick={() => feedbackInputRef.current?.click()}
+                          title={tr("Import client approval stamps & notes from a handout feedback .json file")}
+                        >
+                          <RibbonIcon name="download" />
+                          <span>{tr("Import Feedback…")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Sync & Client")}</div>
+                    </div>
+                  </>
+                )}
+                {boardTab === "export" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export="pdf"
+                          disabled={exportingFormat !== null}
+                          onClick={() => void exportMoodboard("pdf")}
+                          title={tr("Export Design Board as vector PDF")}
+                        >
+                          <RibbonIcon name="pdf" />
+                          <span>{tr("PDF")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-sheet-composer
+                          onClick={() => void conductor.dispatch("view.openSheetComposer", {})}
+                          title={tr("Compose numbered multi-page architectural sheets (ID-01, ID-02…) with live preview")}
+                        >
+                          <RibbonIcon name="sheet" />
+                          <span>{tr("Sheet Composer…")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export="pdf-11x17"
+                          disabled={exportingFormat !== null}
+                          onClick={() => void exportMoodboard("pdf", { size: "11x17 landscape", titleBlock: true })}
+                          title={tr("Export 11×17 architectural sheet PDF with title block")}
+                        >
+                          <span>11×17</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export="pdf-arch-d"
+                          disabled={exportingFormat !== null}
+                          onClick={() => void exportMoodboard("pdf", { size: "ARCH D landscape", titleBlock: true })}
+                          title={tr("Export ARCH D architectural sheet PDF with title block")}
+                        >
+                          <span>ARCH D</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-header-btn
+                          data-active={layout.exportHeader ? "true" : undefined}
+                          onClick={() => {
+                            setHeaderClientDraft(layout.exportHeader?.clientName ?? "");
+                            setHeaderSubtitleDraft(layout.exportHeader?.subtitle ?? "");
+                            setHeaderLogoDraft(layout.exportHeader?.logoDataUrl ?? "");
+                            setHeaderDialogOpen(true);
+                          }}
+                          title={tr("Set client name, subtitle, and studio logo for exported PDF/PPTX cover headers")}
+                        >
+                          <RibbonIcon name="style" />
+                          <span>{tr("Cover…")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Sheets & PDF")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-html
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("view.exportClientHandout", {});
+                              const payload = res.ok
+                                ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                                : { error: res.error };
+                              if (payload.error || !payload.base64 || !payload.filename || !payload.mime) {
+                                useNoticeStore.getState().show(payload.error ?? "HTML handout export failed.", { tone: "refusal", undoAfter: null });
+                                return;
+                              }
+                              await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                              useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                            })();
+                          }}
+                          title={tr("Export self-contained interactive HTML client handout")}
+                        >
+                          <RibbonIcon name="handout" />
+                          <span>{tr("Handout")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-recap-md
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "md", includeDeckNotes: true });
+                              const payload = res.ok
+                                ? (res.result as { filename?: string; mime?: string; markdown?: string; error?: string })
+                                : { error: res.error };
+                              if (payload.error || !payload.filename || !payload.mime || payload.markdown === undefined) {
+                                useNoticeStore.getState().show(payload.error ?? "Meeting recap export failed.", { tone: "refusal", undoAfter: null });
+                                return;
+                              }
+                              const b64 = btoa(unescape(encodeURIComponent(payload.markdown)));
+                              await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${b64}`, payload.mime);
+                              useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                            })();
+                          }}
+                          title={tr("Export meeting recap summary as Markdown")}
+                        >
+                          <RibbonIcon name="recap" />
+                          <span>{tr("Recap MD")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-recap-pdf
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("moodboard.exportMeetingRecap", { format: "pdf", includeDeckNotes: true });
+                              const payload = res.ok
+                                ? (res.result as { filename?: string; mime?: string; base64?: string; error?: string })
+                                : { error: res.error };
+                              if (payload.error || !payload.filename || !payload.mime || !payload.base64) {
+                                useNoticeStore.getState().show(payload.error ?? "Meeting recap PDF export failed.", { tone: "refusal", undoAfter: null });
+                                return;
+                              }
+                              await saveAttachedFile(payload.filename, `data:${payload.mime};base64,${payload.base64}`, payload.mime);
+                              useNoticeStore.getState().show(`Exported ${payload.filename}`);
+                            })();
+                          }}
+                          title={tr("Export meeting recap summary as 11×17 PDF")}
+                        >
+                          <RibbonIcon name="recap" />
+                          <span>{tr("Recap PDF")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-ffe="csv"
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "csv" });
+                              if (!res.ok) {
+                                useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                                return;
+                              }
+                              const payload = res.result as { filename: string; csv?: string; count: number };
+                              if (typeof payload.csv !== "string") return;
+                              const bytes = new TextEncoder().encode(payload.csv);
+                              let bin = "";
+                              for (const b of bytes) bin += String.fromCharCode(b);
+                              await saveAttachedFile(payload.filename, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv");
+                              useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                            })();
+                          }}
+                          title={tr("Export Finish / FF&E Schedule as CSV")}
+                        >
+                          <RibbonIcon name="csv" />
+                          <span>{tr("FF&E CSV")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-ffe="xlsx"
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("moodboard.exportFinishSchedule", { format: "xlsx" });
+                              if (!res.ok) {
+                                useNoticeStore.getState().show(res.error ?? "Finish schedule export failed.", { tone: "refusal", undoAfter: null });
+                                return;
+                              }
+                              const payload = res.result as { filename: string; xlsxBase64?: string; count: number };
+                              if (!payload.xlsxBase64) return;
+                              await saveAttachedFile(
+                                payload.filename,
+                                `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${payload.xlsxBase64}`,
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                              );
+                              useNoticeStore.getState().show(`Saved ${payload.filename} (${payload.count} item(s)).`);
+                            })();
+                          }}
+                          title={tr("Export Finish / FF&E Schedule as XLSX")}
+                        >
+                          <RibbonIcon name="csv" />
+                          <span>{tr("FF&E XLSX")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Client & Finishes")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" data-moodboard-export="png" disabled={exportingFormat !== null} onClick={() => void exportMoodboard("png")} title={tr("Export Design Board as PNG image")}>
+                          PNG
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-moodboard-export="svg" disabled={exportingFormat !== null} onClick={() => void exportMoodboard("svg")} title={tr("Export Design Board as vector SVG")}>
+                          SVG
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-moodboard-export="pptx" disabled={exportingFormat !== null} onClick={() => void exportMoodboard("pptx")} title={tr("Export Design Board as PPTX")}>
+                          PPTX
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-export-ammb
+                          onClick={() => {
+                            void (async () => {
+                              const res = await conductor.dispatch("moodboard.exportTemplate", {});
+                              if (!res.ok) return;
+                              const payload = res.result as { filename: string; json: string };
+                              const bytes = new TextEncoder().encode(payload.json);
+                              let bin = "";
+                              bytes.forEach((b) => { bin += String.fromCharCode(b); });
+                              await saveAttachedFile(payload.filename, `data:application/json;base64,${btoa(bin)}`, "application/json");
+                              useNoticeStore.getState().show(`Exported Design Board template (${payload.filename}).`);
+                            })();
+                          }}
+                          title={tr("Export frames, swatches, and shapes as .ammb template")}
+                        >
+                          <RibbonIcon name="upload" size={11} />
+                          <span>.ammb</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-import-ammb
+                          onClick={() => ammbInputRef.current?.click()}
+                          title={tr("Import a .ammb Design Board template")}
+                        >
+                          <RibbonIcon name="download" size={11} />
+                          <span>.ammb</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Files")}</div>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
-            <button
-              type="button"
-              className="tool"
-              data-mb-group
-              onClick={() =>
-                void conductor.dispatch("moodboard.groupItems", {
-                  rowIds: selectedIds,
-                  ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
-                  ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
-                  ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
-                })
-              }
-              title={tr("Group selected items so they move together")}
-            >
-              {tr("Group")}
-            </button>
-            <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
-              {(
-                [
-                  ["approved", "✓", "Approved"],
-                  ["revise", "↻", "Revise"],
-                  ["hold", "⏸", "Hold"],
-                ] as const
-              ).map(([stamp, icon, label]) => (
-                <button
-                  key={stamp}
-                  type="button"
-                  className="tool"
-                  data-mb-batch-stamp={stamp}
-                  title={`${tr("Batch stamp")}: ${tr(label)}`}
-                  onClick={() =>
-                    void conductor.dispatch("moodboard.batchStyleCards", {
-                      rowIds: selectedIds,
-                      approval: stamp,
-                    })
-                  }
-                >
-                  {icon}
-                </button>
-              ))}
-            </span>
-            <select
-              aria-label={tr("Batch frame style")}
-              data-mb-batch-frame
-              value=""
-              onChange={(e) => {
-                const val = e.target.value as MoodboardFrameStyle;
-                if (!val) return;
-                void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
-              }}
-              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-            >
-              <option value="">{tr("Frame…")}</option>
-              {MOODBOARD_FRAMES.map((fs) => (
-                <option key={fs} value={fs}>
-                  {tr(`Frame: ${fs}`)}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={tr("Batch card tint")}
-              data-mb-batch-tint
-              value=""
-              onChange={(e) => {
-                const idx = Number(e.target.value);
-                if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
-                void conductor.dispatch("moodboard.batchStyleCards", {
-                  rowIds: selectedIds,
-                  bgColor: CARD_TINTS[idx]!.value,
-                });
-              }}
-              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-            >
-              <option value="">{tr("Tint…")}</option>
-              {CARD_TINTS.map((t, idx) => (
-                <option key={t.label} value={String(idx)}>
-                  {tr(`Tint: ${t.label}`)}
-                </option>
-              ))}
-            </select>
-            {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
-              <button
-                type="button"
-                className="tool"
-                data-mb-ungroup
-                onClick={() => void conductor.dispatch("moodboard.ungroupItems", { rowIds: selectedIds })}
-                title={tr("Ungroup selected items")}
+
+            {/* Multi-selection alignment & batch styling bar (appears contextually when 2+ cards selected) */}
+            {selectedIds.length >= 2 && (
+              <div
+                data-moodboard-align-bar
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 4,
+                  padding: "4px 10px",
+                  borderTop: "1px solid var(--border)",
+                  background: "color-mix(in srgb, var(--accent) 8%, var(--bg-panel))",
+                  fontSize: 11,
+                }}
               >
-                {tr("Ungroup")}
-              </button>
+                <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text)" }} data-moodboard-selection-count>
+                  {selectedIds.length} {tr("selected")}
+                </span>
+                {(["left", "center", "right", "top", "middle", "bottom"] as MoodboardAlignEdge[]).map((edge) => (
+                  <button
+                    key={edge}
+                    type="button"
+                    className="tool"
+                    data-moodboard-align={edge}
+                    onClick={() => void conductor.dispatch("moodboard.alignCards", { rowIds: selectedIds, edge })}
+                    title={`${tr("Align")}: ${tr(edge)}`}
+                  >
+                    {edge[0]!.toUpperCase()}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-match="width"
+                  onClick={() => void conductor.dispatch("moodboard.matchCardSize", { rowIds: selectedIds, axis: "width" })}
+                  title={tr("Match width of selected cards")}
+                >
+                  {tr("Match W")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-match="height"
+                  onClick={() => void conductor.dispatch("moodboard.matchCardSize", { rowIds: selectedIds, axis: "height" })}
+                  title={tr("Match height of selected cards")}
+                >
+                  {tr("Match H")}
+                </button>
+                {selectedIds.length >= 3 && (
+                  <>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-moodboard-distribute="horizontal"
+                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { rowIds: selectedIds, axis: "horizontal" })}
+                      title={tr("Distribute horizontally")}
+                    >
+                      {tr("Distribute H")}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-moodboard-distribute="vertical"
+                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { rowIds: selectedIds, axis: "vertical" })}
+                      title={tr("Distribute vertically")}
+                    >
+                      {tr("Distribute V")}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="tool"
+                  data-mb-group
+                  onClick={() =>
+                    void conductor.dispatch("moodboard.groupItems", {
+                      rowIds: selectedIds,
+                      ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                      ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                      ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+                    })
+                  }
+                  title={tr("Group selected items so they move together")}
+                >
+                  {tr("Group")}
+                </button>
+                <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
+                  {(
+                    [
+                      ["approved", "✓", "Approved"],
+                      ["revise", "↻", "Revise"],
+                      ["hold", "⏸", "Hold"],
+                    ] as const
+                  ).map(([stamp, icon, label]) => (
+                    <button
+                      key={stamp}
+                      type="button"
+                      className="tool"
+                      data-mb-batch-stamp={stamp}
+                      title={`${tr("Batch stamp")}: ${tr(label)}`}
+                      onClick={() => void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, approval: stamp })}
+                    >
+                      {icon}
+                    </button>
+                  ))}
+                </span>
+                <select
+                  aria-label={tr("Batch frame style")}
+                  data-mb-batch-frame
+                  value=""
+                  onChange={(e) => {
+                    const val = e.target.value as MoodboardFrameStyle;
+                    if (!val) return;
+                    void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
+                  }}
+                  style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+                >
+                  <option value="">{tr("Frame…")}</option>
+                  {MOODBOARD_FRAMES.map((fs) => (
+                    <option key={fs} value={fs}>
+                      {tr(`Frame: ${fs}`)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={tr("Batch card tint")}
+                  data-mb-batch-tint
+                  value=""
+                  onChange={(e) => {
+                    const idx = Number(e.target.value);
+                    if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
+                    void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, bgColor: CARD_TINTS[idx]!.value });
+                  }}
+                  style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
+                >
+                  <option value="">{tr("Tint…")}</option>
+                  {CARD_TINTS.map((t, idx) => (
+                    <option key={t.label} value={String(idx)}>
+                      {tr(`Tint: ${t.label}`)}
+                    </option>
+                  ))}
+                </select>
+                {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
+                  <button
+                    type="button"
+                    className="tool"
+                    data-mb-ungroup
+                    onClick={() => void conductor.dispatch("moodboard.ungroupItems", { rowIds: selectedIds })}
+                    title={tr("Ungroup selected items")}
+                  >
+                    {tr("Ungroup")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="tool"
+                  onClick={() => {
+                    void conductor
+                      .dispatch("moodboard.createScheduleMilestones", { rowIds: selectedIds })
+                      .then((res) => {
+                        const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
+                        if (out.error) useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
+                        else useNoticeStore.getState().show(`Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added.`);
+                      });
+                  }}
+                  title={tr("Create linked submittal tasks for selected cards")}
+                >
+                  {tr("Sync Selected")}
+                </button>
+                <button type="button" className="tool" onClick={() => setSelectedIds([])}>
+                  {tr("Clear")}
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              className="tool"
-              onClick={() => {
-                void conductor
-                  .dispatch("moodboard.createScheduleMilestones", { rowIds: selectedIds })
-                  .then((res) => {
-                    const out = res.ok ? (res.result as { created?: number; skipped?: number; targetSheet?: string; error?: string }) : { error: res.error };
-                    if (out.error) useNoticeStore.getState().show(out.error, { tone: "refusal", undoAfter: null });
-                    else useNoticeStore.getState().show(`Synced to ${out.targetSheet ?? "Schedule"}: ${out.created ?? 0} added.`);
-                  });
-              }}
-              title={tr("Create linked submittal tasks for selected cards")}
-            >
-              {tr("Sync Selected")}
-            </button>
-            <button type="button" className="tool" onClick={() => setSelectedIds([])}>
-              {tr("Clear")}
-            </button>
           </div>
-        )}
-
-        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
-
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-undo
-          disabled={!canUndo}
-          onClick={() => useSheetStore.getState().undo()}
-          title={tr("Undo last Design Board change")}
-          style={{ opacity: canUndo ? 1 : 0.45 }}
-        >
-          ↺ {tr("Undo")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-redo
-          disabled={!canRedo}
-          onClick={() => useSheetStore.getState().redo()}
-          title={tr("Redo last undone Design Board change")}
-          style={{ opacity: canRedo ? 1 : 0.45 }}
-        >
-          ↻ {tr("Redo")}
-        </button>
-
-        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
-
-        <button type="button" className="tool" onClick={() => setZoom((z) => Math.max(0.4, Math.round((z - 0.15) * 100) / 100))}>
-          −
-        </button>
-        <button type="button" className="tool" onClick={fitAll} title={tr("Reset zoom and view all")}>
-          {Math.round(zoom * 100)}%
-        </button>
-        <button type="button" className="tool" onClick={() => setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100))}>
-          +
-        </button>
-
-        <span style={{ borderLeft: "1px solid var(--border)", height: 14 }} />
-
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-compare-toggle
-          disabled={compareTargets.length < 2}
-          aria-pressed={compareOpen}
-          onClick={openCompareMode}
-          style={
-            compareOpen
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Compare two options side-by-side")}
-        >
-          {tr("Compare")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-materials-toggle
-          aria-pressed={materialsOpen}
-          onClick={() => setMaterialsOpen((o) => !o)}
-          style={
-            materialsOpen
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Open workspace Material & Finish Library")}
-        >
-          {tr("Materials")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-revisions-toggle
-          aria-pressed={revisionsOpen}
-          onClick={() => setRevisionsOpen((o) => !o)}
-          style={
-            revisionsOpen
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Save, restore, or compare Design Board revisions")}
-        >
-          {tr("Revisions")}{(layout.revisions?.length ?? 0) > 0 ? ` (${layout.revisions!.length})` : ""}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-layers-toggle
-          aria-pressed={layersOpen}
-          onClick={() => setLayersOpen((o) => !o)}
-          style={
-            layersOpen
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Show or hide Design Board layers drawer")}
-        >
-          {tr("Layers")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-compact-toggle
-          aria-pressed={compactToolbar}
-          onClick={() => {
-            setExportMenuOpen(false);
-            toggleCompactToolbar();
-          }}
-          style={
-            compactToolbar
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Collapse export and palette tools into compact Studio menu")}
-        >
-          {tr("Studio")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-touch-toggle
-          aria-pressed={touchMode}
-          onClick={toggleTouchMode}
-          style={
-            touchMode
-              ? { background: "var(--accent)", color: "var(--accent-fg)", borderColor: "var(--accent)" }
-              : undefined
-          }
-          title={tr("Toggle Touch / iPad Studio Mode")}
-        >
-          {tr("Touch")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-camera-capture
-          onClick={() => cameraInputRef.current?.click()}
-          title={tr("Capture photo or choose site image for Design Board")}
-        >
-          {tr("Photo")}
-        </button>
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            void fileToDataUrl(file).then((dataUrl) =>
-              conductor.dispatch("moodboard.addFileCard", {
-                name: file.name || `photo-${Date.now()}.jpg`,
-                mime: file.type || "image/jpeg",
-                dataUrl,
-                x: Math.round(120 - pan.x / Math.max(0.25, zoom)),
-                y: Math.round(120 - pan.y / Math.max(0.25, zoom)),
-              }),
-            );
-          }}
-        />
-        <button
-          type="button"
-          className="tool"
-          data-moodboard-present-toggle
-          onClick={() => {
-            setLayersOpen(false);
-            setPresenting(true);
-            goSlide(0);
-          }}
-          title={tr("Quick Design Board walkthrough (use View → Present client deck for full deck, timer & markup)")}
-        >
-          {tr("Present")}
-        </button>
-      </div>
-      )}
+        );
+      })()}
 
       {presenting && (
         <div
@@ -2880,106 +3231,7 @@ export function MoodboardView({
         );
       })()}
 
-      {/* Quick search & approval filter bar */}
-      {!presenting && !deckActive && (
-        <div
-          data-moodboard-filter-bar
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 6,
-            padding: "4px 10px",
-            borderBottom: "1px solid var(--border)",
-            background: "var(--bg-panel)",
-            fontSize: 11,
-          }}
-        >
-          <input
-            type="search"
-            data-moodboard-search
-            aria-label={tr("Search Design Board")}
-            placeholder={tr("Search board…")}
-            value={boardSearch}
-            onChange={(e) => setBoardSearch(e.target.value)}
-            style={{
-              width: 155,
-              padding: "2px 7px",
-              fontSize: 11,
-              borderRadius: 4,
-              border: "1px solid var(--border)",
-              background: "var(--bg-app)",
-              color: "var(--text)",
-            }}
-          />
-          {MOODBOARD_QUICK_FILTERS.map((f) => {
-            const active = boardFilter === f;
-            const label =
-              f === "all"
-                ? tr("All")
-                : f === "approved"
-                  ? tr("Approved")
-                  : f === "revise"
-                    ? tr("Revise")
-                    : f === "hold"
-                      ? tr("Hold")
-                      : f === "unstamped"
-                        ? tr("Unstamped")
-                        : tr("Spec Keyed");
-            return (
-              <button
-                key={f}
-                type="button"
-                data-moodboard-filter={f}
-                aria-pressed={active}
-                onClick={() => setBoardFilter(f)}
-                style={{
-                  padding: "1px 8px",
-                  fontSize: 10.5,
-                  borderRadius: 999,
-                  border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
-                  background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "var(--bg-app)",
-                  color: active ? "var(--accent)" : "var(--text)",
-                  fontWeight: active ? 600 : 400,
-                  cursor: "pointer",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-          {isFilteringBoard && (
-            <>
-              <span data-moodboard-filter-count style={{ color: "var(--text-dim)", fontSize: 10.5 }}>
-                {matchedCardIds.size} {tr("matched")}
-              </span>
-              <button
-                type="button"
-                className="tool"
-                data-moodboard-focus-matches
-                disabled={matchedCardIds.size === 0}
-                onClick={focusMatches}
-                style={{ fontSize: 10.5, padding: "1px 8px" }}
-                title={tr("Pan and zoom to matching cards")}
-              >
-                {tr("Focus")}
-              </button>
-              <button
-                type="button"
-                className="tool"
-                onClick={() => {
-                  setBoardSearch("");
-                  setBoardFilter("all");
-                }}
-                style={{ fontSize: 10.5, padding: "1px 6px" }}
-                title={tr("Clear board filter")}
-              >
-                ×
-              </button>
-            </>
-          )}
-        </div>
-      )}
+
 
       {/* Freeform drop-capable canvas (+ optional Layers drawer) */}
       <div style={{ position: "relative", flex: "1 1 auto", minHeight: 0, display: "flex" }}>

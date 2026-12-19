@@ -14,6 +14,10 @@ import { hasTauri } from "../ipc/commands";
 import { defaultName, formatSnapshotSummaryMarkdown, nextNumber, snapshotsOf } from "../engine/snapshot";
 import { useT } from "../i18n";
 import { days } from "../conductor/pack";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../render/RibbonIcon";
+
+type SnapshotRibbonTab = "actions" | "export";
+const SNAPSHOT_RIBBON_TABS: readonly SnapshotRibbonTab[] = ["actions", "export"];
 
 /**
  * §12.3 — a snapshot, FROZEN: exactly what the report or dashboard showed when it was taken, and a
@@ -38,6 +42,8 @@ export function SnapshotView() {
   }, [snap, snapshots]);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const [comparison, setComparison] = useState<Record<string, unknown> | null>(null);
+  const [snapTab, setSnapTab] = useState<SnapshotRibbonTab>("actions");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
 
   // ⚠ A note belongs to the snapshot it was about — "Downloaded X.csv" must not follow you into the next one.
   useEffect(() => {
@@ -147,87 +153,169 @@ export function SnapshotView() {
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={snap ? `Snapshot: ${snap.name}` : "Compare snapshots"} data-snapshot-view style={backdrop} onClick={close}>
       <div style={frame} onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "baseline",
-            gap: 10,
-            padding: "10px 14px",
-            borderBottom: "1px solid var(--border)",
-          }}
-        >
-          <strong style={{ fontSize: 14 }}>{snap ? snap.name : "Compare snapshots"}</strong>
-          {snap && (
-            <span data-frozen style={{ fontSize: 11, color: "var(--warning, #8f5b00)" }}>
-              Snapshot · taken {snap.takenAt.slice(0, 16).replace("T", " ")} · frozen — it does not change with the schedule
-            </span>
-          )}
-          <span style={{ flex: 1 }} />
-          {note && (
-            <span
-              role="status"
-              style={{
-                fontSize: 11,
-                color: note.error ? "var(--danger)" : "var(--text-dim)",
-              }}
-            >
-              {note.text}
-            </span>
-          )}
-          {snap && (
-            <button
-              type="button"
-              className="tool"
-              data-snapshot-copy-md=""
-              onClick={async () => {
-                const md = formatSnapshotSummaryMarkdown(snap);
-                try {
-                  await navigator.clipboard?.writeText(md);
-                  setNote({ text: tr("Copied snapshot Markdown summary.") });
-                } catch {
-                  setNote({ text: tr("Clipboard unavailable."), error: true });
-                }
-              }}
-            >
-              {tr("Copy summary (MD)")}
-            </button>
-          )}
-          {snap && previousSnap && (
-            <button
-              type="button"
-              className="tool"
-              data-snapshot-compare-prev=""
-              title={`Compare against “${previousSnap.name}”`}
-              onClick={() => openCompare(previousSnap.id, snap.id)}
-            >
-              {tr("Compare with previous")}
-            </button>
-          )}
-          {snap && (
-            <button type="button" className="btn" onClick={() => void exportIt()}>
-              {snap.kind === "report" ? "Export as CSV…" : "Export as PDF…"}
-            </button>
-          )}
-          {snap?.kind === "pack" && (
-            <>
-              <button type="button" className="btn" onClick={() => void exportIt("zip")} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
-                Export one file per part…
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-pack-export-pptx
-                onClick={() => void exportIt("pptx")}
-                title="Export all frozen pack pages as an editable multi-slide presentation (.pptx)"
-              >
-                Export as PPTX…
-              </button>
-            </>
-          )}
-          <button type="button" className="tool" onClick={close}>
-            Close
-          </button>
-        </div>
+        {(() => {
+          const hasSnap = Boolean(snap);
+          const trayOpen = hasSnap && !ribbonCollapsed;
+          const tabsMeta: readonly [SnapshotRibbonTab, string, RibbonIconName][] = [
+            ["actions", tr("Actions"), "snapshot"],
+            ["export", tr("Export"), "export"],
+          ];
+          return (
+            <div data-board-ribbon="true" data-ribbon-open={trayOpen ? "true" : "false"}>
+              <div data-ribbon-tabs="true">
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="snapshot" />
+                  <strong style={{ fontSize: 13 }}>{snap ? snap.name : "Compare snapshots"}</strong>
+                  {snap && (
+                    <span data-frozen style={{ fontSize: 11, color: "var(--warning, #8f5b00)", whiteSpace: "nowrap" }}>
+                      Snapshot · taken {snap.takenAt.slice(0, 16).replace("T", " ")} · frozen
+                    </span>
+                  )}
+                </div>
+                {hasSnap && (
+                  <div
+                    role="tablist"
+                    aria-label={tr("Snapshot ribbon")}
+                    data-ribbon-tablist="true"
+                    onKeyDown={(e) =>
+                      onRibbonTabListKeyDown(e, SNAPSHOT_RIBBON_TABS, snapTab, (next) => {
+                        setSnapTab(next);
+                        setRibbonCollapsed(false);
+                      })
+                    }
+                  >
+                    {tabsMeta.map(([id, label, icon]) => {
+                      const isOpen = trayOpen && snapTab === id;
+                      const isRemembered = ribbonCollapsed && snapTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          data-ribbon-tab={id}
+                          data-ribbon-remembered={isRemembered ? "true" : undefined}
+                          aria-selected={isOpen}
+                          onClick={() => {
+                            if (isOpen) {
+                              setRibbonCollapsed(true);
+                            } else {
+                              setSnapTab(id);
+                              setRibbonCollapsed(false);
+                            }
+                          }}
+                        >
+                          <RibbonIcon name={icon} />
+                          <span>{label}</span>
+                          {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <span style={{ flex: 1 }} />
+                <div data-ribbon-strip-item="true">
+                  {note && (
+                    <span role="status" style={{ fontSize: 11, color: note.error ? "var(--danger)" : "var(--text-dim)" }}>
+                      {note.text}
+                    </span>
+                  )}
+                  <button type="button" data-ribbon-btn="" onClick={close}>
+                    <RibbonIcon name="clear" size={11} />
+                    <span>Close</span>
+                  </button>
+                  {hasSnap && (
+                    <button
+                      type="button"
+                      data-ribbon-collapse
+                      aria-expanded={!ribbonCollapsed}
+                      title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                      onClick={() => setRibbonCollapsed((v) => !v)}
+                    >
+                      <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {trayOpen && snap && (
+                <div
+                  key={snapTab}
+                  data-ribbon-tray="true"
+                  role="tabpanel"
+                  aria-label={tr(snapTab === "actions" ? "Actions" : "Export")}
+                >
+                  {snapTab === "actions" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-snapshot-copy-md=""
+                          onClick={async () => {
+                            const md = formatSnapshotSummaryMarkdown(snap);
+                            try {
+                              await navigator.clipboard?.writeText(md);
+                              setNote({ text: tr("Copied snapshot Markdown summary.") });
+                            } catch {
+                              setNote({ text: tr("Clipboard unavailable."), error: true });
+                            }
+                          }}
+                        >
+                          <RibbonIcon name="copy" />
+                          <span>{tr("Copy summary (MD)")}</span>
+                        </button>
+                        {previousSnap && (
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-snapshot-compare-prev=""
+                            title={`Compare against “${previousSnap.name}”`}
+                            onClick={() => openCompare(previousSnap.id, snap.id)}
+                          >
+                            <RibbonIcon name="compare" />
+                            <span>{tr("Compare with previous")}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Summary & Compare")}</div>
+                    </div>
+                  )}
+
+                  {snapTab === "export" && (
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" onClick={() => void exportIt()}>
+                          <RibbonIcon name={snap.kind === "report" ? "csv" : "pdf"} />
+                          <span>{snap.kind === "report" ? "Export as CSV…" : "Export as PDF…"}</span>
+                        </button>
+                        {snap.kind === "pack" && (
+                          <>
+                            <button type="button" data-ribbon-btn="" onClick={() => void exportIt("zip")} title="One PDF per section, in a ZIP — page numbers are the whole pack's">
+                              <RibbonIcon name="archive" />
+                              <span>Export one file per part…</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-ribbon-btn=""
+                              data-pack-export-pptx
+                              onClick={() => void exportIt("pptx")}
+                              title="Export all frozen pack pages as an editable multi-slide presentation (.pptx)"
+                            >
+                              <RibbonIcon name="present" />
+                              <span>Export as PPTX…</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Deliverables")}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
         <div style={{ overflow: "auto", flex: 1, padding: 12 }}>
           {snap?.kind === "report" && <FrozenReport result={(snap.content as { result: ReportResult }).result} />}
           {snap?.kind === "dashboard" && <FrozenDashboard data={(snap.content as { data: DashboardData }).data} ganttSvgs={ganttSvgs} />}

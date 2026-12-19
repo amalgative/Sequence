@@ -37,7 +37,9 @@ const styleOf = (open: RegExp): string => {
 };
 
 test("the toolbar row wraps rather than running off the view's right edge", () => {
-  const root = styleOf(/^<div[^>]*>/);
-  assert.match(root, /flex-wrap:\s*wrap/, `the toolbar's row does not wrap: ${root}`);
+  const tabs = styleOf(/<div[^>]*data-ribbon-tabs="true"[^>]*>/);
+  const tray = styleOf(/<div[^>]*data-ribbon-tray="true"[^>]*>/);
+  assert.match(tabs, /flex-wrap:\s*wrap/, `the toolbar's tab strip does not wrap: ${tabs}`);
+  assert.match(tray, /flex-wrap:\s*wrap/, `the toolbar's tray does not wrap: ${tray}`);
   assert.ok(html.includes("Resource load"), "control: the Resource load switch is in this toolbar");
 });

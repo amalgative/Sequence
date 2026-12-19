@@ -86,6 +86,10 @@ import { useT } from "../../i18n";
 import { MoodboardView } from "./MoodboardView";
 import { consumeDraggedExplorerFile, EXPLORER_DRAG_MIME, saveAttachedFile } from "../../state/fileExplorerStore";
 import { usePresentationDeckStore } from "../../state/presentationDeckStore";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../RibbonIcon";
+
+type KanbanRibbonTab = "organize" | "filter" | "cards" | "export";
+const KANBAN_RIBBON_TABS: readonly KanbanRibbonTab[] = ["organize", "filter", "cards", "export"];
 
 export function BoardView() {
   const sheet = useSheetStore((s) => s.sheet);
@@ -183,6 +187,8 @@ export function BoardView() {
   const [approvedOnly, setApprovedOnly] = useState(false);
   const [reviseOnly, setReviseOnly] = useState(false);
   const [submittalsOnly, setSubmittalsOnly] = useState(false);
+  const [kanbanTab, setKanbanTab] = useState<KanbanRibbonTab>("organize");
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [bulkOwnerDraft, setBulkOwnerDraft] = useState<string>("");
   const shiftAnchorRef = useRef<string | null>(null);
@@ -741,514 +747,585 @@ export function BoardView() {
     .map((l) => l!.replace(/ \(Board\)$/, ""))
     .join(" / ");
   const keysHint = moveKeys ? `${moveKeys} moves the card a lane left or right — never its dates.` : "";
+  const activeFilterCount =
+    (criticalOnly ? 1 : 0) +
+    (overdueOnly ? 1 : 0) +
+    (assignedOnly ? 1 : 0) +
+    (boardLinkedOnly ? 1 : 0) +
+    (approvedOnly ? 1 : 0) +
+    (reviseOnly ? 1 : 0) +
+    (submittalsOnly ? 1 : 0) +
+    (activeTagFilter ? 1 : 0) +
+    (search.trim() ? 1 : 0);
+  const clearAllFilters = () => {
+    setCriticalOnly(false);
+    setOverdueOnly(false);
+    setAssignedOnly(false);
+    setBoardLinkedOnly(false);
+    setApprovedOnly(false);
+    setReviseOnly(false);
+    setSubmittalsOnly(false);
+    setActiveTagFilter(null);
+    setSearch("");
+  };
 
   return (
     <div ref={rootRef} data-surface="board" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       {!deckActive && (
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
-          flex: "0 0 auto",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          flexWrap: "wrap",
-        }}
-      >
-        <div
-          role="group"
-          aria-label={tr("Board mode")}
-          data-board-mode-toggle
-          style={{
-            display: "inline-flex",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-            overflow: "hidden",
-          }}
-        >
-          <button
-            type="button"
-            data-board-mode="kanban"
-            aria-pressed={true}
-            onClick={() => setMode("kanban")}
-            style={{
-              border: "none",
-              background: "var(--accent)",
-              color: "var(--accent-fg)",
-              padding: "2px 8px",
-              fontSize: 11,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            {tr("Kanban")}
-          </button>
-          <button
-            type="button"
-            data-board-mode="moodboard"
-            aria-pressed={false}
-            onClick={() => setMode("moodboard")}
-            style={{
-              border: "none",
-              borderLeft: "1px solid var(--border)",
-              background: "var(--bg-app)",
-              color: "var(--text)",
-              padding: "2px 8px",
-              fontSize: 11,
-              fontWeight: 400,
-              cursor: "pointer",
-            }}
-          >
-            {tr("Design Board")}
-          </button>
-        </div>
-        <span>Lanes</span>
-        <Select
-          ariaLabel="Group by"
-          value={effectiveGroupById}
-          onChange={(v) => setLanesBy(v)}
-          options={groupable.map((c) => ({ value: c.id, label: c.name }))}
-        />
-        <span>Swimlanes</span>
-        <Select
-          ariaLabel="Swimlane column"
-          value={byPeople ? PEOPLE_SWIMLANES : effectiveSwimlaneId}
-          onChange={(v) => setSwimlanesBy(v)}
-          options={[
-            { value: "", label: "— none —" },
-            { value: PEOPLE_SWIMLANES, label: "People (who is assigned)" },
-            ...groupable.filter((c) => c.id !== effectiveGroupById).map((c) => ({ value: c.id, label: c.name })),
-          ]}
-        />
-        <details style={{ position: "relative" }}>
-          <summary
-            aria-label="Card fields"
-            style={{
-              cursor: "pointer",
-              listStyle: "none",
-              padding: "2px 6px",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
-              background: "var(--bg-app)",
-              color: "var(--text)",
-              userSelect: "none",
-            }}
-          >
-            Fields ({effectiveFieldColumnIds.length})
-          </summary>
-          <div
-            style={{
-              position: "absolute",
-              top: "100%",
-              left: 0,
-              marginTop: 4,
-              zIndex: 20,
-              minWidth: 190,
-              maxHeight: 240,
-              overflow: "auto",
-              padding: 8,
-              background: "var(--bg-panel)",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Card fields</span>
-              <span style={{ flex: 1 }} />
-              {boardFieldColumnIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setBoardFieldColumnIds([])}
-                  style={{
-                    background: "none",
-                    border: "1px solid var(--border)",
-                    borderRadius: 3,
-                    padding: "1px 5px",
-                    fontSize: 10,
-                    color: "var(--text-dim)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Reset
-                </button>
-              )}
+      <div data-board-ribbon="true" data-ribbon-open={!ribbonCollapsed ? "true" : "false"}>
+        <div data-ribbon-tabs="true">
+          <div data-ribbon-strip-item="true">
+            <div
+              role="group"
+              aria-label={tr("Board mode")}
+              data-board-mode-toggle
+              style={{
+                display: "inline-flex",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                overflow: "hidden",
+              }}
+            >
+              <button
+                type="button"
+                data-board-mode="kanban"
+                data-ribbon-mode-btn=""
+                aria-pressed={true}
+                onClick={() => setMode("kanban")}
+              >
+                <RibbonIcon name="kanban" size={12} />
+                <span>{tr("Kanban")}</span>
+              </button>
+              <button
+                type="button"
+                data-board-mode="moodboard"
+                data-ribbon-mode-btn=""
+                aria-pressed={false}
+                onClick={() => setMode("moodboard")}
+              >
+                <RibbonIcon name="designBoard" size={12} />
+                <span>{tr("Design Board")}</span>
+              </button>
             </div>
-            {candidateFieldColumns.map((col) => {
-              const checked = effectiveFieldColumnIds.includes(col.id);
+          </div>
+          <div
+            role="tablist"
+            aria-label={tr("Board ribbon")}
+            data-ribbon-tablist="true"
+            onKeyDown={(e) =>
+              onRibbonTabListKeyDown(e, KANBAN_RIBBON_TABS, kanbanTab, (next) => {
+                setKanbanTab(next);
+                setRibbonCollapsed(false);
+              })
+            }
+          >
+            {(
+              [
+                ["organize", tr("Organize"), "organize", 0],
+                ["filter", tr("Filter"), "filter", activeFilterCount],
+                ["cards", tr("Cards"), "cards", 0],
+                ["export", tr("Export"), "export", 0],
+              ] as readonly [KanbanRibbonTab, string, RibbonIconName, number][]
+            ).map(([id, label, icon, badge]) => {
+              const isOpen = !ribbonCollapsed && kanbanTab === id;
+              const isRemembered = ribbonCollapsed && kanbanTab === id;
               return (
-                <label
-                  key={col.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "2px 0",
-                    color: "var(--text)",
-                    fontSize: 11,
-                    cursor: "pointer",
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  data-ribbon-tab={id}
+                  data-ribbon-remembered={isRemembered ? "true" : undefined}
+                  aria-selected={isOpen}
+                  onClick={() => {
+                    if (isOpen) {
+                      setRibbonCollapsed(true);
+                    } else {
+                      setKanbanTab(id);
+                      setRibbonCollapsed(false);
+                    }
                   }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => {
-                      const next = e.target.checked
-                        ? [...effectiveFieldColumnIds, col.id]
-                        : effectiveFieldColumnIds.filter((id) => id !== col.id);
-                      setBoardFieldColumnIds(next);
-                    }}
-                  />
-                  <span>{col.name}</span>
-                </label>
+                  <RibbonIcon name={icon} />
+                  <span>{label}</span>
+                  {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                  {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                </button>
               );
             })}
           </div>
-        </details>
-        <span style={{ flex: 1 }} />
-        <input
-          type="search"
-          aria-label="Filter board cards"
-          placeholder="Filter cards…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{
-            width: 140,
-            background: "var(--bg-app)",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: "var(--text)",
-            fontSize: 11,
-            padding: "2px 6px",
-          }}
-        />
-        {(
-          [
-            ["critical", tr("Critical"), criticalOnly, () => setCriticalOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
-            ["overdue", tr("Overdue"), overdueOnly, () => setOverdueOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
-            ["assigned", tr("Assigned"), assignedOnly, () => setAssignedOnly((v) => !v), false],
-            ["boardLinked", tr("Board-linked"), boardLinkedOnly, () => setBoardLinkedOnly((v) => !v), false],
-            ["approved", tr("Approved"), approvedOnly, () => setApprovedOnly((v) => !v), false],
-            ["revise", tr("Revise"), reviseOnly, () => setReviseOnly((v) => !v), false],
-            ["submittals", tr("Submittals"), submittalsOnly, () => setSubmittalsOnly((v) => !v), false],
-          ] as const
-        ).map(([key, label, active, toggle, disabled]) => (
-          <button
-            key={key}
-            type="button"
-            data-board-filter={key}
-            aria-pressed={active}
-            disabled={disabled}
-            onClick={toggle}
-            style={{
-              background: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
-              border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
-              borderRadius: 3,
-              color: active ? "var(--accent)" : "var(--text)",
-              fontSize: 11,
-              fontWeight: active ? 600 : 400,
-              padding: "2px 7px",
-              cursor: disabled ? "default" : "pointer",
-              opacity: disabled ? 0.45 : 1,
-            }}
+          <span style={{ flex: 1 }} />
+          <div data-ribbon-strip-item="true">
+            {activeFilterCount > 0 && (ribbonCollapsed || kanbanTab !== "filter") && (
+              <button
+                type="button"
+                data-ribbon-btn="pill"
+                data-active="true"
+                data-board-filter-summary
+                onClick={() => {
+                  setKanbanTab("filter");
+                  setRibbonCollapsed(false);
+                }}
+              >
+                <RibbonIcon name="filter" size={11} />
+                <span>{tr("Filter")}: {activeFilterCount}</span>
+              </button>
+            )}
+            {activeFilterCount > 0 && (ribbonCollapsed || kanbanTab !== "filter") && (
+              <button
+                type="button"
+                data-ribbon-btn=""
+                data-board-filter-clear
+                onClick={clearAllFilters}
+              >
+                <RibbonIcon name="clear" size={11} />
+                <span>{tr("Clear")}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-ribbon-btn="primary"
+              data-board-new-card
+              onClick={() => {
+                setCompTitle("");
+                setCompLaneKey(board.laneKeys[0] ?? UNCATEGORIZED);
+                setCompTags([]);
+                setCompChecklist("");
+                setComposerOpen(true);
+              }}
+            >
+              <RibbonIcon name="plus" size={12} />
+              <span>{t("board.addCard").replace(/^\+\s*/, "")}</span>
+            </button>
+            <button
+              type="button"
+              data-ribbon-collapse
+              aria-expanded={!ribbonCollapsed}
+              title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+              aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+              onClick={() => setRibbonCollapsed((v) => !v)}
+            >
+              <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+            </button>
+          </div>
+        </div>
+        {!ribbonCollapsed && (
+          <div
+            key={kanbanTab}
+            data-ribbon-tray="true"
+            role="tabpanel"
+            aria-label={tr(kanbanTab === "organize" ? "Organize" : kanbanTab === "filter" ? "Filter" : kanbanTab === "cards" ? "Cards" : "Export")}
           >
-            {label}
-          </button>
-        ))}
-        {(criticalOnly || overdueOnly || assignedOnly || boardLinkedOnly || approvedOnly || reviseOnly || submittalsOnly || activeTagFilter || search.trim()) && (
-          <button
-            type="button"
-            data-board-filter-clear
-            onClick={() => {
-              setCriticalOnly(false);
-              setOverdueOnly(false);
-              setAssignedOnly(false);
-              setBoardLinkedOnly(false);
-              setApprovedOnly(false);
-              setReviseOnly(false);
-              setSubmittalsOnly(false);
-              setActiveTagFilter(null);
-              setSearch("");
-            }}
-            style={{
-              background: "transparent",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
-              color: "var(--text-dim)",
-              fontSize: 11,
-              padding: "2px 6px",
-              cursor: "pointer",
-            }}
-          >
-            {tr("Clear")}
-          </button>
-        )}
-        <button
-          type="button"
-          data-board-export-csv
-          onClick={async () => {
-            const r = await conductor.dispatch("board.exportCsv", {
-              search: search.trim() || undefined,
-              criticalOnly,
-              overdueOnly,
-              assignedOnly,
-              tag: activeTagFilter,
-              today: todayIso,
-            });
-            const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; error?: string };
-            if (!res.csv) {
-              useNoticeStore.getState().show(res.error ?? "Board CSV export failed.", { tone: "refusal", undoAfter: null });
-              return;
-            }
-            const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
-            const fileName = `${stem}-board.csv`;
-            const bytes = new TextEncoder().encode(res.csv);
-            let bin = "";
-            for (const b of bytes) bin += String.fromCharCode(b);
-            await saveAttachedFile(fileName, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv;charset=utf-8");
-            useNoticeStore.getState().show(`Saved ${fileName}`);
-          }}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: "var(--text)",
-            fontSize: 11,
-            padding: "2px 7px",
-            cursor: "pointer",
-          }}
-        >
-          {tr("CSV…")}
-        </button>
-        <button
-          type="button"
-          data-board-export-pdf
-          onClick={async () => {
-            const r = await conductor.dispatch("board.exportPdf", {
-              search: search.trim() || undefined,
-              criticalOnly,
-              overdueOnly,
-              assignedOnly,
-              tag: activeTagFilter,
-              today: todayIso,
-            });
-            const res = (r.ok ? r.result : { error: r.error }) as { pdfBase64?: string; error?: string };
-            if (!res.pdfBase64) {
-              useNoticeStore.getState().show(res.error ?? "Board PDF export failed.", { tone: "refusal", undoAfter: null });
-              return;
-            }
-            const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
-            const fileName = `${stem}-board.pdf`;
-            await saveAttachedFile(fileName, `data:application/pdf;base64,${res.pdfBase64}`, "application/pdf");
-            useNoticeStore.getState().show(`Saved ${fileName}`);
-          }}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: "var(--text)",
-            fontSize: 11,
-            padding: "2px 7px",
-            cursor: "pointer",
-          }}
-        >
-          {tr("PDF…")}
-        </button>
-        <Select
-          ariaLabel="Sort cards"
-          value={effectiveHideDates && (sortBy === "start" || sortBy === "finish") ? "sheet" : sortBy}
-          onChange={(v) => setSortBy(v as BoardSortBy)}
-          options={[
-            { value: "sheet", label: "Sort: Sheet order" },
-            ...(!effectiveHideDates
-              ? [
-                  { value: "start", label: "Sort: Start date" },
-                  { value: "finish", label: "Sort: Finish date" },
-                ]
-              : []),
-            { value: "percent", label: "Sort: % Complete" },
-            { value: "title", label: "Sort: Title" },
-          ]}
-        />
-        <button
-          type="button"
-          data-board-dates-toggle
-          disabled={!sheet.scheduleEnabled}
-          aria-pressed={!effectiveHideDates}
-          onClick={() => setHideDates(!hideDates)}
-          title={
-            !sheet.scheduleEnabled
-              ? "This sheet has scheduling turned off (no dates)"
-              : effectiveHideDates
-                ? "Simple Kanban mode: dates hidden (click to show due dates)"
-                : "Showing schedule dates (click to hide dates on cards)"
-          }
-          style={{
-            background: effectiveHideDates ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
-            border: `1px solid ${effectiveHideDates ? "var(--accent)" : "var(--border)"}`,
-            borderRadius: 3,
-            color: "var(--text)",
-            fontSize: 11,
-            padding: "2px 7px",
-            cursor: sheet.scheduleEnabled ? "pointer" : "default",
-            opacity: sheet.scheduleEnabled ? 1 : 0.72,
-          }}
-        >
-          {!sheet.scheduleEnabled ? "No dates" : effectiveHideDates ? "Dates: Off" : "Dates: On"}
-        </button>
-        <button
-          type="button"
-          data-board-new-card
-          onClick={() => {
-            setCompTitle("");
-            setCompLaneKey(board.laneKeys[0] ?? UNCATEGORIZED);
-            setCompTags([]);
-            setCompChecklist("");
-            setComposerOpen(true);
-          }}
-          style={{
-            background: "var(--accent)",
-            border: "1px solid var(--accent)",
-            borderRadius: 3,
-            color: "var(--accent-fg)",
-            fontSize: 11,
-            fontWeight: 600,
-            padding: "2px 8px",
-            cursor: "pointer",
-          }}
-        >
-          {t("board.addCard")}
-        </button>
-        <Select
-          ariaLabel="Card density"
-          value={density}
-          onChange={(v) => setDensity(v as BoardDensity)}
-          options={[
-            { value: "compact", label: "Compact" },
-            { value: "comfortable", label: "Normal" },
-            { value: "detailed", label: "Detailed" },
-          ]}
-        />
-        <span data-board-card-width>
-          <Select
-            ariaLabel={tr("Card width")}
-            value={cardWidth === null ? "" : String(cardWidth)}
-            onChange={(v) => setCardWidth(v ? Number(v) : null)}
-            options={[
-              { value: "", label: tr("Width: Auto") },
-              { value: "210", label: tr("Width: Narrow (210px)") },
-              { value: "280", label: tr("Width: Medium (280px)") },
-              { value: "360", label: tr("Width: Wide (360px)") },
-              { value: "440", label: tr("Width: Extra wide (440px)") },
-              ...(cardWidth !== null && ![210, 280, 360, 440].includes(cardWidth)
-                ? [{ value: String(cardWidth), label: `${tr("Width")}: ${cardWidth}px` }]
-                : []),
-            ]}
-          />
-        </span>
-        {hasCustomCardSizes && (
-          <button
-            type="button"
-            data-board-reset-card-sizes
-            onClick={resetCardSizes}
-            title={tr("Reset custom card widths and heights")}
-            style={{
-              background: "transparent",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
-              color: "var(--text)",
-              cursor: "pointer",
-              font: "inherit",
-              fontSize: 11,
-              padding: "2px 7px",
-            }}
-          >
-            {tr("Reset sizes")}
-          </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={showCovers}
-          onClick={() => setShowCovers(!showCovers)}
-          title="Toggle image cover thumbnails on cards"
-          style={{
-            background: showCovers ? "color-mix(in srgb, var(--accent) 16%, transparent)" : "transparent",
-            border: `1px solid ${showCovers ? "var(--accent)" : "var(--border)"}`,
-            borderRadius: 3,
-            color: "var(--text)",
-            cursor: "pointer",
-            font: "inherit",
-            fontSize: 11,
-            padding: "2px 7px",
-          }}
-        >
-          Covers
-        </button>
-        <button
-          type="button"
-          data-board-collapse-all
-          onClick={() => {
-            const anyExpanded = board.laneKeys.some((k) => !collapsedLanes[k]);
-            useBoardViewStore.setState({
-              collapsedLanes: anyExpanded
-                ? Object.fromEntries(board.laneKeys.map((k) => [k, true]))
-                : {},
-            });
-          }}
-          title="Collapse or expand all board lanes"
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: "var(--text)",
-            cursor: "pointer",
-            font: "inherit",
-            fontSize: 11,
-            padding: "2px 7px",
-          }}
-        >
-          {board.laneKeys.some((k) => !collapsedLanes[k]) ? tr("Collapse lanes") : tr("Expand lanes")}
-        </button>
-        <button
-          type="button"
-          onClick={() => openPanel("rules")}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            color: "var(--text)",
-            cursor: "pointer",
-            font: "inherit",
-            fontSize: 11,
-            padding: "2px 7px",
-          }}
-        >
-          Style…
-        </button>
-        <span style={{ fontSize: 10 }}>
-          Drag cards to move lanes (dates stay unchanged){moveKeys ? ` · ${moveKeys}` : ""}
-        </span>
-        {activeTagFilter && (
-          <button
-            type="button"
-            data-board-active-tag-filter
-            aria-label={`Clear tag filter ${activeTagFilter}`}
-            onClick={() => setActiveTagFilter(null)}
-            style={{
-              background: "color-mix(in srgb, var(--accent) 16%, transparent)",
-              border: "1px solid var(--accent)",
-              borderRadius: 999,
-              color: "var(--text)",
-              cursor: "pointer",
-              fontSize: 11,
-              padding: "1px 8px",
-            }}
-          >
-            Tag: {activeTagFilter} ✕
-          </button>
+            {kanbanTab === "organize" && (
+              <>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <span style={{ color: "var(--text-dim)" }}>{tr("Lanes")}</span>
+                    <Select
+                      ariaLabel="Group by"
+                      value={effectiveGroupById}
+                      onChange={(v) => setLanesBy(v)}
+                      options={groupable.map((c) => ({ value: c.id, label: c.name }))}
+                    />
+                    <span style={{ color: "var(--text-dim)" }}>{tr("Swimlanes")}</span>
+                    <Select
+                      ariaLabel="Swimlane column"
+                      value={byPeople ? PEOPLE_SWIMLANES : effectiveSwimlaneId}
+                      onChange={(v) => setSwimlanesBy(v)}
+                      options={[
+                        { value: "", label: "— none —" },
+                        { value: PEOPLE_SWIMLANES, label: "People (who is assigned)" },
+                        ...groupable.filter((c) => c.id !== effectiveGroupById).map((c) => ({ value: c.id, label: c.name })),
+                      ]}
+                    />
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Grouping")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <Select
+                      ariaLabel="Sort cards"
+                      value={effectiveHideDates && (sortBy === "start" || sortBy === "finish") ? "sheet" : sortBy}
+                      onChange={(v) => setSortBy(v as BoardSortBy)}
+                      options={[
+                        { value: "sheet", label: "Sort: Sheet order" },
+                        ...(!effectiveHideDates
+                          ? [
+                              { value: "start", label: "Sort: Start date" },
+                              { value: "finish", label: "Sort: Finish date" },
+                            ]
+                          : []),
+                        { value: "percent", label: "Sort: % Complete" },
+                        { value: "title", label: "Sort: Title" },
+                      ]}
+                    />
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Order")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-board-collapse-all
+                      onClick={() => {
+                        const anyExpanded = board.laneKeys.some((k) => !collapsedLanes[k]);
+                        useBoardViewStore.setState({
+                          collapsedLanes: anyExpanded
+                            ? Object.fromEntries(board.laneKeys.map((k) => [k, true]))
+                            : {},
+                        });
+                      }}
+                      title="Collapse or expand all board lanes"
+                    >
+                      <RibbonIcon name="collapseLanes" />
+                      <span>{board.laneKeys.some((k) => !collapsedLanes[k]) ? tr("Collapse lanes") : tr("Expand lanes")}</span>
+                    </button>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Lanes")}</div>
+                </div>
+              </>
+            )}
+            {kanbanTab === "filter" && (
+              <>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <div data-ribbon-search="true">
+                      <RibbonIcon name="search" size={12} />
+                      <input
+                        type="search"
+                        aria-label="Filter board cards"
+                        placeholder="Filter cards…"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        style={{ width: 150 }}
+                      />
+                    </div>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Search")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    {(
+                      [
+                        ["critical", tr("Critical"), criticalOnly, () => setCriticalOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
+                        ["overdue", tr("Overdue"), overdueOnly, () => setOverdueOnly((v) => !v), !sheet.scheduleEnabled || effectiveHideDates],
+                        ["assigned", tr("Assigned"), assignedOnly, () => setAssignedOnly((v) => !v), false],
+                      ] as const
+                    ).map(([key, label, active, toggle, disabled]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        data-ribbon-btn="pill"
+                        data-board-filter={key}
+                        aria-pressed={active}
+                        disabled={disabled}
+                        onClick={toggle}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Schedule")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    {(
+                      [
+                        ["boardLinked", tr("Board-linked"), boardLinkedOnly, () => setBoardLinkedOnly((v) => !v), false],
+                        ["approved", tr("Approved"), approvedOnly, () => setApprovedOnly((v) => !v), false],
+                        ["revise", tr("Revise"), reviseOnly, () => setReviseOnly((v) => !v), false],
+                        ["submittals", tr("Submittals"), submittalsOnly, () => setSubmittalsOnly((v) => !v), false],
+                      ] as const
+                    ).map(([key, label, active, toggle, disabled]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        data-ribbon-btn="pill"
+                        data-board-filter={key}
+                        aria-pressed={active}
+                        disabled={disabled}
+                        onClick={toggle}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {activeTagFilter && (
+                      <button
+                        type="button"
+                        data-ribbon-btn="pill"
+                        data-active="true"
+                        data-board-active-tag-filter
+                        aria-label={`Clear tag filter ${activeTagFilter}`}
+                        onClick={() => setActiveTagFilter(null)}
+                      >
+                        <span>Tag: {activeTagFilter}</span>
+                        <RibbonIcon name="clear" size={10} />
+                      </button>
+                    )}
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-board-filter-clear
+                        onClick={clearAllFilters}
+                      >
+                        <RibbonIcon name="clear" size={11} />
+                        <span>{tr("Clear")}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Studio")}</div>
+                </div>
+              </>
+            )}
+            {kanbanTab === "cards" && (
+              <>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <details style={{ position: "relative" }}>
+                      <summary
+                        aria-label="Card fields"
+                        data-ribbon-btn=""
+                        style={{ listStyle: "none", userSelect: "none" }}
+                      >
+                        <RibbonIcon name="cards" />
+                        <span>Fields ({effectiveFieldColumnIds.length})</span>
+                      </summary>
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: "100%",
+                          left: 0,
+                          marginTop: 4,
+                          zIndex: 20,
+                          minWidth: 190,
+                          maxHeight: 240,
+                          overflow: "auto",
+                          padding: 8,
+                          background: "var(--bg-panel)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 4,
+                          boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+                          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Card fields</span>
+                          <span style={{ flex: 1 }} />
+                          {boardFieldColumnIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setBoardFieldColumnIds([])}
+                              style={{
+                                background: "none",
+                                border: "1px solid var(--border)",
+                                borderRadius: 3,
+                                padding: "1px 5px",
+                                fontSize: 10,
+                                color: "var(--text-dim)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        {candidateFieldColumns.map((col) => {
+                          const checked = effectiveFieldColumnIds.includes(col.id);
+                          return (
+                            <label
+                              key={col.id}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                padding: "2px 0",
+                                color: "var(--text)",
+                                fontSize: 11,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...effectiveFieldColumnIds, col.id]
+                                    : effectiveFieldColumnIds.filter((id) => id !== col.id);
+                                  setBoardFieldColumnIds(next);
+                                }}
+                              />
+                              <span>{col.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </details>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-board-dates-toggle
+                      disabled={!sheet.scheduleEnabled}
+                      aria-pressed={!effectiveHideDates}
+                      onClick={() => setHideDates(!hideDates)}
+                      title={
+                        !sheet.scheduleEnabled
+                          ? "This sheet has scheduling turned off (no dates)"
+                          : effectiveHideDates
+                            ? "Simple Kanban mode: dates hidden (click to show due dates)"
+                            : "Showing schedule dates (click to hide dates on cards)"
+                      }
+                    >
+                      <RibbonIcon name="calendar" />
+                      <span>{!sheet.scheduleEnabled ? "No dates" : effectiveHideDates ? "Dates: Off" : "Dates: On"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      aria-pressed={showCovers}
+                      onClick={() => setShowCovers(!showCovers)}
+                      title="Toggle image cover thumbnails on cards"
+                    >
+                      <RibbonIcon name="image" />
+                      <span>Covers</span>
+                    </button>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Content")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <Select
+                      ariaLabel="Card density"
+                      value={density}
+                      onChange={(v) => setDensity(v as BoardDensity)}
+                      options={[
+                        { value: "compact", label: "Compact" },
+                        { value: "comfortable", label: "Normal" },
+                        { value: "detailed", label: "Detailed" },
+                      ]}
+                    />
+                    <span data-board-card-width>
+                      <Select
+                        ariaLabel={tr("Card width")}
+                        value={cardWidth === null ? "" : String(cardWidth)}
+                        onChange={(v) => setCardWidth(v ? Number(v) : null)}
+                        options={[
+                          { value: "", label: tr("Width: Auto") },
+                          { value: "210", label: tr("Width: Narrow (210px)") },
+                          { value: "280", label: tr("Width: Medium (280px)") },
+                          { value: "360", label: tr("Width: Wide (360px)") },
+                          { value: "440", label: tr("Width: Extra wide (440px)") },
+                          ...(cardWidth !== null && ![210, 280, 360, 440].includes(cardWidth)
+                            ? [{ value: String(cardWidth), label: `${tr("Width")}: ${cardWidth}px` }]
+                            : []),
+                        ]}
+                      />
+                    </span>
+                    {hasCustomCardSizes && (
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-board-reset-card-sizes
+                        onClick={resetCardSizes}
+                        title={tr("Reset custom card widths and heights")}
+                      >
+                        <RibbonIcon name="reset" size={12} />
+                        <span>{tr("Reset sizes")}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Sizing")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      onClick={() => openPanel("rules")}
+                    >
+                      <RibbonIcon name="style" />
+                      <span>Style…</span>
+                    </button>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Format")}</div>
+                </div>
+              </>
+            )}
+            {kanbanTab === "export" && (
+              <>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-board-export-csv
+                      onClick={async () => {
+                        const r = await conductor.dispatch("board.exportCsv", {
+                          search: search.trim() || undefined,
+                          criticalOnly,
+                          overdueOnly,
+                          assignedOnly,
+                          tag: activeTagFilter,
+                          today: todayIso,
+                        });
+                        const res = (r.ok ? r.result : { error: r.error }) as { csv?: string; error?: string };
+                        if (!res.csv) {
+                          useNoticeStore.getState().show(res.error ?? "Board CSV export failed.", { tone: "refusal", undoAfter: null });
+                          return;
+                        }
+                        const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
+                        const fileName = `${stem}-board.csv`;
+                        const bytes = new TextEncoder().encode(res.csv);
+                        let bin = "";
+                        for (const b of bytes) bin += String.fromCharCode(b);
+                        await saveAttachedFile(fileName, `data:text/csv;charset=utf-8;base64,${btoa(bin)}`, "text/csv;charset=utf-8");
+                        useNoticeStore.getState().show(`Saved ${fileName}`);
+                      }}
+                    >
+                      <RibbonIcon name="csv" />
+                      <span>{tr("CSV…")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-board-export-pdf
+                      onClick={async () => {
+                        const r = await conductor.dispatch("board.exportPdf", {
+                          search: search.trim() || undefined,
+                          criticalOnly,
+                          overdueOnly,
+                          assignedOnly,
+                          tag: activeTagFilter,
+                          today: todayIso,
+                        });
+                        const res = (r.ok ? r.result : { error: r.error }) as { pdfBase64?: string; error?: string };
+                        if (!res.pdfBase64) {
+                          useNoticeStore.getState().show(res.error ?? "Board PDF export failed.", { tone: "refusal", undoAfter: null });
+                          return;
+                        }
+                        const stem = (sheet.name || "board").replace(/[^\w-]+/g, "_") || "board";
+                        const fileName = `${stem}-board.pdf`;
+                        await saveAttachedFile(fileName, `data:application/pdf;base64,${res.pdfBase64}`, "application/pdf");
+                        useNoticeStore.getState().show(`Saved ${fileName}`);
+                      }}
+                    >
+                      <RibbonIcon name="pdf" />
+                      <span>{tr("PDF…")}</span>
+                    </button>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Export")}</div>
+                </div>
+                <div data-ribbon-group="true">
+                  <div data-ribbon-group-controls="true">
+                    <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                      Drag cards to move lanes (dates stay unchanged){moveKeys ? ` · ${moveKeys}` : ""}
+                    </span>
+                  </div>
+                  <div data-ribbon-group-label="true">{tr("Shortcuts")}</div>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
       )}

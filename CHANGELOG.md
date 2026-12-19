@@ -21,6 +21,22 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.33 — 2026-12-19
+### Added
+- **Unified Opening Folder-Tab / Flag Ribbon Across All 11 Views (`RibbonIcon`, `tokens.css`)**: Grouped toolbar controls into calm, single-row tabbed trays with architectural SVG icons, active count badges, roving keyboard tab navigation (`ArrowLeft` / `ArrowRight` / `Home` / `End`), seamless open-folder tab-to-tray merging with a top accent flag bar and downward caret, remembered collapsed-tab highlights, and persistent per-view tab/collapse state across **Schedule** (`Timeline` · `Analysis` · `Format` · `Tools`), **Kanban** (`Organize` · `Filter` · `Cards` · `Export`), **Design Board** (`Canvas` · `Create` · `Review` · `Export`), **Network** (`Layout` · `Filter` · `Style` · `Export`), **Calendar** (`View` · `Filter` · `Export`), **Milestone Map** (`Map` · `Markers` · `View` · `Export`), **Dashboard** (`Filter` · `Layout` · `Export`), **My Work** (`Filter` · `Export`), **Report** (`Filter` · `Export`), **Snapshot** (`Actions` · `Export`), and **Scenario Compare** (`Versions` · `Export`).
+- **20-Language Localization**: Added native translations across all 19 non-English locale bundles for 77 new ribbon labels and group captions.
+
+### Changed
+- **Compact Single-Row Design Board `Export` & Instant Theme Switching (`MoodboardView`, `tokens.css`)**: Tightened Design Board **`Export`** tab labels so all three groups (`Sheets & PDF` · `Client & Finishes` · `Files`) stay on a single row at `1280×800`, and removed CSS background/color transitions on ribbon tabs and buttons so switching between Light and Dark themes snaps cleanly with zero lag.
+- **Always-Reachable Primary Controls**: Pinned search, view/mode switchers, `Client View`, `Present`, `Undo`/`Redo` icon buttons, and collapse chevrons directly in Tier 1 while keeping `Resource load` (`Schedule`), `Fields` popover (`Kanban`), `New map name` (`Milestone Map`), person filter (`Calendar`), and status live regions (`Scenario Compare`) immediately mounted.
+
+### Fixed
+- **Dead CSS Cleanup (`tokens.css`)**: Removed the unused `.toolbar-divider` rule and dead inline button/cluster helpers in `Toolbar.tsx` and `CalendarView.tsx`.
+
+### Removed
+
+---
+
 ## 0.9.32 — 2026-12-19
 ### Added
 - **Amalgative Server v0.2.12 Cloud & Pairing Client Parity (`cloudClient`, `serverInfo`, `authCallback`, `collabStore`, `workspaceCollabActions`, `NotificationsPanel`, `resultSentence`)**: Added `ServerInfo.connectUri` discovery, validated `parseConnectUri` / `extractConnectUriFromSearch` helpers (`amalgative://connect?url=…`), `src/sync/cloudClient.ts` (`fetchCloudMe`, `fetchCloudProjects`, `parseSseBuffer`, `subscribeCloudNotifications` over streaming `fetch` + `AbortController`), registered `collab.cloudMe`, `collab.cloudProjects`, and `collab.applyConnectUri` (with friendly `resultSentence.ts` entries), live Cloud SSE notification forwarding (`Cloud live` status pill in `NotificationsPanel`), and dismissible role-refusal hints when `__presentation__` ops are refused with `reason: "role"` (`PresentationDeckBar` and Pin-Up Compare).

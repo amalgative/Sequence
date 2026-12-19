@@ -62,6 +62,19 @@ import { longMonths, useT } from "../../i18n";
 import { saveAttachedFile } from "../../state/fileExplorerStore";
 import { useStudioModeStore } from "../../state/studioModeStore";
 import { extractExecutiveMilestoneGates } from "../../engine/milestoneGates";
+import {
+  RibbonIcon,
+  onRibbonTabListKeyDown,
+  readRibbonCollapsed,
+  readRibbonTab,
+  writeRibbonState,
+  type RibbonIconName,
+} from "../RibbonIcon";
+
+type CalendarRibbonTab = "view" | "filter" | "export";
+const CALENDAR_RIBBON_TABS: readonly CalendarRibbonTab[] = ["view", "filter", "export"];
+const CALENDAR_RIBBON_TAB_KEY = "amalgative.sequence.calendarRibbonTab";
+const CALENDAR_RIBBON_COLLAPSED_KEY = "amalgative.sequence.calendarRibbonCollapsed";
 
 const MILESTONE_GLYPHS: Record<MilestoneShape, string> = {
   diamond: "◆",
@@ -76,17 +89,6 @@ function calendarFillCss(fill: BarFill): string {
   if (fill.kind === "gradient") return `linear-gradient(${fill.angleDeg + 90}deg, ${fill.from}, ${fill.to})`;
   return flattenFill(fill);
 }
-
-const btn: React.CSSProperties = {
-  background: "var(--bg-input, transparent)",
-  border: "1px solid var(--border)",
-  borderRadius: 4,
-  color: "var(--text)",
-  cursor: "pointer",
-  font: "inherit",
-  fontSize: 11,
-  padding: "2px 8px",
-};
 
 const OWN_DAY_OFF_HATCH =
   "repeating-linear-gradient(135deg, rgba(var(--wash-rgb), 0.55) 0 2px, transparent 2px 5px)";
@@ -128,6 +130,23 @@ export function CalendarView() {
   const [clientView, setClientView] = useState(false);
   const studioMode = useStudioModeStore((s) => s.clientTimeline);
   const presentationMode = clientView || studioMode;
+  const [calendarTab, setCalendarTabState] = useState<CalendarRibbonTab>(() =>
+    readRibbonTab(CALENDAR_RIBBON_TAB_KEY, CALENDAR_RIBBON_TABS, "view"),
+  );
+  const [ribbonCollapsed, setRibbonCollapsedState] = useState<boolean>(() =>
+    readRibbonCollapsed(CALENDAR_RIBBON_COLLAPSED_KEY),
+  );
+  const setCalendarTab = (next: CalendarRibbonTab) => {
+    setCalendarTabState(next);
+    writeRibbonState(CALENDAR_RIBBON_TAB_KEY, next);
+  };
+  const setRibbonCollapsed = (next: boolean | ((prev: boolean) => boolean)) => {
+    setRibbonCollapsedState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      writeRibbonState(CALENDAR_RIBBON_COLLAPSED_KEY, val ? "1" : "0");
+      return val;
+    });
+  };
   const [search, setSearch] = useState("");
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState("");
@@ -483,279 +502,403 @@ export function CalendarView() {
   return (
     <div ref={rootRef} tabIndex={-1} data-surface="calendar" onKeyDown={onKeyDown} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, outline: "none" }}>
       {lens && <LookAheadBanner lens={lens} />}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
-          flex: "0 0 auto",
-          flexWrap: "wrap",
-        }}
-      >
-        {/* ⚠ In look-ahead mode ‹ › step the WINDOW a week — the same action as the banner's
-            buttons — rather than paging a calendar the look-ahead has fixed to its own span. */}
-        <button
-          aria-label="Previous"
-          onClick={() => (lens ? void conductor.dispatch("schedule.setLookAhead", { step: -1 }) : setAnchor(shiftAnchor(anchor, mode, -1)))}
-          style={btn}
-        >
-          ‹
-        </button>
-        <button
-          aria-label="Next"
-          onClick={() => (lens ? void conductor.dispatch("schedule.setLookAhead", { step: 1 }) : setAnchor(shiftAnchor(anchor, mode, 1)))}
-          style={btn}
-        >
-          ›
-        </button>
-        <strong style={{ fontSize: 13, color: "var(--text)" }}>{title}</strong>
-        {showing && <span style={{ fontSize: 11, color: "var(--text)" }}>· {showing}</span>}
-        {!lens && (
-          <>
-            <button
-              type="button"
-              onClick={() => setAnchor(todayLocal())}
-              style={btn}
-            >
-              {t("calendar.today")}
-            </button>
-            <input
-              type="date"
-              data-cal-jump-date
-              aria-label={tr("Jump to date")}
-              title={tr("Jump to date")}
-              value={anchor}
-              onChange={(e) => {
-                if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setAnchor(e.target.value);
-              }}
-              style={{
-                background: "var(--bg-app)",
-                border: "1px solid var(--border)",
-                borderRadius: 4,
-                color: "var(--text)",
-                font: "inherit",
-                fontSize: 11,
-                padding: "1px 6px",
-              }}
-            />
-          </>
-        )}
-        {sheet.schedule.projectCalendar && (
-          <span
-            data-project-calendar
-            title={`Project calendar: ${sheet.schedule.projectCalendar.name}`}
-            style={{
-              fontSize: 11,
-              color: "var(--text-dim)",
-              padding: "1px 6px",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-            }}
-          >
-            {sheet.schedule.projectCalendar.name}
-          </span>
-        )}
-        <span style={{ flex: 1 }} />
-        <button
-          type="button"
-          data-cal-client-view
-          aria-pressed={clientView}
-          onClick={() => setClientView((v) => !v)}
-          title={tr("Switch to clean client presentation calendar")}
-          style={{
-            ...btn,
-            borderColor: presentationMode ? "var(--accent)" : undefined,
-            background: presentationMode ? "color-mix(in srgb, var(--accent) 14%, var(--bg-panel))" : btn.background,
-            color: presentationMode ? "var(--accent)" : undefined,
-            fontWeight: presentationMode ? 600 : undefined,
-          }}
-        >
-          {tr("Client View")}
-        </button>
-        {!presentationMode && (
-          <input
-            type="search"
-            aria-label="Filter calendar tasks"
-            data-cal-search
-            placeholder={tr("Filter tasks…")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              background: "var(--bg-input, var(--bg-app))",
-              border: "1px solid var(--border)",
-              borderRadius: 4,
-              color: "var(--text)",
-              fontSize: 11,
-              padding: "2px 7px",
-              width: 135,
-            }}
-          />
-        )}
-        {people.length > 0 && (
-          <Select
-            ariaLabel="Show the tasks of"
-            value={person ?? ""}
-            onChange={(v) => setPerson(v === "" ? null : v)}
-            options={[
-              { value: "", label: t("calendar.allPeople") },
-              ...people.map((p) => ({ value: p.id, label: p.name })),
-              { value: NOBODY_ASSIGNED, label: "Nobody assigned" },
-            ]}
-          />
-        )}
-        <button
-          type="button"
-          data-calendar-images-toggle
-          aria-pressed={showImages}
-          onClick={() => setShowImages(!showImages)}
-          style={{ ...btn, opacity: showImages ? 1 : 0.6 }}
-        >
-          Images
-        </button>
-        <button
-          type="button"
-          data-cal-shading-toggle
-          aria-pressed={showShading}
-          onClick={() => setShowShading((v) => !v)}
-          title={tr("Toggle non-working / weekend shading")}
-          style={{ ...btn, opacity: showShading ? 1 : 0.6 }}
-        >
-          {tr("Weekends")}
-        </button>
-        {!presentationMode && (
-          <button
-            type="button"
-            data-cal-overdue-toggle
-            aria-pressed={overdueOnly}
-            onClick={() => setOverdueOnly((v) => !v)}
-            title={tr("Show only overdue unfinished tasks")}
-            style={{
-              ...btn,
-              opacity: overdueOnly || overdueRowIds.size > 0 ? 1 : 0.6,
-              borderColor: overdueOnly ? "var(--danger, #c0392b)" : undefined,
-              color: overdueOnly ? "var(--danger, #c0392b)" : undefined,
-            }}
-          >
-            {tr("Overdue")} ({overdueRowIds.size})
-          </button>
-        )}
-        <button
-          type="button"
-          data-cal-milestones-toggle
-          aria-pressed={milestonesOnly}
-          onClick={() => setMilestonesOnly((v) => !v)}
-          title={tr("Show only milestone rows")}
-          style={{
-            ...btn,
-            opacity: milestonesOnly ? 1 : 0.72,
-            borderColor: milestonesOnly ? "var(--accent)" : undefined,
-            color: milestonesOnly ? "var(--accent)" : undefined,
-          }}
-        >
-          {tr("Milestones")}
-        </button>
-        {!lens && (<>
-        {!presentationMode && (
-          <button
-            type="button"
-            aria-pressed={criticalOnly}
-            onClick={() => setCriticalOnly(!criticalOnly)}
-            style={{ ...btn, opacity: criticalOnly ? 1 : 0.6 }}
-          >
-            Critical only
-          </button>
-        )}
-        <button
-          aria-pressed={mode === "month"}
-          onClick={() => setMode("month")}
-          style={{ ...btn, opacity: mode === "month" ? 1 : 0.6 }}
-        >
-          {t("calendar.month")}
-        </button>
-        <button
-          aria-pressed={mode === "week"}
-          onClick={() => setMode("week")}
-          style={{ ...btn, opacity: mode === "week" ? 1 : 0.6 }}
-        >
-          {t("calendar.week")}
-        </button>
-        <button
-          aria-pressed={mode === "agenda"}
-          onClick={() => setMode("agenda")}
-          style={{ ...btn, opacity: mode === "agenda" ? 1 : 0.6 }}
-        >
-          {t("calendar.agenda")}
-        </button>
-        </>)}
-        {!presentationMode && (
-          <button type="button" onClick={() => openPanel("rules")} style={btn}>
-            Style…
-          </button>
-        )}
-        <button
-          type="button"
-          data-cal-export-png
-          onClick={async () => {
-            const r = await conductor.dispatch("calendar.exportPng", { mode, anchor, scale: 2 });
-            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; dataUrl?: string; error?: string };
-            if (!res.dataUrl) {
-              useNoticeStore.getState().show(res.error ?? "Calendar PNG export failed.", { tone: "refusal", undoAfter: null });
-              return;
-            }
-            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
-            const fileName = `${stem}-calendar.png`;
-            await saveAttachedFile(fileName, res.dataUrl, "image/png");
-            useNoticeStore.getState().show(`Saved ${fileName}`);
-          }}
-          style={btn}
-          title={tr("Export Calendar as high-DPI PNG image")}
-        >
-          PNG…
-        </button>
-        <button
-          type="button"
-          data-cal-export-pdf
-          onClick={async () => {
-            const r = await conductor.dispatch("calendar.exportPdf", { mode, anchor });
-            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; base64?: string; error?: string };
-            if (!res.base64) {
-              useNoticeStore.getState().show(res.error ?? "Calendar PDF export failed.", { tone: "refusal", undoAfter: null });
-              return;
-            }
-            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
-            const fileName = `${stem}-calendar.pdf`;
-            await saveAttachedFile(fileName, `data:application/pdf;base64,${res.base64}`, "application/pdf");
-            useNoticeStore.getState().show(`Saved ${fileName}`);
-          }}
-          style={btn}
-        >
-          PDF…
-        </button>
-        <button
-          type="button"
-          data-cal-export-ics
-          onClick={async () => {
-            const r = await conductor.dispatch("file.exportIcs", { scope: "all" });
-            const res = (r.ok ? r.result : { error: r.error }) as { filename?: string; text?: string; error?: string };
-            if (typeof res.text !== "string") {
-              useNoticeStore.getState().show(res.error ?? "ICS export failed.", { tone: "refusal", undoAfter: null });
-              return;
-            }
-            const stem = (sheet.name || "schedule").replace(/[^\w-]+/g, "_") || "schedule";
-            const fileName = res.filename || `${stem}.ics`;
-            const bytes = new TextEncoder().encode(res.text);
-            let bin = "";
-            for (const b of bytes) bin += String.fromCharCode(b);
-            await saveAttachedFile(fileName, `data:text/calendar;charset=utf-8;base64,${btoa(bin)}`, "text/calendar;charset=utf-8");
-            useNoticeStore.getState().show(`Saved ${fileName}`);
-          }}
-          style={btn}
-        >
-          ICS…
-        </button>
-      </div>
+      {(() => {
+        const filterBadgeCount =
+          (search.trim() ? 1 : 0) +
+          (overdueOnly ? 1 : 0) +
+          (milestonesOnly ? 1 : 0) +
+          (criticalOnly ? 1 : 0) +
+          (person ? 1 : 0);
+        const calendarTabsMeta: readonly [CalendarRibbonTab, string, RibbonIconName, number][] = [
+          ["view", tr("View"), "calendar", 0],
+          ["filter", tr("Filter"), "filter", filterBadgeCount],
+          ["export", tr("Export"), "export", 0],
+        ];
+        const trayOpen = !presentationMode && !ribbonCollapsed;
+        return (
+          <div data-board-ribbon="true" data-ribbon-open={trayOpen ? "true" : "false"}>
+            <div data-ribbon-tabs="true">
+              <div data-ribbon-strip-item="true">
+                {/* ⚠ In look-ahead mode ‹ › step the WINDOW a week — the same action as the banner's
+                    buttons — rather than paging a calendar the look-ahead has fixed to its own span. */}
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  aria-label="Previous"
+                  onClick={() => (lens ? void conductor.dispatch("schedule.setLookAhead", { step: -1 }) : setAnchor(shiftAnchor(anchor, mode, -1)))}
+                >
+                  <RibbonIcon name="chevronLeft" />
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  aria-label="Next"
+                  onClick={() => (lens ? void conductor.dispatch("schedule.setLookAhead", { step: 1 }) : setAnchor(shiftAnchor(anchor, mode, 1)))}
+                >
+                  <RibbonIcon name="chevronRight" />
+                </button>
+                <strong style={{ fontSize: 12.5, color: "var(--text)", padding: "0 2px", whiteSpace: "nowrap" }}>{title}</strong>
+                {showing && <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>· {showing}</span>}
+                {!lens && (
+                  <button
+                    type="button"
+                    data-ribbon-btn=""
+                    onClick={() => setAnchor(todayLocal())}
+                  >
+                    <RibbonIcon name="today" />
+                    <span>{t("calendar.today")}</span>
+                  </button>
+                )}
+              </div>
+              {!presentationMode && (
+                <div
+                  role="tablist"
+                  aria-label={tr("Calendar ribbon")}
+                  data-ribbon-tablist="true"
+                  onKeyDown={(e) =>
+                    onRibbonTabListKeyDown(e, CALENDAR_RIBBON_TABS, calendarTab, (next) => {
+                      setCalendarTab(next);
+                      setRibbonCollapsed(false);
+                    })
+                  }
+                >
+                  {calendarTabsMeta.map(([id, label, icon, badge]) => {
+                    const isOpen = trayOpen && calendarTab === id;
+                    const isRemembered = ribbonCollapsed && calendarTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        data-ribbon-tab={id}
+                        data-ribbon-remembered={isRemembered ? "true" : undefined}
+                        aria-selected={isOpen}
+                        onClick={() => {
+                          if (isOpen) {
+                            setRibbonCollapsed(true);
+                          } else {
+                            setCalendarTab(id);
+                            setRibbonCollapsed(false);
+                          }
+                        }}
+                      >
+                        <RibbonIcon name={icon} />
+                        <span>{label}</span>
+                        {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                        {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <span style={{ flex: 1 }} />
+              <div data-ribbon-strip-item="true">
+                {!lens && (
+                  <div
+                    role="group"
+                    aria-label={tr("Calendar mode")}
+                    style={{
+                      display: "inline-flex",
+                      border: "1px solid var(--border)",
+                      borderRadius: 4,
+                      overflow: "hidden",
+                    }}
+                  >
+                    {(
+                      [
+                        ["month", t("calendar.month")],
+                        ["week", t("calendar.week")],
+                        ["agenda", t("calendar.agenda")],
+                      ] as const
+                    ).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        data-ribbon-mode-btn=""
+                        aria-pressed={mode === m}
+                        onClick={() => setMode(m)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <span data-ribbon-sep="true" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-cal-client-view
+                  aria-pressed={clientView}
+                  data-active={presentationMode ? "true" : undefined}
+                  onClick={() => setClientView((v) => !v)}
+                  title={tr("Switch to clean client presentation calendar")}
+                >
+                  <RibbonIcon name="clientView" />
+                  <span>{tr("Client View")}</span>
+                </button>
+                {!presentationMode && (
+                  <button
+                    type="button"
+                    data-ribbon-collapse
+                    aria-expanded={!ribbonCollapsed}
+                    title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    onClick={() => setRibbonCollapsed((v) => !v)}
+                  >
+                    <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {trayOpen && (
+              <div
+                key={calendarTab}
+                data-ribbon-tray="true"
+                role="tabpanel"
+                aria-label={tr(calendarTab === "view" ? "View" : calendarTab === "filter" ? "Filter" : "Export")}
+              >
+                {calendarTab === "view" && (
+                  <>
+                    {(!lens || sheet.schedule.projectCalendar) && (
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          {!lens && (
+                            <input
+                              type="date"
+                              data-cal-jump-date
+                              aria-label={tr("Jump to date")}
+                              title={tr("Jump to date")}
+                              value={anchor}
+                              onChange={(e) => {
+                                if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setAnchor(e.target.value);
+                              }}
+                              style={{
+                                height: 24,
+                                background: "var(--bg-app)",
+                                border: "1px solid var(--border)",
+                                borderRadius: 4,
+                                color: "var(--text)",
+                                font: "inherit",
+                                fontSize: 11,
+                                padding: "0 6px",
+                              }}
+                            />
+                          )}
+                          {sheet.schedule.projectCalendar && (
+                            <span
+                              data-project-calendar
+                              title={`Project calendar: ${sheet.schedule.projectCalendar.name}`}
+                              style={{
+                                fontSize: 11,
+                                color: "var(--text-dim)",
+                                padding: "2px 7px",
+                                border: "1px solid var(--border)",
+                                borderRadius: 4,
+                                background: "var(--bg-panel)",
+                              }}
+                            >
+                              {sheet.schedule.projectCalendar.name}
+                            </span>
+                          )}
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Date")}</div>
+                      </div>
+                    )}
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-calendar-images-toggle
+                          aria-pressed={showImages}
+                          onClick={() => setShowImages(!showImages)}
+                        >
+                          <RibbonIcon name="image" />
+                          <span>Images</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-shading-toggle
+                          aria-pressed={showShading}
+                          onClick={() => setShowShading((v) => !v)}
+                          title={tr("Toggle non-working / weekend shading")}
+                        >
+                          <RibbonIcon name="calendar" />
+                          <span>{tr("Weekends")}</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" onClick={() => openPanel("rules")}>
+                          <RibbonIcon name="style" />
+                          <span>Style…</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Display")}</div>
+                    </div>
+                    {people.length > 0 && (
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <Select
+                            ariaLabel="Show the tasks of"
+                            value={person ?? ""}
+                            onChange={(v) => setPerson(v === "" ? null : v)}
+                            options={[
+                              { value: "", label: t("calendar.allPeople") },
+                              ...people.map((p) => ({ value: p.id, label: p.name })),
+                              { value: NOBODY_ASSIGNED, label: "Nobody assigned" },
+                            ]}
+                          />
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("People")}</div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {calendarTab === "filter" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <div data-ribbon-search="true">
+                          <RibbonIcon name="search" size={12} />
+                          <input
+                            type="search"
+                            aria-label="Filter calendar tasks"
+                            data-cal-search
+                            placeholder={tr("Filter tasks…")}
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            style={{ width: 150 }}
+                          />
+                        </div>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Search")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn="pill"
+                          data-cal-overdue-toggle
+                          aria-pressed={overdueOnly}
+                          onClick={() => setOverdueOnly((v) => !v)}
+                          title={tr("Show only overdue unfinished tasks")}
+                          style={overdueOnly ? { borderColor: "var(--danger, #c0392b)", color: "var(--danger, #c0392b)" } : undefined}
+                        >
+                          {tr("Overdue")} ({overdueRowIds.size})
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="pill"
+                          data-cal-milestones-toggle
+                          aria-pressed={milestonesOnly}
+                          onClick={() => setMilestonesOnly((v) => !v)}
+                          title={tr("Show only milestone rows")}
+                        >
+                          {tr("Milestones")}
+                        </button>
+                        {!lens && (
+                          <button
+                            type="button"
+                            data-ribbon-btn="pill"
+                            aria-pressed={criticalOnly}
+                            onClick={() => setCriticalOnly(!criticalOnly)}
+                          >
+                            Critical only
+                          </button>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Quick Filters")}</div>
+                    </div>
+                  </>
+                )}
+
+                {calendarTab === "export" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-export-png
+                          onClick={async () => {
+                            const r = await conductor.dispatch("calendar.exportPng", { mode, anchor, scale: 2 });
+                            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; dataUrl?: string; error?: string };
+                            if (!res.dataUrl) {
+                              useNoticeStore.getState().show(res.error ?? "Calendar PNG export failed.", { tone: "refusal", undoAfter: null });
+                              return;
+                            }
+                            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
+                            const fileName = `${stem}-calendar.png`;
+                            await saveAttachedFile(fileName, res.dataUrl, "image/png");
+                            useNoticeStore.getState().show(`Saved ${fileName}`);
+                          }}
+                          title={tr("Export Calendar as high-DPI PNG image")}
+                        >
+                          <RibbonIcon name="image" />
+                          <span>PNG…</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-export-pdf
+                          onClick={async () => {
+                            const r = await conductor.dispatch("calendar.exportPdf", { mode, anchor });
+                            const res = (r.ok ? r.result : { error: r.error }) as { name?: string; base64?: string; error?: string };
+                            if (!res.base64) {
+                              useNoticeStore.getState().show(res.error ?? "Calendar PDF export failed.", { tone: "refusal", undoAfter: null });
+                              return;
+                            }
+                            const stem = (res.name || sheet.name || "calendar").replace(/[^\w-]+/g, "_") || "calendar";
+                            const fileName = `${stem}-calendar.pdf`;
+                            await saveAttachedFile(fileName, `data:application/pdf;base64,${res.base64}`, "application/pdf");
+                            useNoticeStore.getState().show(`Saved ${fileName}`);
+                          }}
+                        >
+                          <RibbonIcon name="pdf" />
+                          <span>PDF…</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-export-ics
+                          onClick={async () => {
+                            const r = await conductor.dispatch("file.exportIcs", { scope: "all" });
+                            const res = (r.ok ? r.result : { error: r.error }) as { filename?: string; text?: string; error?: string };
+                            if (typeof res.text !== "string") {
+                              useNoticeStore.getState().show(res.error ?? "ICS export failed.", { tone: "refusal", undoAfter: null });
+                              return;
+                            }
+                            const stem = (sheet.name || "schedule").replace(/[^\w-]+/g, "_") || "schedule";
+                            const fileName = res.filename || `${stem}.ics`;
+                            const bytes = new TextEncoder().encode(res.text);
+                            let bin = "";
+                            for (const b of bytes) bin += String.fromCharCode(b);
+                            await saveAttachedFile(fileName, `data:text/calendar;charset=utf-8;base64,${btoa(bin)}`, "text/calendar;charset=utf-8");
+                            useNoticeStore.getState().show(`Saved ${fileName}`);
+                          }}
+                        >
+                          <RibbonIcon name="calendar" />
+                          <span>ICS…</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Export")}</div>
+                    </div>
+                    {keysHint.length > 1 && (
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true">
+                          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{keysHint}</span>
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Shortcuts")}</div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {presentationMode && (
         <div
           data-cal-studio-banner

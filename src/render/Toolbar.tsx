@@ -30,6 +30,32 @@ import { selectedRowIds } from "../store/rowSelection";
 import { useRulesPanelStore } from "../state/rulesPanelStore";
 import { conductor } from "../conductor/actions";
 import { useNoticeStore } from "../state/noticeStore";
+import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "./RibbonIcon";
+
+type ScheduleRibbonTab = "timeline" | "analysis" | "format" | "tools";
+const SCHEDULE_RIBBON_TAB_KEY = "amalgative.sequence.scheduleRibbonTab";
+const SCHEDULE_RIBBON_COLLAPSED_KEY = "amalgative.sequence.scheduleRibbonCollapsed";
+const SCHEDULE_RIBBON_TABS: readonly ScheduleRibbonTab[] = ["timeline", "analysis", "format", "tools"];
+
+function readScheduleRibbonTab(): ScheduleRibbonTab {
+  if (typeof window === "undefined") return "timeline";
+  try {
+    const raw = window.localStorage.getItem(SCHEDULE_RIBBON_TAB_KEY);
+    if (raw === "timeline" || raw === "analysis" || raw === "format" || raw === "tools") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "timeline";
+}
+
+function readScheduleRibbonCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SCHEDULE_RIBBON_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function Toolbar({
   shown,
@@ -77,7 +103,27 @@ export function Toolbar({
   const toggleFocusMode = useStudioModeStore((s) => s.toggleFocusMode);
   const clientTimeline = useStudioModeStore((s) => s.clientTimeline);
   const toggleClientTimeline = useStudioModeStore((s) => s.toggleClientTimeline);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [scheduleTab, setScheduleTabState] = useState<ScheduleRibbonTab>(readScheduleRibbonTab);
+  const [ribbonCollapsed, setRibbonCollapsedState] = useState<boolean>(readScheduleRibbonCollapsed);
+  const setScheduleTab = (next: ScheduleRibbonTab) => {
+    setScheduleTabState(next);
+    try {
+      window.localStorage.setItem(SCHEDULE_RIBBON_TAB_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const setRibbonCollapsed = (next: boolean | ((prev: boolean) => boolean)) => {
+    setRibbonCollapsedState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      try {
+        window.localStorage.setItem(SCHEDULE_RIBBON_COLLAPSED_KEY, val ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return val;
+    });
+  };
   const { tr } = useT();
   const setSearch = useSheetStore((s) => s.setSearch);
   const setTimescale = useSheetStore((s) => s.setTimescale);
@@ -175,745 +221,762 @@ export function Toolbar({
     }
   };
 
-  const quickFormatCluster = (
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }} data-quick-format-cluster>
-      {!compactToolbar && <span className="toolbar-divider" aria-hidden />}
-      <Tooltip content="Bold selected row(s)">
-        <button
-          type="button"
-          disabled={targetRowIds.length === 0}
-          aria-label="Toggle bold on selected row"
-          aria-pressed={Boolean(primaryFmt.bold)}
-          onClick={() => patchTargets({ bold: !primaryFmt.bold })}
-          style={{
-            ...btn,
-            fontWeight: 700,
-            minWidth: 22,
-            padding: "1px 5px",
-            borderColor: primaryFmt.bold ? "var(--accent)" : "var(--border)",
-            color: primaryFmt.bold ? "var(--accent)" : "var(--text)",
-            opacity: targetRowIds.length === 0 ? 0.45 : 1,
-          }}
-        >
-          B
-        </button>
-      </Tooltip>
-      <Tooltip content="Italic selected row(s)">
-        <button
-          type="button"
-          disabled={targetRowIds.length === 0}
-          aria-label="Toggle italic on selected row"
-          aria-pressed={Boolean(primaryFmt.italic)}
-          onClick={() => patchTargets({ italic: !primaryFmt.italic })}
-          style={{
-            ...btn,
-            fontStyle: "italic",
-            minWidth: 22,
-            padding: "1px 5px",
-            borderColor: primaryFmt.italic ? "var(--accent)" : "var(--border)",
-            color: primaryFmt.italic ? "var(--accent)" : "var(--text)",
-            opacity: targetRowIds.length === 0 ? 0.45 : 1,
-          }}
-        >
-          I
-        </button>
-      </Tooltip>
-      <Tooltip content="Quick bar colour for selected row(s)">
-        <input
-          type="color"
-          disabled={targetRowIds.length === 0}
-          aria-label="Quick bar fill colour"
-          value={quickBarHex}
-          onChange={(e) => patchTargets({ barFill: e.target.value })}
-          style={{
-            width: 22,
-            height: 20,
-            padding: 1,
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            background: "transparent",
-            cursor: targetRowIds.length === 0 ? "default" : "pointer",
-            opacity: targetRowIds.length === 0 ? 0.45 : 1,
-          }}
-        />
-      </Tooltip>
-      <Tooltip content="Quick row background colour for selected row(s)">
-        <input
-          type="color"
-          disabled={targetRowIds.length === 0}
-          aria-label="Quick row background colour"
-          value={quickRowHex}
-          onChange={(e) => patchTargets({ background: e.target.value })}
-          style={{
-            width: 22,
-            height: 20,
-            padding: 1,
-            border: "1px solid var(--border)",
-            borderRadius: 3,
-            background: "transparent",
-            cursor: targetRowIds.length === 0 ? "default" : "pointer",
-            opacity: targetRowIds.length === 0 ? 0.45 : 1,
-          }}
-        />
-      </Tooltip>
-      <Select
-        ariaLabel="Quick apply named style"
-        value=""
-        placeholder="Style preset…"
-        options={[
-          { value: "", label: "Style preset…" },
-          ...styles.map((st) => ({ value: st.id, label: st.name })),
-        ]}
-        onChange={applyQuickStyle}
-      />
-      {hasQuickFormat && (
-        <Tooltip content="Clear custom formatting on selected row(s)">
-          <button
-            type="button"
-            aria-label="Clear custom formatting on selected row"
-            onClick={clearQuickFormat}
-            style={{ ...btn, color: "var(--text-dim)", padding: "1px 5px" }}
-          >
-            ✕
-          </button>
-        </Tooltip>
-      )}
-    </div>
-  );
+  const analysisActiveCount =
+    (view.trace ? 1 : 0) +
+    (primaryBaselineId ? 1 : 0) +
+    (ganttLook.showProgressLine ? 1 : 0) +
+    (view.showGanttBadges ? 1 : 0) +
+    (ganttLook.neckCollapsedSummaries ? 1 : 0);
+
+  const scheduleTabMeta: readonly [ScheduleRibbonTab, string, RibbonIconName, number][] = [
+    ["timeline", tr("Timeline"), "timeline", 0],
+    ["analysis", tr("Analysis"), "analysis", analysisActiveCount],
+    ["format", tr("Format"), "format", hasQuickFormat ? 1 : 0],
+    ["tools", tr("Tools"), "tools", targetRowIds.length > 1 ? targetRowIds.length : 0],
+  ];
+
+  const activeTabLabel =
+    scheduleTab === "timeline"
+      ? tr("Timeline")
+      : scheduleTab === "analysis"
+        ? tr("Analysis")
+        : scheduleTab === "format"
+          ? tr("Format")
+          : tr("Tools");
 
   return (
     <div
       data-schedule-toolbar
-      style={{
-        flex: "0 0 auto",
-        display: "flex",
-        alignItems: "center",
-        // ⚠ WRAPS (2026-10-06): with a rail panel open in a 1024 px window the view is ~650 px wide,
-        // and one unbreakable row put the Resource load switch past the window's edge.
-        flexWrap: "wrap",
-        gap: 10,
-        rowGap: 6,
-        padding: "5px 8px",
-        borderBottom: "1px solid var(--border)",
-        background: "var(--bg-panel)",
-      }}
+      data-board-ribbon="true"
+      data-ribbon-open={!ribbonCollapsed ? "true" : "false"}
     >
-      <input
-        value={view.search}
-        onChange={(e) => setSearch(e.target.value)}
-        aria-label="Filter rows"
-        // ⚠ §6.5's presentation mode drops the HINT, never the field or a filter in force: an empty
-        //   box reading "Filter rows…" is editor chrome in a capture; a filter's own text is not.
-        placeholder={presenting ? undefined : "Filter rows…"}
-        style={{
-          width: 180,
-          padding: "3px 7px",
-          fontSize: 11,
-          background: "var(--bg-app)",
-          border: "1px solid var(--border)",
-          borderRadius: 3,
-          color: "var(--text)",
-        }}
-      />
-      {filtering && (
-        <>
-          <Toggle label="Flatten" inline checked={view.flatten} onChange={setFlatten} />
-          {/* Greyed context rows are shown but never counted (§3.4). */}
-          <span style={dim}>
-            {matched} of {total} rows
-            {shown > matched ? ` · ${shown - matched} shown for context` : ""}
-          </span>
-        </>
-      )}
-      {/*
-        "Show only critical" is a filter, so it is SAID where the other filters are — with its own
-        way out beside it, like the search box's text is its own way out. Clear all filters clears it too.
-      */}
-      {view.criticalOnly && (
-        <span style={{ ...chip, color: "var(--danger)" }} data-filter-chip="critical">
-          Critical only
-          <Tooltip content="Show every row again, not only the critical ones">
-            <button onClick={() => setCriticalOnly(false)} style={chipX} aria-label="Stop showing only critical">
-              ✕
-            </button>
-          </Tooltip>
-        </span>
-      )}
-      {/* The trace names its row and says how to end it — Esc, or this ✕. */}
-      {view.trace && (
-        <span style={chip} data-trace-chip={view.trace.direction}>
-          {view.trace.direction === "drivers"
-            ? "Tracing what drives "
-            : view.trace.direction === "both"
-              ? "Spotlighting chain for "
-              : "Tracing what moves with "}
-          {traceName || "the selected task"}
-          <Tooltip content="Clear the trace (Esc)">
-            <button onClick={() => setTrace(null)} style={chipX} aria-label="Clear the trace">
-              ✕
-            </button>
-          </Tooltip>
-        </span>
-      )}
-      {view.sort.length > 0 && <span style={dim}>sorted · the sheet&apos;s own order is unchanged</span>}
-      {view.frozenColumnCount > 0 && (
-        <span style={chip} data-frozen-chip={view.frozenColumnCount}>
-          Frozen: {view.frozenColumnCount} col{view.frozenColumnCount === 1 ? "" : "s"}
-          <Tooltip content="Unfreeze leading columns">
-            <button onClick={() => setFrozenColumnCount(0)} style={chipX} aria-label="Unfreeze columns">
-              ✕
-            </button>
-          </Tooltip>
-        </span>
-      )}
-      <span style={{ flex: 1 }} />
-      {!compactToolbar && quickFormatCluster}
-      <span className="toolbar-divider" aria-hidden />
-      <Tooltip content="Zoom the timescale out — show more of the schedule">
-        <button onClick={() => setPxPerDay(zoomOut)} style={btn} aria-label="Zoom out">
-          −
-        </button>
-      </Tooltip>
-      <Tooltip content="Zoom the timescale in — show more detail">
-        <button onClick={() => setPxPerDay(zoomIn)} style={btn} aria-label="Zoom in">
-          +
-        </button>
-      </Tooltip>
-      {onFitSchedule && (
-        <Tooltip content={tr("Fit full schedule to viewport")}>
-          <button
-            type="button"
-            data-gantt-fit
-            onClick={onFitSchedule}
-            style={btn}
-            aria-label={tr("Fit schedule to view")}
-          >
-            {tr("Fit")}
-          </button>
-        </Tooltip>
-      )}
-      {onFitSelection && (
-        <Tooltip content={tr("Fit selected rows to viewport")}>
-          <button
-            type="button"
-            data-toolbar-fit-selection
-            disabled={targetRowIds.length === 0}
-            onClick={onFitSelection}
-            style={{
-              ...btn,
-              opacity: targetRowIds.length === 0 ? 0.45 : 1,
-              cursor: targetRowIds.length === 0 ? "default" : "pointer",
-            }}
-            aria-label={tr("Fit selected rows to view")}
-          >
-            {tr("Fit sel")}
-          </button>
-        </Tooltip>
-      )}
-      {onJumpToday && (
-        <Tooltip content={tr("Jump to today")}>
-          <button
-            type="button"
-            data-gantt-today
-            onClick={onJumpToday}
-            style={btn}
-            aria-label={tr("Jump to today")}
-          >
-            {tr("Today")}
-          </button>
-        </Tooltip>
-      )}
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }} role="group" aria-label={tr("Timescale presets")}>
-        {(
-          [
-            ["week", "W", 24, "Week scale"],
-            ["month", "M", 8, "Month scale"],
-            ["quarter", "Q", 3, "Quarter scale"],
-          ] as const
-        ).map(([id, label, px, tip]) => {
-          const active =
-            id === "week"
-              ? pxPerDay >= 16
-              : id === "month"
-                ? pxPerDay >= 5 && pxPerDay < 16
-                : pxPerDay < 5;
-          return (
-            <Tooltip key={id} content={tr(tip)}>
+      {/* Tier 1: Folder tabs + pinned search + status chips + pinned primary actions */}
+      <div data-ribbon-tabs="true" style={{ flexWrap: "wrap" }}>
+        <div
+          role="tablist"
+          aria-label={tr("Schedule ribbon")}
+          data-ribbon-tablist="true"
+          onKeyDown={(e) =>
+            onRibbonTabListKeyDown(e, SCHEDULE_RIBBON_TABS, scheduleTab, (next) => {
+              setScheduleTab(next);
+              setRibbonCollapsed(false);
+            })
+          }
+        >
+          {scheduleTabMeta.map(([id, label, icon, badge]) => {
+            const isOpen = !ribbonCollapsed && scheduleTab === id;
+            const isRemembered = ribbonCollapsed && scheduleTab === id;
+            return (
               <button
+                key={id}
                 type="button"
-                data-gantt-scale-preset={id}
-                aria-pressed={active}
-                onClick={() => setPxPerDay(() => px)}
-                style={{
-                  ...btn,
-                  minWidth: 22,
-                  padding: "2px 6px",
-                  fontWeight: active ? 600 : 400,
-                  borderColor: active ? "var(--accent)" : "var(--border)",
-                  backgroundColor: active ? "color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
+                role="tab"
+                data-ribbon-tab={id}
+                data-ribbon-remembered={isRemembered ? "true" : undefined}
+                aria-selected={isOpen}
+                onClick={() => {
+                  if (isOpen) {
+                    setRibbonCollapsed(true);
+                  } else {
+                    setScheduleTab(id);
+                    setRibbonCollapsed(false);
+                  }
                 }}
               >
-                {label}
+                <RibbonIcon name={icon} />
+                <span>{label}</span>
+                {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
               </button>
-            </Tooltip>
-          );
-        })}
-      </div>
-      {!compactToolbar && (
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }} role="group" aria-label={tr("Look-ahead presets")} data-toolbar-lookahead-group>
-          {([3, 6] as const).map((weeks) => {
-            const laShowing = Boolean(view.lookAhead?.showing);
-            const curLen = sheet.lookAhead?.length ?? 3;
-            const curUnit = sheet.lookAhead?.unit ?? "weeks";
-            const isOn = laShowing && curUnit === "weeks" && curLen === weeks;
-            return (
-              <Tooltip key={weeks} content={tr(weeks === 3 ? "Show 3-week look-ahead window in Gantt" : "Show 6-week look-ahead window in Gantt")}>
-                <button
-                  type="button"
-                  data-toolbar-lookahead={weeks}
-                  aria-pressed={isOn}
-                  onClick={() => {
-                    if (isOn) {
-                      void conductor.dispatch("view.lookAhead", { show: false });
-                      return;
-                    }
-                    void (async () => {
-                      await conductor.dispatch("schedule.setLookAhead", { length: weeks, unit: "weeks" });
-                      await conductor.dispatch("view.lookAhead", { target: "gantt", show: true });
-                    })();
-                  }}
-                  style={{
-                    ...btn,
-                    minWidth: 26,
-                    padding: "2px 6px",
-                    fontWeight: isOn ? 600 : 400,
-                    borderColor: isOn ? "var(--accent)" : "var(--border)",
-                    backgroundColor: isOn ? "color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
-                  }}
-                >
-                  {weeks}W
-                </button>
-              </Tooltip>
             );
           })}
-          {view.lookAhead?.showing && (
-            <Tooltip content={tr("Exit look-ahead view")}>
+        </div>
+
+        <div data-ribbon-strip-item="true">
+          <div data-ribbon-search="true">
+            <RibbonIcon name="search" size={12} />
+            <input
+              value={view.search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Filter rows"
+              // ⚠ §6.5's presentation mode drops the HINT, never the field or a filter in force: an empty
+              //   box reading "Filter rows…" is editor chrome in a capture; a filter's own text is not.
+              placeholder={presenting ? undefined : "Filter rows…"}
+              style={{ width: 150 }}
+            />
+          </div>
+          {filtering && (
+            <>
+              <Toggle label="Flatten" inline checked={view.flatten} onChange={setFlatten} />
+              {/* Greyed context rows are shown but never counted (§3.4). */}
+              <span style={dim}>
+                {matched} of {total} rows
+                {shown > matched ? ` · ${shown - matched} shown for context` : ""}
+              </span>
+            </>
+          )}
+          {/*
+            "Show only critical" is a filter, so it is SAID where the other filters are — with its own
+            way out beside it, like the search box's text is its own way out. Clear all filters clears it too.
+          */}
+          {view.criticalOnly && (
+            <span style={{ ...chip, color: "var(--danger)" }} data-filter-chip="critical">
+              Critical only
+              <Tooltip content="Show every row again, not only the critical ones">
+                <button onClick={() => setCriticalOnly(false)} style={chipX} aria-label="Stop showing only critical">
+                  ✕
+                </button>
+              </Tooltip>
+            </span>
+          )}
+          {/* The trace names its row and says how to end it — Esc, or this ✕. */}
+          {view.trace && (
+            <span style={chip} data-trace-chip={view.trace.direction}>
+              {view.trace.direction === "drivers"
+                ? "Tracing what drives "
+                : view.trace.direction === "both"
+                  ? "Spotlighting chain for "
+                  : "Tracing what moves with "}
+              {traceName || "the selected task"}
+              <Tooltip content="Clear the trace (Esc)">
+                <button onClick={() => setTrace(null)} style={chipX} aria-label="Clear the trace">
+                  ✕
+                </button>
+              </Tooltip>
+            </span>
+          )}
+          {view.sort.length > 0 && <span style={dim}>sorted · the sheet&apos;s own order is unchanged</span>}
+          {view.frozenColumnCount > 0 && (
+            <span style={chip} data-frozen-chip={view.frozenColumnCount}>
+              Frozen: {view.frozenColumnCount} col{view.frozenColumnCount === 1 ? "" : "s"}
+              <Tooltip content="Unfreeze leading columns">
+                <button onClick={() => setFrozenColumnCount(0)} style={chipX} aria-label="Unfreeze columns">
+                  ✕
+                </button>
+              </Tooltip>
+            </span>
+          )}
+        </div>
+
+        <span style={{ flex: 1 }} />
+
+        <div data-ribbon-strip-item="true">
+          {onToggleQuickFilter && (
+            <Tooltip content="Show or hide quick filter chips (Critical, Milestones, Incomplete, Overdue)">
               <button
                 type="button"
-                data-toolbar-lookahead-clear
-                onClick={() => void conductor.dispatch("view.lookAhead", { show: false })}
-                style={btn}
-                aria-label={tr("Exit look-ahead view")}
+                data-ribbon-btn=""
+                aria-label="Toggle quick filter bar"
+                aria-pressed={quickFilterOpen}
+                data-active={quickFilterActive ? "true" : undefined}
+                onClick={onToggleQuickFilter}
               >
-                ✕
+                <RibbonIcon name="filter" />
+                <span>{quickFilterActive ? "Filter •" : "Filter"}</span>
               </button>
             </Tooltip>
           )}
-        </div>
-      )}
-      {/*
-        §6.2's timescale columns.
-        ⚠ This was a read-only LABEL of whatever the zoom had chosen. It is a
-        choice now, with "Auto" first and still the default: auto degrades the
-        header gracefully as you zoom, and a programme that re-labelled itself
-        every time someone zoomed would be worse than one that does not. The
-        explicit pairs are the escape hatch — weeks on a year-long job, whatever
-        the density heuristic thinks.
-        ⚠ PAIRS, not two dropdowns: a header reading "day / month" is nonsense,
-        and offering it and then refusing it is worse than not offering it.
-      */}
-      <Tooltip
-        content={
-          view.timescale
-            ? `Timescale columns fixed at ${view.timescale.upper} / ${view.timescale.lower} — ${pxPerDay.toFixed(1)} px per day`
-            : `${pxPerDay.toFixed(1)} pixels per day — the header tiers follow the zoom`
-        }
-      >
-        <span>
-          <Select
-            ariaLabel="Timescale columns"
-            value={view.timescale ? `${view.timescale.upper}/${view.timescale.lower}` : ""}
-            onChange={(v) => {
-              if (v === "") return setTimescale(null);
-              const [upper, lower] = v.split("/");
-              setTimescale({ upper, lower } as TimescalePair);
-            }}
-            // ⚠ From `TIMESCALE_PAIRS`, which the View menu also reads. It was
-            // this hand-written list, and the menu's own copy had drifted so far
-            // it offered single units against a pair-taking action.
-            options={[
-              { value: "", label: `Auto — ${scaleLabel}` },
-              ...TIMESCALE_PAIRS.map((p) => ({
-                value: `${p.upper}/${p.lower}`,
-                label: p.label,
-              })),
-            ]}
-          />
-        </span>
-      </Tooltip>
-      {/*
-        A switch, not a checkbox. `Toggle`'s own note draws the line: a checkbox
-        says "include this in the thing I'm about to do", a switch says "this
-        mode is on". Relationship lines are a mode of the Gantt — they change
-        what is drawn, not what an action will operate on.
-      */}
-      {/*
-        §6.2's three link modes plus off. ⚠ A Select, not the Toggle this used to
-        be: "the selected row's chain only" is the mode §6.2 calls the one that
-        makes a 4,000-row programme legible, and it cannot be expressed as on/off.
-      */}
-      <Select
-        ariaLabel="Relationship lines"
-        value={linkMode}
-        onChange={(v) => setLinkMode(v as LinkMode)}
-        options={LINK_MODES.map((m) => ({ value: m, label: LINK_MODE_LABELS[m] }))}
-      />
-      {onToggleQuickFilter && (
-        <Tooltip content="Show or hide quick filter chips (Critical, Milestones, Incomplete, Overdue)">
-          <button
-            type="button"
-            aria-label="Toggle quick filter bar"
-            aria-pressed={quickFilterOpen}
-            onClick={onToggleQuickFilter}
-            style={{
-              ...btn,
-              borderColor: quickFilterActive || quickFilterOpen ? "var(--accent)" : "var(--border)",
-              color: quickFilterActive || quickFilterOpen ? "var(--accent)" : "var(--text)",
-              fontWeight: quickFilterActive ? 600 : 400,
-            }}
-          >
-            {quickFilterActive ? "Filter •" : "Filter"}
-          </button>
-        </Tooltip>
-      )}
-      <Tooltip content="Customize bar colors, shapes, fills, borders, labels, and formatting rules">
-        <button
-          type="button"
-          onClick={() => {
-            useRulesPanelStore.getState().setActiveTab("item");
-            openPanel("rules");
-          }}
-          style={btn}
-          aria-label="Customize item and bar style"
-        >
-          Style
-        </button>
-      </Tooltip>
-      {(() => {
-        const advancedControls = (
-          <>
-            {compactToolbar && quickFormatCluster}
-            {/* §6.6 — an underlay behind the bars; a view property like the link mode beside it. */}
-            <UnderlayControl />
-            <GanttMediaControl />
-            <Tooltip content="Spotlight the driving chain for the selected row (or click again to clear)">
-              <button
-                type="button"
-                data-gantt-trace-toggle
-                aria-pressed={Boolean(view.trace)}
-                disabled={!view.trace && !primaryId}
-                onClick={() => {
-                  if (view.trace) setTrace(null);
-                  else if (primaryId) setTrace({ rowId: primaryId as RowId, direction: "both" });
-                }}
-                style={{
-                  ...btn,
-                  borderColor: view.trace ? "var(--accent)" : "var(--border)",
-                  color: view.trace ? "var(--accent)" : "var(--text)",
-                  opacity: !view.trace && !primaryId ? 0.45 : 1,
-                }}
-              >
-                {tr("Trace")}
-              </button>
-            </Tooltip>
-            <Tooltip content="Neck collapsed summary bars across inactive gaps">
-              <button
-                type="button"
-                data-gantt-neck-toggle
-                aria-pressed={ganttLook.neckCollapsedSummaries}
-                onClick={() =>
-                  useSettingsStore.getState().update((s) => ({
-                    ...s,
-                    gantt: { ...s.gantt, neckCollapsedSummaries: !ganttLook.neckCollapsedSummaries },
-                  }))
-                }
-                style={{
-                  ...btn,
-                  borderColor: ganttLook.neckCollapsedSummaries ? "var(--accent)" : "var(--border)",
-                  color: ganttLook.neckCollapsedSummaries ? "var(--accent)" : "var(--text)",
-                }}
-              >
-                {tr("Necking")}
-              </button>
-            </Tooltip>
-            <Tooltip content="Show or hide the data-date progress line on the Gantt canvas">
-              <button
-                type="button"
-                data-gantt-progress-line-toggle
-                aria-pressed={ganttLook.showProgressLine}
-                onClick={() =>
-                  useSettingsStore.getState().update((s) => ({
-                    ...s,
-                    gantt: { ...s.gantt, showProgressLine: !ganttLook.showProgressLine },
-                  }))
-                }
-                style={{
-                  ...btn,
-                  borderColor: ganttLook.showProgressLine ? "var(--accent)" : "var(--border)",
-                  color: ganttLook.showProgressLine ? "var(--accent)" : "var(--text)",
-                }}
-              >
-                {tr("Progress line")}
-              </button>
-            </Tooltip>
-            <Tooltip content={tr("Show inline float and baseline variance badges beside Gantt bars")}>
-              <button
-                type="button"
-                data-gantt-badges-toggle
-                aria-pressed={Boolean(view.showGanttBadges)}
-                onClick={() => useSheetStore.getState().setShowGanttBadges(!view.showGanttBadges)}
-                style={{
-                  ...btn,
-                  borderColor: view.showGanttBadges ? "var(--accent)" : "var(--border)",
-                  color: view.showGanttBadges ? "var(--accent)" : "var(--text)",
-                }}
-              >
-                {tr("Badges")}
-              </button>
-            </Tooltip>
-            <Tooltip
-              content={
-                baselines.length === 0
-                  ? tr("Take a baseline first in Panels ▸ Baselines")
-                  : primaryBaselineId
-                    ? tr("Hide baseline bars on the Gantt")
-                    : tr("Show primary baseline bars on the Gantt")
-              }
-            >
-              <button
-                type="button"
-                data-toolbar-baseline-toggle
-                disabled={baselines.length === 0}
-                aria-pressed={Boolean(primaryBaselineId)}
-                onClick={() => {
-                  if (primaryBaselineId) {
-                    setPrimaryBaseline(null);
-                    if (view.compareBaselineId) setCompareBaseline(null);
-                  } else if (baselines[0]) {
-                    setPrimaryBaseline(baselines[0].id);
-                  }
-                }}
-                style={{
-                  ...btn,
-                  borderColor: primaryBaselineId ? "var(--accent)" : "var(--border)",
-                  color: primaryBaselineId ? "var(--accent)" : "var(--text)",
-                  opacity: baselines.length === 0 ? 0.45 : 1,
-                  cursor: baselines.length === 0 ? "default" : "pointer",
-                }}
-              >
-                {tr("Baseline")}
-              </button>
-            </Tooltip>
-            <Tooltip content={tr("Set schedule data date (status date)")}>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
-                <span>{tr("Data date")}</span>
-                <input
-                  type="date"
-                  data-toolbar-data-date
-                  aria-label={tr("Data date")}
-                  value={dataDate}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    if (!next) {
-                      const cur = useSheetStore.getState().sheet;
-                      useSheetStore.getState().setSheet({ ...cur, schedule: { ...cur.schedule, dataDate: null } });
-                      useNoticeStore.getState().show("Cleared schedule data date.");
-                      return;
-                    }
-                    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
-                    void conductor.dispatch("schedule.setDataDate", { date: next, apply: true }, { consent: "proposal" }).then((r) => {
-                      const res = (r.ok ? r.result : null) as { moved?: number; blocked?: string } | null;
-                      if (res && !res.blocked) {
-                        useNoticeStore.getState().show(`Set data date to ${next}${res.moved ? ` (${res.moved} task${res.moved === 1 ? "" : "s"} adjusted)` : ""}.`);
-                      } else {
-                        const cur = useSheetStore.getState().sheet;
-                        useSheetStore.getState().setSheet({ ...cur, schedule: { ...cur.schedule, dataDate: next } });
-                        useNoticeStore.getState().show(`Set data date to ${next}.`);
-                      }
-                    });
-                  }}
-                  style={{
-                    fontSize: 11,
-                    padding: "1px 4px",
-                    border: "1px solid var(--border)",
-                    borderRadius: 3,
-                    background: "var(--bg-app)",
-                    color: "var(--text)",
-                    fontFamily: "inherit",
-                  }}
-                />
-              </label>
-            </Tooltip>
-            <Tooltip content={tr("Open Find & replace in grid (Mod+H)")}>
-              <button
-                type="button"
-                data-toolbar-find-replace
-                onClick={() => void conductor.dispatch("edit.findReplace", {})}
-                style={btn}
-              >
-                {tr("Find & replace")}
-              </button>
-            </Tooltip>
-            {onOpenBulkEdit && (
-              <Tooltip content={tr("Bulk edit selected rows (% Complete, date shift, column fill, resource)")}>
-                <button
-                  type="button"
-                  data-toolbar-bulk-edit
-                  disabled={targetRowIds.length === 0}
-                  onClick={onOpenBulkEdit}
-                  style={{
-                    ...btn,
-                    opacity: targetRowIds.length === 0 ? 0.45 : 1,
-                    cursor: targetRowIds.length === 0 ? "default" : "pointer",
-                  }}
-                >
-                  {targetRowIds.length > 1 ? `${tr("Bulk edit")} (${targetRowIds.length})` : tr("Bulk edit")}
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip content={tr("Copy selected rows as tab-separated values (TSV)")}>
-              <button
-                type="button"
-                data-toolbar-copy-tsv
-                disabled={targetRowIds.length === 0}
-                onClick={() => void copySelectionTsv()}
-                style={{
-                  ...btn,
-                  opacity: targetRowIds.length === 0 ? 0.45 : 1,
-                  cursor: targetRowIds.length === 0 ? "default" : "pointer",
-                }}
-              >
-                {tr("Copy TSV")}
-              </button>
-            </Tooltip>
-            {onToggleLegend && (
-              <Tooltip content={tr("Show or hide Gantt live summary & legend bar")}>
-                <button
-                  type="button"
-                  data-gantt-legend-toggle
-                  aria-pressed={legendOpen}
-                  onClick={onToggleLegend}
-                  style={{
-                    ...btn,
-                    borderColor: legendOpen ? "var(--accent)" : "var(--border)",
-                    color: legendOpen ? "var(--accent)" : "var(--text)",
-                  }}
-                >
-                  {tr("Legend")}
-                </button>
-              </Tooltip>
-            )}
-            {/* §7.5 for this schedule — the load chart under the Gantt (`ResourceLoadPane`). A switch,
-                by `Toggle`'s own rule: it is a mode of the view, not an input to an action. */}
-            <Tooltip content="Show each resource's load under the Gantt, with over-allocation in red">
-              <span>
-                <Toggle label="Resource load" inline checked={loadShown} onChange={(v) => useResourceLoadStore.getState().setShown(v)} />
-              </span>
-            </Tooltip>
-          </>
-        );
-        return compactToolbar ? (
-          <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+          <span data-ribbon-sep="true" aria-hidden="true" />
+          <Tooltip content={tr("Client View: hide dependency arrows and add soft phase bands")}>
             <button
               type="button"
-              data-toolbar-more-toggle
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((v) => !v)}
-              style={{
-                ...btn,
-                borderColor: moreOpen ? "var(--accent)" : "var(--border)",
-                color: moreOpen ? "var(--accent)" : "var(--text)",
-              }}
+              data-ribbon-btn=""
+              data-toolbar-client-view
+              aria-pressed={clientTimeline}
+              onClick={toggleClientTimeline}
             >
-              {tr("Tools ▾")}
+              <RibbonIcon name="clientView" />
+              <span>{tr("Client view")}</span>
             </button>
-            {moreOpen && (
-              <div className="toolbar-more-menu" data-toolbar-more-menu role="region" aria-label={tr("More toolbar tools")}>
-                {advancedControls}
+          </Tooltip>
+          <Tooltip content={tr("Focus mode: hide side rail and status chrome for client review")}>
+            <button
+              type="button"
+              data-ribbon-btn=""
+              data-toolbar-focus-toggle
+              aria-pressed={focusMode}
+              onClick={toggleFocusMode}
+            >
+              <RibbonIcon name="focus" />
+              <span>{tr("Focus")}</span>
+            </button>
+          </Tooltip>
+          <Tooltip content={tr("Launch full-screen client presentation slideshow across views")}>
+            <button
+              type="button"
+              data-ribbon-btn="primary"
+              data-toolbar-present-deck
+              onClick={() => void conductor.dispatch("view.presentDeck", { on: true })}
+            >
+              <RibbonIcon name="present" />
+              <span>{tr("Present")}</span>
+            </button>
+          </Tooltip>
+          <button
+            type="button"
+            data-ribbon-collapse
+            aria-expanded={!ribbonCollapsed}
+            title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+            aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+            onClick={() => setRibbonCollapsed((v) => !v)}
+          >
+            <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Tier 2: Open folder drawer */}
+      {!ribbonCollapsed && (
+        <div
+          key={scheduleTab}
+          data-ribbon-tray="true"
+          role="tabpanel"
+          aria-label={activeTabLabel}
+          style={{ flexWrap: "wrap" }}
+        >
+          {scheduleTab === "timeline" && (
+            <>
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Tooltip content="Zoom the timescale out — show more of the schedule">
+                    <button type="button" data-ribbon-btn="icon" onClick={() => setPxPerDay(zoomOut)} aria-label="Zoom out">
+                      <RibbonIcon name="zoomOut" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Zoom the timescale in — show more detail">
+                    <button type="button" data-ribbon-btn="icon" onClick={() => setPxPerDay(zoomIn)} aria-label="Zoom in">
+                      <RibbonIcon name="zoomIn" />
+                    </button>
+                  </Tooltip>
+                  {onFitSchedule && (
+                    <Tooltip content={tr("Fit full schedule to viewport")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-gantt-fit
+                        onClick={onFitSchedule}
+                        aria-label={tr("Fit schedule to view")}
+                      >
+                        <RibbonIcon name="fit" />
+                        <span>{tr("Fit")}</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                  {onFitSelection && (
+                    <Tooltip content={tr("Fit selected rows to viewport")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-toolbar-fit-selection
+                        disabled={targetRowIds.length === 0}
+                        onClick={onFitSelection}
+                        aria-label={tr("Fit selected rows to view")}
+                      >
+                        <span>{tr("Fit sel")}</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                  {onJumpToday && (
+                    <Tooltip content={tr("Jump to today")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-gantt-today
+                        onClick={onJumpToday}
+                        aria-label={tr("Jump to today")}
+                      >
+                        <RibbonIcon name="today" />
+                        <span>{tr("Today")}</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+                <div data-ribbon-group-label="true">{tr("Zoom & Jump")}</div>
               </div>
-            )}
-          </div>
-        ) : (
-          advancedControls
-        );
-      })()}
-      <span className="toolbar-divider" aria-hidden />
-      <Tooltip content={tr("Client View: hide dependency arrows and add soft phase bands")}>
-        <button
-          type="button"
-          data-toolbar-client-view
-          aria-pressed={clientTimeline}
-          onClick={toggleClientTimeline}
-          style={{
-            ...btn,
-            borderColor: clientTimeline ? "var(--accent)" : "var(--border)",
-            color: clientTimeline ? "var(--accent)" : "var(--text)",
-            fontWeight: clientTimeline ? 600 : 400,
-          }}
-        >
-          {tr("Client view")}
-        </button>
-      </Tooltip>
-      <Tooltip content={tr("Compact toolbar into Studio mode (declutter secondary controls)")}>
-        <button
-          type="button"
-          data-toolbar-compact-toggle
-          aria-pressed={compactToolbar}
-          onClick={() => {
-            setMoreOpen(false);
-            toggleCompactToolbar();
-          }}
-          style={{
-            ...btn,
-            borderColor: compactToolbar ? "var(--accent)" : "var(--border)",
-            color: compactToolbar ? "var(--accent)" : "var(--text)",
-            fontWeight: compactToolbar ? 600 : 400,
-          }}
-        >
-          {tr("Studio")}
-        </button>
-      </Tooltip>
-      <Tooltip content={tr("Focus mode: hide side rail and status chrome for client review")}>
-        <button
-          type="button"
-          data-toolbar-focus-toggle
-          aria-pressed={focusMode}
-          onClick={toggleFocusMode}
-          style={{
-            ...btn,
-            borderColor: focusMode ? "var(--accent)" : "var(--border)",
-            color: focusMode ? "var(--accent)" : "var(--text)",
-            fontWeight: focusMode ? 600 : 400,
-          }}
-        >
-          {tr("Focus")}
-        </button>
-      </Tooltip>
-      <Tooltip content={tr("Launch full-screen client presentation slideshow across views")}>
-        <button
-          type="button"
-          data-toolbar-present-deck
-          onClick={() => void conductor.dispatch("view.presentDeck", { on: true })}
-          style={{
-            ...btn,
-            borderColor: "var(--accent)",
-            color: "var(--accent)",
-            fontWeight: 600,
-          }}
-        >
-          {tr("Present")}
-        </button>
-      </Tooltip>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }} role="group" aria-label={tr("Timescale presets")}>
+                    {(
+                      [
+                        ["week", "W", 24, "Week scale"],
+                        ["month", "M", 8, "Month scale"],
+                        ["quarter", "Q", 3, "Quarter scale"],
+                      ] as const
+                    ).map(([id, label, px, tip]) => {
+                      const active =
+                        id === "week"
+                          ? pxPerDay >= 16
+                          : id === "month"
+                            ? pxPerDay >= 5 && pxPerDay < 16
+                            : pxPerDay < 5;
+                      return (
+                        <Tooltip key={id} content={tr(tip)}>
+                          <button
+                            type="button"
+                            data-ribbon-btn="icon"
+                            data-gantt-scale-preset={id}
+                            aria-pressed={active}
+                            onClick={() => setPxPerDay(() => px)}
+                          >
+                            {label}
+                          </button>
+                        </Tooltip>
+                      );
+                    })}
+                  </div>
+                  <Tooltip
+                    content={
+                      view.timescale
+                        ? `Timescale columns fixed at ${view.timescale.upper} / ${view.timescale.lower} — ${pxPerDay.toFixed(1)} px per day`
+                        : `${pxPerDay.toFixed(1)} pixels per day — the header tiers follow the zoom`
+                    }
+                  >
+                    <span>
+                      <Select
+                        ariaLabel="Timescale columns"
+                        value={view.timescale ? `${view.timescale.upper}/${view.timescale.lower}` : ""}
+                        onChange={(v) => {
+                          if (v === "") return setTimescale(null);
+                          const [upper, lower] = v.split("/");
+                          setTimescale({ upper, lower } as TimescalePair);
+                        }}
+                        options={[
+                          { value: "", label: `Auto — ${scaleLabel}` },
+                          ...TIMESCALE_PAIRS.map((p) => ({
+                            value: `${p.upper}/${p.lower}`,
+                            label: p.label,
+                          })),
+                        ]}
+                      />
+                    </span>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Scale")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true" role="group" aria-label={tr("Look-ahead presets")} data-toolbar-lookahead-group>
+                  {([3, 6] as const).map((weeks) => {
+                    const laShowing = Boolean(view.lookAhead?.showing);
+                    const curLen = sheet.lookAhead?.length ?? 3;
+                    const curUnit = sheet.lookAhead?.unit ?? "weeks";
+                    const isOn = laShowing && curUnit === "weeks" && curLen === weeks;
+                    return (
+                      <Tooltip key={weeks} content={tr(weeks === 3 ? "Show 3-week look-ahead window in Gantt" : "Show 6-week look-ahead window in Gantt")}>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-toolbar-lookahead={weeks}
+                          aria-pressed={isOn}
+                          onClick={() => {
+                            if (isOn) {
+                              void conductor.dispatch("view.lookAhead", { show: false });
+                              return;
+                            }
+                            void (async () => {
+                              await conductor.dispatch("schedule.setLookAhead", { length: weeks, unit: "weeks" });
+                              await conductor.dispatch("view.lookAhead", { target: "gantt", show: true });
+                            })();
+                          }}
+                        >
+                          {weeks}W
+                        </button>
+                      </Tooltip>
+                    );
+                  })}
+                  {view.lookAhead?.showing && (
+                    <Tooltip content={tr("Exit look-ahead view")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn="icon"
+                        data-toolbar-lookahead-clear
+                        onClick={() => void conductor.dispatch("view.lookAhead", { show: false })}
+                        aria-label={tr("Exit look-ahead view")}
+                      >
+                        <RibbonIcon name="clear" size={11} />
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+                <div data-ribbon-group-label="true">{tr("Look-ahead")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Select
+                    ariaLabel="Relationship lines"
+                    value={linkMode}
+                    onChange={(v) => setLinkMode(v as LinkMode)}
+                    options={LINK_MODES.map((m) => ({ value: m, label: LINK_MODE_LABELS[m] }))}
+                  />
+                  {/* §7.5 for this schedule — the load chart under the Gantt (`ResourceLoadPane`). */}
+                  <Tooltip content="Show each resource's load under the Gantt, with over-allocation in red">
+                    <span>
+                      <Toggle label="Resource load" inline checked={loadShown} onChange={(v) => useResourceLoadStore.getState().setShown(v)} />
+                    </span>
+                  </Tooltip>
+                  {onToggleLegend && (
+                    <Tooltip content={tr("Show or hide Gantt live summary & legend bar")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-gantt-legend-toggle
+                        aria-pressed={legendOpen}
+                        onClick={onToggleLegend}
+                      >
+                        <RibbonIcon name="legend" />
+                        <span>{tr("Legend")}</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
+                <div data-ribbon-group-label="true">{tr("Display")}</div>
+              </div>
+            </>
+          )}
+
+          {scheduleTab === "analysis" && (
+            <>
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Tooltip content="Spotlight the driving chain for the selected row (or click again to clear)">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-gantt-trace-toggle
+                      aria-pressed={Boolean(view.trace)}
+                      disabled={!view.trace && !primaryId}
+                      onClick={() => {
+                        if (view.trace) setTrace(null);
+                        else if (primaryId) setTrace({ rowId: primaryId as RowId, direction: "both" });
+                      }}
+                    >
+                      <RibbonIcon name="trace" />
+                      <span>{tr("Trace")}</span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Show or hide the data-date progress line on the Gantt canvas">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-gantt-progress-line-toggle
+                      aria-pressed={ganttLook.showProgressLine}
+                      onClick={() =>
+                        useSettingsStore.getState().update((s) => ({
+                          ...s,
+                          gantt: { ...s.gantt, showProgressLine: !ganttLook.showProgressLine },
+                        }))
+                      }
+                    >
+                      <RibbonIcon name="progressLine" />
+                      <span>{tr("Progress line")}</span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={tr("Show inline float and baseline variance badges beside Gantt bars")}>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-gantt-badges-toggle
+                      aria-pressed={Boolean(view.showGanttBadges)}
+                      onClick={() => useSheetStore.getState().setShowGanttBadges(!view.showGanttBadges)}
+                    >
+                      <RibbonIcon name="badges" />
+                      <span>{tr("Badges")}</span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Neck collapsed summary bars across inactive gaps">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-gantt-neck-toggle
+                      aria-pressed={ganttLook.neckCollapsedSummaries}
+                      onClick={() =>
+                        useSettingsStore.getState().update((s) => ({
+                          ...s,
+                          gantt: { ...s.gantt, neckCollapsedSummaries: !ganttLook.neckCollapsedSummaries },
+                        }))
+                      }
+                    >
+                      <RibbonIcon name="necking" />
+                      <span>{tr("Necking")}</span>
+                    </button>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Critical & Trace")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Tooltip
+                    content={
+                      baselines.length === 0
+                        ? tr("Take a baseline first in Panels ▸ Baselines")
+                        : primaryBaselineId
+                          ? tr("Hide baseline bars on the Gantt")
+                          : tr("Show primary baseline bars on the Gantt")
+                    }
+                  >
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-toolbar-baseline-toggle
+                      disabled={baselines.length === 0}
+                      aria-pressed={Boolean(primaryBaselineId)}
+                      onClick={() => {
+                        if (primaryBaselineId) {
+                          setPrimaryBaseline(null);
+                          if (view.compareBaselineId) setCompareBaseline(null);
+                        } else if (baselines[0]) {
+                          setPrimaryBaseline(baselines[0].id);
+                        }
+                      }}
+                    >
+                      <RibbonIcon name="baseline" />
+                      <span>{tr("Baseline")}</span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={tr("Set schedule data date (status date)")}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
+                      <span>{tr("Data date")}</span>
+                      <input
+                        type="date"
+                        data-toolbar-data-date
+                        aria-label={tr("Data date")}
+                        value={dataDate}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          if (!next) {
+                            const cur = useSheetStore.getState().sheet;
+                            useSheetStore.getState().setSheet({ ...cur, schedule: { ...cur.schedule, dataDate: null } });
+                            useNoticeStore.getState().show("Cleared schedule data date.");
+                            return;
+                          }
+                          if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
+                          void conductor.dispatch("schedule.setDataDate", { date: next, apply: true }, { consent: "proposal" }).then((r) => {
+                            const res = (r.ok ? r.result : null) as { moved?: number; blocked?: string } | null;
+                            if (res && !res.blocked) {
+                              useNoticeStore.getState().show(`Set data date to ${next}${res.moved ? ` (${res.moved} task${res.moved === 1 ? "" : "s"} adjusted)` : ""}.`);
+                            } else {
+                              const cur = useSheetStore.getState().sheet;
+                              useSheetStore.getState().setSheet({ ...cur, schedule: { ...cur.schedule, dataDate: next } });
+                              useNoticeStore.getState().show(`Set data date to ${next}.`);
+                            }
+                          });
+                        }}
+                        style={{
+                          height: 24,
+                          fontSize: 11,
+                          padding: "0 5px",
+                          border: "1px solid var(--border)",
+                          borderRadius: 4,
+                          background: "var(--bg-app)",
+                          color: "var(--text)",
+                          fontFamily: "inherit",
+                        }}
+                      />
+                    </label>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Baseline & Status")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <UnderlayControl />
+                  <GanttMediaControl />
+                </div>
+                <div data-ribbon-group-label="true">{tr("Overlays")}</div>
+              </div>
+            </>
+          )}
+
+          {scheduleTab === "format" && (
+            <>
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true" data-quick-format-cluster>
+                  <Tooltip content="Bold selected row(s)">
+                    <button
+                      type="button"
+                      data-ribbon-btn="icon"
+                      disabled={targetRowIds.length === 0}
+                      aria-label="Toggle bold on selected row"
+                      aria-pressed={Boolean(primaryFmt.bold)}
+                      onClick={() => patchTargets({ bold: !primaryFmt.bold })}
+                      style={{ fontWeight: 700 }}
+                    >
+                      B
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Italic selected row(s)">
+                    <button
+                      type="button"
+                      data-ribbon-btn="icon"
+                      disabled={targetRowIds.length === 0}
+                      aria-label="Toggle italic on selected row"
+                      aria-pressed={Boolean(primaryFmt.italic)}
+                      onClick={() => patchTargets({ italic: !primaryFmt.italic })}
+                      style={{ fontStyle: "italic" }}
+                    >
+                      I
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Quick bar colour for selected row(s)">
+                    <input
+                      type="color"
+                      disabled={targetRowIds.length === 0}
+                      aria-label="Quick bar fill colour"
+                      value={quickBarHex}
+                      onChange={(e) => patchTargets({ barFill: e.target.value })}
+                      style={{
+                        width: 24,
+                        height: 24,
+                        padding: 1,
+                        border: "1px solid var(--border)",
+                        borderRadius: 4,
+                        background: "transparent",
+                        cursor: targetRowIds.length === 0 ? "default" : "pointer",
+                        opacity: targetRowIds.length === 0 ? 0.45 : 1,
+                      }}
+                    />
+                  </Tooltip>
+                  <Tooltip content="Quick row background colour for selected row(s)">
+                    <input
+                      type="color"
+                      disabled={targetRowIds.length === 0}
+                      aria-label="Quick row background colour"
+                      value={quickRowHex}
+                      onChange={(e) => patchTargets({ background: e.target.value })}
+                      style={{
+                        width: 24,
+                        height: 24,
+                        padding: 1,
+                        border: "1px solid var(--border)",
+                        borderRadius: 4,
+                        background: "transparent",
+                        cursor: targetRowIds.length === 0 ? "default" : "pointer",
+                        opacity: targetRowIds.length === 0 ? 0.45 : 1,
+                      }}
+                    />
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Text & Color")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Select
+                    ariaLabel="Quick apply named style"
+                    value=""
+                    placeholder="Style preset…"
+                    options={[
+                      { value: "", label: "Style preset…" },
+                      ...styles.map((st) => ({ value: st.id, label: st.name })),
+                    ]}
+                    onChange={applyQuickStyle}
+                  />
+                  {hasQuickFormat && (
+                    <Tooltip content="Clear custom formatting on selected row(s)">
+                      <button
+                        type="button"
+                        data-ribbon-btn="icon"
+                        aria-label="Clear custom formatting on selected row"
+                        onClick={clearQuickFormat}
+                      >
+                        <RibbonIcon name="clear" size={11} />
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip content="Customize bar colors, shapes, fills, borders, labels, and formatting rules">
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      onClick={() => {
+                        useRulesPanelStore.getState().setActiveTab("item");
+                        openPanel("rules");
+                      }}
+                      aria-label="Customize item and bar style"
+                    >
+                      <RibbonIcon name="style" />
+                      <span>{tr("Style")}</span>
+                    </button>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Styles")}</div>
+              </div>
+            </>
+          )}
+
+          {scheduleTab === "tools" && (
+            <>
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Tooltip content={tr("Open Find & replace in grid (Mod+H)")}>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-toolbar-find-replace
+                      onClick={() => void conductor.dispatch("edit.findReplace", {})}
+                    >
+                      <RibbonIcon name="find" />
+                      <span>{tr("Find & replace")}</span>
+                    </button>
+                  </Tooltip>
+                  {onOpenBulkEdit && (
+                    <Tooltip content={tr("Bulk edit selected rows (% Complete, date shift, column fill, resource)")}>
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-toolbar-bulk-edit
+                        disabled={targetRowIds.length === 0}
+                        onClick={onOpenBulkEdit}
+                      >
+                        <RibbonIcon name="bulkEdit" />
+                        <span>{targetRowIds.length > 1 ? `${tr("Bulk edit")} (${targetRowIds.length})` : tr("Bulk edit")}</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                  <Tooltip content={tr("Copy selected rows as tab-separated values (TSV)")}>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-toolbar-copy-tsv
+                      disabled={targetRowIds.length === 0}
+                      onClick={() => void copySelectionTsv()}
+                    >
+                      <RibbonIcon name="copy" />
+                      <span>{tr("Copy TSV")}</span>
+                    </button>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Edit & Data")}</div>
+              </div>
+
+              <div data-ribbon-group="true">
+                <div data-ribbon-group-controls="true">
+                  <Tooltip content={tr("Compact toolbar into Studio mode (declutter secondary controls)")}>
+                    <button
+                      type="button"
+                      data-ribbon-btn=""
+                      data-toolbar-compact-toggle
+                      aria-pressed={compactToolbar}
+                      onClick={() => {
+                        const enteringStudio = !compactToolbar;
+                        toggleCompactToolbar();
+                        if (enteringStudio) setRibbonCollapsed(true);
+                      }}
+                    >
+                      <RibbonIcon name="studio" />
+                      <span>{tr("Studio")}</span>
+                    </button>
+                  </Tooltip>
+                </div>
+                <div data-ribbon-group-label="true">{tr("Workspace")}</div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -939,14 +1002,4 @@ const chipX: React.CSSProperties = {
   font: "inherit",
   fontSize: 10,
   padding: "0 4px",
-};
-
-const btn: React.CSSProperties = {
-  background: "transparent",
-  border: "1px solid var(--border)",
-  borderRadius: 3,
-  color: "var(--text)",
-  cursor: "pointer",
-  font: "inherit",
-  padding: "1px 7px",
 };

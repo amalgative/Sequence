@@ -54,6 +54,19 @@ import {
 } from "./networkLayout";
 import { pagesToPdf } from "../../output/pdf";
 import { pagesToPptx } from "../../output/pptx";
+import {
+  RibbonIcon,
+  onRibbonTabListKeyDown,
+  readRibbonCollapsed,
+  readRibbonTab,
+  writeRibbonState,
+  type RibbonIconName,
+} from "../RibbonIcon";
+
+type NetworkRibbonTab = "layout" | "filter" | "style" | "export";
+const NETWORK_RIBBON_TABS: readonly NetworkRibbonTab[] = ["layout", "filter", "style", "export"];
+const NETWORK_RIBBON_TAB_KEY = "amalgative.sequence.networkRibbonTab";
+const NETWORK_RIBBON_COLLAPSED_KEY = "amalgative.sequence.networkRibbonCollapsed";
 
 export type NetworkSaveFn = (
   kind: "svg" | "png" | "pdf" | "pptx",
@@ -223,6 +236,23 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const [clientView, setClientView] = useState(false);
   const studioMode = useStudioModeStore((s) => s.clientTimeline);
   const presentationMode = clientView || studioMode;
+  const [networkTab, setNetworkTabState] = useState<NetworkRibbonTab>(() =>
+    readRibbonTab(NETWORK_RIBBON_TAB_KEY, NETWORK_RIBBON_TABS, "layout"),
+  );
+  const [ribbonCollapsed, setRibbonCollapsedState] = useState<boolean>(() =>
+    readRibbonCollapsed(NETWORK_RIBBON_COLLAPSED_KEY),
+  );
+  const setNetworkTab = (next: NetworkRibbonTab) => {
+    setNetworkTabState(next);
+    writeRibbonState(NETWORK_RIBBON_TAB_KEY, next);
+  };
+  const setRibbonCollapsed = (next: boolean | ((prev: boolean) => boolean)) => {
+    setRibbonCollapsedState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      writeRibbonState(NETWORK_RIBBON_COLLAPSED_KEY, val ? "1" : "0");
+      return val;
+    });
+  };
   const [scrollViewport, setScrollViewport] = useState({ left: 0, top: 0, width: 640, height: 420 });
   const [schedDraft, setSchedDraft] = useState<{
     type: RelationshipType;
@@ -859,344 +889,466 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         position: "relative",
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "6px 10px",
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-panel)",
-          flexWrap: "wrap",
-          fontSize: 12,
-        }}
-      >
-        <strong style={{ marginRight: 2 }}>{t("app.tab.network")}</strong>
-        <button
-          type="button"
-          className="tool"
-          data-network-client-view
-          aria-pressed={clientView}
-          onClick={() => setClientView((v) => !v)}
-          title={tr("Switch to clean client presentation network")}
-          style={{
-            borderColor: presentationMode ? "var(--accent)" : undefined,
-            background: presentationMode ? "color-mix(in srgb, var(--accent) 14%, var(--bg-panel))" : undefined,
-            color: presentationMode ? "var(--accent)" : undefined,
-            fontWeight: presentationMode ? 600 : undefined,
-          }}
-        >
-          {tr("Client View")}
-        </button>
-        {!presentationMode && (
-          <>
-            <Select
-              ariaLabel={t("network.mode")}
-          value={mode}
-          options={NETWORK_MODES.map((m) => ({ value: m, label: t(`network.mode.${m}` as const) }))}
-          onChange={(nextMode: NetworkMode) => void conductor.dispatch("network.setMode", { mode: nextMode })}
-        />
-        <Select
-          ariaLabel={t("network.routing")}
-          value={routing}
-          options={NETWORK_ROUTINGS.map((r) => ({ value: r, label: `${t("network.routing")}: ${t(`network.routing.${r}` as const)}` }))}
-          onChange={(nextRouting: NetworkRouting) =>
-            void conductor.dispatch("network.setEdgeDefaults", { routing: nextRouting })
-          }
-        />
-        <Select
-          ariaLabel={t("network.arrow")}
-          value={defaultArrowHead}
-          options={ARROW_HEADS.map((h) => ({ value: h, label: `${t("network.arrow")}: ${t(`arrow.${h}` as const)}` }))}
-          onChange={(nextHead: ArrowHead) =>
-            void conductor.dispatch("network.setEdgeDefaults", { arrowHead: nextHead })
-          }
-        />
-        <Select
-          ariaLabel={t("network.line")}
-          value={defaultLineStyle}
-          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: `${t("network.line")}: ${t(`line.${l}` as const)}` }))}
-          onChange={(nextLine: EdgeLineStyle) =>
-            void conductor.dispatch("network.setEdgeDefaults", { lineStyle: nextLine })
-          }
-        />
-        <button
-          type="button"
-          className="tool"
-          aria-pressed={snapToGrid}
-          onClick={() => void conductor.dispatch("network.setRouting", { snapToGrid: !snapToGrid })}
-          style={{
-            borderColor: snapToGrid ? "var(--accent)" : undefined,
-            color: snapToGrid ? "var(--accent)" : undefined,
-          }}
-        >
-          Snap 20px
-        </button>
-        <Select
-          ariaLabel="Network layout density"
-          value={layoutStyle}
-          options={[
-            { value: "standard", label: "Layout: Standard" },
-            { value: "compact", label: "Layout: Compact" },
-            { value: "phase", label: "Layout: Phase swimlanes" },
-          ]}
-          onChange={(nextStyle: NetworkLayoutStyle) => setLayoutStyle(nextStyle)}
-        />
-        <span data-network-spacing>
-          <Select
-            ariaLabel="Network spacing"
-            value={spacing}
-            options={(Object.keys(NETWORK_SPACING_PRESETS) as NetworkSpacing[]).map((k) => ({
-              value: k,
-              label: NETWORK_SPACING_PRESETS[k].label,
-            }))}
-            onChange={(nextSpacing: NetworkSpacing) => setSpacing(nextSpacing)}
-          />
-        </span>
-        <Select
-          ariaLabel="Auto-arrange network canvas"
-          value=""
-          placeholder="Arrange…"
-          buttonLabel="Arrange…"
-          options={[
-            { value: "pdm", label: "Reset to PDM layers" },
-            { value: "tree", label: "Arrange as WBS Tree" },
-            { value: "status", label: "Arrange by Status/Lane" },
-          ]}
-          onChange={(preset) => {
-            if (preset === "pdm" || preset === "tree" || preset === "status") {
-              void conductor.dispatch("network.autoArrange", { preset });
-            }
-          }}
-        />
-        <input
-          type="search"
-          aria-label="Filter network nodes"
-          placeholder="Filter tasks…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{
-            background: "var(--bg-input, var(--bg-app))",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-            color: "var(--text)",
-            padding: "3px 8px",
-            fontSize: 11,
-            width: 135,
-          }}
-        />
-        <button
-          type="button"
-          className="tool"
-          aria-pressed={criticalOnly}
-          onClick={() => setCriticalOnly((v) => !v)}
-          style={{
-            borderColor: criticalOnly ? "var(--danger)" : undefined,
-            color: criticalOnly ? "var(--danger)" : undefined,
-          }}
-        >
-          Critical only
-        </button>
-        <button
-          type="button"
-          className="tool"
-          aria-pressed={includeSummaries}
-          onClick={() => setIncludeSummaries((v) => !v)}
-          style={{
-            borderColor: includeSummaries ? "var(--accent)" : undefined,
-            color: includeSummaries ? "var(--accent)" : undefined,
-          }}
-        >
-          Summaries
-        </button>
-        {sheets.length > 1 && (
-          <button
-            type="button"
-            className="tool"
-            aria-pressed={allSheets}
-            onClick={() => setAllSheets((v) => !v)}
-            style={{
-              borderColor: allSheets ? "var(--accent)" : undefined,
-              color: allSheets ? "var(--accent)" : undefined,
-            }}
-          >
-          {t("network.allSheets")}
-        </button>
-        )}
-        <button
-          type="button"
-          className="tool"
-          aria-pressed={showStatusLanes}
-          onClick={() => setShowStatusLanes((v) => !v)}
-          style={{
-            borderColor: showStatusLanes ? "var(--accent)" : undefined,
-            color: showStatusLanes ? "var(--accent)" : undefined,
-          }}
-        >
-          {t("network.statusLanes")}
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-network-phase-bands-toggle
-          aria-pressed={layoutStyle === "phase"}
-          onClick={() => setLayoutStyle((prev) => (prev === "phase" ? "standard" : "phase"))}
-          style={{
-            borderColor: layoutStyle === "phase" ? "var(--accent)" : undefined,
-            color: layoutStyle === "phase" ? "var(--accent)" : undefined,
-          }}
-        >
-          {tr("Phase Bands")}
-        </button>
-        {sheet.scheduleEnabled && (
-          <button
-            type="button"
-            className="tool"
-            data-network-trace-toggle
-            aria-pressed={Boolean(viewTrace)}
-            disabled={!viewTrace && !selectedId}
-            onClick={() => {
-              if (viewTrace) setTrace(null);
-              else if (selectedId) setTrace({ rowId: selectedId as never, direction: "both" });
-            }}
-            style={{
-              borderColor: viewTrace ? "var(--accent)" : undefined,
-              color: viewTrace ? "var(--accent)" : undefined,
-            }}
-          >
-            {tr("Chain spotlight")}
-          </button>
-        )}
-
-        {!allSheets && activeSelection.size >= 1 && (
-          <>
-            <Select
-              ariaLabel={t("network.shape")}
-              value={selectedShapeValue}
-              options={NODE_SHAPES.map((s) => ({ value: s, label: `${t("network.shape")}: ${t(`shape.${s}` as const)}` }))}
-              onChange={(shape: NodeShape) =>
-                void conductor.dispatch("network.setNodeShape", {
-                  rowIds: [...activeSelection],
-                  shape,
-                })
-              }
-            />
-            <div data-network-color-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Color:</span>
-              {FLOW_COLOR_SWATCHES.map((sw) => (
-                <button
-                  key={sw.label}
-                  type="button"
-                  aria-label={`Card color ${sw.label}`}
-                  title={`Color selected card(s): ${sw.label}`}
-                  onClick={() =>
-                    void conductor.dispatch("network.setNodeColor", {
-                      rowIds: [...activeSelection],
-                      color: sw.value || null,
+      {(() => {
+        const filterBadgeCount =
+          (search.trim() ? 1 : 0) +
+          (criticalOnly ? 1 : 0) +
+          (allSheets ? 1 : 0) +
+          (viewTrace ? 1 : 0);
+        const networkTabsMeta: readonly [NetworkRibbonTab, string, RibbonIconName, number][] = [
+          ["layout", tr("Layout"), "organize", 0],
+          ["filter", tr("Filter"), "filter", filterBadgeCount],
+          ["style", tr("Style"), "style", activeSelection.size],
+          ["export", tr("Export"), "export", 0],
+        ];
+        const trayOpen = !presentationMode && !ribbonCollapsed;
+        return (
+          <div data-board-ribbon="true" data-ribbon-open={trayOpen ? "true" : "false"}>
+            <div data-ribbon-tabs="true">
+              {presentationMode ? (
+                <div data-ribbon-strip-item="true">
+                  <RibbonIcon name="network" />
+                  <strong style={{ fontSize: 12 }}>{t("app.tab.network")}</strong>
+                </div>
+              ) : (
+                <div
+                  role="tablist"
+                  aria-label={tr("Network ribbon")}
+                  data-ribbon-tablist="true"
+                  onKeyDown={(e) =>
+                    onRibbonTabListKeyDown(e, NETWORK_RIBBON_TABS, networkTab, (next) => {
+                      setNetworkTab(next);
+                      setRibbonCollapsed(false);
                     })
                   }
-                  style={{
-                    width: 14,
-                    height: 14,
-                    borderRadius: "50%",
-                    padding: 0,
-                    background: sw.value || "var(--bg-app)",
-                    border: "1px solid var(--border)",
-                  }}
-                />
-              ))}
+                >
+                  {networkTabsMeta.map(([id, label, icon, badge]) => {
+                    const isOpen = trayOpen && networkTab === id;
+                    const isRemembered = ribbonCollapsed && networkTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        data-ribbon-tab={id}
+                        data-ribbon-remembered={isRemembered ? "true" : undefined}
+                        aria-selected={isOpen}
+                        onClick={() => {
+                          if (isOpen) {
+                            setRibbonCollapsed(true);
+                          } else {
+                            setNetworkTab(id);
+                            setRibbonCollapsed(false);
+                          }
+                        }}
+                      >
+                        <RibbonIcon name={icon} />
+                        <span>{label}</span>
+                        {badge > 0 && <span data-ribbon-badge="true">{badge}</span>}
+                        {isOpen && <span data-ribbon-tab-flag="true" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <span style={{ flex: 1 }} />
+              <div data-ribbon-strip-item="true">
+                <span style={{ fontSize: 11, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
+                  {layout.nodes.length} nodes · {layout.edges.length} links
+                  {layout.cycleCount > 0 ? ` · ⚠ ${layout.cycleCount} cycle(s)` : ""}
+                </span>
+                <span data-ribbon-sep="true" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  aria-label="Zoom out network"
+                  onClick={() => setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100))}
+                >
+                  <RibbonIcon name="zoomOut" />
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  title="Reset network zoom"
+                  aria-label={`${Math.round(zoom * 100)}% — Reset network zoom`}
+                  onClick={() => setZoom(1)}
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  data-ribbon-btn="icon"
+                  aria-label="Zoom in network"
+                  onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}
+                >
+                  <RibbonIcon name="zoomIn" />
+                </button>
+                <button type="button" data-ribbon-btn="" aria-label="Fit network to screen" onClick={fitToScreen}>
+                  <RibbonIcon name="fit" />
+                  <span>{tr("Fit")}</span>
+                </button>
+                <span data-ribbon-sep="true" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-ribbon-btn=""
+                  data-network-client-view
+                  aria-pressed={clientView}
+                  data-active={presentationMode ? "true" : undefined}
+                  onClick={() => setClientView((v) => !v)}
+                  title={tr("Switch to clean client presentation network")}
+                >
+                  <RibbonIcon name="clientView" />
+                  <span>{tr("Client View")}</span>
+                </button>
+                {!presentationMode && (
+                  <button
+                    type="button"
+                    data-ribbon-collapse
+                    aria-expanded={!ribbonCollapsed}
+                    title={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    aria-label={ribbonCollapsed ? tr("Expand ribbon") : tr("Collapse ribbon")}
+                    onClick={() => setRibbonCollapsed((v) => !v)}
+                  >
+                    <RibbonIcon name={ribbonCollapsed ? "chevronDown" : "chevronUp"} size={12} />
+                  </button>
+                )}
+              </div>
             </div>
-          </>
-        )}
-          </>
-        )}
 
-        {!presentationMode && activeSelection.size >= 2 && (
-          <div data-network-align-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-            <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Align:</span>
-            {(
-              [
-                ["left", "L", "Align left"],
-                ["center", "C", "Align horizontal center"],
-                ["right", "R", "Align right"],
-                ["top", "T", "Align top"],
-                ["middle", "M", "Align vertical middle"],
-                ["bottom", "B", "Align bottom"],
-              ] as const
-            ).map(([edge, short, tip]) => (
-              <button key={edge} type="button" className="tool" title={tip} aria-label={tip} onClick={() => applyAlign(edge)}>
-                {short}
-              </button>
-            ))}
-            {activeSelection.size >= 3 && (
-              <>
-                <button type="button" className="tool" title="Distribute horizontally" aria-label="Distribute horizontally" onClick={() => applyDistribute("horizontal")}>
-                  Dist H
-                </button>
-                <button type="button" className="tool" title="Distribute vertically" aria-label="Distribute vertically" onClick={() => applyDistribute("vertical")}>
-                  Dist V
-                </button>
-              </>
+            {trayOpen && (
+              <div
+                key={networkTab}
+                data-ribbon-tray="true"
+                role="tabpanel"
+                aria-label={tr(networkTab === "layout" ? "Layout" : networkTab === "filter" ? "Filter" : networkTab === "style" ? "Style" : "Export")}
+              >
+                {networkTab === "layout" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select
+                          ariaLabel={t("network.mode")}
+                          value={mode}
+                          options={NETWORK_MODES.map((m) => ({ value: m, label: t(`network.mode.${m}` as const) }))}
+                          onChange={(nextMode: NetworkMode) => void conductor.dispatch("network.setMode", { mode: nextMode })}
+                        />
+                        <Select
+                          ariaLabel="Network layout density"
+                          value={layoutStyle}
+                          options={[
+                            { value: "standard", label: "Layout: Standard" },
+                            { value: "compact", label: "Layout: Compact" },
+                            { value: "phase", label: "Layout: Phase swimlanes" },
+                          ]}
+                          onChange={(nextStyle: NetworkLayoutStyle) => setLayoutStyle(nextStyle)}
+                        />
+                        <span data-network-spacing>
+                          <Select
+                            ariaLabel="Network spacing"
+                            value={spacing}
+                            options={(Object.keys(NETWORK_SPACING_PRESETS) as NetworkSpacing[]).map((k) => ({
+                              value: k,
+                              label: NETWORK_SPACING_PRESETS[k].label,
+                            }))}
+                            onChange={(nextSpacing: NetworkSpacing) => setSpacing(nextSpacing)}
+                          />
+                        </span>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Diagram")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select
+                          ariaLabel="Auto-arrange network canvas"
+                          value=""
+                          placeholder="Arrange…"
+                          buttonLabel="Arrange…"
+                          options={[
+                            { value: "pdm", label: "Reset to PDM layers" },
+                            { value: "tree", label: "Arrange as WBS Tree" },
+                            { value: "status", label: "Arrange by Status/Lane" },
+                          ]}
+                          onChange={(preset) => {
+                            if (preset === "pdm" || preset === "tree" || preset === "status") {
+                              void conductor.dispatch("network.autoArrange", { preset });
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          aria-pressed={snapToGrid}
+                          onClick={() => void conductor.dispatch("network.setRouting", { snapToGrid: !snapToGrid })}
+                        >
+                          <RibbonIcon name="snap" />
+                          <span>Snap 20px</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-network-phase-bands-toggle
+                          aria-pressed={layoutStyle === "phase"}
+                          onClick={() => setLayoutStyle((prev) => (prev === "phase" ? "standard" : "phase"))}
+                        >
+                          <RibbonIcon name="layers" />
+                          <span>{tr("Phase Bands")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          aria-pressed={showStatusLanes}
+                          onClick={() => setShowStatusLanes((v) => !v)}
+                        >
+                          <RibbonIcon name="kanban" />
+                          <span>{t("network.statusLanes")}</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Canvas")}</div>
+                    </div>
+                  </>
+                )}
+
+                {networkTab === "filter" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <div data-ribbon-search="true">
+                          <RibbonIcon name="search" size={12} />
+                          <input
+                            type="search"
+                            aria-label="Filter network nodes"
+                            placeholder="Filter tasks…"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            style={{ width: 150 }}
+                          />
+                        </div>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Search")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button
+                          type="button"
+                          data-ribbon-btn="pill"
+                          aria-pressed={criticalOnly}
+                          onClick={() => setCriticalOnly((v) => !v)}
+                          style={criticalOnly ? { borderColor: "var(--danger)", color: "var(--danger)" } : undefined}
+                        >
+                          Critical only
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="pill"
+                          aria-pressed={includeSummaries}
+                          onClick={() => setIncludeSummaries((v) => !v)}
+                        >
+                          Summaries
+                        </button>
+                        {sheets.length > 1 && (
+                          <button
+                            type="button"
+                            data-ribbon-btn="pill"
+                            aria-pressed={allSheets}
+                            onClick={() => setAllSheets((v) => !v)}
+                          >
+                            {t("network.allSheets")}
+                          </button>
+                        )}
+                        {sheet.scheduleEnabled && (
+                          <button
+                            type="button"
+                            data-ribbon-btn="pill"
+                            data-network-trace-toggle
+                            aria-pressed={Boolean(viewTrace)}
+                            disabled={!viewTrace && !selectedId}
+                            onClick={() => {
+                              if (viewTrace) setTrace(null);
+                              else if (selectedId) setTrace({ rowId: selectedId as never, direction: "both" });
+                            }}
+                          >
+                            <RibbonIcon name="trace" size={12} />
+                            <span>{tr("Chain spotlight")}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Scope")}</div>
+                    </div>
+                  </>
+                )}
+
+                {networkTab === "style" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <Select
+                          ariaLabel={t("network.routing")}
+                          value={routing}
+                          options={NETWORK_ROUTINGS.map((r) => ({ value: r, label: `${t("network.routing")}: ${t(`network.routing.${r}` as const)}` }))}
+                          onChange={(nextRouting: NetworkRouting) =>
+                            void conductor.dispatch("network.setEdgeDefaults", { routing: nextRouting })
+                          }
+                        />
+                        <Select
+                          ariaLabel={t("network.arrow")}
+                          value={defaultArrowHead}
+                          options={ARROW_HEADS.map((h) => ({ value: h, label: `${t("network.arrow")}: ${t(`arrow.${h}` as const)}` }))}
+                          onChange={(nextHead: ArrowHead) =>
+                            void conductor.dispatch("network.setEdgeDefaults", { arrowHead: nextHead })
+                          }
+                        />
+                        <Select
+                          ariaLabel={t("network.line")}
+                          value={defaultLineStyle}
+                          options={EDGE_LINE_STYLES.map((l) => ({ value: l, label: `${t("network.line")}: ${t(`line.${l}` as const)}` }))}
+                          onChange={(nextLine: EdgeLineStyle) =>
+                            void conductor.dispatch("network.setEdgeDefaults", { lineStyle: nextLine })
+                          }
+                        />
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Edges")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        {!allSheets && activeSelection.size >= 1 ? (
+                          <>
+                            <Select
+                              ariaLabel={t("network.shape")}
+                              value={selectedShapeValue}
+                              options={NODE_SHAPES.map((s) => ({ value: s, label: `${t("network.shape")}: ${t(`shape.${s}` as const)}` }))}
+                              onChange={(shape: NodeShape) =>
+                                void conductor.dispatch("network.setNodeShape", {
+                                  rowIds: [...activeSelection],
+                                  shape,
+                                })
+                              }
+                            />
+                            <div data-network-color-bar style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                              <span style={{ color: "var(--text-dim)", fontSize: 10 }}>Color:</span>
+                              {FLOW_COLOR_SWATCHES.map((sw) => (
+                                <button
+                                  key={sw.label}
+                                  type="button"
+                                  aria-label={`Card color ${sw.label}`}
+                                  title={`Color selected card(s): ${sw.label}`}
+                                  onClick={() =>
+                                    void conductor.dispatch("network.setNodeColor", {
+                                      rowIds: [...activeSelection],
+                                      color: sw.value || null,
+                                    })
+                                  }
+                                  style={{
+                                    width: 14,
+                                    height: 14,
+                                    borderRadius: "50%",
+                                    padding: 0,
+                                    background: sw.value || "var(--bg-app)",
+                                    border: "1px solid var(--border)",
+                                    cursor: "pointer",
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                            {tr("Select a node to style shape or color")}
+                          </span>
+                        )}
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Selection")}</div>
+                    </div>
+                    {activeSelection.size >= 2 && (
+                      <div data-ribbon-group="true">
+                        <div data-ribbon-group-controls="true" data-network-align-bar>
+                          {(
+                            [
+                              ["left", "L", "Align left"],
+                              ["center", "C", "Align horizontal center"],
+                              ["right", "R", "Align right"],
+                              ["top", "T", "Align top"],
+                              ["middle", "M", "Align vertical middle"],
+                              ["bottom", "B", "Align bottom"],
+                            ] as const
+                          ).map(([edge, short, tip]) => (
+                            <button key={edge} type="button" data-ribbon-btn="icon" title={tip} aria-label={tip} onClick={() => applyAlign(edge)}>
+                              {short}
+                            </button>
+                          ))}
+                          {activeSelection.size >= 3 && (
+                            <>
+                              <button type="button" data-ribbon-btn="" title="Distribute horizontally" aria-label="Distribute horizontally" onClick={() => applyDistribute("horizontal")}>
+                                Dist H
+                              </button>
+                              <button type="button" data-ribbon-btn="" title="Distribute vertically" aria-label="Distribute vertically" onClick={() => applyDistribute("vertical")}>
+                                Dist V
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <div data-ribbon-group-label="true">{tr("Align")}</div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {networkTab === "export" && (
+                  <>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" aria-label="Export network as SVG" disabled={layout.nodes.length === 0} onClick={exportSvg}>
+                          <RibbonIcon name="file" />
+                          <span>SVG</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" aria-label="Export network as PNG" disabled={layout.nodes.length === 0} onClick={exportPng}>
+                          <RibbonIcon name="image" />
+                          <span>PNG</span>
+                        </button>
+                        <button type="button" data-ribbon-btn="" data-network-export-pptx aria-label="Export network as PPTX" disabled={layout.nodes.length === 0} onClick={exportPptx}>
+                          <RibbonIcon name="present" />
+                          <span>PPTX</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("Vector & Image")}</div>
+                    </div>
+                    <div data-ribbon-group="true">
+                      <div data-ribbon-group-controls="true">
+                        <button type="button" data-ribbon-btn="" data-network-export-pdf aria-label="Export network as PDF" disabled={layout.nodes.length === 0} onClick={() => exportPdf()}>
+                          <RibbonIcon name="pdf" />
+                          <span>PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-network-export-pdf-11x17
+                          aria-label="Export network 11×17 PDF with title block"
+                          disabled={layout.nodes.length === 0}
+                          onClick={() => exportPdf({ size: "11x17 landscape", titleBlock: true })}
+                        >
+                          <RibbonIcon name="sheet" />
+                          <span>11×17</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-network-export-pdf-arch-d
+                          aria-label="Export network ARCH D PDF with title block"
+                          disabled={layout.nodes.length === 0}
+                          onClick={() => exportPdf({ size: "ARCH D landscape", titleBlock: true })}
+                        >
+                          <RibbonIcon name="sheet" />
+                          <span>ARCH D</span>
+                        </button>
+                      </div>
+                      <div data-ribbon-group-label="true">{tr("PDF Sheets")}</div>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
-        )}
-
-        <span style={{ flex: "1 1 auto" }} />
-        <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          {layout.nodes.length} nodes · {layout.edges.length} links
-          {layout.cycleCount > 0 ? ` · ⚠ ${layout.cycleCount} cycle(s)` : ""}
-        </span>
-        <button type="button" className="tool" aria-label="Zoom out network" onClick={() => setZoom((z) => Math.max(0.35, Math.round((z - 0.15) * 100) / 100))}>
-          −
-        </button>
-        <button
-          type="button"
-          className="tool"
-          title="Reset network zoom"
-          aria-label={`${Math.round(zoom * 100)}% — Reset network zoom`}
-          onClick={() => setZoom(1)}
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button type="button" className="tool" aria-label="Zoom in network" onClick={() => setZoom((z) => Math.min(1.8, Math.round((z + 0.15) * 100) / 100))}>
-          +
-        </button>
-        <button type="button" className="tool" aria-label="Fit network to screen" onClick={fitToScreen}>
-          Fit
-        </button>
-        <button type="button" className="tool" aria-label="Export network as SVG" disabled={layout.nodes.length === 0} onClick={exportSvg}>
-          SVG
-        </button>
-        <button type="button" className="tool" aria-label="Export network as PNG" disabled={layout.nodes.length === 0} onClick={exportPng}>
-          PNG
-        </button>
-        <button type="button" className="tool" data-network-export-pdf aria-label="Export network as PDF" disabled={layout.nodes.length === 0} onClick={() => exportPdf()}>
-          PDF
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-network-export-pdf-11x17
-          aria-label="Export network 11×17 PDF with title block"
-          disabled={layout.nodes.length === 0}
-          onClick={() => exportPdf({ size: "11x17 landscape", titleBlock: true })}
-        >
-          11×17
-        </button>
-        <button
-          type="button"
-          className="tool"
-          data-network-export-pdf-arch-d
-          aria-label="Export network ARCH D PDF with title block"
-          disabled={layout.nodes.length === 0}
-          onClick={() => exportPdf({ size: "ARCH D landscape", titleBlock: true })}
-        >
-          ARCH D
-        </button>
-        <button type="button" className="tool" data-network-export-pptx aria-label="Export network as PPTX" disabled={layout.nodes.length === 0} onClick={exportPptx}>
-          PPTX
-        </button>
-      </div>
+        );
+      })()}
 
       {presentationMode && (
         <div
