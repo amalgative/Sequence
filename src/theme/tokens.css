@@ -1552,7 +1552,8 @@ html[data-theme="light"] .presentation-deck-hud {
 }
 
 [data-deck-markup-bar="true"],
-[data-deck-pin-popover="true"] {
+[data-deck-pin-popover="true"],
+[data-deck-strip-popover="true"] {
   position: fixed;
   bottom: 72px;
   left: 50%;

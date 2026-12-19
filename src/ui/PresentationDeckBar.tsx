@@ -292,6 +292,9 @@ export function PresentationDeckBar() {
   const activeStrokeRef = useRef<[number, number][] | null>(null);
   const [pinPopoverOpen, setPinPopoverOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState("");
+  const [stripOpen, setStripOpen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [timerPaused, setTimerPaused] = useState(false);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
   const [coverClientDraft, setCoverClientDraft] = useState("");
   const [coverSubDraft, setCoverSubDraft] = useState("");
@@ -411,6 +414,18 @@ export function PresentationDeckBar() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [active, autoAdvanceSec, slideIndex, coverActive, customizerOpen, coverEditorOpen]);
+
+  useEffect(() => {
+    if (!active) {
+      setElapsedSec(0);
+      setTimerPaused(false);
+      setStripOpen(false);
+      return;
+    }
+    if (timerPaused) return;
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [active, timerPaused]);
 
   useEffect(() => {
     if (!active || !laserOn) {
@@ -841,6 +856,33 @@ export function PresentationDeckBar() {
         >
           →
         </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-strip-toggle
+          aria-expanded={stripOpen}
+          onClick={() => {
+            setPinPopoverOpen(false);
+            setStripOpen((v) => !v);
+          }}
+          style={stripOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          title={tr("Toggle quick slide jump strip")}
+        >
+          {tr("Slides")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-timer
+          onClick={(e) => {
+            if (e.shiftKey) setElapsedSec(0);
+            else setTimerPaused((v) => !v);
+          }}
+          title={tr("Speaker timer (click to pause/resume, Shift-click to reset)")}
+          style={{ fontFamily: "monospace", fontSize: 11, opacity: timerPaused ? 0.65 : 1 }}
+        >
+          {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:{String(elapsedSec % 60).padStart(2, "0")}
+        </button>
         <span style={{ borderLeft: "1px solid var(--border)", height: 16 }} />
         <button
           type="button"
@@ -915,6 +957,24 @@ export function PresentationDeckBar() {
         >
           {tr("Follow")}
         </button>
+        {collabStatus === "live" && (
+          <span
+            data-deck-broadcasting
+            title={tr("Broadcasting live slide and Pin-Up votes to connected collaborators")}
+            style={{
+              fontSize: 10,
+              padding: "2px 6px",
+              borderRadius: 999,
+              background: "rgba(220, 38, 38, 0.14)",
+              border: "1px solid rgba(220, 38, 38, 0.4)",
+              color: "#dc2626",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ● {tr("Live")}
+          </span>
+        )}
         {remotePresenter && (
           <span
             data-deck-remote-presenter
@@ -1098,6 +1158,51 @@ export function PresentationDeckBar() {
             </button>
           </div>
         </>
+      )}
+      {stripOpen && (
+        <div
+          data-deck-strip-popover="true"
+          role="navigation"
+          aria-label={tr("Slide jump strip")}
+          style={{ maxWidth: "90vw", overflowX: "auto", gap: 6 }}
+        >
+          {visibleSlides.map((s, idx) => {
+            const on = !coverActive && idx === safeIndex;
+            const num = String(idx + 1).padStart(2, "0");
+            return (
+              <button
+                key={s.id}
+                type="button"
+                data-deck-strip-item={s.id}
+                className={on ? "btn" : "tool"}
+                onClick={() => {
+                  goTo(idx);
+                  setStripOpen(false);
+                }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: 2,
+                  minWidth: 116,
+                  maxWidth: 168,
+                  padding: "6px 8px",
+                  textAlign: "left",
+                }}
+              >
+                <span style={{ fontSize: 9, fontWeight: 700, opacity: 0.75 }}>{num}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
+                  {tr(s.label)}
+                </span>
+                {s.note && (
+                  <span style={{ fontSize: 9, opacity: 0.75, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
+                    {s.note}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
       {pinPopoverOpen && (
         <div data-deck-pin-popover="true" role="dialog" aria-label={tr("Drop quick review pin")}>

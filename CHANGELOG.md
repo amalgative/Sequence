@@ -21,6 +21,21 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.31 — 2026-12-19
+### Added
+- **Sheet Composer V3 Layouts, Overflow & Revision History (`sheetComposer`, `titleBlock`, `waveDStudio.test`, `waveEStudio.test`)**: Added `stacked`, `twoColumn`, and `pinupGrid` sheet layouts with Finish Table multi-page overflow continuation (`(Cont.)` / `(Continued)`), card framing metadata pills (`cropZoom`/`rotation`), and a compact architectural title-block `REVISIONS` mini-table showing the last 3 Design Board revisions.
+- **Interactive Client Handout V5 & In-Canvas Feedback Summary (`clientHandoutHtml`, `MoodboardView`, `moodboardActions`)**: Added the `finish-cost` table, embedded `composedSheetSvgs` with click-to-zoom lightbox, finish approval checkboxes (`Finish OK` summary counter), feedback JSON import hydrating Pin-Up Compare `compareVotes`, and a dismissible in-canvas client feedback summary banner after drag-drop or file-picker import.
+- **Presentation Deck Live Indicator, Speaker Timer & Slide Jump Strip (`PresentationDeckBar`, `tokens.css`, `MoodboardView`)**: Added a `● Live` broadcasting indicator, Pin-Up Compare voter breakdown tooltips + **Reset**, a clickable elapsed Speaker Timer (`MM:SS`, click pause/resume, Shift-click reset), and a collapsible **Slides** jump strip popover.
+- **Desktop Multi-Face `.ttc` CJK Font Enumeration (`src-tauri/src/commands/fonts.rs`, `font`, `faceStore`)**: Enumerates up to 32 faces inside `.ttc` OpenType font collections (`#<index>` fragment stripped safely in `font_read`), exposing `ttcFaceCount` and `splitFontFacePath`.
+- **Large-Board Culling & 5,000-Row / 200-Card Stress Benchmarks (`moodboard`, `MoodboardView`, `scalePerf.test`)**: Added viewport culling (`MOODBOARD_CULL_THRESHOLD`, `isRectInViewport`, `filterVisibleMoodboardCards` preserving `selectedIds`) and end-to-end scale benchmarks covering 5,000-row CPM, 200-card/60-swatch Design Board culling, Finish Schedule CSV/XLSX export, and Sheet Composer multi-page PDF pagination.
+- **Dual-Theme Full-Surface WCAG 2.1 AA Audit (`tools/a11y-audit.mjs`)**: Expanded automated `axe-core` auditing to 11 dark/light surfaces (Start Screen dark/light, Design Board dark/light, Pin-Up Compare modal, Sheet Composer modal, Studio Portfolio modal, Report Packs panel, Settings panel, Schedule/Gantt dark/light) — `0` critical, `0` serious, `0` moderate, and `0` minor violations.
+- **19-Language Localization**: Added native translations across all 19 non-English locale bundles for all new Wave D and Wave E UI strings (`18` new phrases).
+
+### Fixed
+- **Pin-Up Compare Stamp Pill Contrast (`MoodboardView`)**: Updated approval stamp pill colors to high-contrast accessible pastel badges so WCAG 2.1 AA color-contrast checks pass across all audited states.
+
+---
+
 ## 0.9.30 — 2026-12-19
 ### Added
 - **Material Spec Cost / Lead Time / Supplier Rollup & Long-Lead Flagging (`materialLibrary`, `moodboard`, `finishSchedule`, `moodboardActions`, `MoodboardView`)**: Added optional `supplier`, `unitCost`, `unit`, and `leadTimeWeeks` fields across the Material Library, Design Board swatches, and Finish/FF&E CSV/XLSX exports (with subtotal & long-lead summary headers), inline swatch metadata editing (`$/wk`), a live budget/max-lead/suppliers summary strip inside the Materials drawer, and idempotent **Flag Long-Lead** (`moodboard.flagLongLeadOnSchedule`) creating/updating procurement tasks on the Schedule sheet in one undo step.

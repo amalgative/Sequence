@@ -6,6 +6,7 @@ import {
   defaultComposedSheets,
   type ComposedSheetSpec,
   type SheetComposerItemKind,
+  type SheetComposerLayout,
   type SheetComposerPageSize,
 } from "../output/sheetComposer";
 import { pagesToSvg } from "../output/svg";
@@ -245,6 +246,17 @@ export function SheetComposerModal() {
               >
                 <option value="11x17 landscape">11×17</option>
                 <option value="ARCH D landscape">ARCH D</option>
+              </select>
+              <select
+                data-sheet-composer-layout
+                aria-label={tr("Sheet layout")}
+                value={selected.layout ?? "stacked"}
+                onChange={(e) => updateSpec(safeIdx, { layout: e.target.value as SheetComposerLayout })}
+                style={{ padding: "4px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              >
+                <option value="stacked">{tr("Stacked")}</option>
+                <option value="twoColumn">{tr("2-Column")}</option>
+                <option value="pinupGrid">{tr("Pin-Up Grid")}</option>
               </select>
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 11 }}>

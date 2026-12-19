@@ -240,6 +240,13 @@ export function MoodboardView({
   const [newMatSupplier, setNewMatSupplier] = useState("");
   const [newMatCost, setNewMatCost] = useState("");
   const [newMatLead, setNewMatLead] = useState("");
+  const [feedbackSummary, setFeedbackSummary] = useState<{
+    updated: number;
+    commented: number;
+    pinsAdded: number;
+    votesRecorded: number;
+    reviewer: string;
+  } | null>(null);
   const [editingSwatchMetaId, setEditingSwatchMetaId] = useState<string | null>(null);
   const [swMetaSupplier, setSwMetaSupplier] = useState("");
   const [swMetaCost, setSwMetaCost] = useState("");
@@ -269,6 +276,7 @@ export function MoodboardView({
   const deckActive = usePresentationDeckStore((s) => s.active);
   const compareVotes = usePresentationDeckStore((s) => s.compareVotes);
   const castCompareVote = usePresentationDeckStore((s) => s.castCompareVote);
+  const clearCompareVotes = usePresentationDeckStore((s) => s.clearCompareVotes);
   const collabStatus = useCollabStore((s) => s.status);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [dockMoreOpen, setDockMoreOpen] = useState(false);
@@ -587,10 +595,11 @@ export function MoodboardView({
     const bottom = top + viewportMetrics.height / zoom;
     const always = new Set<string>();
     if (selection.rowId) always.add(String(selection.rowId));
+    for (const sid of selectedIds) always.add(sid);
     if (editingTitleRowId) always.add(editingTitleRowId);
     if (dropTargetRowId) always.add(dropTargetRowId);
     return filterVisibleMoodboardCards(shownCards, { left, top, right, bottom }, { overscan: 320, alwaysIncludeIds: always });
-  }, [cardItemsForCull, viewportMetrics, pan.x, pan.y, zoom, selection.rowId, editingTitleRowId, dropTargetRowId]);
+  }, [cardItemsForCull, viewportMetrics, pan.x, pan.y, zoom, selection.rowId, selectedIds, editingTitleRowId, dropTargetRowId]);
 
   const presentationSlides = useMemo(() => {
     if (layout.frames.length > 0) {
@@ -780,7 +789,20 @@ export function MoodboardView({
             if (parsed.ok) {
               const fbRes = await conductor.dispatch("moodboard.importClientFeedback", { payload: raw });
               if (fbRes.ok) {
-                const r = fbRes.result as { updated?: number; commented?: number };
+                const r = fbRes.result as {
+                  updated?: number;
+                  commented?: number;
+                  pinsAdded?: number;
+                  votesRecorded?: number;
+                  reviewer?: string;
+                };
+                setFeedbackSummary({
+                  updated: r.updated ?? 0,
+                  commented: r.commented ?? 0,
+                  pinsAdded: r.pinsAdded ?? 0,
+                  votesRecorded: r.votesRecorded ?? 0,
+                  reviewer: r.reviewer ?? "Client",
+                });
                 useNoticeStore
                   .getState()
                   .show(`Imported client feedback: ${r.updated ?? 0} stamp(s), ${r.commented ?? 0} note(s).`);
@@ -1873,10 +1895,26 @@ export function MoodboardView({
             if (!f) return;
             void f.text().then(async (txt) => {
               const r = await conductor.dispatch("moodboard.importClientFeedback", { payload: txt });
-              const payload = r.ok ? (r.result as { updated?: number; commented?: number; error?: string }) : { error: r.error };
+              const payload = r.ok
+                ? (r.result as {
+                    updated?: number;
+                    commented?: number;
+                    pinsAdded?: number;
+                    votesRecorded?: number;
+                    reviewer?: string;
+                    error?: string;
+                  })
+                : { error: r.error };
               if (payload.error) {
                 useNoticeStore.getState().show(payload.error, { tone: "refusal", undoAfter: null });
               } else {
+                setFeedbackSummary({
+                  updated: payload.updated ?? 0,
+                  commented: payload.commented ?? 0,
+                  pinsAdded: payload.pinsAdded ?? 0,
+                  votesRecorded: payload.votesRecorded ?? 0,
+                  reviewer: payload.reviewer ?? "Client",
+                });
                 useNoticeStore.getState().show(
                   `Applied client review (${payload.updated ?? 0} stamps, ${payload.commented ?? 0} notes).`,
                 );
@@ -5640,6 +5678,36 @@ export function MoodboardView({
           </div>
         </div>
       )}
+      {feedbackSummary && !presenting && !deckActive && (
+        <div
+          data-moodboard-feedback-banner
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: "50%",
+            transform: "translateX(-50%)",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "6px 12px",
+            borderRadius: 8,
+            background: "var(--bg-panel)",
+            border: "1px solid var(--accent)",
+            boxShadow: "0 4px 16px rgba(0,0,0,0.18)",
+            fontSize: 11,
+          }}
+        >
+          <strong>{tr("Client Feedback Imported")} ({feedbackSummary.reviewer})</strong>
+          <span style={{ color: "var(--text-dim)" }}>
+            {feedbackSummary.updated} {tr("stamps")} · {feedbackSummary.commented} {tr("notes")} · {feedbackSummary.pinsAdded} {tr("pins")} · {feedbackSummary.votesRecorded} {tr("votes")}
+          </span>
+          <button type="button" className="tool" onClick={() => setFeedbackSummary(null)} aria-label={tr("Dismiss feedback summary")} style={{ fontSize: 10, padding: "1px 5px" }}>
+            ×
+          </button>
+        </div>
+      )}
       {materialsOpen && !presenting && !deckActive && (
         <aside
           data-moodboard-materials-drawer
@@ -6484,8 +6552,12 @@ export function MoodboardView({
                 {target.rowIds.length > 0 && (
                   <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                     {(["approved", "revise", "hold"] as const).map((stamp) => {
-                      const stampColor =
-                        stamp === "approved" ? "#15803d" : stamp === "revise" ? "#b45309" : "#475569";
+                      const stampColors =
+                        stamp === "approved"
+                          ? { bg: "#dcfce7", fg: "#14532d", border: "#86efac" }
+                          : stamp === "revise"
+                            ? { bg: "#fef3c7", fg: "#78350f", border: "#fcd34d" }
+                            : { bg: "#e2e8f0", fg: "#1e293b", border: "#cbd5e1" };
                       const stampText =
                         stamp === "approved" ? tr("Approved") : stamp === "revise" ? tr("Revise") : tr("Hold");
                       return (
@@ -6503,8 +6575,9 @@ export function MoodboardView({
                           style={{
                             fontSize: 10,
                             padding: "2px 7px",
-                            borderColor: stampColor,
-                            color: stampColor,
+                            background: stampColors.bg,
+                            borderColor: stampColors.border,
+                            color: stampColors.fg,
                             fontWeight: 600,
                           }}
                         >
@@ -6711,6 +6784,8 @@ export function MoodboardView({
               </label>
               {(() => {
                 const tally = tallyCompareVotes(compareVotes);
+                const votersA = Object.entries(compareVotes).filter(([, c]) => c === "A").map(([u]) => u).join(", ");
+                const votersB = Object.entries(compareVotes).filter(([, c]) => c === "B").map(([u]) => u).join(", ");
                 const castVote = (choice: "A" | "B") => {
                   const voterId = collabStatus === "live" ? `peer_${useCollabStore.getState().sheetId ?? "local"}` : "local";
                   castCompareVote(voterId, choice);
@@ -6728,12 +6803,29 @@ export function MoodboardView({
                     });
                   }
                 };
+                const resetVotes = () => {
+                  clearCompareVotes();
+                  if (collabStatus === "live") {
+                    const voterId = `peer_${useCollabStore.getState().sheetId ?? "local"}`;
+                    const deck = usePresentationDeckStore.getState();
+                    useCollabStore.getState().broadcastPresentationState({
+                      presenterId: voterId,
+                      presenterName: "Presenter",
+                      slideIndex: deck.slideIndex,
+                      slideId: deck.slides[deck.slideIndex]?.id ?? "moodboard",
+                      updatedAt: Date.now(),
+                      active: deck.active,
+                      votes: {},
+                    });
+                  }
+                };
                 return (
                   <div data-compare-vote-bar style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8 }}>
                     <button
                       type="button"
                       className="tool"
                       data-compare-vote="A"
+                      title={votersA ? `${tr("Option A")}: ${votersA}` : tr("Vote for Option A")}
                       onClick={() => castVote("A")}
                       style={{ fontSize: 11, padding: "2px 8px" }}
                     >
@@ -6743,11 +6835,24 @@ export function MoodboardView({
                       type="button"
                       className="tool"
                       data-compare-vote="B"
+                      title={votersB ? `${tr("Option B")}: ${votersB}` : tr("Vote for Option B")}
                       onClick={() => castVote("B")}
                       style={{ fontSize: 11, padding: "2px 8px" }}
                     >
                       {tr("Vote B")} ({tally.optionB})
                     </button>
+                    {tally.total > 0 && (
+                      <button
+                        type="button"
+                        className="tool"
+                        data-compare-vote-reset
+                        title={tr("Reset votes")}
+                        onClick={resetVotes}
+                        style={{ fontSize: 10, padding: "2px 6px" }}
+                      >
+                        {tr("Reset")}
+                      </button>
+                    )}
                   </div>
                 );
               })()}

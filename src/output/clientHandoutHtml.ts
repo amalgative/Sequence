@@ -12,6 +12,7 @@ export interface ClientHandoutInput {
   readonly scheduleSheet?: Sheet | null;
   readonly scheduleSvg?: string | null;
   readonly dashboard?: DashboardData | null;
+  readonly composedSheetSvgs?: readonly string[];
 }
 
 function escapeHtml(value: string): string {
@@ -248,6 +249,71 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
         </table>
       </section>`);
     }
+
+    const costSwatches = mb.swatches.filter(
+      (sw) => Boolean(sw.supplier?.trim()) || sw.unitCost !== undefined || sw.leadTimeWeeks !== undefined,
+    );
+    if (costSwatches.length > 0) {
+      let totalUnitCost = 0;
+      let maxLead = 0;
+      let longLeadCount = 0;
+      const suppliers = new Set<string>();
+      for (const sw of costSwatches) {
+        if (typeof sw.unitCost === "number" && Number.isFinite(sw.unitCost)) totalUnitCost += sw.unitCost;
+        if (typeof sw.leadTimeWeeks === "number" && Number.isFinite(sw.leadTimeWeeks)) {
+          if (sw.leadTimeWeeks > maxLead) maxLead = sw.leadTimeWeeks;
+          if (sw.leadTimeWeeks >= 8) longLeadCount += 1;
+        }
+        if (sw.supplier?.trim()) suppliers.add(sw.supplier.trim().toLowerCase());
+      }
+      const rowsHtml = costSwatches
+        .map((sw) => {
+          const isLong = typeof sw.leadTimeWeeks === "number" && sw.leadTimeWeeks >= 8;
+          const costCell =
+            typeof sw.unitCost === "number" && Number.isFinite(sw.unitCost)
+              ? `$${sw.unitCost.toFixed(2)}${sw.unit ? `/${escapeHtml(sw.unit)}` : ""}`
+              : "—";
+          const leadCell =
+            typeof sw.leadTimeWeeks === "number" && Number.isFinite(sw.leadTimeWeeks)
+              ? `${sw.leadTimeWeeks} wk${isLong ? ` <span class="stamp" style="background:#fef3c7;color:#b45309;border-color:#fcd34d">Long-Lead</span>` : ""}`
+              : "—";
+          return `<tr>
+            <td><input type="checkbox" data-finish-approve="${escapeHtml(sw.specKey || sw.label || sw.hex)}" aria-label="Approve ${escapeHtml(sw.label || sw.hex)}" /></td>
+            <td>${sw.specKey ? `<span class="spec-key dark">${escapeHtml(sw.specKey)}</span>` : "—"}</td>
+            <td><strong>${escapeHtml(sw.label || sw.hex)}</strong></td>
+            <td>${escapeHtml(sw.supplier || "—")}</td>
+            <td>${costCell}</td>
+            <td>${leadCell}</td>
+          </tr>`;
+        })
+        .join("\n");
+      sections.push(`
+      <section class="section" data-section-kind="finish-cost">
+        <div class="section-head">
+          <h2>Finish / FF&amp;E Cost &amp; Lead Schedule</h2>
+          <span>Subtotal $${totalUnitCost.toFixed(2)} · Max Lead ${maxLead}w · ${suppliers.size} supplier${suppliers.size === 1 ? "" : "s"}${longLeadCount > 0 ? ` · ${longLeadCount} long-lead` : ""}</span>
+        </div>
+        <table class="legend-table">
+          <thead><tr><th>OK</th><th>Key</th><th>Material / Item</th><th>Supplier</th><th>Unit Cost</th><th>Lead Time</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </section>`);
+    }
+  }
+
+  // 2b. Composed Architectural Sheets
+  if (input.composedSheetSvgs && input.composedSheetSvgs.length > 0) {
+    const sheetsHtml = input.composedSheetSvgs
+      .map((svg, idx) => `<div class="timeline-frame" data-composed-sheet="${idx + 1}" title="Click to zoom sheet" style="margin-bottom:16px;cursor:zoom-in">${svg}</div>`)
+      .join("\n");
+    sections.push(`
+    <section class="section" data-section-kind="composed-sheets">
+      <div class="section-head">
+        <h2>Architectural Sheets</h2>
+        <span>${input.composedSheetSvgs.length} sheet${input.composedSheetSvgs.length === 1 ? "" : "s"}</span>
+      </div>
+      ${sheetsHtml}
+    </section>`);
   }
 
   // 3. Vector Schedule SVG
@@ -559,10 +625,30 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
           else if (v === "hold") hold++;
         });
         var sumEl = document.getElementById("rv-summary");
-        if (sumEl) sumEl.textContent = app + " Approved · " + rev + " Revise · " + hold + " Hold";
+        var finishOk = document.querySelectorAll("[data-finish-approve]:checked").length;
+        if (sumEl) {
+          sumEl.textContent = app + " Approved · " + rev + " Revise · " + hold + " Hold" + (finishOk > 0 ? " · " + finishOk + " Finish OK" : "");
+        }
       }
       updateSummary();
+      document.addEventListener("change", function(e){
+        if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-finish-approve")) updateSummary();
+      });
       document.addEventListener("click", function(e){
+        var sheetEl = e.target.closest("[data-composed-sheet]");
+        if (sheetEl) {
+          var svgEl = sheetEl.querySelector("svg");
+          if (svgEl) {
+            var encoded = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgEl.outerHTML);
+            img.src = encoded;
+            ttl.textContent = "Architectural Sheet " + (sheetEl.getAttribute("data-composed-sheet") || "");
+            if (capEl) capEl.textContent = "Click sheet to zoom · Esc to close";
+            if (cntEl) cntEl.textContent = "";
+            setZoom(false);
+            lb.classList.add("open");
+          }
+          return;
+        }
         var fp = e.target.closest("[data-section-filter]");
         if (fp) {
           var kind = fp.getAttribute("data-section-filter");

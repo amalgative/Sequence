@@ -151,6 +151,18 @@ function tag(b: Uint8Array, at: number): string {
  * wearing a fallback's clothes. `pdf.ts` embeds or it does not; the caller is
  * told which.
  */
+/** Return the number of font faces contained in a `ttcf` collection (1 for standalone fonts, 0 if invalid). */
+export function ttcFaceCount(bytes: Uint8Array): number {
+  if (bytes.length < 12) return 0;
+  if (tag(bytes, 0) === "ttcf") {
+    return u32(bytes, 8);
+  }
+  const v = u32(bytes, 0);
+  const t = tag(bytes, 0);
+  if (v === 0x00010000 || t === "true" || t === "OTTO") return 1;
+  return 0;
+}
+
 export function parseFont(bytes: Uint8Array, faceIndex = 0): ParsedFont | null {
   if (bytes.length < 12) return null;
   let sfntOff = 0;

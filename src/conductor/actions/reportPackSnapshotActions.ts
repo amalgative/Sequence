@@ -1433,6 +1433,20 @@ register({
     ]);
     const rawHeader = moodboardSheet?.moodboard?.exportHeader ?? s.sheet.moodboard?.exportHeader;
     const header = mergeExportHeaderWithBrand(rawHeader, useStudioBrandStore.getState().brand);
+    let composedSheetSvgs: string[] | undefined;
+    const savedComposed = moodboardSheet?.moodboard?.composedSheets;
+    if (moodboardSheet && savedComposed && savedComposed.length > 0) {
+      const [{ composeArchitecturalSheets }, { pagesToSvg }] = await Promise.all([
+        import("../../output/sheetComposer"),
+        import("../../output/svg"),
+      ]);
+      const pages = composeArchitecturalSheets(sheets, moodboardSheet, savedComposed, {
+        firmName: header.clientName || undefined,
+        logoDataUrl: header.logoDataUrl ?? null,
+        date: new Date().toISOString().slice(0, 10),
+      });
+      composedSheetSvgs = pagesToSvg(pages);
+    }
     const handoutTitle = title?.trim() || schedSheet?.name || s.sheet.name || "Client Review";
     const html = buildClientHandoutHtml({
       title: handoutTitle,
@@ -1444,6 +1458,7 @@ register({
       scheduleSheet: schedSheet,
       scheduleSvg,
       dashboard,
+      composedSheetSvgs,
     });
 
     const bytes = new TextEncoder().encode(html);

@@ -211,12 +211,16 @@ export type MoodboardComposedSheetSection = (typeof MOODBOARD_COMPOSED_SHEET_SEC
 export const MOODBOARD_COMPOSED_SHEET_SIZES = ["11x17 landscape", "ARCH D landscape"] as const;
 export type MoodboardComposedSheetSize = (typeof MOODBOARD_COMPOSED_SHEET_SIZES)[number];
 
+export const MOODBOARD_COMPOSED_SHEET_LAYOUTS = ["stacked", "twoColumn", "pinupGrid"] as const;
+export type MoodboardComposedSheetLayout = (typeof MOODBOARD_COMPOSED_SHEET_LAYOUTS)[number];
+
 export const MoodboardComposedSheetSchema = z
   .object({
     id: z.string().min(1),
     number: z.string().max(16).default("ID-01"),
     title: z.string().default("Presentation Sheet"),
     pageSize: z.enum(MOODBOARD_COMPOSED_SHEET_SIZES).default("11x17 landscape"),
+    layout: z.enum(MOODBOARD_COMPOSED_SHEET_LAYOUTS).optional(),
     sections: z.array(z.enum(MOODBOARD_COMPOSED_SHEET_SECTIONS)).min(1).default(["board", "notes"]),
     notes: z.string().optional(),
   })
@@ -262,6 +266,27 @@ export const MOODBOARD_GRID_STEP = 16;
 export function snapMoodboardCoord(value: number, enabled: boolean): number {
   if (!enabled) return Math.round(value);
   return Math.round(value / MOODBOARD_GRID_STEP) * MOODBOARD_GRID_STEP;
+}
+
+/**
+ * Enable viewport culling on Design Boards once visible cards reach this count.
+ */
+export const MOODBOARD_CULL_THRESHOLD = 40;
+
+/**
+ * Pure AABB intersection test with generous overscan margin so off-screen
+ * cards on large Design Boards skip DOM rendering during pan/zoom.
+ */
+export function isRectInViewport(
+  rect: { x: number; y: number; w: number; h: number },
+  viewport: { left: number; top: number; width: number; height: number },
+  margin = 400,
+): boolean {
+  const vx1 = viewport.left - margin;
+  const vy1 = viewport.top - margin;
+  const vx2 = viewport.left + viewport.width + margin;
+  const vy2 = viewport.top + viewport.height + margin;
+  return rect.x + rect.w >= vx1 && rect.x <= vx2 && rect.y + rect.h >= vy1 && rect.y <= vy2;
 }
 
 export function isPreviewableImageName(name: string, mime = ""): boolean {

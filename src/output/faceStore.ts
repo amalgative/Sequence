@@ -155,6 +155,18 @@ export async function systemFamilies(): Promise<FontScan> {
  * from "this machine has not got it" — the second is worth telling the user and
  * the first is not.
  */
+/** Split a desktop font slot string like `/path/to/Noto.ttc#2` into file path and collection face index. */
+export function splitFontFacePath(spec: string): { path: string; faceIndex: number } {
+  const hashIdx = spec.lastIndexOf("#");
+  if (hashIdx > 0) {
+    const tail = spec.slice(hashIdx + 1);
+    if (/^\d+$/.test(tail)) {
+      return { path: spec.slice(0, hashIdx), faceIndex: Number.parseInt(tail, 10) };
+    }
+  }
+  return { path: spec, faceIndex: 0 };
+}
+
 export async function ensureFamilyLoaded(stack: string): Promise<boolean> {
   const wanted = familyNames(stack).filter((n) => !isGenericFamily(n));
   if (wanted.length === 0) return false;
@@ -165,11 +177,12 @@ export async function ensureFamilyLoaded(stack: string): Promise<boolean> {
   for (const name of wanted) {
     const hit = found.find((f) => f.family.toLowerCase() === name.toLowerCase());
     if (!hit?.regular) continue;
-    const one = async (path?: string | null): Promise<LoadedFace | undefined> => {
-      if (!path) return undefined;
+    const one = async (rawPath?: string | null): Promise<LoadedFace | undefined> => {
+      if (!rawPath) return undefined;
+      const { path, faceIndex } = splitFontFacePath(rawPath);
       const bytes = await fontRead(path);
       if (!bytes) return undefined;
-      const parsed = parseFont(bytes);
+      const parsed = parseFont(bytes, faceIndex);
       // ⚠ Refused here rather than handed on, exactly as the shipped faces are:
       // a half-usable face embeds into a PDF that fails to render, and the
       // failure lands in the client's copy rather than in this log.

@@ -14,12 +14,14 @@ import { applyArchitecturalTitleBlock } from "./titleBlock";
 
 export type SheetComposerItemKind = "board" | "finishTable" | "milestones" | "notes";
 export type SheetComposerPageSize = "11x17 landscape" | "ARCH D landscape";
+export type SheetComposerLayout = "stacked" | "twoColumn" | "pinupGrid";
 
 export interface ComposedSheetSpec {
   readonly id: string;
   readonly number: string;
   readonly title: string;
   readonly pageSize: SheetComposerPageSize;
+  readonly layout?: SheetComposerLayout;
   readonly sections: readonly SheetComposerItemKind[];
   readonly notes?: string;
 }
@@ -31,6 +33,7 @@ export interface SheetComposerOptions {
   readonly date?: string;
   readonly family?: string;
   readonly measure?: MeasureText;
+  readonly includeRevisions?: boolean;
 }
 
 export function defaultComposedSheets(): ComposedSheetSpec[] {
@@ -180,6 +183,24 @@ function drawBoardSection(
         fill: "#475569",
       });
     }
+    const framingParts: string[] = [];
+    if (typeof box?.cropZoom === "number" && box.cropZoom > 1.01) {
+      framingParts.push(`${box.cropZoom.toFixed(1)}x`);
+    }
+    if (typeof box?.rotation === "number" && Math.abs(box.rotation) >= 0.5) {
+      framingParts.push(`${box.rotation > 0 ? "+" : ""}${Math.round(box.rotation)}°`);
+    }
+    if (framingParts.length > 0 && cellH >= 48) {
+      ops.push({
+        op: "text",
+        x: textX,
+        y: cy + cellH - 6,
+        text: framingParts.join(" · "),
+        size: 6.5,
+        family,
+        fill: "#64748b",
+      });
+    }
   });
   if (shownCards.length === 0) {
     ops.push({ op: "text", x: x + 16, y: topY + 28, text: "No visible Design Board cards on this sheet.", size: 9, family, fill: "#64748b" });
@@ -234,8 +255,14 @@ function drawFinishTableSection(
   accent: string,
   family: string,
   measure: MeasureText,
-): void {
-  ops.push({ op: "text", x, y: y + 12, text: "FINISH / FF&E SPECIFICATION SCHEDULE", size: 9, family, weight: 700, fill: accent });
+  startIndex = 0,
+): { rendered: number; total: number } {
+  const swatches = boardSheet.moodboard?.swatches ?? [];
+  const label =
+    startIndex > 0
+      ? "FINISH / FF&E SPECIFICATION SCHEDULE (CONTINUED)"
+      : "FINISH / FF&E SPECIFICATION SCHEDULE";
+  ops.push({ op: "text", x, y: y + 12, text: label, size: 9, family, weight: 700, fill: accent });
   const ty = y + 20;
   ops.push({ op: "rect", x, y: ty, w, h: 18, fill: "#1b1f24" });
   const cols = [
@@ -249,10 +276,9 @@ function drawFinishTableSection(
   for (const c of cols) {
     ops.push({ op: "text", x: x + c.rx * w + 6, y: ty + 12, text: c.label, size: 7, family, weight: 700, fill: "#ffffff" });
   }
-  const swatches = boardSheet.moodboard?.swatches ?? [];
   const rowH = 20;
   const maxRows = Math.max(1, Math.floor((h - 44) / rowH));
-  const shown = swatches.slice(0, maxRows);
+  const shown = swatches.slice(startIndex, startIndex + maxRows);
   shown.forEach((sw, idx) => {
     const ry = ty + 18 + idx * rowH;
     ops.push({ op: "rect", x, y: ry, w, h: rowH, fill: idx % 2 === 0 ? "#ffffff" : "#f8fafc", stroke: "#e2e8f0", strokeWidth: 0.4 });
@@ -284,9 +310,10 @@ function drawFinishTableSection(
       fill: sw.leadTimeWeeks !== undefined && sw.leadTimeWeeks >= 8 ? "#b45309" : "#475569",
     });
   });
-  if (shown.length === 0) {
+  if (swatches.length === 0) {
     ops.push({ op: "text", x: x + 8, y: ty + 34, text: "No material swatches entered on this Design Board yet.", size: 8.5, family, fill: "#64748b" });
   }
+  return { rendered: shown.length, total: swatches.length };
 }
 
 function drawMilestonesSection(
@@ -367,6 +394,54 @@ function drawNotesSection(
   }
 }
 
+function layoutSectionBoxes(
+  layout: SheetComposerLayout,
+  sections: readonly SheetComposerItemKind[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): Array<{ sec: SheetComposerItemKind; x: number; y: number; w: number; h: number }> {
+  const gap = 16;
+  if (layout === "twoColumn" && sections.length >= 2) {
+    const leftW = Math.round((w - gap) * 0.58);
+    const rightW = w - gap - leftW;
+    const rightSecs = sections.slice(1);
+    const rh = Math.max(80, Math.floor((h - gap * (rightSecs.length - 1)) / rightSecs.length));
+    return [
+      { sec: sections[0]!, x, y, w: leftW, h },
+      ...rightSecs.map((sec, idx) => ({
+        sec,
+        x: x + leftW + gap,
+        y: y + idx * (rh + gap),
+        w: rightW,
+        h: rh,
+      })),
+    ];
+  }
+  if (layout === "pinupGrid" && sections.length >= 2) {
+    const cols = 2;
+    const rows = Math.ceil(sections.length / cols);
+    const cellW = Math.floor((w - gap) / cols);
+    const cellH = Math.max(80, Math.floor((h - gap * (rows - 1)) / rows));
+    return sections.map((sec, idx) => ({
+      sec,
+      x: x + (idx % cols) * (cellW + gap),
+      y: y + Math.floor(idx / cols) * (cellH + gap),
+      w: cellW,
+      h: cellH,
+    }));
+  }
+  const sectionH = Math.max(80, Math.floor((h - gap * (sections.length - 1)) / sections.length));
+  return sections.map((sec, sIdx) => ({
+    sec,
+    x,
+    y: y + sIdx * (sectionH + gap),
+    w,
+    h: sectionH,
+  }));
+}
+
 /**
  * Render one or more architectural sheet specifications into vector `PlottedPage[]`
  * ready for live SVG preview (`pagesToSvg`) or PDF export (`pagesToPdf`).
@@ -386,21 +461,27 @@ export function composeArchitecturalSheets(
   const date = opts.date?.trim() || new Date().toISOString().slice(0, 10);
   const firm = opts.firmName?.trim() || "AMALGATIVE SEQUENCE";
 
-  return effectiveSpecs.map((spec, pageIdx) => {
+  const drafts: Array<{ page: PlottedPage; sheetNo: string; title: string }> = [];
+
+  for (let specIdx = 0; specIdx < effectiveSpecs.length; specIdx++) {
+    const spec = effectiveSpecs[specIdx]!;
     const dims = packPageGeometry(spec.pageSize);
     const margin = 38;
     const innerW = dims.widthPx - margin * 2;
     const headerH = 44;
     const usableH = Math.max(120, dims.heightPx - margin * 2 - headerH - 76);
+    const baseNo = spec.number || `ID-${String(specIdx + 1).padStart(2, "0")}`;
+    const baseTitle = spec.title || "Architectural Sheet";
+    const layout: SheetComposerLayout = spec.layout ?? "stacked";
 
-    const ops: DrawOp[] = [
+    const makeHeader = (sheetNo: string, sheetTitle: string): DrawOp[] => [
       { op: "rect", x: 0, y: 0, w: dims.widthPx, h: dims.heightPx, fill: "#ffffff" },
       { op: "rect", x: margin, y: margin, w: innerW, h: 4, fill: accent },
       {
         op: "text",
         x: margin,
         y: margin + 22,
-        text: `${spec.number || `ID-${String(pageIdx + 1).padStart(2, "0")}`}  ·  ${spec.title || "Architectural Sheet"}`,
+        text: `${sheetNo}  ·  ${sheetTitle}`,
         size: 16,
         family,
         weight: 700,
@@ -418,38 +499,99 @@ export function composeArchitecturalSheets(
       },
     ];
 
+    const ops = makeHeader(baseNo, baseTitle);
     const sections = spec.sections.length > 0 ? spec.sections : (["board"] as const);
-    const gap = 16;
-    const sectionH = Math.max(80, Math.floor((usableH - gap * (sections.length - 1)) / sections.length));
-    sections.forEach((sec, sIdx) => {
-      const sy = margin + headerH + sIdx * (sectionH + gap);
-      if (sec === "board") {
-        drawBoardSection(ops, boardSheet, margin, sy, innerW, sectionH, accent, family, measure);
-      } else if (sec === "finishTable") {
-        drawFinishTableSection(ops, boardSheet, margin, sy, innerW, sectionH, accent, family, measure);
-      } else if (sec === "milestones") {
-        drawMilestonesSection(ops, schedSheet, margin, sy, innerW, sectionH, accent, family, measure);
-      } else if (sec === "notes") {
-        drawNotesSection(ops, spec.notes ?? "", margin, sy, innerW, sectionH, accent, family, measure);
+    const boxes = layoutSectionBoxes(layout, sections, margin, margin + headerH, innerW, usableH);
+    let nextFinishIdx = 0;
+    let totalSwatches = 0;
+
+    for (const box of boxes) {
+      if (box.sec === "board") {
+        drawBoardSection(ops, boardSheet, box.x, box.y, box.w, box.h, accent, family, measure);
+      } else if (box.sec === "finishTable") {
+        const res = drawFinishTableSection(ops, boardSheet, box.x, box.y, box.w, box.h, accent, family, measure, 0);
+        nextFinishIdx = res.rendered;
+        totalSwatches = res.total;
+      } else if (box.sec === "milestones") {
+        drawMilestonesSection(ops, schedSheet, box.x, box.y, box.w, box.h, accent, family, measure);
+      } else if (box.sec === "notes") {
+        drawNotesSection(ops, spec.notes ?? "", box.x, box.y, box.w, box.h, accent, family, measure);
       }
+    }
+
+    drafts.push({
+      sheetNo: baseNo,
+      title: spec.title || activeSheet.name || "Project Sheet",
+      page: {
+        index: 1,
+        total: 1,
+        widthPx: dims.widthPx,
+        heightPx: dims.heightPx,
+        widthMm: dims.widthMm,
+        heightMm: dims.heightMm,
+        bleedPx: 0,
+        ops,
+      },
     });
 
-    const basePage: PlottedPage = {
-      index: pageIdx + 1,
-      total: effectiveSpecs.length,
-      widthPx: dims.widthPx,
-      heightPx: dims.heightPx,
-      widthMm: dims.widthMm,
-      heightMm: dims.heightMm,
-      bleedPx: 0,
-      ops,
-    };
-    const [withTb] = applyArchitecturalTitleBlock([basePage], {
+    // Overflow pagination for Finish / FF&E specification tables.
+    while (nextFinishIdx < totalSwatches) {
+      const contNo = `${baseNo} (Cont.)`;
+      const contTitle = `${baseTitle} (Continued)`;
+      const contOps = makeHeader(contNo, contTitle);
+      const res = drawFinishTableSection(
+        contOps,
+        boardSheet,
+        margin,
+        margin + headerH,
+        innerW,
+        usableH,
+        accent,
+        family,
+        measure,
+        nextFinishIdx,
+      );
+      if (res.rendered <= 0) break;
+      nextFinishIdx += res.rendered;
+      drafts.push({
+        sheetNo: contNo,
+        title: contTitle,
+        page: {
+          index: 1,
+          total: 1,
+          widthPx: dims.widthPx,
+          heightPx: dims.heightPx,
+          widthMm: dims.widthMm,
+          heightMm: dims.heightMm,
+          bleedPx: 0,
+          ops: contOps,
+        },
+      });
+    }
+  }
+
+  const revisions =
+    opts.includeRevisions !== false && boardSheet.moodboard?.revisions?.length
+      ? boardSheet.moodboard.revisions.slice(-3).map((r, i, arr) => {
+          const offset = Math.max(0, (boardSheet.moodboard?.revisions?.length ?? arr.length) - arr.length);
+          return {
+            rev: `R${offset + i + 1}`,
+            date: (r.createdAt || date).slice(0, 10),
+            note: r.name || r.note || "Revision",
+          };
+        })
+      : undefined;
+
+  const totalPages = drafts.length;
+  return drafts.map((d, idx) => {
+    const numbered: PlottedPage = { ...d.page, index: idx + 1, total: totalPages };
+    const [withTb] = applyArchitecturalTitleBlock([numbered], {
       clientName: firm,
-      title: spec.title || activeSheet.name || "Project Sheet",
-      sheetLabel: `${spec.number || `ID-${String(pageIdx + 1).padStart(2, "0")}`} (${pageIdx + 1} of ${effectiveSpecs.length})`,
+      title: d.title,
+      sheetLabel: `${d.sheetNo} (${idx + 1} of ${totalPages})`,
       date,
       logoDataUrl: opts.logoDataUrl ?? null,
+      revisions,
     });
     return withTb!;
   });

@@ -130,3 +130,98 @@ test("scale: buildBoard 6,000 rows & proposeLevelling 6,700 rows stay fast and d
   assert.equal(proposal.moves.length, 15);
   assert.ok(levMs < 4000, `proposeLevelling(6700) took ${levMs.toFixed(1)}ms`);
 });
+
+test("scale: 5,000-row CPM schedule + 200-card / 60-swatch Design Board culling, export & Sheet Composer PDF stay fast", async () => {
+  const { defaultMoodboardLayout, filterVisibleMoodboardCards } = await import("../model/moodboard");
+  const { collectFinishSchedule, finishScheduleToCsv, finishScheduleToXlsx } = await import("../io/export/finishSchedule");
+  const { composeArchitecturalSheets } = await import("../output/sheetComposer");
+  const { pagesToPdf } = await import("../output/pdf");
+
+  // 1. 5,000-row schedule CPM pass
+  const sched = createScheduleSheet("Scale 5k CPM");
+  const nameCol = sched.columns[0]!;
+  const durCol = findSystemColumn(sched.columns, "duration")!;
+  const schedRows = [];
+  for (let i = 0; i < 5000; i++) {
+    schedRows.push(createRow({ [nameCol.id]: `Task ${i + 1}`, [durCol.id]: "3d" }));
+  }
+  const c0 = performance.now();
+  const res = scheduleSheet({ ...sched, rows: schedRows });
+  const cpmMs = performance.now() - c0;
+  assert.ok(res);
+  assert.equal(res.tasks.size, 5000);
+  assert.ok(cpmMs < 4000, `scheduleSheet(5000) took ${cpmMs.toFixed(1)}ms`);
+
+  // 2. 200-card + 60-swatch Design Board culling, Finish Schedule CSV/XLSX & Sheet Composer PDF
+  const board = createScheduleSheet("Scale 200 Board");
+  const bName = board.columns[0]!;
+  const mb = defaultMoodboardLayout();
+  const bRows = [];
+  for (let i = 0; i < 200; i++) {
+    const r = createRow({ [bName.id]: `Board Card ${i + 1}` });
+    bRows.push(r);
+    mb.cards[String(r.id)] = {
+      x: (i % 20) * 280,
+      y: Math.floor(i / 20) * 260,
+      w: 240,
+      h: 220,
+      z: i + 1,
+      frame: "card",
+      specKey: `C-${String(i + 1).padStart(3, "0")}`,
+    };
+  }
+  for (let i = 0; i < 60; i++) {
+    mb.swatches.push({
+      id: `mbs_sc_${i}` as never,
+      label: `Material ${i + 1}`,
+      hex: "#8b7355",
+      specKey: `M-${String(i + 1).padStart(2, "0")}`,
+      supplier: `Supplier ${(i % 5) + 1}`,
+      unitCost: 20 + i,
+      unit: "sf",
+      leadTimeWeeks: i % 4 === 0 ? 10 : 4,
+      x: (i % 6) * 240,
+      y: Math.floor(i / 6) * 90,
+    });
+  }
+  const bigBoard = { ...board, rows: bRows, moodboard: mb };
+
+  const cullInput = bRows.map((row) => ({ rowId: String(row.id), box: mb.cards[String(row.id)]! }));
+  const tCull = performance.now();
+  const vis = filterVisibleMoodboardCards(cullInput, { left: 0, top: 0, right: 1200, bottom: 800 }, { overscan: 200 });
+  const cullMs = performance.now() - tCull;
+  assert.ok(vis.length > 0 && vis.length < 200, `expected culling to reduce 200 cards, got ${vis.length}`);
+  assert.ok(cullMs < 150, `filterVisibleMoodboardCards(200) took ${cullMs.toFixed(1)}ms`);
+
+  const tFin = performance.now();
+  const entries = collectFinishSchedule(bigBoard);
+  const csv = finishScheduleToCsv(entries, bigBoard.name);
+  const xlsx = finishScheduleToXlsx(entries, bigBoard.name, 0);
+  const finMs = performance.now() - tFin;
+  assert.equal(entries.length, 260);
+  assert.ok(csv.length > 5000);
+  assert.ok(xlsx.byteLength > 2000);
+  assert.ok(finMs < 1000, `finish schedule export(260) took ${finMs.toFixed(1)}ms`);
+
+  const tPdf = performance.now();
+  const pages = composeArchitecturalSheets(
+    [bigBoard],
+    bigBoard,
+    [
+      {
+        id: "sc_sheet",
+        number: "ID-01",
+        title: "Scale Sheet Set",
+        pageSize: "11x17 landscape",
+        layout: "stacked",
+        sections: ["finishTable"],
+      },
+    ],
+    { firmName: "Scale Studio", date: "2026-12-19" },
+  );
+  const pdf = pagesToPdf(pages);
+  const pdfMs = performance.now() - tPdf;
+  assert.ok(pages.length >= 2, `expected multi-page continuation for 60 swatches, got ${pages.length}`);
+  assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
+  assert.ok(pdfMs < 2000, `composeArchitecturalSheets+PDF(60) took ${pdfMs.toFixed(1)}ms`);
+});

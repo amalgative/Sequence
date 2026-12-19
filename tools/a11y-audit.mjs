@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Automated WCAG accessibility audit using Playwright + axe-core against `dist/`.
+ * Automated dual-theme WCAG accessibility audit using Playwright + axe-core against `dist/`.
  *
- * Audits Start Screen, Design Board, Schedule/Gantt, Studio Portfolio modal, and
- * Sheet Composer modal. Reports violations grouped by impact and exits non-zero
- * on any `critical` violation.
+ * Audits Dark & Light themes across Start Screen, Design Board, Pin-Up Compare,
+ * Sheet Composer modal, Studio Portfolio modal, Report Packs, Settings, and
+ * Schedule / Gantt. Reports violations grouped by impact and exits non-zero on
+ * any `critical` violation.
  *
  * Usage: npm run test:a11y
  */
@@ -40,6 +41,13 @@ async function waitForServer(url, timeoutMs = 15000) {
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Preview server did not respond at ${url} within ${timeoutMs}ms`);
+}
+
+async function setTheme(page, theme) {
+  await page.evaluate((t) => {
+    document.documentElement.dataset.theme = t;
+  }, theme);
+  await page.waitForTimeout(150);
 }
 
 async function runAxe(page, surfaceName) {
@@ -105,23 +113,63 @@ async function main() {
       for (const c of res.critical) criticalHits.push({ surface, ...c });
     };
 
-    // 1. Start Screen
-    record("Start Screen", await runAxe(page, "Start Screen"));
+    const openPanel = async (panelId) => {
+      let btn = page.locator(`button[data-panel='${panelId}']`).first();
+      if (!(await btn.isVisible().catch(() => false))) {
+        const morePanels = page.locator("button[aria-label='More panels']").first();
+        if (await morePanels.isVisible().catch(() => false)) {
+          await morePanels.click();
+          await page.waitForTimeout(200);
+          btn = page.locator(`button[data-panel='${panelId}']`).first();
+        }
+      }
+      if ((await btn.count()) > 0 && (await btn.isVisible().catch(() => false))) {
+        await btn.click();
+        await page.waitForTimeout(450);
+        return true;
+      }
+      return false;
+    };
 
-    // 2. Open Canal Branch Library preset -> Design Board
+    // 1. Start Screen (Dark & Light)
+    await setTheme(page, "dark");
+    record("Start Screen (dark)", await runAxe(page, "Start Screen (dark)"));
+    await setTheme(page, "light");
+    record("Start Screen (light)", await runAxe(page, "Start Screen (light)"));
+    await setTheme(page, "dark");
+
+    // 2. Open Canal Branch Library preset -> Design Board (Dark & Light)
     const canalBtn = page.locator("[data-quickstart-preset='preset-studio-interior']").first();
     if ((await canalBtn.count()) > 0 && (await canalBtn.isVisible().catch(() => false))) {
       await canalBtn.click();
       await page.waitForTimeout(1200);
     }
-    const mbTab = page.locator("button, [role='tab']").filter({ hasText: /Design Board/i }).first();
+    const mbTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /60% DD|Design Board/i }).first();
     if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
       await mbTab.click();
       await page.waitForTimeout(500);
     }
-    record("Design Board", await runAxe(page, "Design Board"));
+    await setTheme(page, "dark");
+    record("Design Board (dark)", await runAxe(page, "Design Board (dark)"));
+    await setTheme(page, "light");
+    record("Design Board (light)", await runAxe(page, "Design Board (light)"));
+    await setTheme(page, "dark");
 
-    // 3. Sheet Composer modal
+    // 3. Pin-Up Compare modal
+    const compareToggle = page.locator("[data-moodboard-compare-toggle]").first();
+    if ((await compareToggle.count()) > 0 && (await compareToggle.isVisible().catch(() => false))) {
+      await compareToggle.click();
+      const cmpModal = page.locator("[data-moodboard-compare-modal='true']").first();
+      await cmpModal.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(250);
+      record("Pin-Up Compare Modal", await runAxe(page, "Pin-Up Compare Modal"));
+      const closeBtn = cmpModal.locator("button").filter({ hasText: /^Close$|^×$/i }).first();
+      if ((await closeBtn.count()) > 0) await closeBtn.click();
+      else await page.keyboard.press("Escape");
+      await cmpModal.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    // 4. Sheet Composer modal
     const exportMenuToggle = page.locator("[data-moodboard-export-menu-toggle]").first();
     if ((await exportMenuToggle.count()) > 0 && (await exportMenuToggle.isVisible().catch(() => false))) {
       await exportMenuToggle.click();
@@ -137,18 +185,8 @@ async function main() {
       await page.locator("[data-sheet-composer-modal]").first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
     }
 
-    // 4. Studio Portfolio modal
-    const morePanels = page.locator("button[aria-label='More panels']").first();
-    let dashBtn = page.locator("button[data-panel='dashboards']").first();
-    if (!(await dashBtn.isVisible().catch(() => false)) && (await morePanels.isVisible().catch(() => false))) {
-      await morePanels.click();
-      await page.waitForTimeout(200);
-      dashBtn = page.locator("button[data-panel='dashboards']").first();
-    }
-    if ((await dashBtn.count()) > 0 && (await dashBtn.isVisible().catch(() => false))) {
-      await dashBtn.click();
-      await page.waitForTimeout(400);
-    }
+    // 5. Studio Portfolio modal
+    await openPanel("dashboards");
     const pfTrigger = page.locator("[data-open-studio-portfolio]").first();
     if ((await pfTrigger.count()) > 0 && (await pfTrigger.isVisible().catch(() => false))) {
       await pfTrigger.click();
@@ -159,13 +197,28 @@ async function main() {
       await page.locator("[data-studio-portfolio-modal]").first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
     }
 
-    // 5. Schedule / Gantt
+    // 6. Report Packs panel
+    if (await openPanel("packs")) {
+      record("Report Packs Panel", await runAxe(page, "Report Packs Panel"));
+    }
+
+    // 7. Settings panel
+    if (await openPanel("settings")) {
+      record("Settings Panel", await runAxe(page, "Settings Panel"));
+      await page.keyboard.press("Escape");
+      await page.locator(".modal-backdrop").first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    // 8. Schedule / Gantt (Dark & Light)
     const schedTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /Delivery Schedule/i }).first();
     if ((await schedTab.count()) > 0 && (await schedTab.isVisible().catch(() => false))) {
       await schedTab.click();
       await page.waitForTimeout(700);
     }
-    record("Schedule / Gantt", await runAxe(page, "Schedule / Gantt"));
+    await setTheme(page, "dark");
+    record("Schedule / Gantt (dark)", await runAxe(page, "Schedule / Gantt (dark)"));
+    await setTheme(page, "light");
+    record("Schedule / Gantt (light)", await runAxe(page, "Schedule / Gantt (light)"));
 
     console.log(
       `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor}`,

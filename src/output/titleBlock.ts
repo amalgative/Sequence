@@ -1,6 +1,12 @@
 import type { PlottedPage } from "./draw";
 import { readImageSrc } from "./image";
 
+export interface ArchitecturalTitleBlockRevision {
+  readonly rev: string;
+  readonly date: string;
+  readonly note: string;
+}
+
 export interface ArchitecturalTitleBlockOptions {
   readonly clientName?: string;
   readonly title: string;
@@ -8,6 +14,8 @@ export interface ArchitecturalTitleBlockOptions {
   readonly date?: string;
   /** Optional PDF-embeddable PNG data URL rendered inside the title block. */
   readonly logoDataUrl?: string | null;
+  /** Optional revision rows stamped directly above the title block (up to last 3). */
+  readonly revisions?: readonly ArchitecturalTitleBlockRevision[];
 }
 
 /**
@@ -50,6 +58,116 @@ export function applyArchitecturalTitleBlock(
     })();
     const maxTitleChars = logoOps.length > 0 ? 30 : 46;
     const maxClientChars = logoOps.length > 0 ? 28 : 42;
+    const revRows = (opts.revisions ?? []).slice(-3);
+    const revOps = (() => {
+      if (revRows.length === 0) return [];
+      const rowH = 12;
+      const hdrH = 13;
+      const totalH = hdrH + revRows.length * rowH;
+      const ry0 = tbY - totalH;
+      const items = [
+        {
+          op: "rect" as const,
+          x: tbX,
+          y: ry0,
+          w: tbW,
+          h: totalH,
+          fill: "#f8fafc",
+          stroke: "#1b1f24",
+          strokeWidth: 0.9,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "rect" as const,
+          x: tbX,
+          y: ry0,
+          w: tbW,
+          h: hdrH,
+          fill: "#1b1f24",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: tbX + 6,
+          y: ry0 + 9.5,
+          text: "REVISIONS",
+          size: 6.5,
+          family: "sans-serif",
+          weight: 700,
+          fill: "#ffffff",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: tbX + 52,
+          y: ry0 + 9.5,
+          text: "DATE",
+          size: 6.5,
+          family: "sans-serif",
+          weight: 700,
+          fill: "#ffffff",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+        {
+          op: "text" as const,
+          x: tbX + 114,
+          y: ry0 + 9.5,
+          text: "DESCRIPTION",
+          size: 6.5,
+          family: "sans-serif",
+          weight: 700,
+          fill: "#ffffff",
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+      revRows.forEach((r, idx) => {
+        const y = ry0 + hdrH + idx * rowH;
+        items.push(
+          {
+            op: "text" as const,
+            x: tbX + 6,
+            y: y + 9,
+            text: r.rev.slice(0, 8),
+            size: 6.5,
+            family: "sans-serif",
+            weight: 700,
+            fill: "#1b1f24",
+            layer: "chrome" as const,
+            from: "titleblock",
+          },
+          {
+            op: "text" as const,
+            x: tbX + 52,
+            y: y + 9,
+            text: r.date.slice(0, 10),
+            size: 6.5,
+            family: "sans-serif",
+            weight: 400,
+            fill: "#475569",
+            layer: "chrome" as const,
+            from: "titleblock",
+          },
+          {
+            op: "text" as const,
+            x: tbX + 114,
+            y: y + 9,
+            text: r.note.slice(0, 38),
+            size: 6.5,
+            family: "sans-serif",
+            weight: 400,
+            fill: "#1b1f24",
+            layer: "chrome" as const,
+            from: "titleblock",
+          },
+        );
+      });
+      return items;
+    })();
     return {
       ...p,
       ops: [
@@ -113,6 +231,7 @@ export function applyArchitecturalTitleBlock(
           from: "titleblock",
         },
         ...logoOps,
+        ...revOps,
       ],
     };
   });

@@ -1554,6 +1554,7 @@ register({
         });
         votesRecorded++;
         commented++;
+        usePresentationDeckStore.getState().castCompareVote(author, ov.choice);
       }
 
       if (layoutDirty) {
