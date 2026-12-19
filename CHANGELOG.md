@@ -21,6 +21,21 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.30 — 2026-12-19
+### Added
+- **Material Spec Cost / Lead Time / Supplier Rollup & Long-Lead Flagging (`materialLibrary`, `moodboard`, `finishSchedule`, `moodboardActions`, `MoodboardView`)**: Added optional `supplier`, `unitCost`, `unit`, and `leadTimeWeeks` fields across the Material Library, Design Board swatches, and Finish/FF&E CSV/XLSX exports (with subtotal & long-lead summary headers), inline swatch metadata editing (`$/wk`), a live budget/max-lead/suppliers summary strip inside the Materials drawer, and idempotent **Flag Long-Lead** (`moodboard.flagLongLeadOnSchedule`) creating/updating procurement tasks on the Schedule sheet in one undo step.
+- **Interactive Presentation Live Markup & Quick Review Pins (`PresentationDeckBar`, `tokens.css`)**: Added **Markup** (full-viewport SVG highlighter overlay persisting via `moodboard.addStroke`) and **Pin** (quick-review popover persisting via `moodboard.addPin` to feed Meeting Recap) during client presentations.
+- **Multi-Page Architectural Sheet Composer V2 (`sheetComposer`, `SheetComposerModal`, `sheetComposerModalStore`, `pack`, `PacksPanel`)**: Interactive modal to add/remove/reorder numbered sheets (`ID-01`, `ID-02`…, `11×17` / `ARCH D`), live SVG preview, project persistence (`moodboard.setComposedSheets` / **Save Set**), embedded PNG card thumbnails from attached imagery, **Sheet Composer** as a selectable **Report Pack** part (`sheetComposer`), and PDF export stamped with the Studio Brand Kit title block.
+- **System CJK Font Discovery on Desktop (`src-tauri/src/commands/fonts.rs`, `faceStore`)**: Updated desktop font scanning to support valid standalone `OTTO` (with `CFF `) and large `ttcf` collections via `Seek`-based table reads (`head` and `name`) without loading full glyph tables.
+- **Live Multi-User Presentation Presence, Pin-Up Voting & Suite Deep-Links (`presentationSync`, `bridge`, `collabStore`, `presentationDeckStore`, `PresentationDeckBar`, `suiteInterop`, `MoodboardView`, `DocumentsPanel`)**: Wired `PRESENTATION_SYNC_RESOURCE_ID` (`"__presentation__"`) end-to-end across `createSheetBridge`, `collabStore`, `PresentationDeckBar`, and Pin-Up Compare **Vote A / Vote B** tallies; added one-click **Open in Draft** / **Open in Redline** deep links on Design Board section frame headers and inside the Documents Transmittal form.
+- **CI Accessibility Gate (`tools/a11y-audit.mjs`, `npm run test:a11y`, `gate.yml`, `local-gate.mjs`) & Expanded Playwright E2E (`tools/e2e-smoke.mjs`)**: Added automated WCAG 2.1 AA `axe-core` auditing across Start Screen, Design Board, Sheet Composer modal, Studio Portfolio modal, and Schedule/Gantt (`0` critical/serious/moderate/minor violations), wired `npm run test:a11y` into CI and local gates, and expanded E2E smoke coverage to 14 steps.
+- **19-Language Localization**: Added native translations across all 19 non-English locale bundles for all new Wave A and Wave C UI strings (`37` new phrases).
+
+### Changed
+- **Startup Bundle Optimization (`vite.config.ts`, `App.tsx`, `updatePanelReachable.test.ts`)**: Grouped `src/conductor/` into a single cycle-free `conductor-core` chunk and lazy-loaded `UpdatePanel`, reducing the cold-start entry chunk `dist/assets/index-*.js` from `842.73 kB` (`254.96 kB` gzip) down to `165.96 kB` (`53.23 kB` gzip) with zero circular chunk warnings.
+
+---
+
 ## 0.9.29 — 2026-12-18
 ### Added
 - **Expanded Browser E2E Smoke & CI Gate Integration (`tools/e2e-smoke.mjs`, `.github/workflows/gate.yml`, `tools/local-gate.mjs`)**: Expanded Playwright smoke coverage to save Design Board revision snapshots and verify Portfolio / AI Studio Workflows / Transmittal controls, wired `npm run test:e2e` into both `gate.yml` and `tools/local-gate.mjs`, and fixed `releaseWorkflows.test.ts` script matching for digits (`test:e2e`).

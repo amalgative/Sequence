@@ -881,3 +881,62 @@ export function detectFolderRevisionUpdates(
 
   return updates;
 }
+
+/**
+ * Construct web + desktop companion deep-links from a Design Board section frame.
+ */
+export function buildCompanionDeepLinkFromFrame(input: {
+  frameTitle: string;
+  projectName?: string;
+  app: SuiteCompanionApp;
+}): CompanionAppLink {
+  const qs = new URLSearchParams();
+  if (input.projectName?.trim()) qs.set("project", input.projectName.trim());
+  qs.set("section", input.frameTitle.trim() || "Section");
+  const query = qs.toString();
+  if (input.app === "draft") {
+    return {
+      app: "draft",
+      label: "Open in Draft",
+      url: `https://draft.amalgative.com/?${query}`,
+      desktopUrl: `amalgative-draft://open?${query}`,
+    };
+  }
+  return {
+    app: "redline",
+    label: "Open in Redline",
+    url: `https://redline.amalgative.com/?${query}`,
+    desktopUrl: `amalgative-redline://open?${query}`,
+  };
+}
+
+/**
+ * Construct web + desktop companion deep-links from a Transmittal package form.
+ */
+export function buildCompanionDeepLinkFromTransmittal(input: {
+  transmittalNo?: string;
+  projectName?: string;
+  recipient?: string;
+  app: SuiteCompanionApp;
+}): CompanionAppLink {
+  const qs = new URLSearchParams();
+  if (input.projectName?.trim()) qs.set("project", input.projectName.trim());
+  if (input.transmittalNo?.trim()) qs.set("transmittal", input.transmittalNo.trim());
+  if (input.recipient?.trim()) qs.set("recipient", input.recipient.trim());
+  const query = qs.toString();
+  const suffix = query ? `?${query}` : "";
+  if (input.app === "draft") {
+    return {
+      app: "draft",
+      label: "Open in Draft",
+      url: `https://draft.amalgative.com/${suffix}`,
+      desktopUrl: `amalgative-draft://open${suffix}`,
+    };
+  }
+  return {
+    app: "redline",
+    label: "Open in Redline",
+    url: `https://redline.amalgative.com/${suffix}`,
+    desktopUrl: `amalgative-redline://open${suffix}`,
+  };
+}

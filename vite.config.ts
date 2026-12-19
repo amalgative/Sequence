@@ -43,10 +43,15 @@ export default defineConfig(async () => ({
           ) {
             return "vendor-misc";
           }
-          // Keep `src/conductor/*` in Rollup's natural chunk graph rather than
-          // splitting `actions/` subsets manually: manual splits across tightly
-          // coupled action files caused a static ESM cycle (`conductor-actions` <->
-          // `conductor-actions-ext`) and TDZ ReferenceError on startup in 0.8.0/0.8.1.
+          // Keep ALL of `src/conductor/` together in a single `conductor-core`
+          // chunk rather than splitting `actions/` subsets manually: manual
+          // splits across tightly coupled action files caused a static ESM cycle
+          // (`conductor-actions` <-> `conductor-actions-ext`) and TDZ error on
+          // startup in 0.8.0/0.8.1. Keeping it whole avoids any internal cycle
+          // while separating the action registry from the UI entry chunk.
+          if (id.includes("/src/conductor/")) {
+            return "conductor-core";
+          }
           if (id.includes("/src/engine/")) {
             return "engine-core";
           }

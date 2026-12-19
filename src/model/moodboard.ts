@@ -140,6 +140,10 @@ export const MoodboardSwatchSchema = z
     hex: z.string().min(1).default("#2E7D32"),
     spec: z.string().optional(),
     specKey: z.string().max(16).optional(),
+    supplier: z.string().optional(),
+    unitCost: z.number().min(0).optional(),
+    unit: z.string().max(24).optional(),
+    leadTimeWeeks: z.number().min(0).max(260).optional(),
     textureUrl: z.string().optional(),
     width: z.number().min(160).max(360).optional(),
     layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
@@ -201,6 +205,24 @@ export const MoodboardRevisionSchema = z
   .strict();
 export type MoodboardRevision = z.infer<typeof MoodboardRevisionSchema>;
 
+export const MOODBOARD_COMPOSED_SHEET_SECTIONS = ["board", "finishTable", "milestones", "notes"] as const;
+export type MoodboardComposedSheetSection = (typeof MOODBOARD_COMPOSED_SHEET_SECTIONS)[number];
+
+export const MOODBOARD_COMPOSED_SHEET_SIZES = ["11x17 landscape", "ARCH D landscape"] as const;
+export type MoodboardComposedSheetSize = (typeof MOODBOARD_COMPOSED_SHEET_SIZES)[number];
+
+export const MoodboardComposedSheetSchema = z
+  .object({
+    id: z.string().min(1),
+    number: z.string().max(16).default("ID-01"),
+    title: z.string().default("Presentation Sheet"),
+    pageSize: z.enum(MOODBOARD_COMPOSED_SHEET_SIZES).default("11x17 landscape"),
+    sections: z.array(z.enum(MOODBOARD_COMPOSED_SHEET_SECTIONS)).min(1).default(["board", "notes"]),
+    notes: z.string().optional(),
+  })
+  .strict();
+export type MoodboardComposedSheet = z.infer<typeof MoodboardComposedSheetSchema>;
+
 export const MAX_MOODBOARD_REVISIONS = 24;
 
 export const MoodboardLayoutSchema = z
@@ -217,6 +239,7 @@ export const MoodboardLayoutSchema = z
     exportHeader: MoodboardExportHeaderSchema.optional(),
     presentationSlides: z.array(MoodboardPresentationSlideSchema).optional(),
     revisions: z.array(MoodboardRevisionSchema).optional(),
+    composedSheets: z.array(MoodboardComposedSheetSchema).optional(),
   })
   .strict();
 export type MoodboardLayout = z.infer<typeof MoodboardLayoutSchema>;

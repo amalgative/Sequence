@@ -42,6 +42,7 @@ import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useCostCodeStore } from "../state/costCodeStore";
 import { useStudioBrandStore } from "../state/studioBrandStore";
 import { usePortfolioModalStore } from "../state/portfolioModalStore";
+import { useSheetComposerModalStore } from "../state/sheetComposerModalStore";
 import { useMaterialLibraryStore } from "../state/materialLibraryStore";
 import { startMcpBridge, stopMcpBridge } from "../conductor/mcpBridge";
 import { conductor } from "../conductor/actions";
@@ -71,7 +72,7 @@ import { matchesFilter } from "../model/arrange";
 import { TOUR_CLOSED, shouldAutoShow, tourTransition, type TourEvent, type TourState } from "./tour";
 import { setOpenTour, useTourStore } from "../state/tourStore";
 import { setShowUpdatePanel } from "./updatePanelSurface";
-import { UpdatePanel } from "./UpdatePanel";
+const UpdatePanel = lazy(() => import("./UpdatePanel").then((m) => ({ default: m.UpdatePanel })));
 import { panelById, type PanelId } from "../panels/panels";
 import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 import { useStudioModeStore } from "../state/studioModeStore";
@@ -114,6 +115,7 @@ const SnapshotView = lazy(() => import("./SnapshotView").then((m) => ({ default:
 const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) => ({ default: m.ScenarioCompareView })));
 const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
 const StudioPortfolioModal = lazy(() => import("./StudioPortfolioModal").then((m) => ({ default: m.StudioPortfolioModal })));
+const SheetComposerModal = lazy(() => import("./SheetComposerModal").then((m) => ({ default: m.SheetComposerModal })));
 const ShortcutsTable = lazy(() => import("./ShortcutsTable").then((m) => ({ default: m.ShortcutsTable })));
 const ActionResult = lazy(() => import("./ActionResult").then((m) => ({ default: m.ActionResult })));
 const WhyPanel = lazy(() => import("./panels/WhyPanel").then((m) => ({ default: m.WhyPanel })));
@@ -345,6 +347,7 @@ export default function App() {
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const touchMode = useStudioModeStore((s) => s.touchMode);
   const portfolioOpen = usePortfolioModalStore((s) => s.open);
+  const sheetComposerOpen = useSheetComposerModalStore((s) => s.open);
   const deckActive = usePresentationDeckStore((s) => s.active);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
@@ -1991,7 +1994,9 @@ export default function App() {
           quitting. A second, more casual routine here is the path that loses a schedule.
         */}
         {updatePanelOpen && (
-          <UpdatePanel onClose={() => setUpdatePanelOpen(false)} prepareToRestart={prepareToRestart} />
+          <Suspense fallback={null}>
+            <UpdatePanel onClose={() => setUpdatePanelOpen(false)} prepareToRestart={prepareToRestart} />
+          </Suspense>
         )}
 
         {/* The welcome tour — over the shell and its dialogs, under the palette and transient popups. */}
@@ -2032,6 +2037,7 @@ export default function App() {
         <ScenarioCompareView />
         <LevellingReview />
         {portfolioOpen && <StudioPortfolioModal />}
+        {sheetComposerOpen && <SheetComposerModal />}
         <ImportWizardDialog />
       </Suspense>
 

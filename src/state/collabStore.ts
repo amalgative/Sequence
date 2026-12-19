@@ -60,7 +60,9 @@
 
 import { create } from "zustand";
 import { isDerivedColumn } from "../model/column";
-import { createSheetBridge, type StoreLike } from "../sync/bridge";
+import { createSheetBridge, type SheetBridge, type StoreLike } from "../sync/bridge";
+import type { PresentationPresenceState } from "../sync/presentationSync";
+import { usePresentationDeckStore } from "./presentationDeckStore";
 import { createCommentBridge } from "../sync/commentBridge";
 import { useCommentsStore } from "./commentsStore";
 import type { CommentOp } from "../model/commentWire";
@@ -312,6 +314,8 @@ export interface CollabState {
   keepMine: (overwrite: OfflineOverwrite) => void;
   /** Clear the list of refused changes. ⚠ They were never sent anywhere; this is the person saying so. */
   dismissRefusals: () => void;
+  /** Broadcast live presentation slide & Pin-Up votes to connected collaborators. */
+  broadcastPresentationState: (state: PresentationPresenceState | null) => void;
 }
 
 /** A real browser socket, the default `connect`. */
@@ -354,6 +358,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
   let detachLifecycle: (() => void) | null = null;
   let detachExtended: (() => void) | null = null;
   let extendedBridge: ExtendedSyncBridge | null = null;
+  let activeBridge: SheetBridge | null = null;
   /**
    * ⚠ The sheet store, kept for `restore` — see `connect`.
    *
@@ -403,6 +408,7 @@ export const useCollabStore = create<CollabState>((set, get) => {
     detachExtended?.();
     detachExtended = null;
     extendedBridge = null;
+    activeBridge = null;
     transport?.close();
     transport = null;
   };
@@ -483,7 +489,11 @@ export const useCollabStore = create<CollabState>((set, get) => {
           const { [scenarioId]: _was, ...rest } = get().shareProblems;
           set({ shareProblems: reason === null ? rest : { ...rest, [scenarioId]: reason } });
         },
+        onPresentationPresence: (presence) => {
+          usePresentationDeckStore.getState().applyRemotePresenter(presence);
+        },
       });
+      activeBridge = bridge;
       // ⚠ Shares the sheet bridge's answer rather than deriving a second one.
       const commentBridge = createCommentBridge(useCommentsStore, bridge.holdsOurSheet);
       // ⚠ **Held so §13.4's recorder can ask whether a change is a colleague's.**
@@ -891,6 +901,10 @@ export const useCollabStore = create<CollabState>((set, get) => {
     dismissRefusals: () => {
       set({ refusals: [], commentRefusals: [] });
       writeOutbox();
+    },
+
+    broadcastPresentationState: (state) => {
+      activeBridge?.sendPresentationPresence(state);
     },
   };
 });

@@ -85,7 +85,7 @@ async function main() {
     }
 
     // 2. Design Board checks (Materials, Revisions, Compare, Touch mode)
-    const mbTab = page.locator("button, [role='tab']").filter({ hasText: /Design Board/i }).first();
+    const mbTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /60% DD|Design Board/i }).first();
     if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
       await mbTab.click();
       await page.waitForTimeout(600);
@@ -94,8 +94,27 @@ async function main() {
     const materialsToggle = page.locator("[data-moodboard-materials-toggle]").first();
     if ((await materialsToggle.count()) > 0 && (await materialsToggle.isVisible().catch(() => false))) {
       await materialsToggle.click();
-      await page.locator("[data-moodboard-materials-drawer]").first().waitFor({ state: "visible", timeout: 5000 });
-      note("Design Board Materials drawer");
+      const drawer = page.locator("[data-moodboard-materials-drawer]").first();
+      await drawer.waitFor({ state: "visible", timeout: 5000 });
+      const nameIn = drawer.locator("input[placeholder*='Material name' i]").first();
+      const supIn = drawer.locator("[data-material-supplier]").first();
+      const costIn = drawer.locator("[data-material-cost]").first();
+      const leadIn = drawer.locator("[data-material-lead]").first();
+      if ((await nameIn.count()) > 0) {
+        await nameIn.fill("E2E Bronze Screen");
+        if ((await supIn.count()) > 0) await supIn.fill("Sonoran Metals");
+        if ((await costIn.count()) > 0) await costIn.fill("95");
+        if ((await leadIn.count()) > 0) await leadIn.fill("10");
+        const saveMat = drawer.locator("button").filter({ hasText: /\+ Save Material/i }).first();
+        if ((await saveMat.count()) > 0) await saveMat.click();
+        await page.waitForTimeout(200);
+      }
+      const flagBtn = drawer.locator("[data-material-flag-long-lead]").first();
+      if ((await flagBtn.count()) > 0) {
+        await flagBtn.click();
+        await page.waitForTimeout(150);
+      }
+      note("Design Board Materials drawer (supplier/cost/lead + Flag Long-Lead)");
       await materialsToggle.click();
     }
 
@@ -120,7 +139,14 @@ async function main() {
       await compareToggle.click();
       const cmpModal = page.locator("[data-moodboard-compare-modal='true']").first();
       await cmpModal.waitFor({ state: "visible", timeout: 5000 });
-      note("Design Board Pin-Up Compare modal");
+      const voteA = cmpModal.locator("[data-compare-vote='A']").first();
+      if ((await voteA.count()) > 0) {
+        await voteA.click();
+        await page.waitForTimeout(150);
+        const voteText = await voteA.innerText();
+        if (!/\(1\)/.test(voteText)) throw new Error(`Expected Vote A tally (1), got "${voteText}"`);
+      }
+      note("Design Board Pin-Up Compare modal & live Vote A");
       const closeBtn = cmpModal.locator("button").filter({ hasText: /^Close$|^×$/i }).first();
       if ((await closeBtn.count()) > 0) await closeBtn.click();
       else await page.keyboard.press("Escape");
@@ -137,18 +163,50 @@ async function main() {
       note("Touch / iPad Studio Mode toggle");
     }
 
+    // 2a. Sheet Composer modal (live SVG preview + add sheet)
+    const exportMenuToggle = page.locator("[data-moodboard-export-menu-toggle]").first();
+    if ((await exportMenuToggle.count()) > 0 && (await exportMenuToggle.isVisible().catch(() => false))) {
+      await exportMenuToggle.click();
+      await page.waitForTimeout(200);
+    }
+    const composerBtn = page.locator("[data-moodboard-sheet-composer]").first();
+    if ((await composerBtn.count()) > 0 && (await composerBtn.isVisible().catch(() => false))) {
+      await composerBtn.click();
+      const composerModal = page.locator("[data-sheet-composer-modal]").first();
+      await composerModal.waitFor({ state: "visible", timeout: 5000 });
+      await composerModal.locator("[data-sheet-composer-preview] svg").first().waitFor({ state: "visible", timeout: 5000 });
+      const addSheetBtn = composerModal.locator("[data-sheet-composer-add]").first();
+      if ((await addSheetBtn.count()) > 0) await addSheetBtn.click();
+      await page.waitForTimeout(150);
+      const rowsCount = await composerModal.locator("[data-sheet-composer-row]").count();
+      if (rowsCount < 3) throw new Error(`Expected >= 3 composed sheets after add, got ${rowsCount}`);
+      const saveSetBtn = composerModal.locator("[data-sheet-composer-save]").first();
+      if ((await saveSetBtn.count()) > 0) {
+        await saveSetBtn.click();
+        await page.waitForTimeout(150);
+      }
+      await page.keyboard.press("Escape");
+      await composerModal.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+      note("Sheet Composer modal (live SVG preview, add sheet & Save Set)", true, `${rowsCount} sheets`);
+    }
+
     // 2b. Rail panel workflows: Dashboards -> Studio Portfolio modal, AI Assistant -> Audit, Documents -> Transmittal form
-    const openRailByLabel = async (labelRe) => {
-      const btn = page.locator(".activity-bar button, aside button, [role='tablist'] button").filter({ hasText: labelRe }).first();
+    const openRailById = async (panelId) => {
+      const btn = page.locator(`button[data-panel='${panelId}']`).first();
       if ((await btn.count()) > 0 && (await btn.isVisible().catch(() => false))) {
         await btn.click();
-        await page.waitForTimeout(350);
+        await page.waitForTimeout(400);
         return true;
       }
-      const ariaBtn = page.locator("button[aria-label], button[title]").filter({ hasText: labelRe }).first();
-      if ((await ariaBtn.count()) > 0 && (await ariaBtn.isVisible().catch(() => false))) {
-        await ariaBtn.click();
-        await page.waitForTimeout(350);
+      const moreBtn = page.locator("button[aria-label='More panels']").first();
+      if ((await moreBtn.count()) > 0 && (await moreBtn.isVisible().catch(() => false))) {
+        await moreBtn.click();
+        await page.waitForTimeout(200);
+      }
+      const btn2 = page.locator(`button[data-panel='${panelId}']`).first();
+      if ((await btn2.count()) > 0 && (await btn2.isVisible().catch(() => false))) {
+        await btn2.click();
+        await page.waitForTimeout(400);
         return true;
       }
       return false;
@@ -156,7 +214,7 @@ async function main() {
 
     const portfolioTrigger = page.locator("[data-open-studio-portfolio]").first();
     if (!(await portfolioTrigger.isVisible().catch(() => false))) {
-      await openRailByLabel(/Dashboards/i);
+      await openRailById("dashboards");
     }
     if ((await portfolioTrigger.count()) > 0 && (await portfolioTrigger.isVisible().catch(() => false))) {
       await portfolioTrigger.click();
@@ -169,20 +227,19 @@ async function main() {
 
     const workflowStrip = page.locator("[data-studio-workflows]").first();
     if (!(await workflowStrip.isVisible().catch(() => false))) {
-      await openRailByLabel(/Assistant|AI/i);
+      await openRailById("assistant");
     }
-    if ((await workflowStrip.count()) > 0 && (await workflowStrip.isVisible().catch(() => false))) {
-      const auditBtn = workflowStrip.locator("button").filter({ hasText: /Audit Design Board/i }).first();
-      if ((await auditBtn.count()) > 0) {
-        await auditBtn.click();
-        await page.waitForTimeout(400);
-      }
-      note("AI Studio Workflows (Audit Design Board)");
+    await workflowStrip.waitFor({ state: "visible", timeout: 5000 });
+    const auditBtn = workflowStrip.locator("button").filter({ hasText: /Audit Design Board/i }).first();
+    if ((await auditBtn.count()) > 0) {
+      await auditBtn.click();
+      await page.waitForTimeout(400);
     }
+    note("AI Studio Workflows (Audit Design Board)");
 
     const txTrigger = page.locator("[data-export-transmittal-pdf]").first();
     if (!(await txTrigger.isVisible().catch(() => false))) {
-      await openRailByLabel(/Documents|Linked documents/i);
+      await openRailById("documents");
     }
     if ((await txTrigger.count()) > 0 && (await txTrigger.isVisible().catch(() => false))) {
       await txTrigger.click();
@@ -191,13 +248,19 @@ async function main() {
       await txTrigger.click();
     }
 
-    // 3. Schedule / Gantt Client View
-    const schedTab = page.locator("button, [role='tab']").filter({ hasText: /Schedule|60% DD/i }).first();
+    // 3. Schedule / Gantt Client View (switch to Split/Gantt first so toolbar control mounts)
+    const schedTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /Delivery Schedule/i }).first();
     if ((await schedTab.count()) > 0 && (await schedTab.isVisible().catch(() => false))) {
       await schedTab.click();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(700);
+    }
+    const ganttBtn = page.locator("button[aria-label='Split'], button[aria-label='Gantt']").first();
+    if ((await ganttBtn.count()) > 0 && (await ganttBtn.isVisible().catch(() => false))) {
+      await ganttBtn.click();
+      await page.waitForTimeout(400);
     }
     const clientViewBtn = page.locator("[data-toolbar-client-view]").first();
+    await clientViewBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     if ((await clientViewBtn.count()) > 0 && (await clientViewBtn.isVisible().catch(() => false))) {
       await clientViewBtn.click();
       await page.waitForTimeout(300);
@@ -205,17 +268,17 @@ async function main() {
       note("Gantt Client View toggle");
     }
 
-    // 4. Switch to Calendar and Network views if buttons are visible
-    const calBtn = page.locator("button").filter({ hasText: /^Calendar$/i }).first();
+    // 4. Switch to Calendar and Network views via toolbar aria-labels
+    const calBtn = page.locator("button[aria-label='Calendar']").first();
     if ((await calBtn.count()) > 0 && (await calBtn.isVisible().catch(() => false))) {
       await calBtn.click();
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(500);
       note("Calendar view");
     }
-    const netBtn = page.locator("button").filter({ hasText: /^Network$/i }).first();
+    const netBtn = page.locator("button[aria-label='Network']").first();
     if ((await netBtn.count()) > 0 && (await netBtn.isVisible().catch(() => false))) {
       await netBtn.click();
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(500);
       note("Network view");
     }
 

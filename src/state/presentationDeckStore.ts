@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import { tallyCompareVotes, type PresentationPresenceState } from "../sync/presentationSync";
+
+export { tallyCompareVotes };
 
 export type PresentationSlideId = "moodboard" | "schedule" | "board" | "milestoneMap" | "dashboard";
 
@@ -85,6 +88,9 @@ interface PresentationDeckState {
   notesExpanded: boolean;
   autoAdvanceSec: 0 | 15 | 30;
   customizerOpen: boolean;
+  followPresenter: boolean;
+  remotePresenter: PresentationPresenceState | null;
+  compareVotes: Readonly<Record<string, "A" | "B">>;
   start: (slides?: readonly PresentationSlide[], startAt?: number) => void;
   stop: () => void;
   next: () => void;
@@ -99,6 +105,10 @@ interface PresentationDeckState {
   setAutoAdvanceSec: (sec: 0 | 15 | 30) => void;
   setCustomizerOpen: (v: boolean) => void;
   setCoverActive: (v: boolean) => void;
+  setFollowPresenter: (v: boolean) => void;
+  applyRemotePresenter: (presence: PresentationPresenceState | null) => void;
+  castCompareVote: (voterId: string, choice: "A" | "B") => void;
+  clearCompareVotes: () => void;
   hydrateFromSlides: (slides?: readonly PresentationSlide[]) => void;
   resetSlides: () => void;
 }
@@ -112,6 +122,9 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
   notesExpanded: false,
   autoAdvanceSec: 0,
   customizerOpen: false,
+  followPresenter: true,
+  remotePresenter: null,
+  compareVotes: {},
   start: (slides, startAt = 0) =>
     set((s) => {
       const nextSlides = slides && slides.length > 0 ? slides : s.slides;
@@ -183,6 +196,31 @@ export const usePresentationDeckStore = create<PresentationDeckState>((set) => (
   setAutoAdvanceSec: (autoAdvanceSec) => set({ autoAdvanceSec }),
   setCustomizerOpen: (customizerOpen) => set({ customizerOpen }),
   setCoverActive: (coverActive) => set({ coverActive }),
+  setFollowPresenter: (followPresenter) => set({ followPresenter }),
+  applyRemotePresenter: (presence) =>
+    set((s) => {
+      if (!presence || presence.active === false) {
+        return { remotePresenter: null };
+      }
+      const nextVotes = presence.votes ? { ...s.compareVotes, ...presence.votes } : s.compareVotes;
+      if (!s.followPresenter) {
+        return { remotePresenter: presence, compareVotes: nextVotes };
+      }
+      const len = enabledSlidesOf(s.slides).length;
+      const clamped = Math.max(0, Math.min(Math.max(0, len - 1), presence.slideIndex));
+      return {
+        remotePresenter: presence,
+        compareVotes: nextVotes,
+        active: true,
+        coverActive: false,
+        slideIndex: clamped,
+      };
+    }),
+  castCompareVote: (voterId, choice) =>
+    set((s) => ({
+      compareVotes: { ...s.compareVotes, [voterId]: choice },
+    })),
+  clearCompareVotes: () => set({ compareVotes: {} }),
   hydrateFromSlides: (slides) =>
     set((s) => {
       if (!slides || slides.length === 0) return s;

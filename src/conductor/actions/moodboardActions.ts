@@ -28,6 +28,7 @@ import {
   MOODBOARD_ALIGN_EDGES,
   MOODBOARD_APPROVALS,
   MOODBOARD_ASPECT_RATIOS,
+  MoodboardComposedSheetSchema,
   MOODBOARD_BACKGROUNDS,
   MOODBOARD_CONNECTOR_ARROWS,
   MOODBOARD_CONNECTOR_STYLES,
@@ -337,12 +338,18 @@ register({
     label: z.string().default("New Swatch"),
     hex: z.string().min(1).default("#2E7D32"),
     spec: z.string().optional(),
+    supplier: z.string().optional(),
+    unitCost: z.number().min(0).optional(),
+    unit: z.string().max(24).optional(),
+    leadTimeWeeks: z.number().min(0).max(260).optional(),
     x: z.number().finite().default(80),
     y: z.number().finite().default(80),
   }),
-  handler: ({ label, hex, spec, x, y }) => {
+  handler: ({ label, hex, spec, supplier, unitCost, unit, leadTimeWeeks, x, y }) => {
     const id = newId("mbSwatch");
     const cleanSpec = spec?.trim() || undefined;
+    const cleanSupplier = supplier?.trim() || undefined;
+    const cleanUnit = unit?.trim().slice(0, 24) || undefined;
     store().setMoodboardLayout((prev) => ({
       ...prev,
       swatches: [
@@ -352,6 +359,10 @@ register({
           label: label.trim() || hex,
           hex,
           ...(cleanSpec ? { spec: cleanSpec } : {}),
+          ...(cleanSupplier ? { supplier: cleanSupplier } : {}),
+          ...(unitCost !== undefined ? { unitCost } : {}),
+          ...(cleanUnit ? { unit: cleanUnit } : {}),
+          ...(leadTimeWeeks !== undefined ? { leadTimeWeeks } : {}),
           x: snapMoodboardCoord(x, prev.snapToGrid),
           y: snapMoodboardCoord(y, prev.snapToGrid),
         },
@@ -373,13 +384,17 @@ register({
     hex: z.string().optional(),
     spec: z.string().optional(),
     specKey: z.string().max(16).nullable().optional(),
+    supplier: z.string().nullable().optional(),
+    unitCost: z.number().min(0).nullable().optional(),
+    unit: z.string().max(24).nullable().optional(),
+    leadTimeWeeks: z.number().min(0).max(260).nullable().optional(),
     textureUrl: z.string().nullable().optional(),
     width: z.number().min(160).max(360).optional(),
     layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
   }),
-  handler: ({ swatchId, label, hex, spec, specKey, textureUrl, width, layout, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, specKey, supplier, unitCost, unit, leadTimeWeeks, textureUrl, width, layout, x, y }) => {
     store().setMoodboardLayout((prev) => {
       const sw = prev.swatches.find((item) => item.id === swatchId);
       if (!sw) return prev;
@@ -387,6 +402,10 @@ register({
       const nextHex = hex ?? sw.hex;
       const nextSpec = spec !== undefined ? spec.trim() || undefined : sw.spec;
       const nextSpecKey = specKey === null ? undefined : specKey !== undefined ? specKey.trim().slice(0, 16) || undefined : sw.specKey;
+      const nextSupplier = supplier === null ? undefined : supplier !== undefined ? supplier.trim() || undefined : sw.supplier;
+      const nextUnitCost = unitCost === null ? undefined : unitCost !== undefined ? unitCost : sw.unitCost;
+      const nextUnit = unit === null ? undefined : unit !== undefined ? unit.trim().slice(0, 24) || undefined : sw.unit;
+      const nextLead = leadTimeWeeks === null ? undefined : leadTimeWeeks !== undefined ? leadTimeWeeks : sw.leadTimeWeeks;
       const nextTexture = textureUrl !== undefined ? (textureUrl?.trim() ? textureUrl.trim() : undefined) : sw.textureUrl;
       const nextWidth = width !== undefined ? Math.max(160, Math.min(360, Math.round(width))) : sw.width;
       const nextLayout = layout ?? sw.layout;
@@ -397,6 +416,10 @@ register({
         nextHex === sw.hex &&
         nextSpec === sw.spec &&
         nextSpecKey === sw.specKey &&
+        nextSupplier === sw.supplier &&
+        nextUnitCost === sw.unitCost &&
+        nextUnit === sw.unit &&
+        nextLead === sw.leadTimeWeeks &&
         nextTexture === sw.textureUrl &&
         nextWidth === sw.width &&
         nextLayout === sw.layout &&
@@ -415,6 +438,10 @@ register({
                 hex: nextHex,
                 ...(spec !== undefined ? { spec: nextSpec } : {}),
                 ...(specKey !== undefined ? { specKey: nextSpecKey } : {}),
+                ...(supplier !== undefined ? { supplier: nextSupplier } : {}),
+                ...(unitCost !== undefined ? { unitCost: nextUnitCost } : {}),
+                ...(unit !== undefined ? { unit: nextUnit } : {}),
+                ...(leadTimeWeeks !== undefined ? { leadTimeWeeks: nextLead } : {}),
                 ...(textureUrl !== undefined ? { textureUrl: nextTexture } : {}),
                 ...(width !== undefined ? { width: nextWidth } : {}),
                 ...(layout !== undefined ? { layout: nextLayout } : {}),
@@ -1813,6 +1840,90 @@ register({
 });
 
 register({
+  name: "moodboard.flagLongLeadOnSchedule",
+  title: "Flag long-lead materials on schedule",
+  summary: "Create or update procurement tasks on the Schedule sheet for long-lead Design Board swatches",
+  description:
+    "Scans Design Board swatches whose `leadTimeWeeks >= thresholdWeeks` (default 6) and creates or updates matching procurement rows on the schedule sheet with duration = leadTimeWeeks × 5 working days in one undo step.",
+  kind: "mutate",
+  params: z.object({
+    thresholdWeeks: z.number().min(1).max(260).default(6),
+  }),
+  handler: ({ thresholdWeeks }) => {
+    const st = store();
+    const boardSheet = st.sheet;
+    const layout = boardSheet.moodboard ?? defaultMoodboardLayout();
+    const flagged = layout.swatches.filter(
+      (sw) => typeof sw.leadTimeWeeks === "number" && Number.isFinite(sw.leadTimeWeeks) && sw.leadTimeWeeks >= thresholdWeeks,
+    );
+    const targetSheet =
+      st.sheets.find((sh) => sh.scheduleEnabled && sh.id !== boardSheet.id) ??
+      (boardSheet.scheduleEnabled ? boardSheet : null);
+    if (!targetSheet) {
+      return { error: "Add a schedule-enabled sheet first to flag long-lead procurement items." };
+    }
+    if (flagged.length === 0) {
+      return { created: 0, updated: 0, thresholdWeeks, targetSheet: targetSheet.name };
+    }
+
+    let created = 0;
+    let updated = 0;
+    const origSheetId = boardSheet.id;
+
+    st.runAsOneStep(() => {
+      if (store().sheet.id !== targetSheet.id) {
+        store().switchSheet(targetSheet.id);
+      }
+      const tgt = store().sheet;
+      const tTitleCol = tgt.columns[0];
+      const tDurCol = tgt.columns.find((c) => c.type === "duration");
+      const tNotesCol = tgt.columns.find((c) => c !== tTitleCol && c.type === "text");
+      const existingByTitle = new Map<string, (typeof tgt.rows)[number]["id"]>();
+      if (tTitleCol) {
+        for (const r of tgt.rows) {
+          const k = String(r.cells[tTitleCol.id] ?? "").trim().toLowerCase();
+          if (k) existingByTitle.set(k, r.id);
+        }
+      }
+
+      let afterId = tgt.rows[tgt.rows.length - 1]?.id;
+      for (const sw of flagged) {
+        const keyPrefix = sw.specKey?.trim() ? `[${sw.specKey.trim()}] ` : "";
+        const label = sw.label?.trim() || sw.hex.toUpperCase();
+        const title = `${keyPrefix}${label} — Long-Lead Procurement`;
+        const days = Math.max(1, Math.round((sw.leadTimeWeeks ?? 0) * 5));
+        const detailParts = [
+          `Lead time: ${sw.leadTimeWeeks} wk`,
+          sw.supplier ? `Supplier: ${sw.supplier}` : "",
+          sw.unitCost !== undefined ? `Unit cost: $${sw.unitCost.toFixed(2)}${sw.unit ? `/${sw.unit}` : ""}` : "",
+          sw.spec ? sw.spec : "",
+        ].filter(Boolean);
+        const existingId = existingByTitle.get(title.toLowerCase());
+        if (existingId) {
+          if (tDurCol) store().setCell(existingId, tDurCol.id, `${days}d`);
+          if (tNotesCol) store().setCell(existingId, tNotesCol.id, detailParts.join(" · "));
+          updated++;
+        } else {
+          const rowId = store().addRow(afterId, "below");
+          afterId = rowId;
+          existingByTitle.set(title.toLowerCase(), rowId);
+          if (tTitleCol) store().setCell(rowId, tTitleCol.id, title);
+          if (tDurCol) store().setCell(rowId, tDurCol.id, `${days}d`);
+          if (tNotesCol) store().setCell(rowId, tNotesCol.id, detailParts.join(" · "));
+          created++;
+        }
+      }
+
+      if (store().sheet.id !== origSheetId) {
+        store().switchSheet(origSheetId);
+      }
+    });
+
+    return { created, updated, thresholdWeeks, targetSheet: targetSheet.name };
+  },
+});
+
+register({
   name: "moodboard.groupItems",
   title: "Group selected design board items",
   summary: "Lock selected Design Board items into a shared group",
@@ -2116,6 +2227,10 @@ register({
     manufacturer: z.string().default(""),
     category: z.string().default("Finish"),
     textureUrl: z.string().optional(),
+    supplier: z.string().optional(),
+    unitCost: z.number().min(0).optional(),
+    unit: z.string().max(24).optional(),
+    leadTimeWeeks: z.number().min(0).max(260).optional(),
   }),
   handler: (input) => {
     const lib = useMaterialLibraryStore.getState();
@@ -2133,6 +2248,10 @@ register({
       manufacturer: input.manufacturer,
       category: input.category,
       ...(input.textureUrl ? { textureUrl: input.textureUrl } : {}),
+      ...(input.supplier?.trim() ? { supplier: input.supplier.trim() } : {}),
+      ...(input.unitCost !== undefined ? { unitCost: input.unitCost } : {}),
+      ...(input.unit?.trim() ? { unit: input.unit.trim().slice(0, 24) } : {}),
+      ...(input.leadTimeWeeks !== undefined ? { leadTimeWeeks: input.leadTimeWeeks } : {}),
     });
     return { saved: created, updated: false };
   },
@@ -2182,6 +2301,10 @@ register({
             ? { spec: [entry.spec, entry.manufacturer].filter(Boolean).join(" · ") }
             : {}),
           ...(entry.textureUrl ? { textureUrl: entry.textureUrl } : {}),
+          ...(entry.supplier ? { supplier: entry.supplier } : {}),
+          ...(entry.unitCost !== undefined ? { unitCost: entry.unitCost } : {}),
+          ...(entry.unit ? { unit: entry.unit } : {}),
+          ...(entry.leadTimeWeeks !== undefined ? { leadTimeWeeks: entry.leadTimeWeeks } : {}),
           layout,
           x: snapMoodboardCoord(x, prev.snapToGrid),
           y: snapMoodboardCoord(y, prev.snapToGrid),
@@ -2460,6 +2583,97 @@ register({
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
     return {
       filename: "studio-portfolio.pdf",
+      mime: "application/pdf",
+      artifact: "pdf" as const,
+      pageCount: pages.length,
+      base64: btoa(bin),
+    };
+  },
+});
+
+register({
+  name: "view.openSheetComposer",
+  title: "Open Sheet Composer",
+  summary: "Open the multi-page architectural Sheet Composer modal (ID-01, ID-02…)",
+  description: "Opens the interactive Sheet Composer dialog to assemble Design Board, Finish Schedule, Milestones, and Studio Notes into numbered 11×17 / ARCH D sheets.",
+  kind: "read",
+  params: NO_ARGS,
+  handler: async () => {
+    const { useSheetComposerModalStore } = await import("../../state/sheetComposerModalStore");
+    useSheetComposerModalStore.getState().openModal();
+    return { opened: true };
+  },
+});
+
+register({
+  name: "moodboard.setComposedSheets",
+  title: "Save architectural sheet set",
+  summary: "Persist composed Sheet Composer definitions (ID-01, ID-02…) on the active sheet",
+  description: "Stores the ordered `composedSheets` array on `sheet.moodboard` in one undo step so Sheet Composer and Report Packs reuse the saved set.",
+  kind: "mutate",
+  params: z.object({
+    specs: z.array(MoodboardComposedSheetSchema).min(1),
+  }),
+  handler: ({ specs }) => {
+    store().setMoodboardLayout((prev) => ({
+      ...prev,
+      composedSheets: specs,
+    }));
+    return { saved: specs.length };
+  },
+});
+
+register({
+  name: "sheetComposer.exportPdf",
+  title: "Export architectural sheet set PDF",
+  summary: "Render composed architectural sheets (ID-01, ID-02…) into a multi-page vector PDF",
+  description:
+    "Accepts optional `specsJson` (JSON array of `ComposedSheetSpec`) and returns a multi-page PDF stamped with the Studio Brand Kit title block.",
+  kind: "read",
+  params: z.object({
+    specsJson: z.string().optional(),
+  }),
+  handler: async ({ specsJson }) => {
+    const s = store();
+    const [
+      { composeArchitecturalSheets, defaultComposedSheets },
+      { useStudioBrandStore },
+      { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY },
+      { pagesToPdf },
+    ] = await Promise.all([
+      import("../../output/sheetComposer"),
+      import("../../state/studioBrandStore"),
+      import("../../output/faceStore"),
+      import("../../output/pdf"),
+    ]);
+    let specs =
+      s.sheet.moodboard?.composedSheets && s.sheet.moodboard.composedSheets.length > 0
+        ? s.sheet.moodboard.composedSheets
+        : defaultComposedSheets();
+    if (specsJson?.trim()) {
+      const parsed = JSON.parse(specsJson) as ReturnType<typeof defaultComposedSheets>;
+      if (Array.isArray(parsed) && parsed.length > 0) specs = parsed;
+    }
+    const brand = useStudioBrandStore.getState().brand;
+    await ensureFamilyLoaded(SHIPPED_FAMILY);
+    const pages = composeArchitecturalSheets(
+      s.sheets.length > 0 ? s.sheets : [s.sheet],
+      s.sheet,
+      specs,
+      {
+        firmName: brand.firmName || undefined,
+        logoDataUrl: brand.logoDataUrl || s.sheet.moodboard?.exportHeader?.logoDataUrl || undefined,
+        accent: brand.primaryAccent || "#2e7d32",
+        date: new Date().toISOString().slice(0, 10),
+        family: SHIPPED_FAMILY,
+        measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      },
+    );
+    const bytes = pagesToPdf(pages, { library: faceLibrary() });
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    return {
+      filename: "architectural-sheets.pdf",
       mime: "application/pdf",
       artifact: "pdf" as const,
       pageCount: pages.length,

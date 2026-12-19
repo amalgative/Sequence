@@ -17,6 +17,10 @@ export const MaterialLibraryEntrySchema = z
     manufacturer: z.string().default(""),
     category: z.string().default("Finish"),
     textureUrl: z.string().optional(),
+    supplier: z.string().optional(),
+    unitCost: z.number().min(0).optional(),
+    unit: z.string().max(24).optional(),
+    leadTimeWeeks: z.number().min(0).max(260).optional(),
   })
   .strict();
 
@@ -78,6 +82,14 @@ export function parseMaterialLibraryImport(
       manufacturer: typeof obj.manufacturer === "string" ? obj.manufacturer : "",
       category: typeof obj.category === "string" && obj.category.trim() ? obj.category.trim() : "Finish",
       ...(typeof obj.textureUrl === "string" && obj.textureUrl ? { textureUrl: obj.textureUrl } : {}),
+      ...(typeof obj.supplier === "string" && obj.supplier.trim() ? { supplier: obj.supplier.trim() } : {}),
+      ...(typeof obj.unitCost === "number" && Number.isFinite(obj.unitCost) && obj.unitCost >= 0
+        ? { unitCost: obj.unitCost }
+        : {}),
+      ...(typeof obj.unit === "string" && obj.unit.trim() ? { unit: obj.unit.trim().slice(0, 24) } : {}),
+      ...(typeof obj.leadTimeWeeks === "number" && Number.isFinite(obj.leadTimeWeeks) && obj.leadTimeWeeks >= 0
+        ? { leadTimeWeeks: Math.min(260, obj.leadTimeWeeks) }
+        : {}),
     });
     if (parsed.success) out.push(parsed.data);
   }

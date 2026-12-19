@@ -10,6 +10,7 @@ import {
   type PresentationSlideId,
 } from "../state/presentationDeckStore";
 import { useStudioModeStore } from "../state/studioModeStore";
+import { useCollabStore } from "../state/collabStore";
 import { useSheetStore } from "../store/sheetStore";
 import { showBoard, showGrid } from "../model/viewSurfaces";
 import { useT } from "../i18n";
@@ -245,6 +246,11 @@ export function PresentationDeckBar() {
   const setCustomizerOpen = usePresentationDeckStore((s) => s.setCustomizerOpen);
   const setCoverActive = usePresentationDeckStore((s) => s.setCoverActive);
   const resetSlides = usePresentationDeckStore((s) => s.resetSlides);
+  const followPresenter = usePresentationDeckStore((s) => s.followPresenter);
+  const remotePresenter = usePresentationDeckStore((s) => s.remotePresenter);
+  const compareVotes = usePresentationDeckStore((s) => s.compareVotes);
+  const setFollowPresenter = usePresentationDeckStore((s) => s.setFollowPresenter);
+  const collabStatus = useCollabStore((s) => s.status);
   const touchMode = useStudioModeStore((s) => s.touchMode);
   const toggleTouchMode = useStudioModeStore((s) => s.toggleTouchMode);
   const sheetName = useSheetStore((s) => s.sheet.name);
@@ -280,6 +286,12 @@ export function PresentationDeckBar() {
   const [exporting, setExporting] = useState<"pdf" | "pptx" | "html" | "png" | null>(null);
   const [laserOn, setLaserOn] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [markupOn, setMarkupOn] = useState(false);
+  const [markupColor, setMarkupColor] = useState<"#dc2626" | "#eab308" | "#2563eb">("#dc2626");
+  const [markupStrokes, setMarkupStrokes] = useState<{ color: string; points: [number, number][] }[]>([]);
+  const activeStrokeRef = useRef<[number, number][] | null>(null);
+  const [pinPopoverOpen, setPinPopoverOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState("");
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
   const [coverClientDraft, setCoverClientDraft] = useState("");
   const [coverSubDraft, setCoverSubDraft] = useState("");
@@ -327,6 +339,34 @@ export function PresentationDeckBar() {
     void activateSlideSurface(curSlide.id);
   }, [active, coverActive, curSlide]);
 
+  // Broadcast presenter slide & Pin-Up votes to connected collaborators.
+  useEffect(() => {
+    if (collabStatus !== "live") return;
+    const collab = useCollabStore.getState();
+    const presenterId = collab.room ? `peer_${collab.sheetId ?? "local"}` : "local";
+    if (!active || !curSlide) {
+      collab.broadcastPresentationState({
+        presenterId,
+        presenterName: "Presenter",
+        slideIndex: safeIndex,
+        slideId: curSlide?.id ?? "moodboard",
+        updatedAt: Date.now(),
+        active: false,
+        votes: compareVotes,
+      });
+      return;
+    }
+    collab.broadcastPresentationState({
+      presenterId,
+      presenterName: "Presenter",
+      slideIndex: safeIndex,
+      slideId: curSlide.id,
+      updatedAt: Date.now(),
+      active: true,
+      votes: compareVotes,
+    });
+  }, [active, collabStatus, safeIndex, curSlide, compareVotes]);
+
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -334,7 +374,9 @@ export function PresentationDeckBar() {
       if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        if (coverEditorOpen) setCoverEditorOpen(false);
+        if (pinPopoverOpen) setPinPopoverOpen(false);
+        else if (markupOn) setMarkupOn(false);
+        else if (coverEditorOpen) setCoverEditorOpen(false);
         else if (customizerOpen) setCustomizerOpen(false);
         else stop();
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
@@ -350,7 +392,7 @@ export function PresentationDeckBar() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
+  }, [active, pinPopoverOpen, markupOn, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
 
   useEffect(() => {
     if (!active || autoAdvanceSec <= 0 || coverActive || customizerOpen || coverEditorOpen) {
@@ -836,6 +878,61 @@ export function PresentationDeckBar() {
         </button>
         <button
           type="button"
+          className="tool"
+          data-deck-markup-toggle
+          aria-pressed={markupOn}
+          onClick={() => {
+            setPinPopoverOpen(false);
+            setMarkupOn((v) => !v);
+          }}
+          style={markupOn ? { borderColor: markupColor, color: markupColor } : undefined}
+          title={tr("Draw live presentation markup annotations")}
+        >
+          {tr("Markup")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-quick-pin
+          aria-expanded={pinPopoverOpen}
+          onClick={() => {
+            setMarkupOn(false);
+            setPinPopoverOpen((v) => !v);
+          }}
+          style={pinPopoverOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          title={tr("Drop a quick review pin onto the Design Board (feeds Meeting Recap)")}
+        >
+          {tr("Pin")}
+        </button>
+        <button
+          type="button"
+          className="tool"
+          data-deck-follow-toggle
+          aria-pressed={followPresenter}
+          onClick={() => setFollowPresenter(!followPresenter)}
+          style={followPresenter && remotePresenter ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+          title={tr("Follow live presenter slide changes")}
+        >
+          {tr("Follow")}
+        </button>
+        {remotePresenter && (
+          <span
+            data-deck-remote-presenter
+            style={{
+              fontSize: 10,
+              padding: "2px 6px",
+              borderRadius: 999,
+              background: "var(--bg-elev)",
+              border: "1px solid var(--border)",
+              color: "var(--text-dim)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {remotePresenter.presenterName}
+          </span>
+        )}
+        <button
+          type="button"
           className={coverEditorOpen ? "btn" : "tool"}
           data-deck-cover-editor-toggle
           aria-expanded={coverEditorOpen}
@@ -927,6 +1024,140 @@ export function PresentationDeckBar() {
           {tr("Exit presentation")}
         </button>
       </div>
+      {markupOn && (
+        <>
+          <svg
+            data-deck-markup-overlay="true"
+            role="img"
+            aria-label={tr("Live presentation markup canvas")}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const pts: [number, number][] = [[e.clientX, e.clientY]];
+              activeStrokeRef.current = pts;
+              setMarkupStrokes((prev) => [...prev, { color: markupColor, points: pts }]);
+            }}
+            onPointerMove={(e) => {
+              const pts = activeStrokeRef.current;
+              if (!pts) return;
+              pts.push([e.clientX, e.clientY]);
+              setMarkupStrokes((prev) => {
+                const copy = prev.slice();
+                if (copy.length > 0) copy[copy.length - 1] = { color: markupColor, points: [...pts] };
+                return copy;
+              });
+            }}
+            onPointerUp={() => {
+              const pts = activeStrokeRef.current;
+              activeStrokeRef.current = null;
+              if (pts && pts.length >= 2) {
+                void conductor.dispatch("moodboard.addStroke", {
+                  mode: "highlighter",
+                  color: markupColor,
+                  width: 10,
+                  points: pts,
+                });
+              }
+            }}
+          >
+            {markupStrokes.map((s, idx) => (
+              <polyline
+                key={idx}
+                points={s.points.map(([x, y]) => `${x},${y}`).join(" ")}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={0.72}
+              />
+            ))}
+          </svg>
+          <div data-deck-markup-bar="true" role="toolbar" aria-label={tr("Markup tools")}>
+            {(["#dc2626", "#eab308", "#2563eb"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`${tr("Markup color")} ${c}`}
+                onClick={() => setMarkupColor(c)}
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 999,
+                  background: c,
+                  border: markupColor === c ? "2px solid var(--text)" : "1px solid rgba(0,0,0,0.25)",
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              />
+            ))}
+            <button type="button" className="tool" onClick={() => setMarkupStrokes([])}>
+              {tr("Clear")}
+            </button>
+            <button type="button" className="tool" onClick={() => setMarkupOn(false)}>
+              {tr("Done")}
+            </button>
+          </div>
+        </>
+      )}
+      {pinPopoverOpen && (
+        <div data-deck-pin-popover="true" role="dialog" aria-label={tr("Drop quick review pin")}>
+          <input
+            type="text"
+            autoFocus
+            data-deck-quick-pin-input
+            value={pinDraft}
+            onChange={(e) => setPinDraft(e.target.value)}
+            placeholder={tr("Review note for meeting recap…")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && pinDraft.trim()) {
+                e.preventDefault();
+                void conductor.dispatch("moodboard.addPin", {
+                  x: 220,
+                  y: 160,
+                  label: pinDraft.trim(),
+                  color: "#dc2626",
+                });
+                setPinDraft("");
+                setPinPopoverOpen(false);
+                useNoticeStore.getState().show("Added review pin to Design Board.");
+              } else if (e.key === "Escape") {
+                setPinPopoverOpen(false);
+              }
+            }}
+            style={{
+              width: 220,
+              padding: "4px 6px",
+              fontSize: 11,
+              borderRadius: 4,
+              border: "1px solid var(--border)",
+              background: "var(--bg-app)",
+              color: "var(--text)",
+            }}
+          />
+          <button
+            type="button"
+            className="btn"
+            data-deck-quick-pin-save
+            disabled={!pinDraft.trim()}
+            onClick={() => {
+              void conductor.dispatch("moodboard.addPin", {
+                x: 220,
+                y: 160,
+                label: pinDraft.trim(),
+                color: "#dc2626",
+              });
+              setPinDraft("");
+              setPinPopoverOpen(false);
+              useNoticeStore.getState().show("Added review pin to Design Board.");
+            }}
+          >
+            {tr("Add Pin")}
+          </button>
+          <button type="button" className="tool" onClick={() => setPinPopoverOpen(false)}>
+            ×
+          </button>
+        </div>
+      )}
       {laserOn && laserPos && (
         <div
           className="presentation-laser-dot"

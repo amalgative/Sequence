@@ -23,12 +23,18 @@
 import type { CellValue, ColumnId, RowId, Sheet } from "../model";
 import type { CellOp, RowOp, ScenarioOp, SheetOp, WireValue } from "../model/wire";
 import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
+import {
+  decodePresentationSync,
+  encodePresentationSync,
+  PRESENTATION_SYNC_RESOURCE_ID,
+  type PresentationPresenceState,
+} from "./presentationSync";
 import { diffColumns, diffMoodboard, diffRecurrences, diffResourceCalendars, diffSheet } from "./diff";
 import { liveSheetOf, type Scenario, type ScenarioContent } from "../model/scenario";
 import { assembleSharedScenario, encodeSharedScenario, headerRevOf, type SharedScenario } from "../model/scenarioShare";
 import type { SheetTransport } from "./transport";
 
-export { MOODBOARD_SYNC_RESOURCE_ID };
+export { MOODBOARD_SYNC_RESOURCE_ID, PRESENTATION_SYNC_RESOURCE_ID };
 
 /** The slice of the sheet store this bridge needs. Kept small so a fake is honest. */
 export interface StoreLike {
@@ -95,6 +101,8 @@ export interface BridgeOptions {
   defer?: (fn: () => void) => void;
   /** A shared scenario that could not be sent as it now is (a task too large to carry), or `null` again. */
   onShareProblem?: (scenarioId: string, reason: string | null) => void;
+  /** Live presentation presence / Pin-Up votes received on `PRESENTATION_SYNC_RESOURCE_ID`. */
+  onPresentationPresence?: (presence: PresentationPresenceState | null) => void;
 }
 
 const DEFAULT_DEFER = (fn: () => void) => {
@@ -120,6 +128,8 @@ export interface SheetBridge {
   apply: (op: SheetOp) => void;
   /** Start emitting local edits to this transport. Returns a teardown. */
   attach: (transport: SheetTransport) => () => void;
+  /** Broadcast live presentation slide & Pin-Up votes over `PRESENTATION_SYNC_RESOURCE_ID`. */
+  sendPresentationPresence: (state: PresentationPresenceState | null) => void;
   /**
    * Is a REMOTE op being applied to the store right now?
    *
@@ -514,6 +524,16 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
               }
               break;
             }
+            if (op.resourceId === PRESENTATION_SYNC_RESOURCE_ID) {
+              const decoded =
+                op.value === null
+                  ? null
+                  : decodePresentationSync(
+                      op.value as { exceptions?: readonly { name?: string; working?: boolean }[] },
+                    );
+              options?.onPresentationPresence?.(decoded);
+              break;
+            }
             /**
              * ⚠ A value that does not parse is refused by the store and SAID here (invariant 8) —
              * a peer on a different build sending a shape this one cannot read must not erase the
@@ -593,6 +613,18 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
         // this client silently unable to emit for the rest of the session.
         applying = false;
       }
+    },
+
+    sendPresentationPresence: (state: PresentationPresenceState | null) => {
+      const t = target;
+      if (!t || !holdsOurSheet()) return;
+      asOne(t, () => {
+        t.client.localResourceCalendar(
+          sheetId,
+          PRESENTATION_SYNC_RESOURCE_ID,
+          state ? (encodePresentationSync(state) as unknown as Record<string, unknown>) : null,
+        );
+      });
     },
 
     attach: (transport: SheetTransport) => {

@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+/**
+ * Automated WCAG accessibility audit using Playwright + axe-core against `dist/`.
+ *
+ * Audits Start Screen, Design Board, Schedule/Gantt, Studio Portfolio modal, and
+ * Sheet Composer modal. Reports violations grouped by impact and exits non-zero
+ * on any `critical` violation.
+ *
+ * Usage: npm run test:a11y
+ */
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import process from "node:process";
+import { chromium } from "playwright";
+
+const PORT = 4181;
+const URL = `http://127.0.0.1:${PORT}/`;
+const AXE_PATH = "node_modules/axe-core/axe.min.js";
+
+if (!existsSync("dist/index.html")) {
+  console.error("a11y-audit: dist/index.html not found. Run `npm run build` first.");
+  process.exit(1);
+}
+if (!existsSync(AXE_PATH)) {
+  console.error("a11y-audit: axe-core not found at", AXE_PATH);
+  process.exit(1);
+}
+
+const axeSource = readFileSync(AXE_PATH, "utf8");
+
+async function waitForServer(url, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Preview server did not respond at ${url} within ${timeoutMs}ms`);
+}
+
+async function runAxe(page, surfaceName) {
+  await page.evaluate(axeSource);
+  const { results, nodeCount } = await page.evaluate(async () => {
+    const r = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+    });
+    return { results: r, nodeCount: document.querySelectorAll("*").length };
+  });
+  const byImpact = { critical: [], serious: [], moderate: [], minor: [] };
+  for (const v of results.violations) {
+    const key = v.impact && byImpact[v.impact] ? v.impact : "minor";
+    byImpact[key].push({
+      id: v.id,
+      help: v.help,
+      nodes: v.nodes.length,
+      sample: v.nodes[0]?.target?.join(" ") ?? "",
+    });
+  }
+  console.log(
+    `a11y-audit: [${surfaceName}] nodes=${nodeCount} passes=${results.passes.length} critical=${byImpact.critical.length} serious=${byImpact.serious.length} moderate=${byImpact.moderate.length} minor=${byImpact.minor.length}`,
+  );
+  for (const impact of ["critical", "serious"]) {
+    for (const item of byImpact[impact]) {
+      console.log(`  [${impact.toUpperCase()}] ${item.id} (${item.nodes} node(s)): ${item.help} — e.g. ${item.sample}`);
+    }
+  }
+  return byImpact;
+}
+
+async function main() {
+  const server = spawn(
+    process.execPath,
+    ["./node_modules/vite/bin/vite.js", "preview", "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  let browser;
+  const totals = { critical: 0, serious: 0, moderate: 0, minor: 0 };
+  const criticalHits = [];
+
+  try {
+    await waitForServer(URL);
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+
+    await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 25000 });
+    await page.waitForTimeout(1000);
+
+    // Dismiss first-run welcome tour if present.
+    const tourOverlay = page.locator("[data-tour-overlay='true']").first();
+    if ((await tourOverlay.count()) > 0 && (await tourOverlay.isVisible().catch(() => false))) {
+      const skipBtn = tourOverlay.locator("button").filter({ hasText: /Skip|Close|Dismiss|Got it|Done/i }).first();
+      if ((await skipBtn.count()) > 0) await skipBtn.click();
+      else await page.keyboard.press("Escape");
+      await tourOverlay.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    const record = (surface, res) => {
+      for (const k of Object.keys(totals)) totals[k] += res[k].length;
+      for (const c of res.critical) criticalHits.push({ surface, ...c });
+    };
+
+    // 1. Start Screen
+    record("Start Screen", await runAxe(page, "Start Screen"));
+
+    // 2. Open Canal Branch Library preset -> Design Board
+    const canalBtn = page.locator("[data-quickstart-preset='preset-studio-interior']").first();
+    if ((await canalBtn.count()) > 0 && (await canalBtn.isVisible().catch(() => false))) {
+      await canalBtn.click();
+      await page.waitForTimeout(1200);
+    }
+    const mbTab = page.locator("button, [role='tab']").filter({ hasText: /Design Board/i }).first();
+    if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
+      await mbTab.click();
+      await page.waitForTimeout(500);
+    }
+    record("Design Board", await runAxe(page, "Design Board"));
+
+    // 3. Sheet Composer modal
+    const exportMenuToggle = page.locator("[data-moodboard-export-menu-toggle]").first();
+    if ((await exportMenuToggle.count()) > 0 && (await exportMenuToggle.isVisible().catch(() => false))) {
+      await exportMenuToggle.click();
+      await page.waitForTimeout(200);
+    }
+    const composerBtn = page.locator("[data-moodboard-sheet-composer]").first();
+    if ((await composerBtn.count()) > 0 && (await composerBtn.isVisible().catch(() => false))) {
+      await composerBtn.click();
+      await page.locator("[data-sheet-composer-modal]").first().waitFor({ state: "visible", timeout: 5000 });
+      await page.waitForTimeout(300);
+      record("Sheet Composer Modal", await runAxe(page, "Sheet Composer Modal"));
+      await page.keyboard.press("Escape");
+      await page.locator("[data-sheet-composer-modal]").first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    // 4. Studio Portfolio modal
+    const morePanels = page.locator("button[aria-label='More panels']").first();
+    let dashBtn = page.locator("button[data-panel='dashboards']").first();
+    if (!(await dashBtn.isVisible().catch(() => false)) && (await morePanels.isVisible().catch(() => false))) {
+      await morePanels.click();
+      await page.waitForTimeout(200);
+      dashBtn = page.locator("button[data-panel='dashboards']").first();
+    }
+    if ((await dashBtn.count()) > 0 && (await dashBtn.isVisible().catch(() => false))) {
+      await dashBtn.click();
+      await page.waitForTimeout(400);
+    }
+    const pfTrigger = page.locator("[data-open-studio-portfolio]").first();
+    if ((await pfTrigger.count()) > 0 && (await pfTrigger.isVisible().catch(() => false))) {
+      await pfTrigger.click();
+      await page.locator("[data-studio-portfolio-modal]").first().waitFor({ state: "visible", timeout: 5000 });
+      await page.waitForTimeout(300);
+      record("Studio Portfolio Modal", await runAxe(page, "Studio Portfolio Modal"));
+      await page.keyboard.press("Escape");
+      await page.locator("[data-studio-portfolio-modal]").first().waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
+    // 5. Schedule / Gantt
+    const schedTab = page.locator("[role='tablist'][aria-label='Project sheets'] [role='tab']").filter({ hasText: /Delivery Schedule/i }).first();
+    if ((await schedTab.count()) > 0 && (await schedTab.isVisible().catch(() => false))) {
+      await schedTab.click();
+      await page.waitForTimeout(700);
+    }
+    record("Schedule / Gantt", await runAxe(page, "Schedule / Gantt"));
+
+    console.log(
+      `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor}`,
+    );
+    if (criticalHits.length > 0) {
+      console.error(`a11y-audit: FAILED — ${criticalHits.length} critical violation(s) found.`);
+      process.exitCode = 1;
+    } else {
+      console.log("a11y-audit: OK (0 critical violations)");
+    }
+  } finally {
+    await browser?.close().catch(() => {});
+    server.kill("SIGTERM");
+  }
+}
+
+main().catch((err) => {
+  console.error("a11y-audit: FAILED —", err);
+  process.exit(1);
+});

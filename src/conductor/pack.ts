@@ -88,7 +88,16 @@ export async function producePack(pack: Pack, snapshotName: string, deps: PackDe
   const sections: PackSectionPages[] = [];
   for (const { part, number } of numberParts(pack.parts)) {
     const title = partTitle(part, names);
-    const pages = await partPages(part, title, { ...deps, style, rows, previous, snapshotName, problems });
+    const pages = await partPages(part, title, {
+      ...deps,
+      style,
+      rows,
+      previous,
+      snapshotName,
+      problems,
+      organisation: pack.organisation,
+      logo: pack.logo,
+    });
     sections.push({ number, title, kind: part.kind, pages });
   }
   const dataDate = sheet.schedule.dataDate ?? null;
@@ -105,6 +114,8 @@ interface PartContext extends PackDeps {
   previous: { name: string; content?: unknown } | null;
   snapshotName: string;
   problems: string[];
+  organisation?: string;
+  logo?: string | null;
 }
 
 async function partPages(part: PackPart, title: string, ctx: PartContext): Promise<PlottedPage[]> {
@@ -181,6 +192,26 @@ async function partPages(part: PackPart, title: string, ctx: PartContext): Promi
           empty: "No Design Board cards, swatches, or callout pins on this project to list.",
         },
         style,
+      });
+    }
+
+    case "sheetComposer": {
+      const hasBoard = (s: Sheet) =>
+        Boolean(
+          s.moodboard &&
+            (Object.keys(s.moodboard.cards).length > 0 ||
+              s.moodboard.swatches.length > 0 ||
+              (s.moodboard.composedSheets?.length ?? 0) > 0),
+        );
+      const boardSheet = hasBoard(sheet) ? sheet : (ctx.sheets?.find(hasBoard) ?? sheet);
+      const { composeArchitecturalSheets, defaultComposedSheets } = await import("../output/sheetComposer");
+      const specs = boardSheet.moodboard?.composedSheets ?? defaultComposedSheets();
+      return composeArchitecturalSheets(ctx.sheets ?? [sheet], boardSheet, specs, {
+        firmName: ctx.organisation || undefined,
+        logoDataUrl: ctx.logo || boardSheet.moodboard?.exportHeader?.logoDataUrl || undefined,
+        accent: style.accent || "#2e7d32",
+        family: ctx.family,
+        measure: ctx.measure,
       });
     }
 

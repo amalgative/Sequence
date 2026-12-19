@@ -52,7 +52,7 @@ import {
   parseMoodboardPalette,
   serializeMoodboardPalette,
 } from "../../model/moodboardPalette";
-import { companionAppFor, parseDrawingRevisionBadge } from "../../model/suiteInterop";
+import { buildCompanionDeepLinkFromFrame, companionAppFor, parseDrawingRevisionBadge } from "../../model/suiteInterop";
 import { formatAttachmentBytes } from "../../model/attachment";
 import { useSheetStore } from "../../store/sheetStore";
 import { useCommentsStore } from "../../state/commentsStore";
@@ -69,7 +69,7 @@ import { Select } from "../../common/Select";
 import { openPanel, showGrid } from "../../model/viewSurfaces";
 import { isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
 import { isDesktopSurface } from "../../state/surface";
-import { usePresentationDeckStore } from "../../state/presentationDeckStore";
+import { tallyCompareVotes, usePresentationDeckStore } from "../../state/presentationDeckStore";
 import { useStudioModeStore } from "../../state/studioModeStore";
 import { useT } from "../../i18n";
 import { useMaterialLibraryStore } from "../../state/materialLibraryStore";
@@ -237,6 +237,14 @@ export function MoodboardView({
   const [newMatHex, setNewMatHex] = useState("#8c6d46");
   const [newMatSpecKey, setNewMatSpecKey] = useState("");
   const [newMatSpec, setNewMatSpec] = useState("");
+  const [newMatSupplier, setNewMatSupplier] = useState("");
+  const [newMatCost, setNewMatCost] = useState("");
+  const [newMatLead, setNewMatLead] = useState("");
+  const [editingSwatchMetaId, setEditingSwatchMetaId] = useState<string | null>(null);
+  const [swMetaSupplier, setSwMetaSupplier] = useState("");
+  const [swMetaCost, setSwMetaCost] = useState("");
+  const [swMetaUnit, setSwMetaUnit] = useState("");
+  const [swMetaLead, setSwMetaLead] = useState("");
   const [revisionsOpen, setRevisionsOpen] = useState(false);
   const [revNameDraft, setRevNameDraft] = useState("");
   const [revNoteDraft, setRevNoteDraft] = useState("");
@@ -259,6 +267,9 @@ export function MoodboardView({
   const compactToolbar = useStudioModeStore((s) => s.compactToolbar);
   const toggleCompactToolbar = useStudioModeStore((s) => s.toggleCompactToolbar);
   const deckActive = usePresentationDeckStore((s) => s.active);
+  const compareVotes = usePresentationDeckStore((s) => s.compareVotes);
+  const castCompareVote = usePresentationDeckStore((s) => s.castCompareVote);
+  const collabStatus = useCollabStore((s) => s.status);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [dockMoreOpen, setDockMoreOpen] = useState(false);
   const [headerDialogOpen, setHeaderDialogOpen] = useState(false);
@@ -1964,6 +1975,15 @@ export function MoodboardView({
               <button
                 type="button"
                 className="tool"
+                data-moodboard-sheet-composer
+                onClick={() => void conductor.dispatch("view.openSheetComposer", {})}
+                title={tr("Compose numbered multi-page architectural sheets (ID-01, ID-02…) with live preview")}
+              >
+                {tr("Sheet Composer…")}
+              </button>
+              <button
+                type="button"
+                className="tool"
                 data-moodboard-export="png"
                 disabled={exportingFormat !== null}
                 onClick={() => void exportMoodboard("png")}
@@ -3202,21 +3222,61 @@ export function MoodboardView({
                     {frame.title}
                   </span>
                 )}
-                <button
-                  type="button"
-                  aria-label={`${tr("Remove frame")} ${frame.title}`}
-                  onClick={() => void conductor.dispatch("moodboard.removeFrame", { frameId: frame.id })}
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    color: layout.background === "paper" || layout.background === "linen" ? "#5d584f" : "var(--text-dim)",
-                    cursor: "pointer",
-                    fontSize: 12,
-                    padding: "0 2px",
-                  }}
-                >
-                  ×
-                </button>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <a
+                    data-moodboard-frame-draft={frame.id}
+                    href={buildCompanionDeepLinkFromFrame({ frameTitle: frame.title, projectName: sheet.name, app: "draft" }).url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={tr("Open in Draft")}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{
+                      fontSize: 9,
+                      padding: "1px 4px",
+                      borderRadius: 4,
+                      border: "1px solid var(--border)",
+                      color: layout.background === "paper" || layout.background === "linen" ? "#5d584f" : "var(--text-dim)",
+                      textDecoration: "none",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Draft
+                  </a>
+                  <a
+                    data-moodboard-frame-redline={frame.id}
+                    href={buildCompanionDeepLinkFromFrame({ frameTitle: frame.title, projectName: sheet.name, app: "redline" }).url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={tr("Open in Redline")}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{
+                      fontSize: 9,
+                      padding: "1px 4px",
+                      borderRadius: 4,
+                      border: "1px solid var(--border)",
+                      color: layout.background === "paper" || layout.background === "linen" ? "#5d584f" : "var(--text-dim)",
+                      textDecoration: "none",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Redline
+                  </a>
+                  <button
+                    type="button"
+                    aria-label={`${tr("Remove frame")} ${frame.title}`}
+                    onClick={() => void conductor.dispatch("moodboard.removeFrame", { frameId: frame.id })}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: layout.background === "paper" || layout.background === "linen" ? "#5d584f" : "var(--text-dim)",
+                      cursor: "pointer",
+                      fontSize: 12,
+                      padding: "0 2px",
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
               <div
                 title={tr("Resize frame")}
@@ -5119,6 +5179,132 @@ export function MoodboardView({
                     {sw.spec || tr("Add spec…")}
                   </div>
                 )}
+                {(sw.supplier || sw.unitCost !== undefined || sw.leadTimeWeeks !== undefined) && (
+                  <div
+                    data-moodboard-swatch-meta={sw.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 3,
+                      marginTop: 3,
+                      fontSize: 9,
+                      color: swatchDim,
+                    }}
+                  >
+                    {sw.unitCost !== undefined && (
+                      <span
+                        style={{
+                          padding: "0 4px",
+                          borderRadius: 4,
+                          border: `1px solid ${swatchBorder}`,
+                          fontWeight: 600,
+                        }}
+                      >
+                        ${sw.unitCost.toFixed(0)}{sw.unit ? `/${sw.unit}` : ""}
+                      </span>
+                    )}
+                    {sw.leadTimeWeeks !== undefined && (
+                      <span
+                        style={{
+                          padding: "0 4px",
+                          borderRadius: 4,
+                          fontWeight: 600,
+                          background: sw.leadTimeWeeks >= 8 ? "rgba(217, 119, 6, 0.16)" : "transparent",
+                          color: sw.leadTimeWeeks >= 8 ? "#b45309" : swatchDim,
+                          border: `1px solid ${sw.leadTimeWeeks >= 8 ? "rgba(217, 119, 6, 0.45)" : swatchBorder}`,
+                        }}
+                      >
+                        {sw.leadTimeWeeks}w
+                      </span>
+                    )}
+                    {sw.supplier && (
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 110 }}>
+                        {sw.supplier}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {editingSwatchMetaId === sw.id && (
+                  <div
+                    data-moodboard-swatch-meta-editor={sw.id}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 3,
+                      marginTop: 4,
+                      padding: 4,
+                      borderRadius: 4,
+                      border: `1px solid ${swatchBorder}`,
+                      background: isLightBackdrop ? "#f7f4ee" : "var(--bg-app)",
+                    }}
+                  >
+                    <input
+                      type="text"
+                      placeholder={tr("Supplier")}
+                      value={swMetaSupplier}
+                      onChange={(e) => setSwMetaSupplier(e.target.value)}
+                      style={{ fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                    />
+                    <div style={{ display: "flex", gap: 3 }}>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        placeholder={tr("Cost")}
+                        value={swMetaCost}
+                        onChange={(e) => setSwMetaCost(e.target.value)}
+                        style={{ width: 52, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                      />
+                      <input
+                        type="text"
+                        placeholder={tr("Unit")}
+                        value={swMetaUnit}
+                        onChange={(e) => setSwMetaUnit(e.target.value)}
+                        style={{ width: 36, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={260}
+                        placeholder={tr("Lead (wks)")}
+                        value={swMetaLead}
+                        onChange={(e) => setSwMetaLead(e.target.value)}
+                        style={{ width: 46, fontSize: 9, padding: "2px 4px", border: "1px solid var(--border)", borderRadius: 3, background: "var(--bg-app)", color: "var(--text)" }}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        className="tool"
+                        style={{ fontSize: 9, padding: "1px 5px" }}
+                        onClick={() => setEditingSwatchMetaId(null)}
+                      >
+                        {tr("Cancel")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-moodboard-swatch-meta-save={sw.id}
+                        style={{ fontSize: 9, padding: "1px 6px" }}
+                        onClick={() => {
+                          const c = swMetaCost.trim() ? Number(swMetaCost) : null;
+                          const l = swMetaLead.trim() ? Number(swMetaLead) : null;
+                          void conductor.dispatch("moodboard.updateSwatch", {
+                            swatchId: sw.id,
+                            supplier: swMetaSupplier.trim() || null,
+                            unitCost: c !== null && Number.isFinite(c) && c >= 0 ? c : null,
+                            unit: swMetaUnit.trim() || null,
+                            leadTimeWeeks: l !== null && Number.isFinite(l) && l >= 0 ? Math.min(260, l) : null,
+                          });
+                          setEditingSwatchMetaId(null);
+                        }}
+                      >
+                        {tr("Save")}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               <div
                 className="moodboard-swatch-actions"
@@ -5139,6 +5325,34 @@ export function MoodboardView({
                 <div style={{ display: "flex", gap: 2, alignItems: "center" }}>
                   <button
                     type="button"
+                    data-moodboard-swatch-edit-meta={sw.id}
+                    title={tr("Edit cost, lead time & supplier")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (editingSwatchMetaId === sw.id) {
+                        setEditingSwatchMetaId(null);
+                      } else {
+                        setEditingSwatchMetaId(sw.id);
+                        setSwMetaSupplier(sw.supplier ?? "");
+                        setSwMetaCost(sw.unitCost !== undefined ? String(sw.unitCost) : "");
+                        setSwMetaUnit(sw.unit ?? "");
+                        setSwMetaLead(sw.leadTimeWeeks !== undefined ? String(sw.leadTimeWeeks) : "");
+                      }
+                    }}
+                    style={{
+                      border: `1px solid ${swatchBorder}`,
+                      borderRadius: 3,
+                      background: "transparent",
+                      color: swatchDim,
+                      cursor: "pointer",
+                      fontSize: 9,
+                      padding: "0 4px",
+                    }}
+                  >
+                    $/wk
+                  </button>
+                  <button
+                    type="button"
                     data-moodboard-swatch-save-lib={sw.id}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -5148,6 +5362,10 @@ export function MoodboardView({
                           hex: sw.hex,
                           specKey: sw.specKey ?? "",
                           spec: sw.spec ?? "",
+                          ...(sw.supplier ? { supplier: sw.supplier } : {}),
+                          ...(sw.unitCost !== undefined ? { unitCost: sw.unitCost } : {}),
+                          ...(sw.unit ? { unit: sw.unit } : {}),
+                          ...(sw.leadTimeWeeks !== undefined ? { leadTimeWeeks: sw.leadTimeWeeks } : {}),
                           ...(sw.textureUrl ? { textureUrl: sw.textureUrl } : {}),
                         })
                         .then((r) => {
@@ -5477,25 +5695,126 @@ export function MoodboardView({
                 style={{ flex: 1, minWidth: 0, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
               />
             </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              <input
+                type="text"
+                data-material-supplier
+                placeholder={tr("Supplier")}
+                value={newMatSupplier}
+                onChange={(e) => setNewMatSupplier(e.target.value)}
+                style={{ flex: 1, minWidth: 0, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              />
+              <input
+                type="number"
+                data-material-cost
+                min={0}
+                step="0.01"
+                placeholder={tr("Cost")}
+                value={newMatCost}
+                onChange={(e) => setNewMatCost(e.target.value)}
+                style={{ width: 58, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              />
+              <input
+                type="number"
+                data-material-lead
+                min={0}
+                max={260}
+                step="1"
+                placeholder={tr("Lead (wks)")}
+                value={newMatLead}
+                onChange={(e) => setNewMatLead(e.target.value)}
+                style={{ width: 64, padding: "3px 5px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
+              />
+            </div>
             <button
               type="button"
               className="tool"
               disabled={!newMatName.trim()}
               onClick={() => {
+                const parsedCost = newMatCost.trim() ? Number(newMatCost) : undefined;
+                const parsedLead = newMatLead.trim() ? Number(newMatLead) : undefined;
                 void conductor.dispatch("materialLibrary.save", {
                   name: newMatName.trim(),
                   hex: newMatHex,
                   specKey: newMatSpecKey.trim(),
                   spec: newMatSpec.trim(),
+                  ...(newMatSupplier.trim() ? { supplier: newMatSupplier.trim() } : {}),
+                  ...(parsedCost !== undefined && Number.isFinite(parsedCost) && parsedCost >= 0 ? { unitCost: parsedCost } : {}),
+                  ...(parsedLead !== undefined && Number.isFinite(parsedLead) && parsedLead >= 0 ? { leadTimeWeeks: parsedLead } : {}),
                 });
                 setNewMatName("");
                 setNewMatSpecKey("");
                 setNewMatSpec("");
+                setNewMatSupplier("");
+                setNewMatCost("");
+                setNewMatLead("");
               }}
             >
               {tr("+ Save Material")}
             </button>
           </div>
+          <button
+            type="button"
+            className="tool"
+            data-material-flag-long-lead
+            onClick={() => {
+              void conductor.dispatch("moodboard.flagLongLeadOnSchedule", { thresholdWeeks: 6 });
+            }}
+            style={{ fontSize: 11 }}
+          >
+            {tr("Flag Long-Lead")}
+          </button>
+          {(() => {
+            let priced = 0;
+            let totalCost = 0;
+            let maxLead = 0;
+            let longLead = 0;
+            const suppliers = new Set<string>();
+            for (const sw of layout.swatches) {
+              if (typeof sw.unitCost === "number" && Number.isFinite(sw.unitCost)) {
+                priced += 1;
+                totalCost += sw.unitCost;
+              }
+              if (typeof sw.leadTimeWeeks === "number" && Number.isFinite(sw.leadTimeWeeks)) {
+                if (sw.leadTimeWeeks > maxLead) maxLead = sw.leadTimeWeeks;
+                if (sw.leadTimeWeeks >= 8) longLead += 1;
+              }
+              if (sw.supplier?.trim()) suppliers.add(sw.supplier.trim().toLowerCase());
+            }
+            if (priced === 0 && maxLead === 0 && suppliers.size === 0) return null;
+            return (
+              <div
+                data-material-budget-strip
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 4,
+                  padding: 6,
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-elev)",
+                  fontSize: 10,
+                }}
+              >
+                <div>
+                  <span style={{ color: "var(--text-dim)" }}>{tr("Subtotal")}: </span>
+                  <strong>${totalCost.toFixed(0)}</strong>
+                </div>
+                <div>
+                  <span style={{ color: "var(--text-dim)" }}>{tr("Max Lead")}: </span>
+                  <strong style={maxLead >= 8 ? { color: "#b45309" } : undefined}>{maxLead}w</strong>
+                </div>
+                <div>
+                  <span style={{ color: "var(--text-dim)" }}>{tr("Suppliers")}: </span>
+                  <strong>{suppliers.size}</strong>
+                </div>
+                <div>
+                  <span style={{ color: "var(--text-dim)" }}>{tr("Long-Lead")}: </span>
+                  <strong style={longLead > 0 ? { color: "#b45309" } : undefined}>{longLead}</strong>
+                </div>
+              </div>
+            );
+          })()}
           <div style={{ display: "flex", gap: 4 }}>
             <button
               type="button"
@@ -5565,6 +5884,17 @@ export function MoodboardView({
                     <div style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {m.spec || m.hex.toUpperCase()}
                     </div>
+                    {(m.supplier || m.unitCost !== undefined || m.leadTimeWeeks !== undefined) && (
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", fontSize: 9, color: "var(--text-dim)", marginTop: 1 }}>
+                        {m.unitCost !== undefined && <span>${m.unitCost.toFixed(0)}{m.unit ? `/${m.unit}` : ""}</span>}
+                        {m.leadTimeWeeks !== undefined && (
+                          <span style={{ color: m.leadTimeWeeks >= 8 ? "#b45309" : undefined, fontWeight: m.leadTimeWeeks >= 8 ? 600 : undefined }}>
+                            {m.leadTimeWeeks}w
+                          </span>
+                        )}
+                        {m.supplier && <span>{m.supplier}</span>}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -6379,6 +6709,48 @@ export function MoodboardView({
                   ))}
                 </select>
               </label>
+              {(() => {
+                const tally = tallyCompareVotes(compareVotes);
+                const castVote = (choice: "A" | "B") => {
+                  const voterId = collabStatus === "live" ? `peer_${useCollabStore.getState().sheetId ?? "local"}` : "local";
+                  castCompareVote(voterId, choice);
+                  if (collabStatus === "live") {
+                    const nextVotes = { ...usePresentationDeckStore.getState().compareVotes };
+                    const deck = usePresentationDeckStore.getState();
+                    useCollabStore.getState().broadcastPresentationState({
+                      presenterId: voterId,
+                      presenterName: "Presenter",
+                      slideIndex: deck.slideIndex,
+                      slideId: deck.slides[deck.slideIndex]?.id ?? "moodboard",
+                      updatedAt: Date.now(),
+                      active: deck.active,
+                      votes: nextVotes,
+                    });
+                  }
+                };
+                return (
+                  <div data-compare-vote-bar style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8 }}>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-compare-vote="A"
+                      onClick={() => castVote("A")}
+                      style={{ fontSize: 11, padding: "2px 8px" }}
+                    >
+                      {tr("Vote A")} ({tally.optionA})
+                    </button>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-compare-vote="B"
+                      onClick={() => castVote("B")}
+                      style={{ fontSize: 11, padding: "2px 8px" }}
+                    >
+                      {tr("Vote B")} ({tally.optionB})
+                    </button>
+                  </div>
+                );
+              })()}
               <button
                 type="button"
                 className="tool"

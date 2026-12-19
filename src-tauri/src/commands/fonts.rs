@@ -28,12 +28,11 @@ pub struct SystemFont {
 
 /// What an enumeration found, INCLUDING what it refused.
 ///
-/// ⚠⚠ `skipped` is not diagnostics — it is the honest half of the answer. Every
-/// CJK font on a typical Linux box is a `ttcf` collection of `OTTO` (CFF)
-/// fonts, and this pipeline reads neither: `src/output/font.ts` parses TrueType
-/// `glyf`, and `src/output/pdf.ts` writes `/FontFile2` with `CIDFontType2`,
-/// which CFF cannot use. Reporting a count of what was passed over is what stops
-/// "my font is not in the list" reading as a bug in the scan.
+/// ⚠ `skipped_*` counts files that could not be safely parsed (for example,
+/// a malformed/empty `ttcf` collection or an `OTTO` file missing its `CFF `
+/// table). Valid standalone `OTTO` (OpenType CFF) and `ttcf` collections (such
+/// as system CJK fonts) are now accepted because `src/output/font.ts` and
+/// `src/output/pdf.ts` embed CFF outlines via `/FontFile3` (`CIDFontType0C`).
 #[derive(serde::Serialize, Default)]
 pub struct FontScan {
     pub families: Vec<SystemFont>,
@@ -98,64 +97,69 @@ struct FontHead {
     italic: bool,
 }
 
-/// Read the family name and style bits, or `None` when this file is not a
-/// single TrueType font this pipeline can embed.
+/// Locate the sfnt header offset for TrueType (`00 01 00 00` / `true`),
+/// OpenType CFF (`OTTO`), or collection face 0 (`ttcf`).
 ///
-/// ⚠ The refusals are deliberate and each has a reason:
-/// - `ttcf` — a collection holds several fonts and the reader below addresses
-///   one sfnt. Picking "the first" would name a family and hand back a file the
-///   TypeScript parser then reads differently.
-/// - `OTTO` — CFF outlines. `pdf.ts` embeds `/FontFile2`; CFF needs
-///   `/FontFile3` and `CIDFontType0`, which is a different emitter.
-fn read_head(bytes: &[u8]) -> Result<FontHead, &'static str> {
+/// Returns `(sfnt_offset, is_collection, is_otto)`.
+/// Table offsets inside a `ttcf` directory are file-absolute (from byte 0).
+fn sfnt_header_offset(bytes: &[u8]) -> Result<(usize, bool, bool), &'static str> {
     match bytes.get(0..4) {
-        Some(b"ttcf") => return Err("collection"),
-        Some(b"OTTO") => return Err("cff"),
-        Some(&[0x00, 0x01, 0x00, 0x00]) | Some(b"true") => {}
-        _ => return Err("unreadable"),
-    }
-    let num_tables = be16(bytes, 4).ok_or("unreadable")? as usize;
-    let mut name_at = None;
-    let mut head_at = None;
-    for i in 0..num_tables {
-        let rec = 12 + i * 16;
-        let tag = bytes.get(rec..rec + 4).ok_or("unreadable")?;
-        let off = be32(bytes, rec + 8).ok_or("unreadable")? as usize;
-        if tag == b"name" {
-            name_at = Some(off);
-        } else if tag == b"head" {
-            head_at = Some(off);
+        Some(b"ttcf") => {
+            let num_fonts = be32(bytes, 8).ok_or("collection")?;
+            if num_fonts == 0 {
+                return Err("collection");
+            }
+            let face0_off = be32(bytes, 12).ok_or("collection")? as usize;
+            let face0_end = face0_off.checked_add(12).ok_or("collection")?;
+            if face0_end > bytes.len() {
+                return Err("collection");
+            }
+            match bytes.get(face0_off..face0_off + 4) {
+                Some(&[0x00, 0x01, 0x00, 0x00]) | Some(b"true") => Ok((face0_off, true, false)),
+                Some(b"OTTO") => Ok((face0_off, true, true)),
+                _ => Err("collection"),
+            }
         }
+        Some(b"OTTO") => Ok((0, false, true)),
+        Some(&[0x00, 0x01, 0x00, 0x00]) | Some(b"true") => Ok((0, false, false)),
+        _ => Err("unreadable"),
     }
-    let name_at = name_at.ok_or("unreadable")?;
+}
 
+/// Parse `name` and optional `head` tables to extract family name and style bits.
+fn parse_name_and_head(head_table: Option<&[u8]>, name_table: &[u8]) -> Result<FontHead, &'static str> {
     // `head.macStyle` — bit 0 bold, bit 1 italic. The `name` table's subfamily
     // string says the same thing in words, but not in a fixed vocabulary.
     let (mut bold, mut italic) = (false, false);
-    if let Some(h) = head_at {
-        if let Some(mac) = be16(bytes, h + 44) {
+    if let Some(h) = head_table {
+        if let Some(mac) = be16(h, 44) {
             bold = mac & 1 != 0;
             italic = mac & 2 != 0;
         }
     }
 
     // name table: count, stringOffset, then 12-byte records.
-    let count = be16(bytes, name_at + 2).ok_or("unreadable")? as usize;
-    let storage = name_at + be16(bytes, name_at + 4).ok_or("unreadable")? as usize;
+    let count = be16(name_table, 2).ok_or("unreadable")? as usize;
+    let storage = be16(name_table, 4).ok_or("unreadable")? as usize;
     let mut best: Option<String> = None;
     for i in 0..count {
-        let rec = name_at + 6 + i * 12;
-        let platform = be16(bytes, rec).ok_or("unreadable")?;
-        let name_id = be16(bytes, rec + 6).ok_or("unreadable")?;
+        let rec = 6usize
+            .checked_add(i.checked_mul(12).ok_or("unreadable")?)
+            .ok_or("unreadable")?;
+        let platform = be16(name_table, rec).ok_or("unreadable")?;
+        let name_id = be16(name_table, rec.checked_add(6).ok_or("unreadable")?).ok_or("unreadable")?;
         // ⚠ 16 is the TYPOGRAPHIC family and 1 the legacy one. 16 is preferred
         // where present: for a family with more than four styles, id 1 splits it
         // ("Roboto Condensed Light" as its own family) and id 16 does not.
         if name_id != 1 && name_id != 16 {
             continue;
         }
-        let len = be16(bytes, rec + 8).ok_or("unreadable")? as usize;
-        let off = storage + be16(bytes, rec + 10).ok_or("unreadable")? as usize;
-        let raw = bytes.get(off..off + len).ok_or("unreadable")?;
+        let len = be16(name_table, rec.checked_add(8).ok_or("unreadable")?).ok_or("unreadable")? as usize;
+        let str_off = storage
+            .checked_add(be16(name_table, rec.checked_add(10).ok_or("unreadable")?).ok_or("unreadable")? as usize)
+            .ok_or("unreadable")?;
+        let str_end = str_off.checked_add(len).ok_or("unreadable")?;
+        let raw = name_table.get(str_off..str_end).ok_or("unreadable")?;
         // Platform 3 (Windows) and 0 (Unicode) are UTF-16BE; platform 1 (Mac) is
         // a byte encoding that is ASCII for every name worth reading here.
         let text = if platform == 1 {
@@ -178,6 +182,50 @@ fn read_head(bytes: &[u8]) -> Result<FontHead, &'static str> {
     }
     let family = best.ok_or("unreadable")?;
     Ok(FontHead { family, bold, italic })
+}
+
+/// Read the family name and style bits from a TrueType font, standalone `OTTO`
+/// OpenType CFF font (with a `CFF ` table), or face 0 of a `ttcf` collection.
+fn read_head(bytes: &[u8]) -> Result<FontHead, &'static str> {
+    let (sfnt_off, is_collection, is_otto) = sfnt_header_offset(bytes)?;
+    let err_kind = if is_collection {
+        "collection"
+    } else if is_otto {
+        "cff"
+    } else {
+        "unreadable"
+    };
+    let num_tables = be16(bytes, sfnt_off.checked_add(4).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+    let mut name_range: Option<(usize, usize)> = None;
+    let mut head_range: Option<(usize, usize)> = None;
+    let mut has_cff = false;
+    for i in 0..num_tables {
+        let off_in_dir = 12usize
+            .checked_add(i.checked_mul(16).ok_or(err_kind)?)
+            .ok_or(err_kind)?;
+        let rec = sfnt_off.checked_add(off_in_dir).ok_or(err_kind)?;
+        let tag = bytes.get(rec..rec.checked_add(4).ok_or(err_kind)?).ok_or(err_kind)?;
+        let off = be32(bytes, rec.checked_add(8).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+        let len = be32(bytes, rec.checked_add(12).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+        if tag == b"name" {
+            name_range = Some((off, len));
+        } else if tag == b"head" {
+            head_range = Some((off, len));
+        } else if tag == b"CFF " {
+            has_cff = true;
+        }
+    }
+    if is_otto && !has_cff {
+        return Err(err_kind);
+    }
+    let (name_off, name_len) = name_range.ok_or("unreadable")?;
+    let name_end = name_off.checked_add(name_len).ok_or("unreadable")?;
+    let name_table = bytes.get(name_off..name_end).ok_or("unreadable")?;
+    let head_table = head_range.and_then(|(off, len)| {
+        let end = off.checked_add(len)?;
+        bytes.get(off..end)
+    });
+    parse_name_and_head(head_table, name_table)
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
@@ -263,53 +311,71 @@ pub fn fonts_list() -> Result<FontScan, String> {
     Ok(scan)
 }
 
-fn read_prefix(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path)?;
-    let mut buf = vec![0u8; max];
-    let n = f.read(&mut buf)?;
-    buf.truncate(n);
+fn read_range(f: &mut std::fs::File, off: usize, len: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    f.seek(SeekFrom::Start(off as u64))?;
+    let mut buf = vec![0u8; len];
+    f.read_exact(&mut buf)?;
     Ok(buf)
 }
 
-/// Read exactly as much of a font as its `name` and `head` tables occupy.
+/// Seek directly to the `head` and `name` tables of a font file.
 ///
-/// ⚠⚠ **A fixed prefix is NOT enough, and a probe against this machine is what
-/// showed it.** Reading the first 64 KB reported 307 files unreadable and left
-/// Liberation Sans — installed, 410 KB — out of the list entirely: a table
-/// directory points anywhere in the file, and `name` normally sits AFTER `glyf`,
-/// which is most of the font. The directory is in the first few kilobytes; where
-/// it points is not.
-///
-/// ⚠ So the directory is read first and then exactly as far as the two tables
-/// reach — not the whole file, which across a font directory is hundreds of
-/// megabytes of I/O to answer a question about names.
+/// ⚠ Seeking instead of reading a prefix up to `max(off + len)` matters for
+/// large CJK `.ttc` collections (19–35 MB) where `name` often sits well past
+/// 8 MB. Reading only the 4 KB directory plus the two target tables keeps font
+/// discovery fast and bounded regardless of glyph table size.
 fn read_font_file(path: &Path) -> Result<FontHead, &'static str> {
-    let head = read_prefix(path, 4096).map_err(|_| "unreadable")?;
-    match head.get(0..4) {
-        Some(b"ttcf") => return Err("collection"),
-        Some(b"OTTO") => return Err("cff"),
-        Some(&[0x00, 0x01, 0x00, 0x00]) | Some(b"true") => {}
-        _ => return Err("unreadable"),
-    }
-    let num_tables = be16(&head, 4).ok_or("unreadable")? as usize;
-    let mut needed = 12 + num_tables * 16;
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|_| "unreadable")?;
+    let mut dir = vec![0u8; 4096];
+    let n = f.read(&mut dir).map_err(|_| "unreadable")?;
+    dir.truncate(n);
+
+    let (sfnt_off, is_collection, is_otto) = sfnt_header_offset(&dir)?;
+    let err_kind = if is_collection {
+        "collection"
+    } else if is_otto {
+        "cff"
+    } else {
+        "unreadable"
+    };
+    let num_tables = be16(&dir, sfnt_off.checked_add(4).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+    let mut name_range: Option<(usize, usize)> = None;
+    let mut head_range: Option<(usize, usize)> = None;
+    let mut has_cff = false;
     for i in 0..num_tables {
-        let rec = 12 + i * 16;
-        let tag = head.get(rec..rec + 4).ok_or("unreadable")?;
-        if tag == b"name" || tag == b"head" {
-            let off = be32(&head, rec + 8).ok_or("unreadable")? as usize;
-            let len = be32(&head, rec + 12).ok_or("unreadable")? as usize;
-            needed = needed.max(off.saturating_add(len));
+        let off_in_dir = 12usize
+            .checked_add(i.checked_mul(16).ok_or(err_kind)?)
+            .ok_or(err_kind)?;
+        let rec = sfnt_off.checked_add(off_in_dir).ok_or(err_kind)?;
+        let tag = dir.get(rec..rec.checked_add(4).ok_or(err_kind)?).ok_or(err_kind)?;
+        if tag == b"CFF " {
+            has_cff = true;
+        } else if tag == b"name" {
+            let off = be32(&dir, rec.checked_add(8).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+            let len = be32(&dir, rec.checked_add(12).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+            name_range = Some((off, len));
+        } else if tag == b"head" {
+            let off = be32(&dir, rec.checked_add(8).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+            let len = be32(&dir, rec.checked_add(12).ok_or(err_kind)?).ok_or(err_kind)? as usize;
+            head_range = Some((off, len));
         }
     }
-    // ⚠ A sanity ceiling. A corrupt directory can claim a gigabyte, and this
-    // runs over every file the machine has.
-    if needed > 8 * 1024 * 1024 {
+    if is_otto && !has_cff {
+        return Err(err_kind);
+    }
+    let (name_off, name_len) = name_range.ok_or("unreadable")?;
+    // ⚠ Sanity ceiling on the `name` table itself (2 MB is huge for strings).
+    if name_len > 2 * 1024 * 1024 {
         return Err("unreadable");
     }
-    let bytes = read_prefix(path, needed).map_err(|_| "unreadable")?;
-    read_head(&bytes)
+    let name_table = read_range(&mut f, name_off, name_len).map_err(|_| "unreadable")?;
+    let head_table = head_range.and_then(|(off, len)| {
+        let read_len = len.min(64);
+        read_range(&mut f, off, read_len).ok()
+    });
+    parse_name_and_head(head_table.as_deref(), &name_table)
 }
 
 /// The bytes of one font file, base64-encoded.
@@ -409,18 +475,85 @@ mod tests {
         assert!(i.bold && i.italic, "bits 0 and 1 together are bold italic");
     }
 
-    /// ⚠⚠ The refusals are the point: every CJK font on a typical Linux box is a
-    /// `ttcf` of `OTTO`, and this pipeline reads neither. A scan that accepted
-    /// them would name families whose files the TypeScript parser then rejects.
+    /// Build a minimal single-font sfnt with `head`, `name`, and optional `CFF ` table.
+    fn tiny_with_cff(family: &str, mac_style: u16, magic: [u8; 4], include_cff: bool, base_offset: usize) -> Vec<u8> {
+        let name_str = family.encode_utf16().flat_map(|u| u.to_be_bytes()).collect::<Vec<u8>>();
+        let mut name = Vec::new();
+        name.extend_from_slice(&0u16.to_be_bytes()); // format
+        name.extend_from_slice(&1u16.to_be_bytes()); // count
+        name.extend_from_slice(&18u16.to_be_bytes()); // stringOffset
+        name.extend_from_slice(&3u16.to_be_bytes()); // platform 3
+        name.extend_from_slice(&1u16.to_be_bytes()); // encoding
+        name.extend_from_slice(&0x0409u16.to_be_bytes()); // language
+        name.extend_from_slice(&1u16.to_be_bytes()); // nameID 1
+        name.extend_from_slice(&(name_str.len() as u16).to_be_bytes());
+        name.extend_from_slice(&0u16.to_be_bytes()); // offset
+        name.extend_from_slice(&name_str);
+
+        let mut head = vec![0u8; 54];
+        head[44..46].copy_from_slice(&mac_style.to_be_bytes());
+        let cff: Vec<u8> = if include_cff { vec![1, 0, 4, 1] } else { Vec::new() };
+
+        let num_tables: u16 = if include_cff { 3 } else { 2 };
+        let dir_len = 12 + (num_tables as usize) * 16;
+        let head_off = base_offset + dir_len;
+        let name_off = head_off + head.len();
+        let cff_off = name_off + name.len();
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&magic);
+        out.extend_from_slice(&num_tables.to_be_bytes());
+        out.extend_from_slice(&[0; 6]);
+        let mut entries: Vec<(&[u8; 4], usize, usize)> = vec![
+            (b"head", head_off, head.len()),
+            (b"name", name_off, name.len()),
+        ];
+        if include_cff {
+            entries.push((b"CFF ", cff_off, cff.len()));
+        }
+        for (tag, off, len) in entries {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&0u32.to_be_bytes());
+            out.extend_from_slice(&(off as u32).to_be_bytes());
+            out.extend_from_slice(&(len as u32).to_be_bytes());
+        }
+        out.extend_from_slice(&head);
+        out.extend_from_slice(&name);
+        if include_cff {
+            out.extend_from_slice(&cff);
+        }
+        out
+    }
+
+    /// Valid `OTTO` (with `CFF `) and `ttcf` collections are accepted for desktop
+    /// CJK font discovery; invalid `OTTO` (no `CFF `) and malformed `ttcf` headers
+    /// remain rejected under their own error names.
     #[test]
     fn refuses_collections_and_cff_by_their_own_names() {
-        let mut ttc = tiny("Anything", 0, [0, 1, 0, 0]);
-        ttc[0..4].copy_from_slice(b"ttcf");
-        assert!(matches!(read_head(&ttc), Err("collection")), "a TTC was not refused as a collection");
+        let mut bad_ttc = tiny("Anything", 0, [0, 1, 0, 0]);
+        bad_ttc[0..4].copy_from_slice(b"ttcf");
+        assert!(matches!(read_head(&bad_ttc), Err("collection")), "an invalid TTC was not refused as a collection");
 
-        let mut otto = tiny("Anything", 0, [0, 1, 0, 0]);
-        otto[0..4].copy_from_slice(b"OTTO");
-        assert!(matches!(read_head(&otto), Err("cff")), "a CFF font was not refused as CFF");
+        let mut bad_otto = tiny("Anything", 0, [0, 1, 0, 0]);
+        bad_otto[0..4].copy_from_slice(b"OTTO");
+        assert!(matches!(read_head(&bad_otto), Err("cff")), "an OTTO font without CFF table was not refused as CFF");
+
+        let valid_otto = tiny_with_cff("CJK Sans", 0, *b"OTTO", true, 0);
+        let otto_head = read_head(&valid_otto).expect("valid OTTO with CFF table should be accepted");
+        assert_eq!(otto_head.family, "CJK Sans");
+
+        let face0_off: usize = 16;
+        let face0 = tiny_with_cff("CJK Collection", 1, *b"OTTO", true, face0_off);
+        let mut ttc = Vec::new();
+        ttc.extend_from_slice(b"ttcf");
+        ttc.extend_from_slice(&1u16.to_be_bytes()); // major
+        ttc.extend_from_slice(&0u16.to_be_bytes()); // minor
+        ttc.extend_from_slice(&1u32.to_be_bytes()); // numFonts
+        ttc.extend_from_slice(&(face0_off as u32).to_be_bytes()); // offset[0]
+        ttc.extend_from_slice(&face0);
+        let ttc_head = read_head(&ttc).expect("valid ttcf wrapping OTTO+CFF face 0 should be accepted");
+        assert_eq!(ttc_head.family, "CJK Collection");
+        assert!(ttc_head.bold && !ttc_head.italic);
     }
 
     #[test]

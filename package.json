@@ -2,7 +2,7 @@
   "name": "amalgative-sequence",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.9.29",
+  "version": "0.9.30",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node tools/version-sync.mjs --check && node tools/shared-ui-index.mjs --check=structure && node --import tsx tools/surface.mjs --check && node --import tsx tools/command-register.mjs --check && tsc -p tsconfig.test.json && node --import tsx --test --test-reporter=tap --test-timeout=60000 \"src/**/*.test.ts\" && node --import tsx --test --test-reporter=tap --test-timeout=300000 tools/gateLiveness.test.ts",
     "test:e2e": "node tools/e2e-smoke.mjs",
+    "test:a11y": "node tools/a11y-audit.mjs",
     "preview": "vite preview",
     "tauri": "node tools/tauri.mjs",
     "audit": "node tools/bundle-audit.mjs",

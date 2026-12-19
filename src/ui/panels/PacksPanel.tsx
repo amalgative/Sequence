@@ -33,6 +33,7 @@ const KIND_LABEL: Record<string, string> = {
   network: "Network diagram — PDM / PERT & phase swimlanes",
   moodboard: "Design board — visual canvas & swatches",
   finishSchedule: "Finish / FF&E schedule — specs, swatches & approvals",
+  sheetComposer: "Architectural sheet set — composed ID-01, ID-02…",
   lookahead: "Look-ahead",
   report: "Report table",
   dashboard: "Dashboard",

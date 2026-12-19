@@ -38,6 +38,7 @@ import type { CellValue, Column, Row, Sheet } from "../model";
 import type { ResourceCalendar } from "../model/resourceCalendar";
 import type { Recurrence } from "../model/recurrence";
 import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
+import { PRESENTATION_SYNC_RESOURCE_ID } from "./presentationSync";
 import { canonical, toWireColumn, type WireColumn } from "../model/columnSync";
 
 /** One authored cell that changed between two committed states. */
@@ -188,7 +189,7 @@ export function diffResourceCalendars(
   if (a === b) return [];
   const out: { resourceId: string; value: ResourceCalendar | null }[] = [];
   for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-    if (id === MOODBOARD_SYNC_RESOURCE_ID) continue;
+    if (id === MOODBOARD_SYNC_RESOURCE_ID || id === PRESENTATION_SYNC_RESOURCE_ID) continue;
     const before = a[id];
     const after = b[id];
     if (JSON.stringify(before ?? null) === JSON.stringify(after ?? null)) continue;

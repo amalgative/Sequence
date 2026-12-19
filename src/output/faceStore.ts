@@ -127,12 +127,11 @@ let scan: FontScan | null = null;
 /**
  * The installed families this pipeline can embed, for a chooser.
  *
- * ⚠⚠ **Read the SKIP COUNTS before concluding a font is missing.** Every CJK
- * font on a typical Linux box is a `ttcf` collection of `OTTO` (CFF) fonts and
- * this pipeline reads neither — `font.ts` parses TrueType `glyf` and `pdf.ts`
- * writes `/FontFile2` with `CIDFontType2`. So CJK is NOT closed by this: those
- * families are counted in `skipped_cff` and `skipped_collections`, deliberately,
- * rather than quietly absent.
+ * ⚠ Desktop discovery now accepts valid standalone `OTTO` (OpenType CFF with
+ * a `CFF ` table) and `ttcf` collections (such as system CJK fonts), embedding
+ * CFF outlines via `/FontFile3` (`CIDFontType0C`). Only malformed collections or
+ * `OTTO` files missing `CFF ` remain counted in `skipped_collections` /
+ * `skipped_cff`.
  */
 export async function systemFamilies(): Promise<FontScan> {
   if (scan) return scan;

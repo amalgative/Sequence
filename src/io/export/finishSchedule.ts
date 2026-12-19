@@ -19,7 +19,52 @@ export interface FinishScheduleEntry {
   readonly colorHex: string;
   readonly approval: string;
   readonly scheduleDate: string;
+  readonly supplier: string;
+  readonly unitCost: number | null;
+  readonly unit: string;
+  readonly leadTimeWeeks: number | null;
+  readonly longLead: boolean;
   readonly notes: string;
+}
+
+export interface FinishScheduleBudgetSummary {
+  readonly itemCount: number;
+  readonly pricedCount: number;
+  readonly totalUnitCost: number;
+  readonly maxLeadTimeWeeks: number;
+  readonly longLeadCount: number;
+  readonly supplierCount: number;
+}
+
+export const LONG_LEAD_DEFAULT_WEEKS = 8;
+
+export function summarizeFinishScheduleBudget(
+  entries: readonly FinishScheduleEntry[],
+): FinishScheduleBudgetSummary {
+  let pricedCount = 0;
+  let totalUnitCost = 0;
+  let maxLeadTimeWeeks = 0;
+  let longLeadCount = 0;
+  const suppliers = new Set<string>();
+  for (const e of entries) {
+    if (e.unitCost !== null && Number.isFinite(e.unitCost)) {
+      pricedCount += 1;
+      totalUnitCost += e.unitCost;
+    }
+    if (e.leadTimeWeeks !== null && Number.isFinite(e.leadTimeWeeks)) {
+      if (e.leadTimeWeeks > maxLeadTimeWeeks) maxLeadTimeWeeks = e.leadTimeWeeks;
+    }
+    if (e.longLead) longLeadCount += 1;
+    if (e.supplier.trim()) suppliers.add(e.supplier.trim().toLowerCase());
+  }
+  return {
+    itemCount: entries.length,
+    pricedCount,
+    totalUnitCost,
+    maxLeadTimeWeeks,
+    longLeadCount,
+    supplierCount: suppliers.size,
+  };
 }
 
 function csvCell(value: string): string {
@@ -76,6 +121,11 @@ export function collectFinishSchedule(
       colorHex: box.bgColor?.trim().toUpperCase() ?? "",
       approval: approvalLabel(box.approval),
       scheduleDate: derivedTask?.finish ?? "",
+      supplier: "",
+      unitCost: null,
+      unit: "",
+      leadTimeWeeks: null,
+      longLead: false,
       notes,
     });
   }
@@ -83,6 +133,8 @@ export function collectFinishSchedule(
   for (const sw of layout.swatches ?? []) {
     const w = sw.width ?? (sw.layout === "tall" ? 184 : 224);
     const h = sw.layout === "tall" ? 186 : 68;
+    const lead = typeof sw.leadTimeWeeks === "number" && Number.isFinite(sw.leadTimeWeeks) ? sw.leadTimeWeeks : null;
+    const cost = typeof sw.unitCost === "number" && Number.isFinite(sw.unitCost) ? sw.unitCost : null;
     entries.push({
       specKey: sw.specKey?.trim() ?? "",
       itemType: "Swatch",
@@ -92,6 +144,11 @@ export function collectFinishSchedule(
       colorHex: sw.hex.toUpperCase(),
       approval: "",
       scheduleDate: "",
+      supplier: sw.supplier?.trim() ?? "",
+      unitCost: cost,
+      unit: sw.unit?.trim() ?? "",
+      leadTimeWeeks: lead,
+      longLead: lead !== null && lead >= LONG_LEAD_DEFAULT_WEEKS,
       notes: "",
     });
   }
@@ -106,6 +163,11 @@ export function collectFinishSchedule(
       colorHex: pin.color.toUpperCase(),
       approval: "",
       scheduleDate: "",
+      supplier: "",
+      unitCost: null,
+      unit: "",
+      leadTimeWeeks: null,
+      longLead: false,
       notes: "",
     });
   }
@@ -132,16 +194,36 @@ const HEADERS = [
   "Color / Hex",
   "Approval",
   "Schedule Date",
+  "Supplier",
+  "Unit Cost",
+  "Lead Time (wks)",
+  "Procurement Flag",
   "Notes",
 ] as const;
+
+function formatUnitCost(cost: number | null, unit: string): string {
+  if (cost === null || !Number.isFinite(cost)) return "";
+  const amt = `$${cost.toFixed(2)}`;
+  return unit.trim() ? `${amt}/${unit.trim()}` : amt;
+}
 
 /** Format Finish / FF&E Schedule entries as RFC-4180 CSV with CRLF endings. */
 export function finishScheduleToCsv(
   entries: readonly FinishScheduleEntry[],
   boardName = "Design Board",
 ): string {
+  const summary = summarizeFinishScheduleBudget(entries);
   const lines: string[] = [
-    ["Finish / FF&E Schedule", boardName || "Design Board", `${entries.length} item(s)`].map(csvCell).join(","),
+    [
+      "Finish / FF&E Schedule",
+      boardName || "Design Board",
+      `${entries.length} item(s)`,
+      summary.pricedCount > 0 ? `Subtotal $${summary.totalUnitCost.toFixed(2)}` : "",
+      summary.longLeadCount > 0 ? `${summary.longLeadCount} long-lead` : "",
+    ]
+      .filter(Boolean)
+      .map(csvCell)
+      .join(","),
     HEADERS.map(csvCell).join(","),
   ];
   for (const e of entries) {
@@ -155,6 +237,10 @@ export function finishScheduleToCsv(
         e.colorHex,
         e.approval,
         e.scheduleDate,
+        e.supplier,
+        formatUnitCost(e.unitCost, e.unit),
+        e.leadTimeWeeks === null ? "" : String(e.leadTimeWeeks),
+        e.longLead ? "Long-Lead" : "",
         e.notes,
       ]
         .map(csvCell)
@@ -170,7 +256,11 @@ export function finishScheduleToXlsx(
   boardName = "Design Board",
   now = 0,
 ): Uint8Array {
-  const title = `Finish / FF&E Schedule — ${boardName || "Design Board"} · ${entries.length} item${entries.length === 1 ? "" : "s"}`;
+  const summary = summarizeFinishScheduleBudget(entries);
+  const extras: string[] = [`${entries.length} item${entries.length === 1 ? "" : "s"}`];
+  if (summary.pricedCount > 0) extras.push(`Subtotal $${summary.totalUnitCost.toFixed(2)}`);
+  if (summary.longLeadCount > 0) extras.push(`${summary.longLeadCount} long-lead`);
+  const title = `Finish / FF&E Schedule — ${boardName || "Design Board"} · ${extras.join(" · ")}`;
   const rowsXml: string[] = [
     `<row r="1">${textCell(0, 1, title, 1)}</row>`,
     `<row r="2">${HEADERS.map((h, ci) => textCell(ci, 2, h, 1)).join("")}</row>`,
@@ -186,7 +276,11 @@ export function finishScheduleToXlsx(
       textCell(5, rNum, e.colorHex),
       textCell(6, rNum, e.approval),
       textCell(7, rNum, e.scheduleDate),
-      textCell(8, rNum, e.notes),
+      textCell(8, rNum, e.supplier),
+      textCell(9, rNum, formatUnitCost(e.unitCost, e.unit)),
+      textCell(10, rNum, e.leadTimeWeeks === null ? "" : String(e.leadTimeWeeks)),
+      textCell(11, rNum, e.longLead ? "Long-Lead" : ""),
+      textCell(12, rNum, e.notes),
     ];
     rowsXml.push(`<row r="${rNum}">${cells.join("")}</row>`);
     rNum++;
@@ -198,7 +292,7 @@ export function finishScheduleToXlsx(
       rowsXml,
       lastRef: cellRef(HEADERS.length - 1, Math.max(2, rNum - 1)),
       frozenRows: 2,
-      widths: [12, 10, 28, 20, 28, 13, 12, 15, 32],
+      widths: [12, 10, 28, 20, 28, 13, 12, 15, 22, 14, 15, 16, 32],
     },
     now,
   );

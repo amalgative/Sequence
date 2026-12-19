@@ -39,8 +39,16 @@ test("⛔⛔ THE VENDORED STATUS VIEW IS RENDERED BY SOMETHING THAT THE SHELL RE
   assert.match(panel, /<UpdateStatusFooter \{\.\.\.status\}/);
 
   const app = read("App.tsx");
-  assert.match(app, /import \{ UpdatePanel \} from "\.\/UpdatePanel"/);
-  assert.match(app, /updatePanelOpen && \(\s*<UpdatePanel/, "App must actually render it, not merely import it");
+  assert.match(
+    app,
+    /(?:import \{ UpdatePanel \} from "\.\/UpdatePanel"|import\("\.\/UpdatePanel"\))/,
+    "App must import UpdatePanel (statically or lazily)",
+  );
+  assert.match(
+    app,
+    /updatePanelOpen && \(\s*(?:<Suspense[^>]*>\s*)?<UpdatePanel/,
+    "App must actually render it, not merely import it",
+  );
   assert.match(app, /prepareToRestart=\{prepareToRestart\}/);
 });
 

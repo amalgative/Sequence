@@ -5,6 +5,7 @@ import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interop
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
 import {
+  buildCompanionDeepLinkFromTransmittal,
   companionAppFor,
   detectFolderRevisionUpdates,
   parseDrawingRevisionBadge,
@@ -609,10 +610,40 @@ export function DocumentsPanel() {
               />
               {tr("Log to Transmittal Log sheet")}
             </label>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <button type="button" className="btn" onClick={() => void exportTransmittal()}>
                 {tr("Export Transmittal PDF")}
               </button>
+              <a
+                className="tool"
+                data-documents-transmittal-draft
+                href={buildCompanionDeepLinkFromTransmittal({
+                  transmittalNo: txNo,
+                  projectName: sheet.name,
+                  recipient: txTo,
+                  app: "draft",
+                }).url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none", fontSize: 11 }}
+              >
+                {tr("Open in Draft")}
+              </a>
+              <a
+                className="tool"
+                data-documents-transmittal-redline
+                href={buildCompanionDeepLinkFromTransmittal({
+                  transmittalNo: txNo,
+                  projectName: sheet.name,
+                  recipient: txTo,
+                  app: "redline",
+                }).url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none", fontSize: 11 }}
+              >
+                {tr("Open in Redline")}
+              </a>
               <button type="button" className="tool" onClick={() => setTxOpen(false)}>
                 {tr("Cancel")}
               </button>

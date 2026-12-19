@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { useSheetStore } from "../store/sheetStore";
 import { demoSheet } from "../model/factory";
 import { defaultMoodboardLayout, MOODBOARD_SYNC_RESOURCE_ID } from "../model/moodboard";
-import { createSheetBridge } from "./bridge";
+import { createSheetBridge, PRESENTATION_SYNC_RESOURCE_ID } from "./bridge";
+import { encodePresentationSync, type PresentationPresenceState } from "./presentationSync";
 import { diffMoodboard, diffResourceCalendars } from "./diff";
 import { SheetTransport, type SocketLike } from "./transport";
 import type { SheetOp } from "../model/wire";
@@ -182,5 +183,66 @@ test("Mood Board sync carries V5 strokes and V6 shapes over resourceCalendar ops
   assert.equal(stored?.shapes?.length, 1);
   assert.equal(stored?.shapes?.[0]?.text, "Remote label");
   assert.equal(socket.ops().length, 0);
+  detach();
+});
+
+test("Presentation presence and Pin-Up votes round-trip over PRESENTATION_SYNC_RESOURCE_ID", () => {
+  const received: (PresentationPresenceState | null)[] = [];
+  useSheetStore.getState().setSheet({ ...demoSheet(), id: SHEET as unknown as Sheet["id"] });
+  const socket = new FakeSocket();
+  const bridge = createSheetBridge(useSheetStore, SHEET, {
+    defer: (fn) => fn(),
+    onPresentationPresence: (presence) => received.push(presence),
+  });
+  const transport = new SheetTransport({
+    url: "ws://x",
+    room: "project:mb-pres",
+    clientId: "ME",
+    token: "",
+    author: "presenter#1",
+    name: "Presenter",
+    color: "#2E7D32",
+    apply: bridge.apply,
+    connect: () => socket,
+    schedule: () => {},
+  });
+  transport.open();
+  socket.onopen?.();
+  const detach = bridge.attach(transport);
+
+  bridge.sendPresentationPresence({
+    presenterId: "u_alice",
+    presenterName: "Alice",
+    slideIndex: 3,
+    slideId: "milestoneMap",
+    updatedAt: 1700000001234,
+    active: true,
+    votes: { u_alice: "A", u_bob: "B" },
+  });
+  const presOp = socket.ops().find(
+    (o) => o.kind === "resourceCalendar" && o.resourceId === PRESENTATION_SYNC_RESOURCE_ID,
+  );
+  assert.ok(presOp, "expected resourceCalendar op for presentation presence");
+
+  bridge.apply({
+    kind: "resourceCalendar",
+    sheetId: SHEET,
+    resourceId: PRESENTATION_SYNC_RESOURCE_ID,
+    value: encodePresentationSync({
+      presenterId: "u_bob",
+      presenterName: "Bob",
+      slideIndex: 1,
+      slideId: "schedule",
+      updatedAt: 1700000005678,
+      active: true,
+      votes: { u_bob: "A" },
+    }),
+    author: "bob#2",
+    ts: 100,
+  });
+  assert.equal(received.length, 1);
+  assert.equal(received[0]?.presenterName, "Bob");
+  assert.equal(received[0]?.slideIndex, 1);
+  assert.deepEqual(received[0]?.votes, { u_bob: "A" });
   detach();
 });

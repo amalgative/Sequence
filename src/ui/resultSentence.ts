@@ -361,6 +361,18 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Exported Studio Portfolio PDF (${str(r.filename) ?? "studio-portfolio.pdf"}).`,
   }),
+  "view.openSheetComposer": () => ({
+    kind: "message",
+    text: "Opened Sheet Composer.",
+  }),
+  "moodboard.setComposedSheets": (r) => ({
+    kind: "message",
+    text: `Saved ${plural(num(r.saved) ?? 0, "composed sheet")} to project.`,
+  }),
+  "sheetComposer.exportPdf": (r) => ({
+    kind: "message",
+    text: `Exported ${plural(num(r.pageCount) ?? 1, "architectural sheet")} (${str(r.filename) ?? "architectural-sheets.pdf"}).`,
+  }),
   "studio.proposePhaseSchedule": (r) => ({
     kind: "message",
     text: r.applied
@@ -398,6 +410,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "moodboard.createScheduleMilestones": (r) => ({
     kind: "message",
     text: `Synced to ${str(r.targetSheet) ?? "Schedule"}: ${plural(num(r.created) ?? 0, "task")} added (${num(r.skipped) ?? 0} already linked).`,
+  }),
+  "moodboard.flagLongLeadOnSchedule": (r) => ({
+    kind: "message",
+    text: `Long-lead procurement (${str(r.targetSheet) ?? "Schedule"}): ${plural(num(r.created) ?? 0, "task")} added, ${num(r.updated) ?? 0} updated.`,
   }),
   "moodboard.groupItems": (r) => ({
     kind: "message",
