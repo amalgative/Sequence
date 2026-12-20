@@ -885,9 +885,22 @@ export function CalendarView() {
                       <div data-ribbon-group-label="true">{tr("Export")}</div>
                     </div>
                     {keysHint.length > 1 && (
-                      <div data-ribbon-group="true">
-                        <div data-ribbon-group-controls="true">
-                          <span style={{ fontSize: 11, color: "var(--text-dim)" }}>{keysHint}</span>
+                      <div data-ribbon-group="true" style={{ flex: "1 1 160px", minWidth: 0 }}>
+                        <div data-ribbon-group-controls="true" style={{ minWidth: 0, width: "100%" }}>
+                          <span
+                            title={keysHint}
+                            style={{
+                              fontSize: 11,
+                              color: "var(--text-dim)",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              maxWidth: "100%",
+                              display: "block",
+                            }}
+                          >
+                            {keysHint}
+                          </span>
                         </div>
                         <div data-ribbon-group-label="true">{tr("Shortcuts")}</div>
                       </div>

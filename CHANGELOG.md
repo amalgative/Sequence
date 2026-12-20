@@ -21,6 +21,18 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.35 — 2026-12-19
+### Added
+
+### Changed
+
+### Fixed
+- **Calendar & Kanban Ribbon Height Stability on Narrow Panes**: Truncated shortcut hint labels inside the Calendar `Export` tab and Kanban `Cards` tab to a single line with full hover tooltips so wider system fonts or open rail drawers never wrap the ribbon tray onto a second row.
+
+### Removed
+
+---
+
 ## 0.9.34 — 2026-12-19
 ### Added
 - **Output Preview Folder-Tab Ribbon**: Converted the Output Preview toolbar into a persisted 4-tab opening folder-tab ribbon (`Page` · `Annotate` · `Layout` · `Export`) with rounded page dimensions (`419.9×297 mm` for A3).
