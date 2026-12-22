@@ -65,6 +65,7 @@ import { ImageLightbox } from "../../common/ImageLightbox";
 import { Dialog, DialogField } from "../../common/Dialog";
 import { specRef } from "../../specRef";
 import { makeValueReader, resolveFormat } from "../../model/formatting";
+import { nextZoomFromWheel, shouldCanvasWheelZoom, wheelZoomDeltaPx } from "../zoomWheel";
 import { flattenFill } from "../../model/barFill";
 import {
   DROPDOWN_PILL_PALETTE,
@@ -194,7 +195,73 @@ export function BoardView() {
   const shiftAnchorRef = useRef<string | null>(null);
   const refocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const boardScrollRef = useRef<HTMLDivElement>(null);
+  const [kanbanZoom, setKanbanZoom] = useState(1);
+  const [spacePanHeld, setSpacePanHeld] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const panDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origScrollLeft: number;
+    origScrollTop: number;
+  } | null>(null);
   const keysHintId = useId();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !e.repeat && !isEditableKeyTarget(e.target)) {
+        setSpacePanHeld(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setSpacePanHeld(false);
+    };
+    const onBlur = () => setSpacePanHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = boardScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!shouldCanvasWheelZoom(e)) return;
+      e.preventDefault();
+      const deltaPx = wheelZoomDeltaPx(e);
+      if (deltaPx === 0) return;
+      setKanbanZoom((prev) => nextZoomFromWheel(prev, deltaPx, 0.75, 1.35, 0.002));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [mode]);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const p = panDragRef.current;
+      const el = boardScrollRef.current;
+      if (!p || !el) return;
+      el.scrollLeft = Math.max(0, p.origScrollLeft - (e.clientX - p.startX));
+      el.scrollTop = Math.max(0, p.origScrollTop - (e.clientY - p.startY));
+    };
+    const onUp = () => {
+      if (panDragRef.current) {
+        panDragRef.current = null;
+        setIsPanning(false);
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
 
   const validSelectedIds = useMemo(() => {
     if (selectedCardIds.length === 0) return selectedCardIds;
@@ -1233,6 +1300,17 @@ export function BoardView() {
                         <span>{tr("Reset sizes")}</span>
                       </button>
                     )}
+                    {kanbanZoom !== 1 && (
+                      <button
+                        type="button"
+                        data-ribbon-btn=""
+                        data-board-zoom-reset
+                        onClick={() => setKanbanZoom(1)}
+                        title={tr("Reset board zoom")}
+                      >
+                        <span>{Math.round(kanbanZoom * 100)}%</span>
+                      </button>
+                    )}
                   </div>
                   <div data-ribbon-group-label="true">{tr("Sizing")}</div>
                 </div>
@@ -1486,7 +1564,47 @@ export function BoardView() {
         </div>
       )}
 
-      <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: 10 }}>
+      <div
+        ref={boardScrollRef}
+        data-board-scroll
+        onMouseDownCapture={(e) => {
+          const el = boardScrollRef.current;
+          if (!el) return;
+          if (e.button === 1 || (e.button === 0 && (e.altKey || spacePanHeld))) {
+            if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            panDragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              origScrollLeft: el.scrollLeft,
+              origScrollTop: el.scrollTop,
+            };
+            setIsPanning(true);
+          }
+        }}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || e.altKey || spacePanHeld) return;
+          const target = e.target as HTMLElement;
+          if (target.closest("[data-board-card], button, input, select, textarea, a, [draggable='true']")) return;
+          const el = boardScrollRef.current;
+          if (!el) return;
+          panDragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origScrollLeft: el.scrollLeft,
+            origScrollTop: el.scrollTop,
+          };
+          setIsPanning(true);
+        }}
+        style={{
+          flex: "1 1 auto",
+          minHeight: 0,
+          overflow: "auto",
+          padding: 10,
+          cursor: isPanning ? "grabbing" : spacePanHeld ? "grab" : undefined,
+        }}
+      >
         {board.swimlanes.map((swim) => {
           const swimCollapsed = Boolean(swim.key && collapsedSwimlanes[swim.key]);
           return (
@@ -1609,9 +1727,10 @@ export function BoardView() {
                   role="group"
                   aria-label={`${lane.label}, ${visibleCards.length} card${visibleCards.length === 1 ? "" : "s"}`}
                   style={{
-                    flex: effectiveCardWidth !== null ? `0 0 ${effectiveCardWidth}px` : "1 1 0",
-                    width: effectiveCardWidth !== null ? effectiveCardWidth : undefined,
-                    minWidth: effectiveCardWidth ?? 210,
+                    flex: effectiveCardWidth !== null ? `0 0 ${Math.round(effectiveCardWidth * kanbanZoom)}px` : `1 0 ${Math.round(210 * kanbanZoom)}px`,
+                    width: effectiveCardWidth !== null ? Math.round(effectiveCardWidth * kanbanZoom) : undefined,
+                    minWidth: Math.round((effectiveCardWidth ?? 210) * kanbanZoom),
+                    fontSize: kanbanZoom !== 1 ? `${Math.round(kanbanZoom * 100)}%` : undefined,
                     background: isDropTarget
                       ? "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))"
                       : "var(--bg-panel)",

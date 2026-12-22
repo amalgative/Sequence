@@ -44,13 +44,16 @@ import {
   MoodboardPinSchema,
   MoodboardShapeSchema,
   MoodboardStrokeSchema,
+  nextMoodboardTopZ,
   parseClientHandoutFeedback,
   parseMoodboardTemplate,
+  reorderMoodboardItemZ,
   serializeMoodboardTemplate,
   snapMoodboardCoord,
   ungroupMoodboardItems,
   type MoodboardCardLayout,
   type MoodboardLayout,
+  type MoodboardZDirection,
 } from "../../model/moodboard";
 import { BOARD_MODES } from "../../model/view";
 import { newId } from "../../model/ids";
@@ -66,12 +69,25 @@ function currentMoodboard(): MoodboardLayout {
   return store().sheet.moodboard ?? defaultMoodboardLayout();
 }
 
+function currentRowIds(): string[] {
+  return store().sheet.rows.map((r) => String(r.id));
+}
+
 function nextCardZ(layout: MoodboardLayout): number {
-  let max = 0;
-  for (const c of Object.values(layout.cards)) {
-    if (c.z > max) max = c.z;
-  }
-  return max + 1;
+  return nextMoodboardTopZ(layout, currentRowIds());
+}
+
+function zDirectionFromFlags(flags: {
+  bringToFront?: boolean;
+  sendToBack?: boolean;
+  bringForward?: boolean;
+  sendBackward?: boolean;
+}): MoodboardZDirection | null {
+  if (flags.bringToFront) return "front";
+  if (flags.sendToBack) return "back";
+  if (flags.bringForward) return "forward";
+  if (flags.sendBackward) return "backward";
+  return null;
 }
 
 function stripExt(name: string): string {
@@ -123,12 +139,16 @@ register({
     approval: z.enum(MOODBOARD_APPROVALS).nullable().optional(),
     bringToFront: z.boolean().optional(),
     sendToBack: z.boolean().optional(),
+    bringForward: z.boolean().optional(),
+    sendBackward: z.boolean().optional(),
   }),
-  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, imagePosition, aspectRatio, caption, specKey, approval, bringToFront, sendToBack }) => {
+  handler: ({ rowId, x, y, w, h, z, frame, bgColor, pinned, hidden, imageFit, imagePosition, aspectRatio, caption, specKey, approval, bringToFront, sendToBack, bringForward, sendBackward }) => {
     const s = store();
     if (!s.sheet.rows.some((r) => String(r.id) === rowId)) {
       return { error: `No row ${rowId} on this sheet.` };
     }
+    const rowIds = s.sheet.rows.map((r) => String(r.id));
+    const zDir = zDirectionFromFlags({ bringToFront, sendToBack, bringForward, sendBackward });
     let resultCard: MoodboardCardLayout | null = null;
     s.setMoodboardLayout((prev) => {
       const existing = prev.cards[rowId] ?? {
@@ -141,11 +161,7 @@ register({
       };
       const snappedX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : existing.x;
       const snappedY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : existing.y;
-      const nextZ = bringToFront
-        ? nextCardZ(prev)
-        : sendToBack
-          ? 0
-          : z ?? existing.z;
+      const nextZ = z !== undefined ? z : existing.z;
       const nextW = w ?? existing.w;
       const nextRatio = aspectRatio ?? existing.aspectRatio;
       const computedH =
@@ -190,14 +206,18 @@ register({
       }
       if (approval === null) delete nextCard.approval;
       else if (approval !== undefined) nextCard.approval = approval;
-      resultCard = nextCard;
-      return {
+      const nextLayout: MoodboardLayout = {
         ...prev,
         cards: {
           ...prev.cards,
           [rowId]: nextCard,
         },
       };
+      const reordered = zDir
+        ? reorderMoodboardItemZ(nextLayout, rowIds, { kind: "card", id: rowId }, zDir)
+        : nextLayout;
+      resultCard = reordered.cards[rowId] ?? nextCard;
+      return reordered;
     });
     if (approval !== undefined) {
       const latest = store();
@@ -271,13 +291,20 @@ register({
     w: z.number().min(180).max(2400).optional(),
     h: z.number().min(140).max(2400).optional(),
     color: z.string().optional(),
+    z: z.number().int().min(0).optional(),
+    bringToFront: z.boolean().optional(),
+    sendToBack: z.boolean().optional(),
+    bringForward: z.boolean().optional(),
+    sendBackward: z.boolean().optional(),
   }),
-  handler: ({ frameId, title, x, y, w, h, color }) => {
+  handler: ({ frameId, title, x, y, w, h, color, z, bringToFront, sendToBack, bringForward, sendBackward }) => {
     const cur = currentMoodboard();
     const existing = cur.frames.find((f) => f.id === frameId);
     if (!existing) {
       return { error: `No design board frame ${frameId}.` };
     }
+    const zDir = zDirectionFromFlags({ bringToFront, sendToBack, bringForward, sendBackward });
+    const rowIds = currentRowIds();
     store().setMoodboardLayout((prev) => {
       const f = prev.frames.find((item) => item.id === frameId);
       if (!f) return prev;
@@ -287,24 +314,39 @@ register({
       const nextW = w ?? f.w;
       const nextH = h ?? f.h;
       const nextColor = color ?? f.color;
-      if (
+      const nextZ = z !== undefined ? z : f.z;
+      const unchanged =
+        !zDir &&
         nextTitle === f.title &&
         nextX === f.x &&
         nextY === f.y &&
         nextW === f.w &&
         nextH === f.h &&
-        nextColor === f.color
-      ) {
+        nextColor === f.color &&
+        nextZ === f.z;
+      if (unchanged) {
         return prev;
       }
-      return {
+      const nextLayout: MoodboardLayout = {
         ...prev,
         frames: prev.frames.map((item) =>
           item.id === frameId
-            ? { ...item, title: nextTitle, x: nextX, y: nextY, w: nextW, h: nextH, color: nextColor }
+            ? {
+                ...item,
+                title: nextTitle,
+                x: nextX,
+                y: nextY,
+                w: nextW,
+                h: nextH,
+                color: nextColor,
+                ...(nextZ !== undefined ? { z: nextZ } : {}),
+              }
             : item,
         ),
       };
+      return zDir
+        ? reorderMoodboardItemZ(nextLayout, rowIds, { kind: "frame", id: frameId }, zDir)
+        : nextLayout;
     });
     return { updated: frameId };
   },
@@ -365,6 +407,7 @@ register({
           ...(leadTimeWeeks !== undefined ? { leadTimeWeeks } : {}),
           x: snapMoodboardCoord(x, prev.snapToGrid),
           y: snapMoodboardCoord(y, prev.snapToGrid),
+          z: nextMoodboardTopZ(prev, currentRowIds()),
         },
       ],
     }));
@@ -393,8 +436,15 @@ register({
     layout: z.enum(MOODBOARD_SWATCH_LAYOUTS).optional(),
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
+    z: z.number().int().min(0).optional(),
+    bringToFront: z.boolean().optional(),
+    sendToBack: z.boolean().optional(),
+    bringForward: z.boolean().optional(),
+    sendBackward: z.boolean().optional(),
   }),
-  handler: ({ swatchId, label, hex, spec, specKey, supplier, unitCost, unit, leadTimeWeeks, textureUrl, width, layout, x, y }) => {
+  handler: ({ swatchId, label, hex, spec, specKey, supplier, unitCost, unit, leadTimeWeeks, textureUrl, width, layout, x, y, z, bringToFront, sendToBack, bringForward, sendBackward }) => {
+    const zDir = zDirectionFromFlags({ bringToFront, sendToBack, bringForward, sendBackward });
+    const rowIds = currentRowIds();
     store().setMoodboardLayout((prev) => {
       const sw = prev.swatches.find((item) => item.id === swatchId);
       if (!sw) return prev;
@@ -411,7 +461,9 @@ register({
       const nextLayout = layout ?? sw.layout;
       const nextX = x !== undefined ? snapMoodboardCoord(x, prev.snapToGrid) : sw.x;
       const nextY = y !== undefined ? snapMoodboardCoord(y, prev.snapToGrid) : sw.y;
+      const nextZ = z !== undefined ? z : sw.z;
       if (
+        !zDir &&
         nextLabel === sw.label &&
         nextHex === sw.hex &&
         nextSpec === sw.spec &&
@@ -424,11 +476,12 @@ register({
         nextWidth === sw.width &&
         nextLayout === sw.layout &&
         nextX === sw.x &&
-        nextY === sw.y
+        nextY === sw.y &&
+        nextZ === sw.z
       ) {
         return prev;
       }
-      return {
+      const nextBoard: MoodboardLayout = {
         ...prev,
         swatches: prev.swatches.map((item) =>
           item.id === swatchId
@@ -445,12 +498,16 @@ register({
                 ...(textureUrl !== undefined ? { textureUrl: nextTexture } : {}),
                 ...(width !== undefined ? { width: nextWidth } : {}),
                 ...(layout !== undefined ? { layout: nextLayout } : {}),
+                ...(nextZ !== undefined ? { z: nextZ } : {}),
                 x: nextX,
                 y: nextY,
               }
             : item,
         ),
       };
+      return zDir
+        ? reorderMoodboardItemZ(nextBoard, rowIds, { kind: "swatch", id: swatchId }, zDir)
+        : nextBoard;
     });
     return { updated: swatchId };
   },
@@ -1188,10 +1245,11 @@ register({
       fontSize,
       ...(fontFamily ? { fontFamily } : {}),
       ...(letterSpacing !== undefined ? { letterSpacing } : {}),
+      z: nextMoodboardTopZ(layout, currentRowIds()),
     });
     store().setMoodboardLayout((prev) => ({
       ...prev,
-      shapes: [...(prev.shapes ?? []), shape],
+      shapes: [...(prev.shapes ?? []), { ...shape, z: nextMoodboardTopZ(prev, currentRowIds()) }],
     }));
     return { shapeId: shape.id, kind: shape.kind };
   },
@@ -1218,10 +1276,17 @@ register({
     letterSpacing: z.number().min(0).max(8).optional(),
     locked: z.boolean().optional(),
     hidden: z.boolean().optional(),
+    z: z.number().int().min(0).optional(),
+    bringToFront: z.boolean().optional(),
+    sendToBack: z.boolean().optional(),
+    bringForward: z.boolean().optional(),
+    sendBackward: z.boolean().optional(),
   }),
-  handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, fontFamily, letterSpacing, locked, hidden }) => {
+  handler: ({ shapeId, kind, x, y, w, h, text, color, fill, fontSize, fontFamily, letterSpacing, locked, hidden, z, bringToFront, sendToBack, bringForward, sendBackward }) => {
     const exists = (currentMoodboard().shapes ?? []).some((s) => s.id === shapeId);
     if (!exists) return { error: `No shape "${shapeId}" on the Design Board.` };
+    const zDir = zDirectionFromFlags({ bringToFront, sendToBack, bringForward, sendBackward });
+    const rowIds = currentRowIds();
     store().setMoodboardLayout((prev) => {
       const shapes = prev.shapes ?? [];
       const curShape = shapes.find((s) => s.id === shapeId);
@@ -1241,8 +1306,10 @@ register({
         ...(letterSpacing !== undefined ? { letterSpacing } : {}),
         ...(locked !== undefined ? { locked: locked || undefined } : {}),
         ...(hidden !== undefined ? { hidden: hidden || undefined } : {}),
+        ...(z !== undefined ? { z } : {}),
       };
       if (
+        !zDir &&
         nextShape.kind === curShape.kind &&
         nextShape.x === curShape.x &&
         nextShape.y === curShape.y &&
@@ -1255,14 +1322,18 @@ register({
         nextShape.fontFamily === curShape.fontFamily &&
         nextShape.letterSpacing === curShape.letterSpacing &&
         nextShape.locked === curShape.locked &&
-        nextShape.hidden === curShape.hidden
+        nextShape.hidden === curShape.hidden &&
+        nextShape.z === curShape.z
       ) {
         return prev;
       }
-      return {
+      const nextBoard: MoodboardLayout = {
         ...prev,
         shapes: shapes.map((s) => (s.id !== shapeId ? s : nextShape)),
       };
+      return zDir
+        ? reorderMoodboardItemZ(nextBoard, rowIds, { kind: "shape", id: shapeId }, zDir)
+        : nextBoard;
     });
     return { updated: shapeId };
   },
@@ -1650,6 +1721,7 @@ register({
         code: assignedCode,
         label: label.trim(),
         color,
+        z: nextMoodboardTopZ(prev, currentRowIds()),
       });
       return {
         ...prev,
@@ -1675,12 +1747,19 @@ register({
     code: z.string().max(16).optional(),
     label: z.string().optional(),
     color: z.string().optional(),
+    z: z.number().int().min(0).optional(),
+    bringToFront: z.boolean().optional(),
+    sendToBack: z.boolean().optional(),
+    bringForward: z.boolean().optional(),
+    sendBackward: z.boolean().optional(),
   }),
-  handler: ({ pinId, x, y, targetX, targetY, code, label, color }) => {
+  handler: ({ pinId, x, y, targetX, targetY, code, label, color, z, bringToFront, sendToBack, bringForward, sendBackward }) => {
+    const zDir = zDirectionFromFlags({ bringToFront, sendToBack, bringForward, sendBackward });
+    const rowIds = currentRowIds();
     store().setMoodboardLayout((prev) => {
       const pins = prev.pins ?? [];
       if (!pins.some((p) => p.id === pinId)) return prev;
-      return {
+      const nextBoard: MoodboardLayout = {
         ...prev,
         pins: pins.map((p) =>
           p.id === pinId
@@ -1693,10 +1772,14 @@ register({
                 ...(code !== undefined ? { code: code.trim().slice(0, 16) || p.code } : {}),
                 ...(label !== undefined ? { label: label.trim() } : {}),
                 ...(color !== undefined ? { color } : {}),
+                ...(z !== undefined ? { z } : {}),
               }
             : p,
         ),
       };
+      return zDir
+        ? reorderMoodboardItemZ(nextBoard, rowIds, { kind: "pin", id: pinId }, zDir)
+        : nextBoard;
     });
     return { updated: pinId };
   },
@@ -2309,6 +2392,7 @@ register({
           layout,
           x: snapMoodboardCoord(x, prev.snapToGrid),
           y: snapMoodboardCoord(y, prev.snapToGrid),
+          z: nextMoodboardTopZ(prev, currentRowIds()),
         },
       ],
     }));

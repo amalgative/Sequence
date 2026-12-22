@@ -65,6 +65,7 @@ export const MoodboardShapeSchema = z
     locked: z.boolean().optional(),
     hidden: z.boolean().optional(),
     groupId: z.string().max(48).optional(),
+    z: z.number().int().min(0).optional(),
   })
   .strict();
 export type MoodboardShape = z.infer<typeof MoodboardShapeSchema>;
@@ -129,6 +130,7 @@ export const MoodboardSectionFrameSchema = z
     w: z.number().min(180).max(2400).default(440),
     h: z.number().min(140).max(2400).default(340),
     color: z.string().default("#3b82f6"),
+    z: z.number().int().min(0).optional(),
   })
   .strict();
 export type MoodboardSectionFrame = z.infer<typeof MoodboardSectionFrameSchema>;
@@ -150,6 +152,7 @@ export const MoodboardSwatchSchema = z
     x: z.number().finite(),
     y: z.number().finite(),
     groupId: z.string().max(48).optional(),
+    z: z.number().int().min(0).optional(),
   })
   .strict();
 export type MoodboardSwatch = z.infer<typeof MoodboardSwatchSchema>;
@@ -187,6 +190,7 @@ export const MoodboardPinSchema = z
     label: z.string().default(""),
     color: z.string().default("#2e7d32"),
     groupId: z.string().max(48).optional(),
+    z: z.number().int().min(0).optional(),
   })
   .strict();
 export type MoodboardPin = z.infer<typeof MoodboardPinSchema>;
@@ -2217,4 +2221,242 @@ export function matchesMoodboardMetaFilter(input: {
     (detail ?? "").toLowerCase().includes(q) ||
     (code ?? "").toLowerCase().includes(q)
   );
+}
+
+// ---------------------------------------------------------------------------
+// Unified Z-Order Helpers (cards, swatches, shapes, callout pins, frames)
+// ---------------------------------------------------------------------------
+
+export type MoodboardZKind = "card" | "swatch" | "shape" | "pin" | "frame";
+
+export interface MoodboardZTarget {
+  kind: MoodboardZKind;
+  id: string;
+}
+
+export type MoodboardZDirection = "front" | "back" | "forward" | "backward";
+
+const DEFAULT_SWATCH_Z = 5;
+const DEFAULT_SHAPE_Z = 2;
+const DEFAULT_PIN_Z = 6;
+const DEFAULT_FRAME_Z = 0;
+
+/**
+ * Highest foreground z-index currently used across all Design Board items
+ * (cards including fallback unplaced rows, swatches, shapes, pins, and frames).
+ */
+export function maxMoodboardForegroundZ(
+  layout: MoodboardLayout,
+  rowIds?: readonly string[],
+): number {
+  let max = 0;
+  for (const c of Object.values(layout.cards)) {
+    if (c.z > max) max = c.z;
+  }
+  if (rowIds) {
+    let fallbackIdx = 0;
+    for (const rowId of rowIds) {
+      if (!layout.cards[rowId]) {
+        fallbackIdx++;
+        if (fallbackIdx > max) max = fallbackIdx;
+      }
+    }
+  }
+  for (const sw of layout.swatches) {
+    const z = sw.z ?? DEFAULT_SWATCH_Z;
+    if (z > max) max = z;
+  }
+  for (const sh of layout.shapes ?? []) {
+    const z = sh.z ?? DEFAULT_SHAPE_Z;
+    if (z > max) max = z;
+  }
+  for (const pin of layout.pins ?? []) {
+    const z = pin.z ?? DEFAULT_PIN_Z;
+    if (z > max) max = z;
+  }
+  for (const fr of layout.frames) {
+    const z = fr.z ?? DEFAULT_FRAME_Z;
+    if (z > max) max = z;
+  }
+  return max;
+}
+
+/** Next z-index guaranteed to place a newly added item on top of every other item. */
+export function nextMoodboardTopZ(
+  layout: MoodboardLayout,
+  rowIds?: readonly string[],
+): number {
+  return Math.max(1, maxMoodboardForegroundZ(layout, rowIds) + 1);
+}
+
+/**
+ * Reorder one Design Board item relative to ALL foreground items in a single
+ * unified stack, compacting z values to `1..N` (frames remain at `0` unless
+ * explicitly targeted so section backdrops stay behind content by default).
+ */
+export function reorderMoodboardItemZ(
+  layout: MoodboardLayout,
+  rowIds: readonly string[],
+  target: MoodboardZTarget,
+  direction: MoodboardZDirection,
+): MoodboardLayout {
+  if (target.kind === "frame") {
+    const idx = layout.frames.findIndex((f) => f.id === target.id);
+    if (idx < 0) return layout;
+    if (direction === "back") {
+      const nextFrames = [...layout.frames];
+      const [item] = nextFrames.splice(idx, 1);
+      nextFrames.unshift({ ...item!, z: 0 });
+      return {
+        ...layout,
+        frames: nextFrames.map((f) => ({ ...f, z: 0 })),
+      };
+    }
+    if (direction === "backward") {
+      const nextFrames = [...layout.frames];
+      if (idx > 0) {
+        const tmp = nextFrames[idx - 1]!;
+        nextFrames[idx - 1] = nextFrames[idx]!;
+        nextFrames[idx] = tmp;
+      }
+      const curFrame = nextFrames.find((f) => f.id === target.id);
+      if (curFrame && (curFrame.z ?? 0) > 0) {
+        return {
+          ...layout,
+          frames: nextFrames.map((f) => (f.id === target.id ? { ...f, z: Math.max(0, (f.z ?? 0) - 1) } : f)),
+        };
+      }
+      return { ...layout, frames: nextFrames };
+    }
+    if (direction === "front") {
+      const nextZ = nextMoodboardTopZ(layout, rowIds);
+      return {
+        ...layout,
+        frames: layout.frames.map((f) => (f.id === target.id ? { ...f, z: nextZ } : f)),
+      };
+    }
+    // forward
+    const curZ = layout.frames[idx]!.z ?? 0;
+    return {
+      ...layout,
+      frames: layout.frames.map((f) => (f.id === target.id ? { ...f, z: curZ + 1 } : f)),
+    };
+  }
+
+  // Materialize fallback boxes for any unplaced rows so their default z never outranks reordered items
+  const cards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  let fallbackIdx = 0;
+  for (const rowId of rowIds) {
+    if (!cards[rowId]) {
+      const col = fallbackIdx % 4;
+      const r = Math.floor(fallbackIdx / 4);
+      fallbackIdx++;
+      cards[rowId] = {
+        x: 40 + col * 268,
+        y: 48 + r * 244,
+        w: 244,
+        h: 220,
+        z: fallbackIdx,
+        frame: "card",
+      };
+    }
+  }
+
+  interface StackEntry {
+    kind: Exclude<MoodboardZKind, "frame">;
+    id: string;
+    z: number;
+    tie: number;
+  }
+
+  const entries: StackEntry[] = [];
+  let tie = 0;
+  for (const sh of layout.shapes ?? []) {
+    entries.push({ kind: "shape", id: sh.id, z: sh.z ?? DEFAULT_SHAPE_Z, tie: tie++ });
+  }
+  for (const [rowId, box] of Object.entries(cards)) {
+    entries.push({ kind: "card", id: rowId, z: Math.max(1, box.z), tie: tie++ });
+  }
+  for (const sw of layout.swatches) {
+    entries.push({ kind: "swatch", id: sw.id, z: sw.z ?? DEFAULT_SWATCH_Z, tie: tie++ });
+  }
+  for (const pin of layout.pins ?? []) {
+    entries.push({ kind: "pin", id: pin.id, z: pin.z ?? DEFAULT_PIN_Z, tie: tie++ });
+  }
+
+  entries.sort((a, b) => a.z - b.z || a.tie - b.tie);
+  const idx = entries.findIndex((e) => e.kind === target.kind && e.id === target.id);
+  if (idx < 0) return layout;
+
+  if (direction === "front") {
+    const [item] = entries.splice(idx, 1);
+    entries.push(item!);
+  } else if (direction === "back") {
+    const [item] = entries.splice(idx, 1);
+    entries.unshift(item!);
+  } else if (direction === "forward" && idx < entries.length - 1) {
+    const tmp = entries[idx + 1]!;
+    entries[idx + 1] = entries[idx]!;
+    entries[idx] = tmp;
+  } else if (direction === "backward" && idx > 0) {
+    const tmp = entries[idx - 1]!;
+    entries[idx - 1] = entries[idx]!;
+    entries[idx] = tmp;
+  }
+
+  const zByKey = new Map<string, number>();
+  entries.forEach((entry, i) => {
+    zByKey.set(`${entry.kind}:${entry.id}`, i + 1);
+  });
+
+  const nextCards: Record<string, MoodboardCardLayout> = {};
+  for (const [rowId, box] of Object.entries(cards)) {
+    const nextZ = zByKey.get(`card:${rowId}`) ?? box.z;
+    nextCards[rowId] = nextZ === box.z ? box : { ...box, z: nextZ };
+  }
+
+  const nextShapes = (layout.shapes ?? []).map((sh) => {
+    const nextZ = zByKey.get(`shape:${sh.id}`) ?? sh.z ?? DEFAULT_SHAPE_Z;
+    return sh.z === nextZ ? sh : { ...sh, z: nextZ };
+  });
+
+  const nextSwatches = layout.swatches.map((sw) => {
+    const nextZ = zByKey.get(`swatch:${sw.id}`) ?? sw.z ?? DEFAULT_SWATCH_Z;
+    return sw.z === nextZ ? sw : { ...sw, z: nextZ };
+  });
+
+  const nextPins = (layout.pins ?? []).map((pin) => {
+    const nextZ = zByKey.get(`pin:${pin.id}`) ?? pin.z ?? DEFAULT_PIN_Z;
+    return pin.z === nextZ ? pin : { ...pin, z: nextZ };
+  });
+
+  // Ensure any elevated frame stays behind a "front" item and ahead when explicitly higher
+  let nextFrames = layout.frames;
+  if (direction === "front" && layout.frames.some((f) => (f.z ?? 0) >= entries.length)) {
+    const maxElevated = Math.max(...layout.frames.map((f) => f.z ?? 0));
+    const targetKey = `${target.kind}:${target.id}`;
+    const bump = maxElevated + 1;
+    if (target.kind === "card" && nextCards[target.id]) {
+      nextCards[target.id] = { ...nextCards[target.id]!, z: bump };
+    } else if (target.kind === "shape") {
+      const sIdx = nextShapes.findIndex((s) => s.id === target.id);
+      if (sIdx >= 0) nextShapes[sIdx] = { ...nextShapes[sIdx]!, z: bump };
+    } else if (target.kind === "swatch") {
+      const swIdx = nextSwatches.findIndex((s) => s.id === target.id);
+      if (swIdx >= 0) nextSwatches[swIdx] = { ...nextSwatches[swIdx]!, z: bump };
+    } else if (target.kind === "pin") {
+      const pIdx = nextPins.findIndex((p) => p.id === target.id);
+      if (pIdx >= 0) nextPins[pIdx] = { ...nextPins[pIdx]!, z: bump };
+    }
+    void targetKey;
+  }
+
+  return {
+    ...layout,
+    cards: nextCards,
+    shapes: nextShapes,
+    swatches: nextSwatches,
+    ...(layout.pins ? { pins: nextPins } : {}),
+    frames: nextFrames,
+  };
 }

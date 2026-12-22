@@ -12,6 +12,7 @@ import { activateInitialView } from "./projectActions";
 import { hasTauri } from "../../ipc/commands";
 import { UNWIRED, formatChord, parseChord, keys } from "../../keys";
 import { hasUnsavedWork } from "../../store/sheetStore";
+import { useCollabStore } from "../../state/collabStore";
 
 /**
  * How many empty rows `File ▸ New` starts a schedule with.
@@ -450,6 +451,31 @@ register({
      */
     store().newSheet(STARTER_ROWS);
     return null;
+  },
+});
+
+register({
+  name: "file.close",
+  title: "Close",
+  summary: "Close the current schedule and return to the start screen",
+  description:
+    "Close the open schedule and return to the start screen. Refuses when there are unsaved changes unless discardUnsaved is true. Disconnects any active collaboration room before closing.",
+  kind: "mutate",
+  params: z.object({
+    discardUnsaved: z.boolean().optional().describe("Discard unsaved changes on the open schedule"),
+  }),
+  handler: ({ discardUnsaved }) => {
+    const s = store();
+    if (!s.documentOpen) return { error: "No schedule is currently open." };
+    if (hasUnsavedWork(s) && !discardUnsaved) {
+      return { error: "The open schedule has unsaved changes. Save it first, or close anyway to discard them." };
+    }
+    const collab = useCollabStore.getState();
+    if (collab.room !== null || collab.status !== "idle") {
+      collab.disconnect();
+    }
+    s.closeDocument();
+    return { closed: true };
   },
 });
 

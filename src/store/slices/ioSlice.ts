@@ -22,6 +22,7 @@ type IoSlice = Pick<
   | "clearIoError"
   | "newSheet"
   | "newFromTemplate"
+  | "closeDocument"
   | "save"
   | "saveAs"
   | "openRecent"
@@ -127,6 +128,31 @@ export function createIoSlice(
     },
 
     newFromTemplate: (sheet, allSheets) => openNewDocument(sheet, allSheets),
+
+    closeDocument: () => {
+      const blank = createScheduleSheet();
+      useHistoryStore.getState().load([], 0);
+      useCommentsStore.getState().load([]);
+      useSettingsStore.getState().applyProject({});
+      replacingDocument(blank);
+      set({
+        sheet: blank,
+        sheets: [blank],
+        projectSettings: {},
+        documentOpen: false,
+        ...gated(blank, null, [blank]),
+        formulas: recomputeFormulas(blank, [blank]),
+        selection: { rowId: null, columnId: null },
+        view: freshView(),
+        path: null,
+        dirty: false,
+        pendingEdit: false,
+        past: [],
+        future: [],
+        lastPaste: null,
+        ioError: null,
+      });
+    },
 
     save: async () => {
       const { path, projectSettings } = get();

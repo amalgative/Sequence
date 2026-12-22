@@ -262,8 +262,12 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "card-fields and lane-options popovers anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context",
   },
   "render/board/MoodboardView.tsx": {
-    values: [20, 0, 900, 899, 5, 100],
-    why: "sticky file-drop banner above cards (20), section frames behind cards (0), equal-spacing and alignment snap guides above cards (900/899) inside the canvas transform context, color palette swatches above cards (5), and Pin-Up Compare overlay modal (100, matching .modal-backdrop above .menubar 50 and below .tooltip 9000 / CommandPalette 200)",
+    values: [20, 900, 899, 30, 100],
+    why: "sticky file-drop banner above cards (20), equal-spacing and alignment snap guides above cards (900/899) inside the canvas transform context, floating mini-map navigator inside the canvas wrapper (30), and Pin-Up Compare overlay modal (100, matching .modal-backdrop above .menubar 50 and below .tooltip 9000 / CommandPalette 200). Frames, shapes, cards, swatches, and pins now share unified dynamic z values via model/moodboard.ts.",
+  },
+  "render/calendar/CalendarView.tsx": {
+    values: [2],
+    why: "week-row bottom-edge resize handle inside the calendar grid scroller (2), so dragging day-card height works cleanly across cell borders while staying below menus and dialogs",
   },
   "render/grid/Grid.tsx": {
     // Two z-index 2 values moved with `GroupHeaderRow` into `GroupHeaderRow.tsx` and two more with `GridRow` into `GridRow.tsx`.

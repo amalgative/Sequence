@@ -85,6 +85,7 @@ export function useAvailability(): Availability {
   // 0.6.6 — Share needs a shared session; Look at needs a colleague's shared scenario.
   const inRoom = useCollabStore((s) => s.room !== null);
   const roomScenarios = useSheetStore((s) => s.sharedScenarios.some((r) => !r.mine));
+  const documentOpen = useSheetStore((s) => s.documentOpen);
   return {
     state: {
       canUndo,
@@ -98,6 +99,7 @@ export function useAvailability(): Availability {
       scenarioOpen,
       inRoom,
       roomScenarios,
+      documentOpen,
     },
     idle: { view: { search, filter, sort, groupBy, collapsed, criticalOnly, trace }, rows, baselines },
   };

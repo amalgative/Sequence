@@ -59,6 +59,7 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "help.acknowledgements": () => ({ kind: "quiet" }),
   "file.open": () => ({ kind: "quiet" }), // the file is on screen, or the chooser was cancelled
   "file.openRecent": () => ({ kind: "quiet" }),
+  "file.close": () => ({ kind: "quiet" }), // returning to the start screen is the visible outcome
   "settings.open": () => ({ kind: "panel", panel: "settings" }),
   "window.newWindow": (r) =>
     r.opened ? { kind: "message", text: "Opened a new window." } : { kind: "quiet" },

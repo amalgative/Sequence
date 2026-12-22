@@ -113,6 +113,7 @@
     "edit.redo",
     "edit.replace",
     "edit.undo",
+    "file.close",
     "file.exportCsv",
     "file.exportIcs",
     "file.exportMsProject",

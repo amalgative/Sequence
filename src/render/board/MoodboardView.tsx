@@ -31,6 +31,7 @@ import {
   MOODBOARD_FRAMES,
   MOODBOARD_SHAPE_KINDS,
   MOODBOARD_STROKE_MODES,
+  nextMoodboardTopZ,
   nudgeMoodboardSelection,
   snapMoodboardCoord,
   type MoodboardAlignEdge,
@@ -77,7 +78,27 @@ import { parseMaterialLibraryImport, serializeMaterialLibrary } from "../../mode
 import { newId } from "../../model/ids";
 import { extractPaletteFromImageUrl } from "./paletteExtract";
 import { looksLikeRichNote, parseRichNoteBlocks, toggleRichNoteChecklistLine } from "./richNote";
+import {
+  computeMinimapBounds,
+  minimapClientToWorld,
+  minimapDragDeltaToScroll,
+  worldCenterToScroll,
+  type MinimapBounds,
+  type MinimapRect,
+} from "../../model/minimapGeometry";
+import { nextZoomFromWheel, shouldCanvasWheelZoom, wheelZoomDeltaPx } from "../zoomWheel";
 import { RibbonIcon, onRibbonTabListKeyDown, type RibbonIconName } from "../RibbonIcon";
+
+const MOODBOARD_MINIMAP_STORAGE_KEY = "sequence.moodboard.minimap";
+
+function readMoodboardMinimapPref(): boolean {
+  try {
+    const raw = localStorage.getItem(MOODBOARD_MINIMAP_STORAGE_KEY);
+    return raw !== "0";
+  } catch {
+    return true;
+  }
+}
 
 type DesignBoardRibbonTab = "canvas" | "create" | "review" | "export";
 const DESIGN_BOARD_RIBBON_TABS: readonly DesignBoardRibbonTab[] = ["canvas", "create", "review", "export"];
@@ -198,7 +219,22 @@ export function MoodboardView({
   const categoryCol = sheet.columns.find((c) => c !== titleCol && c.type === "dropdown");
 
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panToolActive, setPanToolActive] = useState(false);
+  const [spacePanHeld, setSpacePanHeld] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const [showMinimap, setShowMinimapState] = useState<boolean>(readMoodboardMinimapPref);
+  const setShowMinimap = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setShowMinimapState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      try {
+        localStorage.setItem(MOODBOARD_MINIMAP_STORAGE_KEY, val ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return val;
+    });
+  }, []);
+  const pan = { x: 0, y: 0 };
   const [isDragOver, setIsDragOver] = useState(false);
   const [dropTargetRowId, setDropTargetRowId] = useState<string | null>(null);
   const [previewMedia, setPreviewMedia] = useState<{ title: string; src: string; rowId?: string } | null>(null);
@@ -309,9 +345,12 @@ export function MoodboardView({
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
-    kind: "card" | "canvas" | "frame";
+    kind: "card" | "canvas" | "frame" | "swatch" | "shape" | "pin";
     rowId?: string;
     frameId?: string;
+    swatchId?: string;
+    shapeId?: string;
+    pinId?: string;
     canvasX?: number;
     canvasY?: number;
   } | null>(null);
@@ -321,6 +360,16 @@ export function MoodboardView({
   zoomRef.current = zoom;
   const panRef = useRef(pan);
   panRef.current = pan;
+  const minimapSvgRef = useRef<SVGSVGElement>(null);
+  const minimapDragRef = useRef<{
+    pointerId: number;
+    mode: "viewport" | "jump";
+    startClientX: number;
+    startClientY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    bounds: MinimapBounds;
+  } | null>(null);
   const pendingWheelScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const ammbInputRef = useRef<HTMLInputElement>(null);
@@ -331,7 +380,7 @@ export function MoodboardView({
   const headerLogoInputRef = useRef<HTMLInputElement>(null);
   const replaceFileRowRef = useRef<string | null>(null);
   const dragOpRef = useRef<
-    | { kind: "pan"; startX: number; startY: number; origPanX: number; origPanY: number }
+    | { kind: "pan"; startX: number; startY: number; origScrollLeft: number; origScrollTop: number }
     | {
         kind: "marquee";
         startX: number;
@@ -466,16 +515,38 @@ export function MoodboardView({
     return () => ro.disconnect();
   }, []);
 
-  // Cursor-centered Ctrl/Cmd + wheel zoom on the Design Board canvas
+  // Track Spacebar hold for quick canvas panning (left-drag anywhere on the board)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !e.repeat && !isEditableKeyTarget(e.target) && !presenting && !deckActive) {
+        setSpacePanHeld(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setSpacePanHeld(false);
+    };
+    const onBlur = () => setSpacePanHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [presenting, deckActive]);
+
+  // Cursor-centered Ctrl/Cmd/Shift + wheel zoom on the Design Board canvas
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!shouldCanvasWheelZoom(e)) return;
       e.preventDefault();
       const prevZoom = zoomRef.current;
-      const factor = Math.exp(-e.deltaY * 0.002);
-      const nextZoom = Math.max(0.25, Math.min(2.5, Number((prevZoom * factor).toFixed(3))));
+      const deltaPx = wheelZoomDeltaPx(e);
+      if (deltaPx === 0) return;
+      const nextZoom = nextZoomFromWheel(prevZoom, deltaPx, 0.25, 2.5, 0.0025);
       if (nextZoom === prevZoom) return;
       const rect = el.getBoundingClientRect();
       const relX = e.clientX - rect.left;
@@ -564,7 +635,6 @@ export function MoodboardView({
     const vh = Math.max(180, el.clientHeight);
     const nextZoom = Math.max(0.35, Math.min(1.35, Math.round(Math.min(vw / bw, vh / bh) * 100) / 100));
     setZoom(nextZoom);
-    setPan({ x: 0, y: 0 });
     el.scrollTo({
       left: Math.max(0, (minX - pad) * nextZoom),
       top: Math.max(0, (minY - pad) * nextZoom),
@@ -628,7 +698,6 @@ export function MoodboardView({
       setSlideIndex(clamped);
       const slide = presentationSlides[clamped]!;
       setZoom(1);
-      setPan({ x: 0, y: 0 });
       viewportRef.current?.scrollTo({
         left: Math.max(0, slide.x - 32),
         top: Math.max(0, slide.y - 32),
@@ -670,7 +739,11 @@ export function MoodboardView({
       const dy = (e.clientY - op.startY) / zoom;
 
       if (op.kind === "pan") {
-        setPan({ x: op.origPanX + (e.clientX - op.startX), y: op.origPanY + (e.clientY - op.startY) });
+        const vp = viewportRef.current;
+        if (vp) {
+          vp.scrollLeft = Math.max(0, op.origScrollLeft - (e.clientX - op.startX));
+          vp.scrollTop = Math.max(0, op.origScrollTop - (e.clientY - op.startY));
+        }
         return;
       }
 
@@ -719,6 +792,7 @@ export function MoodboardView({
         useSheetStore.getState().setMoodboardLayout(() => pending.layout);
       }
       setSnapGuides([]);
+      if (op?.kind === "pan") setIsPanning(false);
       dragOpRef.current = null;
     };
     window.addEventListener("mousemove", onMove);
@@ -958,7 +1032,7 @@ export function MoodboardView({
             y: snapMoodboardCoord(cy, prev.snapToGrid),
             w: 244,
             h: 196,
-            z: Object.keys(prev.cards).length + 2,
+            z: nextMoodboardTopZ(prev, st.sheet.rows.map((r) => String(r.id))),
             frame: "card",
           },
         },
@@ -981,7 +1055,7 @@ export function MoodboardView({
             y: snapMoodboardCoord(cy, prev.snapToGrid),
             w: 210,
             h: 190,
-            z: Object.keys(prev.cards).length + 2,
+            z: nextMoodboardTopZ(prev, st.sheet.rows.map((r) => String(r.id))),
             frame: "sticky",
           },
         },
@@ -1032,37 +1106,78 @@ export function MoodboardView({
 
   const fitAll = () => {
     setZoom(1);
-    setPan({ x: 0, y: 0 });
     if (viewportRef.current) {
       viewportRef.current.scrollTo({ top: 0, left: 0, behavior: "smooth" });
     }
   };
 
   const canvasExtent = useMemo(() => {
-    let maxX = 1200;
-    let maxY = 820;
+    let maxX = 1600;
+    let maxY = 1000;
     for (const c of cardPlacements) {
-      maxX = Math.max(maxX, c.box.x + c.box.w + 140);
-      maxY = Math.max(maxY, c.box.y + c.box.h + 140);
+      maxX = Math.max(maxX, c.box.x + c.box.w + 360);
+      maxY = Math.max(maxY, c.box.y + c.box.h + 260);
     }
     for (const f of layout.frames) {
-      maxX = Math.max(maxX, f.x + f.w + 120);
-      maxY = Math.max(maxY, f.y + f.h + 120);
+      maxX = Math.max(maxX, f.x + f.w + 360);
+      maxY = Math.max(maxY, f.y + f.h + 260);
     }
     for (const sw of layout.swatches) {
-      maxX = Math.max(maxX, sw.x + 220);
-      maxY = Math.max(maxY, sw.y + 160);
+      maxX = Math.max(maxX, sw.x + (sw.width ?? 224) + 360);
+      maxY = Math.max(maxY, sw.y + 260);
     }
     for (const sh of layout.shapes ?? []) {
-      maxX = Math.max(maxX, sh.x + sh.w + 120);
-      maxY = Math.max(maxY, sh.y + sh.h + 120);
+      maxX = Math.max(maxX, sh.x + sh.w + 360);
+      maxY = Math.max(maxY, sh.y + sh.h + 260);
     }
     for (const pin of layout.pins ?? []) {
-      maxX = Math.max(maxX, Math.max(pin.x, pin.targetX) + 140);
-      maxY = Math.max(maxY, Math.max(pin.y, pin.targetY) + 140);
+      maxX = Math.max(maxX, Math.max(pin.x, pin.targetX) + 360);
+      maxY = Math.max(maxY, Math.max(pin.y, pin.targetY) + 260);
     }
     return { w: maxX, h: maxY };
   }, [cardPlacements, layout.frames, layout.swatches, layout.shapes, layout.pins]);
+
+  const minimapItems = useMemo<MinimapRect[]>(() => {
+    const rects: MinimapRect[] = [];
+    for (const f of layout.frames) {
+      rects.push({ x: f.x, y: f.y, w: f.w, h: f.h });
+    }
+    for (const c of cardPlacements) {
+      if (!c.box.hidden) rects.push({ x: c.box.x, y: c.box.y, w: c.box.w, h: c.box.h });
+    }
+    for (const sw of layout.swatches) {
+      rects.push({ x: sw.x, y: sw.y, w: sw.width ?? (sw.layout === "tall" ? 184 : 224), h: sw.layout === "tall" ? 160 : 64 });
+    }
+    for (const sh of layout.shapes ?? []) {
+      if (!sh.hidden) rects.push({ x: sh.x, y: sh.y, w: sh.w, h: sh.h });
+    }
+    for (const pin of layout.pins ?? []) {
+      const minX = Math.min(pin.x, pin.targetX) - 16;
+      const minY = Math.min(pin.y, pin.targetY) - 16;
+      rects.push({
+        x: minX,
+        y: minY,
+        w: Math.max(32, Math.abs(pin.x - pin.targetX) + 48),
+        h: Math.max(32, Math.abs(pin.y - pin.targetY) + 32),
+      });
+    }
+    return rects;
+  }, [layout.frames, cardPlacements, layout.swatches, layout.shapes, layout.pins]);
+
+  const minimapViewportWorld = useMemo<MinimapRect>(() => {
+    const safeZoom = Math.max(0.05, zoom);
+    return {
+      x: viewportMetrics.scrollLeft / safeZoom,
+      y: viewportMetrics.scrollTop / safeZoom,
+      w: viewportMetrics.width / safeZoom,
+      h: viewportMetrics.height / safeZoom,
+    };
+  }, [viewportMetrics, zoom]);
+
+  const minimapBounds = useMemo(
+    () => computeMinimapBounds(minimapItems, minimapViewportWorld, 64),
+    [minimapItems, minimapViewportWorld],
+  );
 
   const cardBoxById = useMemo(() => {
     const map = new Map<string, MoodboardCardLayout>();
@@ -1305,6 +1420,14 @@ export function MoodboardView({
           onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, bringToFront: true }),
         },
         {
+          label: tr("Bring forward"),
+          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, bringForward: true }),
+        },
+        {
+          label: tr("Send backward"),
+          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, sendBackward: true }),
+        },
+        {
           label: tr("Send to back"),
           onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, sendToBack: true }),
         },
@@ -1334,8 +1457,96 @@ export function MoodboardView({
           onClick: () => void conductor.dispatch("moodboard.fitFrame", { frameId: fid }),
         },
         {
+          separatorBefore: true,
+          label: tr("Bring to front"),
+          onClick: () => void conductor.dispatch("moodboard.updateFrame", { frameId: fid, bringToFront: true }),
+        },
+        {
+          label: tr("Send to back"),
+          onClick: () => void conductor.dispatch("moodboard.updateFrame", { frameId: fid, sendToBack: true }),
+        },
+        {
+          separatorBefore: true,
           label: tr("Remove frame"),
           onClick: () => void conductor.dispatch("moodboard.removeFrame", { frameId: fid }),
+        },
+      ];
+    }
+    if (ctxMenu.kind === "swatch" && ctxMenu.swatchId) {
+      const sid = ctxMenu.swatchId;
+      return [
+        {
+          label: tr("Bring to front"),
+          onClick: () => void conductor.dispatch("moodboard.updateSwatch", { swatchId: sid, bringToFront: true }),
+        },
+        {
+          label: tr("Bring forward"),
+          onClick: () => void conductor.dispatch("moodboard.updateSwatch", { swatchId: sid, bringForward: true }),
+        },
+        {
+          label: tr("Send backward"),
+          onClick: () => void conductor.dispatch("moodboard.updateSwatch", { swatchId: sid, sendBackward: true }),
+        },
+        {
+          label: tr("Send to back"),
+          onClick: () => void conductor.dispatch("moodboard.updateSwatch", { swatchId: sid, sendToBack: true }),
+        },
+        {
+          separatorBefore: true,
+          label: tr("Remove swatch"),
+          onClick: () => void conductor.dispatch("moodboard.removeSwatch", { swatchId: sid }),
+        },
+      ];
+    }
+    if (ctxMenu.kind === "shape" && ctxMenu.shapeId) {
+      const shId = ctxMenu.shapeId;
+      return [
+        {
+          label: tr("Bring to front"),
+          onClick: () => void conductor.dispatch("moodboard.updateShape", { shapeId: shId, bringToFront: true }),
+        },
+        {
+          label: tr("Bring forward"),
+          onClick: () => void conductor.dispatch("moodboard.updateShape", { shapeId: shId, bringForward: true }),
+        },
+        {
+          label: tr("Send backward"),
+          onClick: () => void conductor.dispatch("moodboard.updateShape", { shapeId: shId, sendBackward: true }),
+        },
+        {
+          label: tr("Send to back"),
+          onClick: () => void conductor.dispatch("moodboard.updateShape", { shapeId: shId, sendToBack: true }),
+        },
+        {
+          separatorBefore: true,
+          label: tr("Remove shape"),
+          onClick: () => void conductor.dispatch("moodboard.removeShape", { shapeId: shId }),
+        },
+      ];
+    }
+    if (ctxMenu.kind === "pin" && ctxMenu.pinId) {
+      const pid = ctxMenu.pinId;
+      return [
+        {
+          label: tr("Bring to front"),
+          onClick: () => void conductor.dispatch("moodboard.updatePin", { pinId: pid, bringToFront: true }),
+        },
+        {
+          label: tr("Bring forward"),
+          onClick: () => void conductor.dispatch("moodboard.updatePin", { pinId: pid, bringForward: true }),
+        },
+        {
+          label: tr("Send backward"),
+          onClick: () => void conductor.dispatch("moodboard.updatePin", { pinId: pid, sendBackward: true }),
+        },
+        {
+          label: tr("Send to back"),
+          onClick: () => void conductor.dispatch("moodboard.updatePin", { pinId: pid, sendToBack: true }),
+        },
+        {
+          separatorBefore: true,
+          label: tr("Remove pin"),
+          onClick: () => void conductor.dispatch("moodboard.removePin", { pinId: pid }),
         },
       ];
     }
@@ -1474,6 +1685,16 @@ export function MoodboardView({
               e.preventDefault();
               void conductor.dispatch("moodboard.setLayout", { layout: res.layout });
             }
+            return;
+          }
+          const vp = viewportRef.current;
+          if (vp) {
+            e.preventDefault();
+            const panStep = e.shiftKey ? 180 : 80;
+            if (e.key === "ArrowLeft") vp.scrollLeft = Math.max(0, vp.scrollLeft - panStep);
+            else if (e.key === "ArrowRight") vp.scrollLeft = vp.scrollLeft + panStep;
+            else if (e.key === "ArrowUp") vp.scrollTop = Math.max(0, vp.scrollTop - panStep);
+            else if (e.key === "ArrowDown") vp.scrollTop = vp.scrollTop + panStep;
             return;
           }
         }
@@ -2235,6 +2456,26 @@ export function MoodboardView({
                           onClick={() => setZoom((z) => Math.min(2.2, Math.round((z + 0.15) * 100) / 100))}
                         >
                           <RibbonIcon name="zoomIn" />
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-pan-toggle
+                          aria-pressed={panToolActive}
+                          onClick={() => setPanToolActive((v) => !v)}
+                          title={tr("Pan canvas (or hold Space + drag)")}
+                        >
+                          <span>{tr("Pan")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-moodboard-minimap-toggle
+                          aria-pressed={showMinimap}
+                          onClick={() => setShowMinimap((v) => !v)}
+                          title={showMinimap ? tr("Hide mini-map") : tr("Show mini-map")}
+                        >
+                          <span>{tr("Mini-map")}</span>
                         </button>
                       </div>
                       <div data-ribbon-group-label="true">{tr("Surface")}</div>
@@ -3277,16 +3518,36 @@ export function MoodboardView({
         onTouchEnd={(e) => {
           if (e.touches.length < 2) pinchRef.current = null;
         }}
-        onMouseDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (e.button === 1 || (e.button === 0 && e.altKey)) {
+        onMouseDownCapture={(e) => {
+          if (e.button === 1 || (e.button === 0 && (e.altKey || spacePanHeld || panToolActive))) {
+            if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+            const vp = viewportRef.current;
+            if (!vp) return;
             e.preventDefault();
+            e.stopPropagation();
+            setIsPanning(true);
             dragOpRef.current = {
               kind: "pan",
               startX: e.clientX,
               startY: e.clientY,
-              origPanX: pan.x,
-              origPanY: pan.y,
+              origScrollLeft: vp.scrollLeft,
+              origScrollTop: vp.scrollTop,
+            };
+          }
+        }}
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.button === 1 || (e.button === 0 && (e.altKey || spacePanHeld || panToolActive))) {
+            const vp = viewportRef.current;
+            if (!vp) return;
+            e.preventDefault();
+            setIsPanning(true);
+            dragOpRef.current = {
+              kind: "pan",
+              startX: e.clientX,
+              startY: e.clientY,
+              origScrollLeft: vp.scrollLeft,
+              origScrollTop: vp.scrollTop,
             };
           } else if (e.button === 0) {
             const pt = clientToCanvas(e.clientX, e.clientY);
@@ -3317,6 +3578,7 @@ export function MoodboardView({
           flex: "1 1 auto",
           overflow: "auto",
           minHeight: 0,
+          cursor: isPanning ? "grabbing" : (spacePanHeld || panToolActive) ? "grab" : undefined,
           ...canvasBackgroundStyle(layout.background, zoom),
           outline: isDragOver ? "2px dashed var(--accent)" : undefined,
           outlineOffset: -6,
@@ -3374,9 +3636,17 @@ export function MoodboardView({
         )}
 
         <div
+          data-moodboard-scroll-sizer
+          style={{
+            position: "relative",
+            width: Math.max(Math.ceil(canvasExtent.w * zoom), viewportMetrics.width),
+            height: Math.max(Math.ceil(canvasExtent.h * zoom), viewportMetrics.height),
+          }}
+        >
+        <div
           data-moodboard-stage
           onMouseDownCapture={(e) => {
-            if (drawMode === "off" || e.button !== 0) return;
+            if (drawMode === "off" || e.button !== 0 || spacePanHeld || panToolActive) return;
             if ((e.target as HTMLElement).closest("button, input, a")) return;
             e.preventDefault();
             e.stopPropagation();
@@ -3387,14 +3657,17 @@ export function MoodboardView({
           }}
           onMouseDown={(e) => {
             if (e.target !== e.currentTarget) return;
-            if (e.button === 1 || (e.button === 0 && e.altKey)) {
+            if (e.button === 1 || (e.button === 0 && (e.altKey || spacePanHeld || panToolActive))) {
+              const vp = viewportRef.current;
+              if (!vp) return;
               e.preventDefault();
+              setIsPanning(true);
               dragOpRef.current = {
                 kind: "pan",
                 startX: e.clientX,
                 startY: e.clientY,
-                origPanX: pan.x,
-                origPanY: pan.y,
+                origScrollLeft: vp.scrollLeft,
+                origScrollTop: vp.scrollTop,
               };
             } else if (e.button === 0) {
               const pt = clientToCanvas(e.clientX, e.clientY);
@@ -3442,7 +3715,7 @@ export function MoodboardView({
                 background: isLightBackdrop
                   ? `color-mix(in srgb, ${frame.color} 4%, transparent)`
                   : `color-mix(in srgb, ${frame.color} 7%, transparent)`,
-                zIndex: 0,
+                zIndex: frame.z ?? 0,
               }}
             >
               <div
@@ -3773,12 +4046,19 @@ export function MoodboardView({
                   setEditingShapeId(sh.id);
                   setShapeTextDraft(sh.text);
                 }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelectedShapeId(sh.id);
+                  setCtxMenu({ x: e.clientX, y: e.clientY, kind: "shape", shapeId: sh.id });
+                }}
                 style={{
                   position: "absolute",
                   left: sh.x,
                   top: sh.y,
                   width: sh.w,
                   height: sh.h,
+                  zIndex: sh.z ?? 2,
                   borderRadius: isCircle ? "50%" : isCallout ? 10 : 4,
                   border: isTextOnly ? "1px dashed transparent" : `1.5px solid ${sh.color}`,
                   background: isTextOnly ? "transparent" : (sh.fill ?? (isCallout ? "#fef9c3" : "color-mix(in srgb, var(--bg-panel) 78%, transparent)")),
@@ -3995,6 +4275,7 @@ export function MoodboardView({
                         border: "2px solid #ffffff",
                         boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
                         cursor: "crosshair",
+                        zIndex: pin.z ?? 6,
                       }}
                     />
                     <div
@@ -4021,10 +4302,17 @@ export function MoodboardView({
                         setPinCodeDraft(pin.code);
                         setPinLabelDraft(pin.label);
                       }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSelectedPinId(pin.id);
+                        setCtxMenu({ x: e.clientX, y: e.clientY, kind: "pin", pinId: pin.id });
+                      }}
                       style={{
                         position: "absolute",
                         left: pin.x - 14,
                         top: pin.y - 12,
+                        zIndex: pin.z ?? 6,
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4,
@@ -5193,12 +5481,18 @@ export function MoodboardView({
                     stepOp: { kind: "swatchMove", swatchId: sw.id, origX: sw.x, origY: sw.y },
                   };
                 }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setSelectedSwatchId(sw.id);
+                setCtxMenu({ x: e.clientX, y: e.clientY, kind: "swatch", swatchId: sw.id });
+              }}
               style={{
                 position: "absolute",
                 left: sw.x,
                 top: sw.y,
                 width: sw.width ?? (isTall ? 184 : 224),
-                zIndex: 5,
+                zIndex: sw.z ?? 5,
                 opacity:
                   isFilteringBoard &&
                   !matchesMoodboardMetaFilter({
@@ -5793,7 +6087,220 @@ export function MoodboardView({
             );
           })}
         </div>
+        </div>
       </div>
+      {showMinimap && !presenting && !deckActive && (() => {
+        const strokeW = Math.max(4, Math.max(minimapBounds.width, minimapBounds.height) * 0.012);
+        const onMinimapPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+          const vp = viewportRef.current;
+          const svg = minimapSvgRef.current;
+          if (!vp || !svg) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const isViewportRect = Boolean((e.target as Element).closest?.("[data-minimap-viewport]"));
+          const rect = svg.getBoundingClientRect();
+          if (!isViewportRect) {
+            const worldPt = minimapClientToWorld(e.clientX, e.clientY, rect, minimapBounds);
+            const next = worldCenterToScroll(
+              worldPt.x,
+              worldPt.y,
+              zoom,
+              vp.clientWidth,
+              vp.clientHeight,
+              vp.scrollWidth - vp.clientWidth,
+              vp.scrollHeight - vp.clientHeight,
+            );
+            vp.scrollLeft = next.left;
+            vp.scrollTop = next.top;
+          }
+          minimapDragRef.current = {
+            pointerId: e.pointerId,
+            mode: isViewportRect ? "viewport" : "jump",
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startScrollLeft: vp.scrollLeft,
+            startScrollTop: vp.scrollTop,
+            bounds: minimapBounds,
+          };
+          svg.setPointerCapture?.(e.pointerId);
+        };
+        const onMinimapPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+          const drag = minimapDragRef.current;
+          const vp = viewportRef.current;
+          const svg = minimapSvgRef.current;
+          if (!drag || drag.pointerId !== e.pointerId || !vp || !svg) return;
+          const rect = svg.getBoundingClientRect();
+          if (drag.mode === "viewport") {
+            const next = minimapDragDeltaToScroll(
+              drag.startScrollLeft,
+              drag.startScrollTop,
+              e.clientX - drag.startClientX,
+              e.clientY - drag.startClientY,
+              rect,
+              drag.bounds,
+              zoom,
+              vp.scrollWidth - vp.clientWidth,
+              vp.scrollHeight - vp.clientHeight,
+            );
+            vp.scrollLeft = next.left;
+            vp.scrollTop = next.top;
+          } else {
+            const worldPt = minimapClientToWorld(e.clientX, e.clientY, rect, drag.bounds);
+            const next = worldCenterToScroll(
+              worldPt.x,
+              worldPt.y,
+              zoom,
+              vp.clientWidth,
+              vp.clientHeight,
+              vp.scrollWidth - vp.clientWidth,
+              vp.scrollHeight - vp.clientHeight,
+            );
+            vp.scrollLeft = next.left;
+            vp.scrollTop = next.top;
+          }
+        };
+        const onMinimapPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+          const drag = minimapDragRef.current;
+          if (!drag || drag.pointerId !== e.pointerId) return;
+          minimapDragRef.current = null;
+          minimapSvgRef.current?.releasePointerCapture?.(e.pointerId);
+        };
+        return (
+          <div
+            data-moodboard-minimap
+            style={{
+              position: "absolute",
+              right: 14,
+              bottom: 14,
+              width: 196,
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              background: "color-mix(in srgb, var(--bg-panel) 94%, transparent)",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
+              overflow: "hidden",
+              zIndex: 30,
+              backdropFilter: "blur(6px)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "3px 6px",
+                borderBottom: "1px solid var(--border)",
+                fontSize: 10,
+                color: "var(--text-dim)",
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>{tr("Mini-map")}</span>
+              <button
+                type="button"
+                data-moodboard-minimap-close
+                aria-label={tr("Hide mini-map")}
+                title={tr("Hide mini-map")}
+                onClick={() => setShowMinimap(false)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--text-dim)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  lineHeight: 1,
+                  padding: "0 3px",
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <svg
+              ref={minimapSvgRef}
+              data-moodboard-minimap-svg
+              width={188}
+              height={118}
+              viewBox={`${minimapBounds.minX} ${minimapBounds.minY} ${minimapBounds.width} ${minimapBounds.height}`}
+              preserveAspectRatio="xMidYMid meet"
+              aria-label={tr("Mini-map")}
+              onPointerDown={onMinimapPointerDown}
+              onPointerMove={onMinimapPointerMove}
+              onPointerUp={onMinimapPointerUp}
+              onPointerCancel={onMinimapPointerUp}
+              style={{ display: "block", width: "100%", height: 118, padding: 4, boxSizing: "border-box", cursor: "pointer", touchAction: "none" }}
+            >
+              {layout.frames.map((fr) => (
+                <rect
+                  key={fr.id}
+                  x={fr.x}
+                  y={fr.y}
+                  width={fr.w}
+                  height={fr.h}
+                  rx={8}
+                  fill="none"
+                  stroke={fr.color || "var(--text-dim)"}
+                  strokeDasharray={`${strokeW * 2} ${strokeW * 1.5}`}
+                  strokeWidth={Math.max(1, strokeW * 0.7)}
+                  opacity={0.7}
+                />
+              ))}
+              {(layout.shapes ?? [])
+                .filter((sh) => !sh.hidden)
+                .map((sh) => (
+                  <rect
+                    key={sh.id}
+                    x={sh.x}
+                    y={sh.y}
+                    width={sh.w}
+                    height={sh.h}
+                    rx={sh.kind === "circle" ? Math.min(sh.w, sh.h) / 2 : 4}
+                    fill={sh.fill || "var(--text-dim)"}
+                    opacity={0.35}
+                  />
+                ))}
+              {cardPlacements
+                .filter((c) => !c.box.hidden)
+                .map(({ row, box }) => {
+                  const id = String(row.id);
+                  const isSel = String(selection.rowId) === id || selectedIds.includes(id);
+                  return (
+                    <rect
+                      key={id}
+                      x={box.x}
+                      y={box.y}
+                      width={box.w}
+                      height={box.h}
+                      rx={8}
+                      fill={isSel ? "var(--accent)" : box.bgColor || "var(--text-dim)"}
+                      opacity={isSel ? 0.92 : 0.55}
+                    />
+                  );
+                })}
+              {layout.swatches.map((sw) => (
+                <rect
+                  key={sw.id}
+                  x={sw.x}
+                  y={sw.y}
+                  width={sw.width ?? (sw.layout === "tall" ? 184 : 224)}
+                  height={sw.layout === "tall" ? 160 : 64}
+                  rx={6}
+                  fill={sw.hex}
+                  opacity={0.85}
+                />
+              ))}
+              <rect
+                data-minimap-viewport
+                x={minimapViewportWorld.x}
+                y={minimapViewportWorld.y}
+                width={minimapViewportWorld.w}
+                height={minimapViewportWorld.h}
+                fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+                stroke="var(--accent)"
+                strokeWidth={strokeW}
+                style={{ cursor: "grab" }}
+              />
+            </svg>
+          </div>
+        );
+      })()}
       {compactToolbar && !presenting && !deckActive && (
         <div className="moodboard-studio-dock" data-moodboard-studio-dock role="toolbar" aria-label={tr("Design Board creation tools")}>
           <button

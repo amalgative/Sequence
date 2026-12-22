@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  defaultMoodboardLayout,
+  nextMoodboardTopZ,
+  reorderMoodboardItemZ,
+  type MoodboardLayout,
+} from "./moodboard";
+
+function fixtureLayout(): MoodboardLayout {
+  return {
+    ...defaultMoodboardLayout(),
+    cards: {
+      c1: { x: 0, y: 0, w: 200, h: 180, z: 1, frame: "card" },
+      c2: { x: 40, y: 40, w: 200, h: 180, z: 3, frame: "card" },
+    },
+    swatches: [{ id: "mbSwatch_1" as never, label: "Oak", hex: "#8c6d46", x: 60, y: 60 }], // default z=5
+    shapes: [{ id: "mbShape_1" as never, kind: "rect", x: 10, y: 10, w: 120, h: 80, text: "", color: "#111", fill: null, fontSize: 13 }], // default z=2
+    pins: [{ id: "mbPin_1" as never, x: 50, y: 50, targetX: 80, targetY: 80, code: "01", label: "Note", color: "#2e7d32" }], // default z=6
+    frames: [{ id: "mbFrame_1" as never, title: "Section", x: 0, y: 0, w: 400, h: 300, color: "#3b82f6" }], // default z=0
+  };
+}
+
+test("nextMoodboardTopZ exceeds cards, swatches, shapes, pins, and unplaced rows", () => {
+  const layout = fixtureLayout();
+  assert.equal(nextMoodboardTopZ(layout, ["c1", "c2", "c3"]), 7);
+});
+
+test("reorderMoodboardItemZ bring-to-front places card above swatches, shapes, and pins", () => {
+  const layout = fixtureLayout();
+  const next = reorderMoodboardItemZ(layout, ["c1", "c2", "c3"], { kind: "card", id: "c1" }, "front");
+  const c1z = next.cards.c1!.z;
+  assert.ok(c1z > next.cards.c2!.z, "c1 above c2");
+  assert.ok(c1z > next.cards.c3!.z, "c1 above unplaced fallback c3");
+  assert.ok(c1z > (next.swatches[0]!.z ?? 0), "c1 above swatch");
+  assert.ok(c1z > (next.shapes?.[0]?.z ?? 0), "c1 above shape");
+  assert.ok(c1z > (next.pins?.[0]?.z ?? 0), "c1 above pin");
+  // Compacted to 1..N (5 foreground items: c1, c2, c3, swatch, shape, pin = 6)
+  assert.equal(c1z, 6);
+});
+
+test("reorderMoodboardItemZ send-to-back places item behind all foreground items but above frames", () => {
+  const layout = fixtureLayout();
+  const next = reorderMoodboardItemZ(layout, ["c1", "c2"], { kind: "pin", id: "mbPin_1" }, "back");
+  const pinZ = next.pins?.[0]?.z ?? 0;
+  assert.equal(pinZ, 1);
+  assert.ok((next.cards.c1!.z) > pinZ);
+  assert.ok((next.swatches[0]!.z ?? 0) > pinZ);
+  assert.ok((next.shapes?.[0]?.z ?? 0) > pinZ);
+  assert.equal(next.frames[0]!.z ?? 0, 0);
+});
+
+test("reorderMoodboardItemZ forward and backward swap one step cleanly", () => {
+  const layout = fixtureLayout();
+  const step1 = reorderMoodboardItemZ(layout, ["c1", "c2"], { kind: "card", id: "c1" }, "forward");
+  assert.equal(step1.cards.c1!.z, 2);
+  assert.equal(step1.shapes?.[0]?.z, 1);
+
+  const step2 = reorderMoodboardItemZ(step1, ["c1", "c2"], { kind: "card", id: "c1" }, "backward");
+  assert.equal(step2.cards.c1!.z, 1);
+  assert.equal(step2.shapes?.[0]?.z, 2);
+});

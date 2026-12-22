@@ -75,7 +75,7 @@ import { useAvailability } from "./useAvailability";
 import { COLLAPSE_LEVELS } from "../keys/defaults";
 import { conductor } from "../conductor/actions";
 import { askConsent } from "./consent";
-import { useSheetStore } from "../store/sheetStore";
+import { useSheetStore, hasUnsavedWork } from "../store/sheetStore";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { DATE_FORMAT_CHOICES, columnDateFormat, type DateFormat } from "../model/displayFormat";
@@ -210,6 +210,7 @@ export const MENUS: Menu[] = [
       // ⚠ Populated at RENDER time — see `withRecentFiles`. A static list here
       // would show whatever was open when the module first loaded.
       { action: null, label: "Open Recent", items: [{ action: "file.listRecent", label: "(none yet)" }] },
+      { action: "file.close", label: "Close" },
       { action: null },
       { action: "file.save", label: "Save" },
       { action: "file.saveAs", label: "Save as…" },
@@ -1569,6 +1570,17 @@ export function MenuBar({ onResult }: { onResult?: (title: string, result: unkno
           | SchemaShape
           | undefined;
         params = { ...params, [item.prompt.param]: coerceParam(schema, item.prompt.param, value) };
+      }
+
+      if (item.action === "file.close") {
+        const st = useSheetStore.getState();
+        if (st.documentOpen && hasUnsavedWork(st)) {
+          const ok = window.confirm(
+            tr("The open schedule has unsaved changes. Close anyway and discard unsaved changes?"),
+          );
+          if (!ok) return;
+          params = { ...params, discardUnsaved: true };
+        }
       }
 
       // §3.1 — a guarded action needs a person's consent, and the menu bar IS a

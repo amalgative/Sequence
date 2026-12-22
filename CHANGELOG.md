@@ -21,6 +21,23 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.36 — 2026-12-22
+### Added
+- **File → Close (`file.close`)**: Added **Close** to the File menu (and macOS system menu) to close the current schedule cleanly—disconnecting any active collaboration room, prompting before discarding unsaved changes, returning to the Start Screen, and disabling automatically when no document is open.
+- **Design Board Mini-Map & Panning Controls**: Added a toggleable floating **Mini-map** on Design Board with accurate union-bounds framing (zero clipping), click-to-jump, and smooth pointer-drag on the viewport frame, plus a **Pan** ribbon toggle, **Space + drag**, middle-mouse / **Alt + drag**, and arrow-key panning (and drag-panning in Kanban mode).
+- **Shift + Scroll Wheel Zoom**: Hold `Shift` (or `Ctrl` / `Cmd`) while scrolling to zoom cursor-centered in Design Board and Network, scale lanes in Kanban, and grow/shrink day cards in Calendar (handling platform `deltaX` remapping).
+- **Adjustable Calendar Month Day Cards**: Raised default Month day-card height to `112px` with persisted `- / px / +` ribbon controls, draggable bottom-edge week-row resize handles, and `Shift + wheel` sizing.
+
+### Changed
+
+### Fixed
+- **Network & Design Board Mini-Map Clipping and Toggle**: Fixed Network mini-map aspect-ratio letterboxing and union-bounds calculation so off-edge nodes and the viewport box are never cut off, added a close `×` button and persisted **Mini-map** ribbon toggle, and enabled dragging the viewport frame smoothly alongside click-to-jump.
+- **Design Board Z-Order & New Items on Top**: Unified z-order across cards, swatches, shapes, callout pins, and frames (`Bring to front`, `Bring forward`, `Send backward`, `Send to back`) with dense `1..N` compaction so bringing an item to the front reliably out-stacks swatches/shapes/pins, sending to back places it behind all foreground items, and every newly created item spawns on top.
+
+### Removed
+
+---
+
 ## 0.9.35 — 2026-12-19
 ### Added
 

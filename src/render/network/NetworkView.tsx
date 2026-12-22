@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ContextMenu, type ContextMenuItem } from "../../common/ContextMenu";
 import { Dialog, DialogField } from "../../common/Dialog";
 import { Select } from "../../common/Select";
@@ -54,6 +54,15 @@ import {
 } from "./networkLayout";
 import { pagesToPdf } from "../../output/pdf";
 import { pagesToPptx } from "../../output/pptx";
+import {
+  computeMinimapBounds,
+  minimapClientToWorld,
+  minimapDragDeltaToScroll,
+  worldCenterToScroll,
+  type MinimapBounds,
+  type MinimapRect,
+} from "../../model/minimapGeometry";
+import { nextZoomFromWheel, shouldCanvasWheelZoom, wheelZoomDeltaPx } from "../zoomWheel";
 import {
   RibbonIcon,
   onRibbonTabListKeyDown,
@@ -202,6 +211,37 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
   const defaultStrokeWidth = canvasCfg.defaultStrokeWidth ?? 2;
 
   const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pendingWheelScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
+  const [showMinimap, setShowMinimapState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("sequence.network.minimap") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setShowMinimap = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setShowMinimapState((prev) => {
+      const val = typeof next === "function" ? next(prev) : next;
+      try {
+        localStorage.setItem("sequence.network.minimap", val ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return val;
+    });
+  }, []);
+  const minimapSvgRef = useRef<SVGSVGElement>(null);
+  const minimapDragRef = useRef<{
+    pointerId: number;
+    mode: "viewport" | "jump";
+    startClientX: number;
+    startClientY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    bounds: MinimapBounds;
+  } | null>(null);
   const { t, tr } = useT();
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [includeSummaries, setIncludeSummaries] = useState(false);
@@ -452,6 +492,42 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
     el.addEventListener("scroll", sync, { passive: true });
     return () => el.removeEventListener("scroll", sync);
   }, [layout.width, layout.height, zoom]);
+
+  // Cursor-centered Ctrl/Cmd/Shift + wheel zoom on the Network canvas
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!shouldCanvasWheelZoom(e)) return;
+      e.preventDefault();
+      const prevZoom = zoomRef.current;
+      const deltaPx = wheelZoomDeltaPx(e);
+      if (deltaPx === 0) return;
+      const nextZoom = nextZoomFromWheel(prevZoom, deltaPx, 0.35, 1.8, 0.0025);
+      if (nextZoom === prevZoom) return;
+      const rect = el.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      const relY = e.clientY - rect.top;
+      const worldX = (el.scrollLeft + relX) / prevZoom;
+      const worldY = (el.scrollTop + relY) / prevZoom;
+      pendingWheelScrollRef.current = {
+        scrollLeft: Math.max(0, Math.round(worldX * nextZoom - relX)),
+        scrollTop: Math.max(0, Math.round(worldY * nextZoom - relY)),
+      };
+      setZoom(nextZoom);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingWheelScrollRef.current;
+    const el = scrollRef.current;
+    if (!pending || !el) return;
+    pendingWheelScrollRef.current = null;
+    el.scrollLeft = pending.scrollLeft;
+    el.scrollTop = pending.scrollTop;
+  }, [zoom]);
 
   const fitToScreen = () => {
     const el = scrollRef.current;
@@ -1101,6 +1177,16 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
                         >
                           <RibbonIcon name="kanban" />
                           <span>{t("network.statusLanes")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-network-minimap-toggle
+                          aria-pressed={showMinimap}
+                          onClick={() => setShowMinimap((v) => !v)}
+                          title={showMinimap ? tr("Hide mini-map") : tr("Show mini-map")}
+                        >
+                          <span>{tr("Mini-map")}</span>
                         </button>
                       </div>
                       <div data-ribbon-group-label="true">{tr("Canvas")}</div>
@@ -2354,65 +2440,178 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
         </div>
       )}
 
-      {layout.nodes.length >= 4 && (
-        <div
-          data-network-minimap
-          style={{
-            position: "absolute",
-            right: 14,
-            bottom: singleSelectedNode ? 52 : 14,
-            width: 168,
-            height: 108,
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            background: "color-mix(in srgb, var(--bg-panel) 92%, transparent)",
-            padding: 4,
-            boxShadow: "0 4px 12px rgba(0,0,0,0.22)",
-          }}
-        >
-          <svg
-            width="160"
-            height="100"
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            style={{ width: "100%", height: "100%", cursor: "pointer" }}
-            aria-label="Network mini-map"
-            onClick={(e) => {
-              const el = scrollRef.current;
-              if (!el) return;
-              const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-              const rx = (e.clientX - rect.left) / rect.width;
-              const ry = (e.clientY - rect.top) / rect.height;
-              el.scrollTo({
-                left: Math.max(0, rx * layout.width * zoom - el.clientWidth / 2),
-                top: Math.max(0, ry * layout.height * zoom - el.clientHeight / 2),
-                behavior: "smooth",
-              });
+      {showMinimap && layout.nodes.length >= 2 && (() => {
+        const safeZoom = Math.max(0.05, zoom);
+        const viewportWorld: MinimapRect = {
+          x: scrollViewport.left / safeZoom,
+          y: scrollViewport.top / safeZoom,
+          w: scrollViewport.width / safeZoom,
+          h: scrollViewport.height / safeZoom,
+        };
+        const nodeRects: MinimapRect[] = layout.nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }));
+        const bounds = computeMinimapBounds(nodeRects, viewportWorld, 64);
+        const strokeW = Math.max(4, Math.max(bounds.width, bounds.height) * 0.012);
+        const onMinimapPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+          const el = scrollRef.current;
+          const svg = minimapSvgRef.current;
+          if (!el || !svg) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const isViewportRect = Boolean((e.target as Element).closest?.("[data-minimap-viewport]"));
+          const rect = svg.getBoundingClientRect();
+          if (!isViewportRect) {
+            const worldPt = minimapClientToWorld(e.clientX, e.clientY, rect, bounds);
+            const next = worldCenterToScroll(
+              worldPt.x,
+              worldPt.y,
+              zoom,
+              el.clientWidth,
+              el.clientHeight,
+              el.scrollWidth - el.clientWidth,
+              el.scrollHeight - el.clientHeight,
+            );
+            el.scrollLeft = next.left;
+            el.scrollTop = next.top;
+          }
+          minimapDragRef.current = {
+            pointerId: e.pointerId,
+            mode: isViewportRect ? "viewport" : "jump",
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startScrollLeft: el.scrollLeft,
+            startScrollTop: el.scrollTop,
+            bounds,
+          };
+          svg.setPointerCapture?.(e.pointerId);
+        };
+        const onMinimapPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+          const drag = minimapDragRef.current;
+          const el = scrollRef.current;
+          const svg = minimapSvgRef.current;
+          if (!drag || drag.pointerId !== e.pointerId || !el || !svg) return;
+          const rect = svg.getBoundingClientRect();
+          if (drag.mode === "viewport") {
+            const next = minimapDragDeltaToScroll(
+              drag.startScrollLeft,
+              drag.startScrollTop,
+              e.clientX - drag.startClientX,
+              e.clientY - drag.startClientY,
+              rect,
+              drag.bounds,
+              zoom,
+              el.scrollWidth - el.clientWidth,
+              el.scrollHeight - el.clientHeight,
+            );
+            el.scrollLeft = next.left;
+            el.scrollTop = next.top;
+          } else {
+            const worldPt = minimapClientToWorld(e.clientX, e.clientY, rect, drag.bounds);
+            const next = worldCenterToScroll(
+              worldPt.x,
+              worldPt.y,
+              zoom,
+              el.clientWidth,
+              el.clientHeight,
+              el.scrollWidth - el.clientWidth,
+              el.scrollHeight - el.clientHeight,
+            );
+            el.scrollLeft = next.left;
+            el.scrollTop = next.top;
+          }
+        };
+        const onMinimapPointerUp = (e: PointerEvent<SVGSVGElement>) => {
+          const drag = minimapDragRef.current;
+          if (!drag || drag.pointerId !== e.pointerId) return;
+          minimapDragRef.current = null;
+          minimapSvgRef.current?.releasePointerCapture?.(e.pointerId);
+        };
+        return (
+          <div
+            data-network-minimap
+            style={{
+              position: "absolute",
+              right: 14,
+              bottom: singleSelectedNode ? 52 : 14,
+              width: 188,
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              background: "color-mix(in srgb, var(--bg-panel) 94%, transparent)",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
+              overflow: "hidden",
+              backdropFilter: "blur(6px)",
             }}
           >
-            {layout.nodes.map((n) => (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "3px 6px",
+                borderBottom: "1px solid var(--border)",
+                fontSize: 10,
+                color: "var(--text-dim)",
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>{tr("Mini-map")}</span>
+              <button
+                type="button"
+                data-network-minimap-close
+                aria-label={tr("Hide mini-map")}
+                title={tr("Hide mini-map")}
+                onClick={() => setShowMinimap(false)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--text-dim)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  lineHeight: 1,
+                  padding: "0 3px",
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <svg
+              ref={minimapSvgRef}
+              width="180"
+              height="108"
+              viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
+              preserveAspectRatio="xMidYMid meet"
+              style={{ display: "block", width: "100%", height: 108, padding: 4, boxSizing: "border-box", cursor: "pointer", touchAction: "none" }}
+              aria-label="Network mini-map"
+              onPointerDown={onMinimapPointerDown}
+              onPointerMove={onMinimapPointerMove}
+              onPointerUp={onMinimapPointerUp}
+              onPointerCancel={onMinimapPointerUp}
+            >
+              {layout.nodes.map((n) => (
+                <rect
+                  key={n.rowId}
+                  x={n.x}
+                  y={n.y}
+                  width={n.w}
+                  height={n.h}
+                  rx={12}
+                  fill={activeSelection.has(n.rowId) ? "var(--accent)" : n.critical ? "var(--danger)" : "var(--text-dim)"}
+                  opacity={activeSelection.has(n.rowId) ? 0.95 : 0.5}
+                />
+              ))}
               <rect
-                key={n.rowId}
-                x={n.x}
-                y={n.y}
-                width={n.w}
-                height={n.h}
-                rx={12}
-                fill={activeSelection.has(n.rowId) ? "var(--accent)" : n.critical ? "var(--danger)" : "var(--text-dim)"}
-                opacity={activeSelection.has(n.rowId) ? 0.95 : 0.45}
+                data-minimap-viewport
+                x={viewportWorld.x}
+                y={viewportWorld.y}
+                width={viewportWorld.w}
+                height={viewportWorld.h}
+                fill="color-mix(in srgb, var(--accent) 12%, transparent)"
+                stroke="var(--accent)"
+                strokeWidth={strokeW}
+                style={{ cursor: "grab" }}
               />
-            ))}
-            <rect
-              x={scrollViewport.left / zoom}
-              y={scrollViewport.top / zoom}
-              width={scrollViewport.width / zoom}
-              height={scrollViewport.height / zoom}
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth={18}
-            />
-          </svg>
-        </div>
-      )}
+            </svg>
+          </div>
+        );
+      })()}
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}

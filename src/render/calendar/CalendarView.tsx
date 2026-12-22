@@ -20,7 +20,8 @@
  * inside the Gantt, so agreeing once on the timeline would not have counted here.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { nextStepSizeFromWheel, shouldCanvasWheelZoom, wheelZoomDeltaPx } from "../zoomWheel";
 import { useSheetStore } from "../../store/sheetStore";
 import { projectWorkingCalendar } from "../../engine/bridge";
 import { fromDayIndex, toDayIndex, type DayIndex } from "../../model/dates";
@@ -148,6 +149,46 @@ export function CalendarView() {
     });
   };
   const [search, setSearch] = useState("");
+  const [dayHeight, setDayHeightState] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem("sequence.calendar.dayHeight"));
+      if (Number.isFinite(raw) && raw >= 68 && raw <= 260) return Math.round(raw);
+    } catch {
+      // ignore storage errors
+    }
+    return 112;
+  });
+  const setDayHeight = useCallback((next: number | ((prev: number) => number)) => {
+    setDayHeightState((prev) => {
+      const raw = typeof next === "function" ? next(prev) : next;
+      const clamped = Math.max(68, Math.min(260, Math.round(raw)));
+      try {
+        localStorage.setItem("sequence.calendar.dayHeight", String(clamped));
+      } catch {
+        // ignore storage errors
+      }
+      return clamped;
+    });
+  }, []);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const rowResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const r = rowResizeRef.current;
+      if (!r) return;
+      setDayHeight(r.startHeight + (e.clientY - r.startY));
+    };
+    const onUp = () => {
+      rowResizeRef.current = null;
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [setDayHeight]);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingTitleDraft, setEditingTitleDraft] = useState("");
   const chooser = usePictureChooser((msg, error) =>
@@ -260,6 +301,20 @@ export function CalendarView() {
     [lens],
   );
   const [mode, setMode] = useState<CalendarMode>("month");
+
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!shouldCanvasWheelZoom(e)) return;
+      e.preventDefault();
+      const deltaPx = wheelZoomDeltaPx(e);
+      if (deltaPx === 0) return;
+      setDayHeight((prev) => nextStepSizeFromWheel(prev, deltaPx, 68, 260, 0.35));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [setDayHeight, mode]);
   const [anchor, setAnchor] = useState<string>(
     () => sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "2026-01-05",
   );
@@ -489,7 +544,7 @@ export function CalendarView() {
         ? `${fromDayIndex(grid.from)} → ${fromDayIndex(grid.to)}`
         : `${t("calendar.week")} · ${fromDayIndex(grid.from)}`;
 
-  const laneH = 17;
+  const laneH = Math.max(16, Math.min(24, Math.round(17 + (dayHeight - 112) * 0.045)));
   const showing =
     person === null ? null : person === NOBODY_ASSIGNED ? "Showing tasks nobody is assigned to" : `Showing ${personName(person)}'s tasks`;
   const chord = (action: string, days: number) => shortcutLabel(action, { days })?.replace(/ \([^)]*\)$/, "") ?? null;
@@ -731,6 +786,36 @@ export function CalendarView() {
                         <button type="button" data-ribbon-btn="" onClick={() => openPanel("rules")}>
                           <RibbonIcon name="style" />
                           <span>Style…</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          data-cal-card-smaller
+                          aria-label={tr("Smaller day cards")}
+                          title={tr("Smaller day cards")}
+                          onClick={() => setDayHeight((h) => h - 16)}
+                        >
+                          <RibbonIcon name="zoomOut" />
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-card-size
+                          title={tr("Reset day card height")}
+                          aria-label={`${dayHeight}px — ${tr("Reset day card height")}`}
+                          onClick={() => setDayHeight(112)}
+                        >
+                          <span>{dayHeight}px</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn="icon"
+                          data-cal-card-larger
+                          aria-label={tr("Larger day cards")}
+                          title={tr("Larger day cards")}
+                          onClick={() => setDayHeight((h) => h + 16)}
+                        >
+                          <RibbonIcon name="zoomIn" />
                         </button>
                       </div>
                       <div data-ribbon-group-label="true">{tr("Display")}</div>
@@ -1051,7 +1136,7 @@ export function CalendarView() {
         ))}
       </div>
 
-      <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
+      <div ref={gridScrollRef} data-calendar-grid style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
         {grid.weeks.map((week, weekIndex) => (
           <div
             key={week.days[0]}
@@ -1059,7 +1144,7 @@ export function CalendarView() {
               position: "relative",
               display: "grid",
               gridTemplateColumns: "repeat(7, 1fr)",
-              minHeight: 34 + week.laneCount * laneH,
+              minHeight: Math.max(mode === "week" ? Math.round(dayHeight * 1.45) : dayHeight, 34 + week.laneCount * laneH),
               borderBottom: "1px solid var(--border)",
             }}
           >
@@ -1430,6 +1515,25 @@ export function CalendarView() {
                   }}
                 />
               ))}
+            <div
+              data-cal-row-resize
+              title={tr("Drag to resize day card height")}
+              onMouseDown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                rowResizeRef.current = { startY: e.clientY, startHeight: dayHeight };
+              }}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: -3,
+                height: 6,
+                cursor: "ns-resize",
+                zIndex: 2,
+              }}
+            />
           </div>
         ))}
       </div>

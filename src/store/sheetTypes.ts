@@ -1249,6 +1249,7 @@ export interface SheetState {
    * The sheet comes from `model/scheduleTemplate.ts`'s `instantiateTemplate`.
    */
   newFromTemplate: (sheet: Sheet, allSheets?: Sheet[]) => void;
+  closeDocument: () => void;
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
   openFile: () => Promise<void>;

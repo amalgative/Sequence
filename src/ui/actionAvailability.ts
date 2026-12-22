@@ -57,6 +57,8 @@ export interface AvailabilityState {
   inRoom?: boolean;
   /** Whether a colleague has shared a scenario with the room (0.6.6) — *Look at a shared scenario…* greys without one. */
   roomScenarios?: boolean;
+  /** Whether a schedule is currently open (false on the start screen). */
+  documentOpen?: boolean;
 }
 
 /** The sentences a greyed Undo and Redo give, on the menu row and the toolbar button alike. */
@@ -66,6 +68,7 @@ export const UNAVAILABLE = {
   stopEditing: "No scenario is open — the live schedule is the one on screen.",
   share: "This schedule is not shared — there is nobody to share a scenario with.",
   view: "Nobody has shared a scenario with the room.",
+  close: "No schedule is currently open.",
 } as const;
 
 /**
@@ -85,6 +88,7 @@ function stateWhy(action: string, state: AvailabilityState): string | null {
   if (action === "schedule.scenario.stopEditing") return state.scenarioOpen === false ? UNAVAILABLE.stopEditing : null;
   if (action === "schedule.scenario.share") return state.inRoom === false ? UNAVAILABLE.share : null;
   if (action === "schedule.scenario.view") return state.roomScenarios === false ? UNAVAILABLE.view : null;
+  if (action === "file.close") return state.documentOpen === false ? UNAVAILABLE.close : null;
   return null;
 }
 
