@@ -437,7 +437,7 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
                           placeholder="New map name"
                           value={newName}
                           onChange={(e) => setNewName(e.target.value)}
-                          style={{ ...field, width: 125, height: 24, background: "var(--bg-app)" }}
+                          style={{ ...field, width: 112, height: 24, background: "var(--bg-app)" }}
                         />
                         <button
                           type="button"
@@ -455,7 +455,7 @@ export function MilestoneMapView({ save }: { save: SaveExport }) {
                           <span>New map</span>
                         </button>
                         {!savedMap && (
-                          <span style={{ color: "var(--text-dim)", fontSize: 10.5 }}>(not saved yet — first change saves it)</span>
+                          <span title="Not saved yet — first change saves it" style={{ color: "var(--text-dim)", fontSize: 10, whiteSpace: "nowrap" }}>(unsaved)</span>
                         )}
                       </div>
                       <div data-ribbon-group-label="true">{tr("Map")}</div>

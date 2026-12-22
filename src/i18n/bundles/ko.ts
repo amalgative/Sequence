@@ -1920,6 +1920,15 @@ const ko: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "열려 있는 일정에 저장되지 않은 변경 사항이 있습니다. 저장하지 않고 닫으시겠습니까?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "선택 사항: Amalgative Cloud 서버에 연결하여 공유 팀 프로젝트와 앱 간 링크를 탐색하세요. 로컬 .amsq 파일은 항상 오프라인에서 작동합니다.",
     "Tasks on": "작업 날짜:",
+    "Match Both": "너비·높이 맞추기",
+    "Match width and height of selected cards": "선택한 카드의 너비와 높이를 맞춥니다",
+    "Bring selected to front": "선택 항목 맨 앞으로",
+    "Send selected to back": "선택 항목 맨 뒤로",
+    "Front": "앞으로",
+    "Back": "뒤로",
+    "Wk #": "주 #",
+    "Show ISO week numbers": "ISO 주차 번호 표시",
+    "Wk": "주",
   },
 };
 

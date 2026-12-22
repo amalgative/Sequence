@@ -1987,6 +1987,15 @@ const nl: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "De geopende planning heeft niet-opgeslagen wijzigingen. Toch sluiten en verwerpen?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "Optioneel: verbind een Amalgative Cloud-server voor gedeelde teamprojecten en app-links. Lokale .amsq-bestanden werken altijd offline.",
     "Tasks on": "Taken op",
+    "Match Both": "Beide gelijk",
+    "Match width and height of selected cards": "Breedte en hoogte van geselecteerde kaarten gelijk maken",
+    "Bring selected to front": "Selectie naar voorgrond",
+    "Send selected to back": "Selectie naar achtergrond",
+    "Front": "Voor",
+    "Back": "Achter",
+    "Wk #": "Wk #",
+    "Show ISO week numbers": "ISO-weeknummers tonen",
+    "Wk": "Wk",
   },
 };
 

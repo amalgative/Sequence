@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultMoodboardLayout,
+  matchMoodboardCardSizes,
   nextMoodboardTopZ,
   reorderMoodboardItemZ,
   reorderMoodboardSelectionZ,
@@ -104,4 +105,28 @@ test("reorderMoodboardSelectionZ moves multiple selected items together preservi
   );
   assert.equal(bwd.cards.c1?.z, 1);
   assert.equal(bwd.cards.c2?.z, 3);
+});
+
+test("matchMoodboardCardSizes both matches width and height while reorderMoodboardSelectionZ keeps order", () => {
+  const layout: MoodboardLayout = {
+    ...fixtureLayout(),
+    cards: {
+      c1: { x: 0, y: 0, w: 320, h: 240, z: 1, frame: "card" },
+      c2: { x: 40, y: 40, w: 180, h: 120, z: 3, frame: "card" },
+    },
+  };
+  const matched = matchMoodboardCardSizes(layout.cards, ["c1", "c2"], "both");
+  assert.equal(matched.c1?.w, 320);
+  assert.equal(matched.c1?.h, 240);
+  assert.equal(matched.c2?.w, 320);
+  assert.equal(matched.c2?.h, 240);
+
+  const reordered = reorderMoodboardSelectionZ(
+    { ...layout, cards: matched },
+    ["c1", "c2"],
+    [{ kind: "card", id: "c1" }, { kind: "card", id: "c2" }],
+    "front",
+  );
+  assert.ok((reordered.cards.c2?.z ?? 0) > (reordered.cards.c1?.z ?? 0));
+  assert.ok((reordered.cards.c1?.z ?? 0) > (reordered.pins?.[0]?.z ?? 0));
 });

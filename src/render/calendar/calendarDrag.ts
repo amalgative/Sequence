@@ -33,7 +33,7 @@
 
 import type { Sheet } from "../../model";
 import { findSystemColumn } from "../../model";
-import type { DateStr, DayIndex } from "../../model/dates";
+import { fromDayIndex, type DateStr, type DayIndex } from "../../model/dates";
 import { parseDuration } from "../../model/duration";
 import { hoursPerDayOf } from "../../model/scheduleSettings";
 import type { ScheduleResult, TaskResult } from "../../engine/schedule/types";
@@ -89,6 +89,17 @@ export function countWorkingDaysInclusive(
     if (isWorking(d)) count++;
   }
   return Math.max(1, count);
+}
+
+/** Compute the ISO-8601 week number (1–53) for a `DayIndex` in UTC. */
+export function isoWeekNumber(day: DayIndex): number {
+  const iso = fromDayIndex(day);
+  const dt = new Date(`${iso}T00:00:00Z`);
+  // Thursday in current week decides the ISO year.
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  return Math.ceil(((dt.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
 }
 
 const CAL_ANCHOR_PREFIX = "sequence.calendar.anchor.";

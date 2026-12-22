@@ -19,8 +19,8 @@ test("⛔ it targets SEQUENCE's site via GitHub Pages — never DreamHost and ne
   const stale = code.filter((l) => /redline\.amalgative\.com|draft\.amalgative\.com/.test(l));
   assert.deepEqual(stale, [], "an executable line still names a sibling's site");
   assert.ok(!/secrets\.DREAMHOST_/.test(web), "web-deploy.yml must not read DreamHost secrets");
-  assert.match(web, /actions\/upload-pages-artifact@v3/);
-  assert.match(web, /actions\/deploy-pages@v4/);
+  assert.match(web, /actions\/upload-pages-artifact@v5/);
+  assert.match(web, /actions\/deploy-pages@v5/);
   assert.match(web, /pages:\s*write/);
   assert.match(web, /id-token:\s*write/);
 });

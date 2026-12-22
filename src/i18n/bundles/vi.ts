@@ -1904,6 +1904,15 @@ const vi: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "Lịch trình đang mở có thay đổi chưa lưu. Vẫn đóng và hủy bỏ thay đổi?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "Tùy chọn: kết nối máy chủ Amalgative Cloud để duyệt dự án nhóm và liên kết giữa các ứng dụng. Tệp .amsq cục bộ luôn hoạt động ngoại tuyến.",
     "Tasks on": "Công việc ngày",
+    "Match Both": "Khớp cả hai",
+    "Match width and height of selected cards": "Khớp chiều rộng và chiều cao của các thẻ đã chọn",
+    "Bring selected to front": "Đưa mục đã chọn lên trước",
+    "Send selected to back": "Đưa mục đã chọn ra sau",
+    "Front": "Trước",
+    "Back": "Sau",
+    "Wk #": "Tuần #",
+    "Show ISO week numbers": "Hiển thị số tuần ISO",
+    "Wk": "T.",
   },
 };
 

@@ -21,6 +21,27 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.38 — 2026-12-22
+### Added
+- **Design Board Multi-Select Bar (`Match Both`, `Front`, `Back`)**: Added one-click **Match Both** (width and height), **Front**, and **Back** buttons directly in the multi-selection bar.
+- **Calendar ISO Week Numbers & Clickable Overflow**: Added a persisted **`Wk #`** ribbon toggle showing a `28px` ISO week-number gutter aligned cleanly with task bars, and made rows inside the `+N more` overflow dialog clickable to jump straight to that task on the calendar.
+- **Kanban Persisted Collapsed Lanes**: Collapsed lanes and swimlanes now persist per sheet across reloads and sheet switches (resetting cleanly on sheets with no saved state).
+- **28-Step CI E2E Smoke Suite**: Permanently locked narrow-viewport (`1100×800`) ribbon stability, Design Board & Network mini-map `Fit`/`100%`, Design Board layer shortcuts, Calendar Month/Week drag-create, week numbers & anchor persistence, Kanban `Shift + wheel` zoom & collapsed-lane persistence, Start Screen Cloud offline helper, and `File → Close` into CI.
+
+### Changed
+- **Arrow-Key Nudge Undo Coalescing**: Rapid arrow-key nudges on Design Board now commit as a single undo step after a brief pause, and `Ctrl/Cmd+Z` discards an uncommitted nudge burst immediately.
+- **20-Locale Sync**: Added 9 new UI phrases natively across English and all 19 additional locale bundles.
+- **CI Hygiene**: Upgraded `web-deploy.yml` to `actions/upload-pages-artifact@v5` and `actions/deploy-pages@v5` to clear the Node 20 deprecation warning.
+
+### Fixed
+- **Pin-Up Compare Image Framing**: Switched card previews in Side-by-Side Pin-Up Compare from `cover` to `contain` so architectural drawings and bottom captions are never cropped.
+- **Schedule & Milestone Map Ribbon Wrapping**: Removed redundant inline `flexWrap: "wrap"` overrides on Schedule's ribbon tabs/tray and compacted Milestone Map's inline unsaved hint so ribbons stay strictly single-row (`0px` height jump) even at `1100×800` with rail panels open.
+- **Calendar Circular Chunk Fix**: Inlined persisted week-number helpers in `calendarViewStore` to remove a `state → render` circular chunk warning.
+
+### Removed
+
+---
+
 ## 0.9.37 — 2026-12-22
 ### Added
 - **Mini-Map Quick Zoom Controls (`Fit` / `100%`)**: Added one-click **Fit** and **100%** buttons directly in the Design Board and Network floating mini-map headers.

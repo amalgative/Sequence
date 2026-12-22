@@ -1920,6 +1920,15 @@ const es: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "El cronograma abierto tiene cambios sin guardar. ¿Cerrar de todos modos y descartarlos?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "Opcional: conecta un servidor de Amalgative Cloud para explorar proyectos compartidos y enlaces entre apps. Los archivos .amsq locales siempre funcionan sin conexión.",
     "Tasks on": "Tareas el",
+    "Match Both": "Igualar ambos",
+    "Match width and height of selected cards": "Igualar ancho y alto de las tarjetas seleccionadas",
+    "Bring selected to front": "Traer selección al frente",
+    "Send selected to back": "Enviar selección al fondo",
+    "Front": "Frente",
+    "Back": "Fondo",
+    "Wk #": "Sem. #",
+    "Show ISO week numbers": "Mostrar números de semana ISO",
+    "Wk": "Sem",
   },
 };
 

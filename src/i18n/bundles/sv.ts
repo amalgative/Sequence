@@ -1986,6 +1986,15 @@ const sv: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "Det öppna schemat har osparade ändringar. Stäng ändå och kasta dem?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "Valfritt: anslut en Amalgative Cloud-server för delade teamprojekt och applänkar. Lokala .amsq-filer fungerar alltid offline.",
     "Tasks on": "Uppgifter den",
+    "Match Both": "Matcha båda",
+    "Match width and height of selected cards": "Matcha bredd och höjd på valda kort",
+    "Bring selected to front": "Flytta valda längst fram",
+    "Send selected to back": "Skicka valda längst bak",
+    "Front": "Fram",
+    "Back": "Bak",
+    "Wk #": "V. #",
+    "Show ISO week numbers": "Visa ISO-veckonummer",
+    "Wk": "V.",
   },
 };
 

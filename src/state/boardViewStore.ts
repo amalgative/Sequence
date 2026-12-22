@@ -32,6 +32,18 @@ export interface PersistedBoardCardLayout {
   cardWidth: number | null;
   cardHeights: Record<string, number>;
   showCovers: boolean;
+  collapsedLanes?: Record<string, boolean>;
+  collapsedSwimlanes?: Record<string, boolean>;
+}
+
+function sanitizeBoolMap(raw: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (v === true) out[k] = true;
+    }
+  }
+  return out;
 }
 
 export function loadBoardCardLayout(sheetId: string): PersistedBoardCardLayout | null {
@@ -55,7 +67,9 @@ export function loadBoardCardLayout(sheetId: string): PersistedBoardCardLayout |
       }
     }
     const showCovers = typeof parsed.showCovers === "boolean" ? parsed.showCovers : true;
-    return { cardWidth, cardHeights, showCovers };
+    const collapsedLanes = sanitizeBoolMap(parsed.collapsedLanes);
+    const collapsedSwimlanes = sanitizeBoolMap(parsed.collapsedSwimlanes);
+    return { cardWidth, cardHeights, showCovers, collapsedLanes, collapsedSwimlanes };
   } catch {
     return null;
   }

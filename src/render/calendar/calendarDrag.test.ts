@@ -14,6 +14,7 @@ import {
   calendarRowIds,
   countWorkingDaysInclusive,
   ghostSegments,
+  isoWeekNumber,
   ownDaysOff,
   planCalendarDrag,
   previewCalendarDrag,
@@ -362,4 +363,13 @@ test("countWorkingDaysInclusive counts working days in either direction and floo
   assert.equal(countWorkingDaysInclusive(3, 0, isWork), 2);
   // Weekend-only selection still returns at least 1 day
   assert.equal(countWorkingDaysInclusive(1, 2, isWork), 1);
+});
+
+test("isoWeekNumber computes ISO-8601 week numbers across year boundaries", () => {
+  assert.equal(isoWeekNumber(D("2025-12-29")), 1);
+  assert.equal(isoWeekNumber(D("2026-01-01")), 1);
+  assert.equal(isoWeekNumber(D("2026-01-05")), 2);
+  assert.equal(isoWeekNumber(D("2026-12-28")), 53);
+  assert.equal(isoWeekNumber(D("2026-12-31")), 53);
+  assert.equal(isoWeekNumber(D("2027-01-04")), 1);
 });

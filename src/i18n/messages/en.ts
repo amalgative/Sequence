@@ -1546,6 +1546,15 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "The open schedule has unsaved changes. Close anyway and discard unsaved changes?",
   "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.",
   "Tasks on",
+  "Match Both",
+  "Match width and height of selected cards",
+  "Bring selected to front",
+  "Send selected to back",
+  "Front",
+  "Back",
+  "Wk #",
+  "Show ISO week numbers",
+  "Wk",
 ] as const;
 
 export interface LocaleBundle {

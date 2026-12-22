@@ -331,6 +331,13 @@ export function BoardView() {
         cardWidth: saved.cardWidth,
         cardHeights: saved.cardHeights,
         showCovers: saved.showCovers,
+        collapsedLanes: saved.collapsedLanes ?? {},
+        collapsedSwimlanes: saved.collapsedSwimlanes ?? {},
+      });
+    } else {
+      useBoardViewStore.setState({
+        collapsedLanes: {},
+        collapsedSwimlanes: {},
       });
     }
   }, [sheet.id]);
@@ -338,8 +345,8 @@ export function BoardView() {
   useEffect(() => {
     const sid = String(sheet.id);
     if (hydratedSheetRef.current !== sid) return;
-    saveBoardCardLayout(sid, { cardWidth, cardHeights, showCovers });
-  }, [sheet.id, cardWidth, cardHeights, showCovers]);
+    saveBoardCardLayout(sid, { cardWidth, cardHeights, showCovers, collapsedLanes, collapsedSwimlanes });
+  }, [sheet.id, cardWidth, cardHeights, showCovers, collapsedLanes, collapsedSwimlanes]);
 
   const tagCol = useMemo(
     () => sheet.columns.find((c) => c.type === "dropdown" && isMultiSelectDropdown(c)) ?? null,

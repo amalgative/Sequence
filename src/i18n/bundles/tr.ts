@@ -1944,6 +1944,15 @@ const tr: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "Açık programda kaydedilmemiş değişiklikler var. Yine de kapatıp silinsin mi?",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "İsteğe bağlı: paylaşılan ekip projelerini ve uygulama bağlantılarını görmek için bir Amalgative Cloud sunucusuna bağlanın. Yerel .amsq dosyaları her zaman çevrimdışı çalışır.",
     "Tasks on": "Görevler:",
+    "Match Both": "İkisini eşitle",
+    "Match width and height of selected cards": "Seçili kartların genişlik ve yüksekliğini eşitle",
+    "Bring selected to front": "Seçilenleri öne getir",
+    "Send selected to back": "Seçilenleri arkaya gönder",
+    "Front": "Öne",
+    "Back": "Arkaya",
+    "Wk #": "Hf #",
+    "Show ISO week numbers": "ISO hafta numaralarını göster",
+    "Wk": "Hf",
   },
 };
 

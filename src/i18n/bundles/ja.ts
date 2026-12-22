@@ -1920,6 +1920,15 @@ const ja: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "開いているスケジュールに未保存の変更があります。破棄して閉じますか？",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "任意：Amalgative Cloud サーバーに接続すると共有プロジェクトやアプリ間リンクを参照できます。ローカルの .amsq ファイルは常にオフラインで利用できます。",
     "Tasks on": "タスク:",
+    "Match Both": "幅と高さを揃える",
+    "Match width and height of selected cards": "選択したカードの幅と高さを揃える",
+    "Bring selected to front": "選択項目を最前面へ",
+    "Send selected to back": "選択項目を最背面へ",
+    "Front": "最前面",
+    "Back": "最背面",
+    "Wk #": "週 #",
+    "Show ISO week numbers": "ISO 週番号を表示",
+    "Wk": "週",
   },
 };
 

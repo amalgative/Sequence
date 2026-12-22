@@ -209,6 +209,33 @@ export function MoodboardView({
 
   const [dragPreview, setDragPreview] = useState<MoodboardLayout | null>(null);
   const dragPreviewRef = useRef<{ layout: MoodboardLayout; changed: boolean } | null>(null);
+  const nudgeBurstRef = useRef<{ layout: MoodboardLayout; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const flushNudgeBurst = useCallback(() => {
+    const burst = nudgeBurstRef.current;
+    if (!burst) return;
+    if (burst.timer) clearTimeout(burst.timer);
+    nudgeBurstRef.current = null;
+    dragPreviewRef.current = null;
+    setDragPreview(null);
+    useSheetStore.getState().setMoodboardLayout(() => burst.layout);
+  }, []);
+  const discardNudgeBurst = useCallback(() => {
+    const burst = nudgeBurstRef.current;
+    if (!burst) return false;
+    if (burst.timer) clearTimeout(burst.timer);
+    nudgeBurstRef.current = null;
+    dragPreviewRef.current = null;
+    setDragPreview(null);
+    return true;
+  }, []);
+  useEffect(() => {
+    const onBlur = () => flushNudgeBurst();
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      flushNudgeBurst();
+    };
+  }, [flushNudgeBurst]);
   const [swatchHexDrafts, setSwatchHexDrafts] = useState<Record<string, string>>({});
   const cancellingEditRef = useRef(false);
 
@@ -1598,6 +1625,13 @@ export function MoodboardView({
       tabIndex={0}
       onKeyDown={(e) => {
         if (isEditableKeyTarget(e.target)) return;
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+          if (discardNudgeBurst()) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+        }
         if (e.key === "Escape" && dragOpRef.current) {
           e.preventDefault();
           e.stopPropagation();
@@ -1681,8 +1715,9 @@ export function MoodboardView({
             const step = e.shiftKey ? 16 : 1;
             const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
             const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+            const baseLayout = nudgeBurstRef.current?.layout ?? layout;
             const res = nudgeMoodboardSelection(
-              layout,
+              baseLayout,
               {
                 ...(rowIdsToNudge.length > 0 ? { rowIds: rowIdsToNudge } : {}),
                 ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
@@ -1695,7 +1730,13 @@ export function MoodboardView({
             );
             if (res.changed) {
               e.preventDefault();
-              void conductor.dispatch("moodboard.setLayout", { layout: res.layout });
+              if (nudgeBurstRef.current?.timer) clearTimeout(nudgeBurstRef.current.timer);
+              const timer = setTimeout(() => {
+                flushNudgeBurst();
+              }, 400);
+              nudgeBurstRef.current = { layout: res.layout, timer };
+              dragPreviewRef.current = { layout: res.layout, changed: true };
+              setDragPreview(res.layout);
             }
             return;
           }
@@ -1719,6 +1760,7 @@ export function MoodboardView({
                 : [];
           if (rowIdsZ.length > 0 || selectedShapeId || selectedSwatchId || selectedPinId) {
             e.preventDefault();
+            flushNudgeBurst();
             const extreme = e.shiftKey || e.ctrlKey || e.metaKey;
             const direction =
               e.code === "BracketRight"
@@ -3216,6 +3258,51 @@ export function MoodboardView({
                 >
                   {tr("Match H")}
                 </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-moodboard-match="both"
+                  onClick={() => void conductor.dispatch("moodboard.matchCardSize", { rowIds: selectedIds, axis: "both" })}
+                  title={tr("Match width and height of selected cards")}
+                >
+                  {tr("Match Both")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-mb-batch-z="front"
+                  onClick={() => {
+                    flushNudgeBurst();
+                    void conductor.dispatch("moodboard.reorderZ", {
+                      rowIds: selectedIds,
+                      ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                      ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                      ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+                      direction: "front",
+                    });
+                  }}
+                  title={tr("Bring selected to front")}
+                >
+                  {tr("Front")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-mb-batch-z="back"
+                  onClick={() => {
+                    flushNudgeBurst();
+                    void conductor.dispatch("moodboard.reorderZ", {
+                      rowIds: selectedIds,
+                      ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                      ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                      ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+                      direction: "back",
+                    });
+                  }}
+                  title={tr("Send selected to back")}
+                >
+                  {tr("Back")}
+                </button>
                 {selectedIds.length >= 3 && (
                   <>
                     <button
@@ -3559,6 +3646,7 @@ export function MoodboardView({
           if (e.touches.length < 2) pinchRef.current = null;
         }}
         onMouseDownCapture={(e) => {
+          flushNudgeBurst();
           if (e.button === 1 || (e.button === 0 && (e.altKey || spacePanHeld || panToolActive))) {
             if ((e.target as HTMLElement).closest("input, textarea, select")) return;
             const vp = viewportRef.current;
@@ -7525,7 +7613,7 @@ export function MoodboardView({
                               <img
                                 src={coverSrc}
                                 alt={title}
-                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                style={{ width: "100%", height: "100%", objectFit: "contain" }}
                               />
                             </div>
                           )}

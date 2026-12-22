@@ -1986,6 +1986,15 @@ const zhTw: LocaleBundle = {
     "The open schedule has unsaved changes. Close anyway and discard unsaved changes?": "目前開啟的進度表有未儲存的變更。仍要關閉並捨棄變更嗎？",
     "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.": "選用：連線至 Amalgative Cloud 伺服器以瀏覽共用團隊專案與跨應用程式連結。本機 .amsq 檔案始終支援離線使用。",
     "Tasks on": "任務：",
+    "Match Both": "符合寬高",
+    "Match width and height of selected cards": "符合所選卡片的寬度與高度",
+    "Bring selected to front": "將所選置於最前",
+    "Send selected to back": "將所選置於最後",
+    "Front": "最前",
+    "Back": "最後",
+    "Wk #": "週數",
+    "Show ISO week numbers": "顯示 ISO 週數",
+    "Wk": "週",
   },
 };
 

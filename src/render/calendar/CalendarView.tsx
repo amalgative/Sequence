@@ -39,6 +39,7 @@ import {
   calendarRowIds,
   countWorkingDaysInclusive,
   ghostSegments,
+  isoWeekNumber,
   ownDaysOff,
   previewCalendarDrag,
   readCalendarAnchorForSheet,
@@ -130,6 +131,8 @@ export function CalendarView() {
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
   const showImages = useCalendarViewStore((s) => s.showImages);
+  const showWeekNumbers = useCalendarViewStore((s) => s.showWeekNumbers);
+  const setShowWeekNumbers = useCalendarViewStore((s) => s.setShowWeekNumbers);
   const { bcp47, t, tr } = useT();
   const months = longMonths(bcp47);
   const setShowImages = useCalendarViewStore((s) => s.setShowImages);
@@ -863,6 +866,16 @@ export function CalendarView() {
                           <RibbonIcon name="calendar" />
                           <span>{tr("Weekends")}</span>
                         </button>
+                        <button
+                          type="button"
+                          data-ribbon-btn=""
+                          data-cal-week-numbers-toggle
+                          aria-pressed={showWeekNumbers}
+                          onClick={() => setShowWeekNumbers(!showWeekNumbers)}
+                          title={tr("Show ISO week numbers")}
+                        >
+                          <span>{tr("Wk #")}</span>
+                        </button>
                         <button type="button" data-ribbon-btn="" onClick={() => openPanel("rules")}>
                           <RibbonIcon name="style" />
                           <span>Style…</span>
@@ -1200,20 +1213,38 @@ export function CalendarView() {
         />
       ) : (
         <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", flex: "0 0 auto" }}>
-        {weekdayHeadings(weekStart, bcp47).map((d) => (
+      <div style={{ display: "flex", flex: "0 0 auto" }}>
+        {showWeekNumbers && (
           <div
-            key={d}
             style={{
-              padding: "3px 6px",
-              fontSize: 11,
+              width: 28,
+              flexShrink: 0,
+              padding: "3px 2px",
+              fontSize: 10,
+              textAlign: "center",
               color: "var(--text-dim)",
               borderBottom: "1px solid var(--border)",
+              borderRight: "1px solid var(--border)",
             }}
           >
-            {d}
+            {tr("Wk")}
           </div>
-        ))}
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", flex: "1 1 auto", minWidth: 0 }}>
+          {weekdayHeadings(weekStart, bcp47).map((d) => (
+            <div
+              key={d}
+              style={{
+                padding: "3px 6px",
+                fontSize: 11,
+                color: "var(--text-dim)",
+                borderBottom: "1px solid var(--border)",
+              }}
+            >
+              {d}
+            </div>
+          ))}
+        </div>
       </div>
 
       <div ref={gridScrollRef} data-calendar-grid style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
@@ -1235,19 +1266,39 @@ export function CalendarView() {
           }
           const createMin = createDrag ? Math.min(createDrag.startDay, createDrag.endDay) : null;
           const createMax = createDrag ? Math.max(createDrag.startDay, createDrag.endDay) : null;
+          const wkNum = week.days[0] !== undefined ? isoWeekNumber(week.days[0]) : null;
           return (
           <div
             key={week.days[0]}
             style={{
               position: "relative",
-              display: "grid",
-              gridTemplateColumns: "repeat(7, 1fr)",
+              display: "flex",
               minHeight: hasOverflow
                 ? Math.max(dayHeight, 34 + maxVisibleLanes * laneH + 18)
                 : Math.max(mode === "week" ? Math.round(dayHeight * 1.45) : dayHeight, 34 + week.laneCount * laneH),
               borderBottom: "1px solid var(--border)",
             }}
           >
+            {showWeekNumbers && (
+              <div
+                data-cal-week-num={wkNum ?? undefined}
+                style={{
+                  width: 28,
+                  flexShrink: 0,
+                  paddingTop: 4,
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  textAlign: "center",
+                  color: "var(--text-dim)",
+                  borderRight: "1px solid var(--border)",
+                  background: "color-mix(in srgb, var(--bg-panel) 60%, transparent)",
+                  userSelect: "none",
+                }}
+              >
+                {wkNum !== null ? `W${String(wkNum).padStart(2, "0")}` : ""}
+              </div>
+            )}
+            <div style={{ position: "relative", flex: "1 1 auto", minWidth: 0, display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
             {week.days.map((d) => {
               // ⚠ In look-ahead mode "in" means inside the WINDOW: the weeks either side of it
               // are drawn so a span crossing its edge is not cut off, and dimmed like a month
@@ -1660,6 +1711,7 @@ export function CalendarView() {
                   }}
                 />
               ))}
+            </div>
             <div
               data-cal-row-resize
               title={tr("Drag to resize day card height")}
@@ -1716,7 +1768,29 @@ export function CalendarView() {
                     fontSize: 12,
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
+                  <button
+                    type="button"
+                    data-cal-overflow-item={rid}
+                    onClick={() => {
+                      select(rid as never, selection.columnId);
+                      setOverflowDay(null);
+                      requestAnimationFrame(() => {
+                        const el = rootRef.current?.querySelector<HTMLElement>(`[data-cal-row="${CSS.escape(rid)}"]`);
+                        el?.scrollIntoView({ block: "nearest" });
+                        el?.focus();
+                      });
+                    }}
+                    style={{
+                      minWidth: 0,
+                      flex: 1,
+                      textAlign: "left",
+                      background: "transparent",
+                      border: "none",
+                      padding: 0,
+                      color: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
                     <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {nameOf(rid) || "Untitled task"}
                     </div>
@@ -1725,7 +1799,7 @@ export function CalendarView() {
                         {fmt(task.start)} → {fmt(task.finish)}
                       </div>
                     )}
-                  </div>
+                  </button>
                   <button
                     type="button"
                     className="tool"

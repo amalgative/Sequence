@@ -12,6 +12,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Toolbar } from "./Toolbar";
@@ -29,17 +30,15 @@ const html = renderToStaticMarkup(
   }),
 );
 
-/** The `style` attribute of the first element matching `open`. */
-const styleOf = (open: RegExp): string => {
-  const m = html.match(open);
-  assert.ok(m, `no element matching ${open}`);
-  return (m![0].match(/style="([^"]*)"/) ?? [, ""])[1]!;
-};
+test("the toolbar row wraps on desktop and scrolls horizontally on narrow panes via tokens.css", () => {
+  assert.match(html, /<div[^>]*data-ribbon-tabs="true"[^>]*>/, "tab strip present");
+  assert.match(html, /<div[^>]*data-ribbon-tray="true"[^>]*>/, "tray present");
+  assert.doesNotMatch(html, /data-ribbon-tabs="true"[^>]*flex-wrap:\s*wrap/, "no inline flex-wrap overriding narrow media query on tabs");
+  assert.doesNotMatch(html, /data-ribbon-tray="true"[^>]*flex-wrap:\s*wrap/, "no inline flex-wrap overriding narrow media query on tray");
 
-test("the toolbar row wraps rather than running off the view's right edge", () => {
-  const tabs = styleOf(/<div[^>]*data-ribbon-tabs="true"[^>]*>/);
-  const tray = styleOf(/<div[^>]*data-ribbon-tray="true"[^>]*>/);
-  assert.match(tabs, /flex-wrap:\s*wrap/, `the toolbar's tab strip does not wrap: ${tabs}`);
-  assert.match(tray, /flex-wrap:\s*wrap/, `the toolbar's tray does not wrap: ${tray}`);
+  const css = readFileSync("src/theme/tokens.css", "utf8");
+  assert.match(css, /\[data-ribbon-tabs="true"\]\s*\{[^}]*flex-wrap:\s*wrap/, "desktop tabs wrap");
+  assert.match(css, /\[data-ribbon-tray="true"\]\s*\{[^}]*flex-wrap:\s*wrap/, "desktop tray wraps");
+  assert.match(css, /@media\s*\(max-width:\s*1180px\)[\s\S]*\[data-ribbon-tray="true"\]\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/, "narrow tray stays single-row scrollable");
   assert.ok(html.includes("Resource load"), "control: the Resource load switch is in this toolbar");
 });

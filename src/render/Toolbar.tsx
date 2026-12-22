@@ -251,7 +251,7 @@ export function Toolbar({
       data-ribbon-open={!ribbonCollapsed ? "true" : "false"}
     >
       {/* Tier 1: Folder tabs + pinned search + status chips + pinned primary actions */}
-      <div data-ribbon-tabs="true" style={{ flexWrap: "wrap" }}>
+      <div data-ribbon-tabs="true">
         <div
           role="tablist"
           aria-label={tr("Schedule ribbon")}
@@ -432,7 +432,6 @@ export function Toolbar({
           data-ribbon-tray="true"
           role="tabpanel"
           aria-label={activeTabLabel}
-          style={{ flexWrap: "wrap" }}
         >
           {scheduleTab === "timeline" && (
             <>

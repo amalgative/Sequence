@@ -133,14 +133,19 @@ async function main() {
       note("Dismissed first-run tour overlay");
     }
 
-    // 1. Check Start Screen Cloud & Pairing bar, then open Canal Branch Library showcase preset.
+    // 1. Check Start Screen Cloud & Pairing bar + offline helper, then open Canal Branch Library showcase preset.
     const cloudBar = page.locator("[data-start-cloud-bar]").first();
     if ((await cloudBar.count()) > 0 && (await cloudBar.isVisible().catch(() => false))) {
+      const cloudHelper = cloudBar.locator("[data-start-cloud-helper]").first();
+      await cloudHelper.waitFor({ state: "visible", timeout: 3000 });
+      const cloudBtn = cloudBar.locator("[data-start-cloud-projects]").first();
+      const cloudTitle = await cloudBtn.getAttribute("title");
+      if (!cloudTitle || cloudTitle.length < 15) throw new Error("Expected descriptive title on [data-start-cloud-projects]");
       const pairToggle = cloudBar.locator("[data-start-pair-uri-toggle]").first();
       await pairToggle.click();
       await cloudBar.locator("[data-start-pair-uri-input]").first().waitFor({ state: "visible", timeout: 3000 });
       await pairToggle.click();
-      note("Start Screen Cloud & Pairing bar");
+      note("Start Screen Cloud & Pairing bar + offline helper");
     }
 
     const canalBtn = page.locator("[data-quickstart-preset='preset-studio-interior']").first();
@@ -160,6 +165,51 @@ async function main() {
     }
 
     await verifyRibbonStability(page, "Design Board", "[data-board-ribbon='true']:has([aria-label='Design Board ribbon'])", note);
+
+    // 2.0 Narrow-viewport (1100x800) Design Board ribbon stability
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForTimeout(120);
+    await verifyRibbonStability(page, "Design Board @1100px", "[data-board-ribbon='true']:has([aria-label='Design Board ribbon'])", note);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(120);
+
+    // 2.0b Design Board mini-map toggle, Fit/100%, and layer shortcuts (]/Shift+]/[/Shift+[)
+    const mbMinimap = page.locator("[data-moodboard-minimap]").first();
+    if (!(await mbMinimap.isVisible().catch(() => false))) {
+      const viewTab = page.locator("[data-board-ribbon='true']:has([aria-label='Design Board ribbon']) [data-ribbon-tabs='true'] [role='tab']").filter({ hasText: /View|Canvas/i }).first();
+      if ((await viewTab.count()) > 0 && (await viewTab.getAttribute("aria-selected")) !== "true") {
+        await viewTab.click();
+        await page.waitForTimeout(100);
+      }
+      const mmToggle = page.locator("[data-moodboard-minimap-toggle]").first();
+      if (await mmToggle.isVisible().catch(() => false)) {
+        await mmToggle.click();
+        await page.waitForTimeout(150);
+      }
+    }
+    await mbMinimap.waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-moodboard-minimap-fit]").first().click();
+    await page.locator("[data-moodboard-minimap-reset]").first().click();
+    const mbCards = page.locator("[data-moodboard-card]");
+    if ((await mbCards.count()) >= 2) {
+      const getAllZ = () =>
+        mbCards.evaluateAll((els) =>
+          els.map((el) => ({ id: el.getAttribute("data-moodboard-card"), z: parseInt(getComputedStyle(el).zIndex || "0", 10) || 0 })),
+        );
+      const lowest = (await getAllZ()).sort((a, b) => a.z - b.z)[0];
+      await page.locator(`[data-moodboard-card="${lowest.id}"]`).click({ position: { x: 20, y: 20 }, force: true });
+      await page.waitForTimeout(100);
+      await page.keyboard.press("]");
+      await page.keyboard.press("Shift+]");
+      await page.waitForTimeout(100);
+      const zFront = (await getAllZ()).find((x) => x.id === lowest.id)?.z ?? 0;
+      await page.keyboard.press("[");
+      await page.keyboard.press("Shift+[");
+      await page.waitForTimeout(100);
+      const zBack = (await getAllZ()).find((x) => x.id === lowest.id)?.z ?? 0;
+      if (!(zFront > zBack)) throw new Error(`Expected Design Board layer shortcuts to change zIndex (zFront=${zFront}, zBack=${zBack})`);
+      note("Design Board mini-map Fit/100% & layer shortcuts");
+    }
 
     const materialsToggle = page.locator("[data-moodboard-materials-toggle]").first();
     if ((await materialsToggle.count()) > 0 && (await materialsToggle.isVisible().catch(() => false))) {
@@ -349,6 +399,11 @@ async function main() {
       await page.waitForTimeout(400);
     }
     await verifyRibbonStability(page, "Schedule", "[data-board-ribbon='true']:has([aria-label='Schedule ribbon'])", note);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForTimeout(120);
+    await verifyRibbonStability(page, "Schedule @1100px", "[data-board-ribbon='true']:has([aria-label='Schedule ribbon'])", note);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(120);
     const clientViewBtn = page.locator("[data-toolbar-client-view]").first();
     await clientViewBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     if ((await clientViewBtn.count()) > 0 && (await clientViewBtn.isVisible().catch(() => false))) {
@@ -358,18 +413,152 @@ async function main() {
       note("Gantt Client View toggle");
     }
 
-    // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability
+    // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability + new features
     const calBtn = page.locator("button[aria-label='Calendar']").first();
     if ((await calBtn.count()) > 0 && (await calBtn.isVisible().catch(() => false))) {
       await calBtn.click();
       await page.waitForTimeout(500);
       await verifyRibbonStability(page, "Calendar", "[data-board-ribbon='true']:has([aria-label='Calendar ribbon'])", note);
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.waitForTimeout(120);
+      await verifyRibbonStability(page, "Calendar @1100px", "[data-board-ribbon='true']:has([aria-label='Calendar ribbon'])", note);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.waitForTimeout(120);
+
+      // ISO week numbers toggle
+      const wkToggle = page.locator("[data-cal-week-numbers-toggle]").first();
+      await wkToggle.waitFor({ state: "visible", timeout: 5000 });
+      await wkToggle.click();
+      await page.locator("[data-cal-week-num]").first().waitFor({ state: "visible", timeout: 3000 });
+      await wkToggle.click();
+
+      // Month view drag-across-days creation + anchor persistence
+      const monthBtn = page.getByRole("button", { name: /^Month$/i }).first();
+      if (await monthBtn.isVisible().catch(() => false)) await monthBtn.click();
+      await page.waitForTimeout(150);
+      const nextMonthBtn = page.locator("button[aria-label*='Next' i], button[title*='Next' i]").first();
+      if (await nextMonthBtn.isVisible().catch(() => false)) {
+        await nextMonthBtn.click();
+        await page.waitForTimeout(150);
+      }
+      const hasAnchor = await page.evaluate(() =>
+        Object.keys(localStorage).some((k) => k.startsWith("sequence.calendar.anchor.")),
+      );
+      if (!hasAnchor) throw new Error("Expected sequence.calendar.anchor.<sheetId> in localStorage");
+
+      const findDragPair = async () => {
+        const infos = await page.locator("[data-day]").evaluateAll((els) =>
+          els.map((el) => {
+            const r = el.getBoundingClientRect();
+            return { day: Number(el.getAttribute("data-day")), x: r.x, y: r.y, w: r.width, h: r.height };
+          }),
+        );
+        for (let i = 0; i + 2 < infos.length; i++) {
+          const [a, b, c] = [infos[i], infos[i + 1], infos[i + 2]];
+          if (b.day === a.day + 1 && c.day === a.day + 2 && Math.abs(a.y - b.y) < 4 && Math.abs(a.y - c.y) < 4 && a.h > 24 && a.y >= 0 && a.y + a.h <= 800) {
+            return { a, c };
+          }
+        }
+        return null;
+      };
+      const monthPair = await findDragPair();
+      if (!monthPair) throw new Error("No adjacent visible Month day cells found for drag-create");
+      await page.mouse.move(monthPair.a.x + monthPair.a.w * 0.5, monthPair.a.y + Math.min(monthPair.a.h - 10, monthPair.a.h * 0.7));
+      await page.mouse.down();
+      await page.mouse.move(monthPair.c.x + monthPair.c.w * 0.5, monthPair.c.y + Math.min(monthPair.c.h - 10, monthPair.c.h * 0.7), { steps: 6 });
+      await page.waitForTimeout(100);
+      if ((await page.locator("[data-cal-create-preview='true']").count()) < 2) {
+        throw new Error("Expected >= 2 [data-cal-create-preview='true'] cells in Month drag-create");
+      }
+      await page.mouse.up();
+      await page.locator("[data-cal-bar-rename-input]").first().waitFor({ state: "visible", timeout: 4000 });
+      await page.keyboard.press("Escape");
+
+      // Week view drag-across-days creation
+      const weekBtn = page.getByRole("button", { name: /^Week$/i }).first();
+      if (await weekBtn.isVisible().catch(() => false)) {
+        await weekBtn.click();
+        await page.waitForTimeout(150);
+        const weekPair = await findDragPair();
+        if (weekPair) {
+          await page.mouse.move(weekPair.a.x + weekPair.a.w * 0.5, weekPair.a.y + Math.min(weekPair.a.h - 12, weekPair.a.h * 0.7));
+          await page.mouse.down();
+          await page.mouse.move(weekPair.c.x + weekPair.c.w * 0.5, weekPair.c.y + Math.min(weekPair.c.h - 12, weekPair.c.h * 0.7), { steps: 6 });
+          await page.waitForTimeout(100);
+          if ((await page.locator("[data-cal-create-preview='true']").count()) < 2) {
+            throw new Error("Expected >= 2 [data-cal-create-preview='true'] cells in Week drag-create");
+          }
+          await page.mouse.up();
+          await page.locator("[data-cal-bar-rename-input]").first().waitFor({ state: "visible", timeout: 4000 });
+          await page.keyboard.press("Escape");
+        }
+      }
+      note("Calendar Month/Week drag-create, week numbers & anchor persistence");
     }
     const netBtn = page.locator("button[aria-label='Network']").first();
     if ((await netBtn.count()) > 0 && (await netBtn.isVisible().catch(() => false))) {
       await netBtn.click();
       await page.waitForTimeout(500);
       await verifyRibbonStability(page, "Network", "[data-board-ribbon='true']:has([aria-label='Network ribbon'])", note);
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.waitForTimeout(120);
+      await verifyRibbonStability(page, "Network @1100px", "[data-board-ribbon='true']:has([aria-label='Network ribbon'])", note);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.waitForTimeout(120);
+      const netMm = page.locator("[data-network-minimap]").first();
+      if (!(await netMm.isVisible().catch(() => false))) {
+        const netToggle = page.locator("[data-network-minimap-toggle]").first();
+        if (await netToggle.isVisible().catch(() => false)) {
+          await netToggle.click();
+          await page.waitForTimeout(120);
+        }
+      }
+      await netMm.waitFor({ state: "visible", timeout: 5000 });
+      await page.locator("[data-network-minimap-fit]").first().click();
+      await page.locator("[data-network-minimap-reset]").first().click();
+      note("Network mini-map Fit/100%");
+    }
+
+    // 4b. Kanban Shift+wheel zoom & collapsed-lane persistence across sheet tab switch
+    const boardModeBtn = page.locator("button[aria-label='Board']").first();
+    if ((await boardModeBtn.count()) > 0 && (await boardModeBtn.isVisible().catch(() => false))) {
+      await boardModeBtn.click();
+      await page.waitForTimeout(400);
+      const kanbanTabBtn = page.locator("[data-board-ribbon='true'] button").filter({ hasText: /^Kanban$/i }).first();
+      if (await kanbanTabBtn.isVisible().catch(() => false)) {
+        await kanbanTabBtn.click();
+        await page.waitForTimeout(250);
+      }
+      const boardScroll = page.locator("[data-board-scroll]").first();
+      if (await boardScroll.isVisible().catch(() => false)) {
+        const bb = await boardScroll.boundingBox();
+        if (bb) {
+          await page.mouse.move(bb.x + bb.width * 0.5, bb.y + Math.min(120, bb.height * 0.5));
+          await page.keyboard.down("Shift");
+          await page.mouse.wheel(0, -120);
+          await page.keyboard.up("Shift");
+          await page.waitForTimeout(150);
+          const zoomReset = page.locator("[data-board-zoom-reset]").first();
+          if (await zoomReset.isVisible().catch(() => false)) {
+            await zoomReset.click();
+          }
+        }
+        const collapseAll = page.locator("[data-board-collapse-all]").first();
+        if (await collapseAll.isVisible().catch(() => false)) {
+          await collapseAll.click();
+          await page.waitForTimeout(200);
+          if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
+            await mbTab.click();
+            await page.waitForTimeout(250);
+            await schedTab.click();
+            await page.waitForTimeout(350);
+            const stillCollapsed = (await page.locator("[data-board-collapse-all]").first().innerText()).includes("Expand");
+            if (!stillCollapsed) throw new Error("Expected Kanban collapsed lanes to persist across sheet switch");
+            await page.locator("[data-board-collapse-all]").first().click();
+          }
+        }
+        note("Kanban Shift+wheel zoom & collapsed-lane persistence");
+      }
     }
     await page.keyboard.press("Control+6");
     await page.waitForTimeout(500);
@@ -386,6 +575,20 @@ async function main() {
     if (zoomVal !== "1.15") throw new Error(`Expected --chrome-zoom=1.15, got "${zoomVal}"`);
     await page.evaluate(() => document.documentElement.style.setProperty("--chrome-zoom", "1"));
     note("UI scale (--chrome-zoom) live check");
+
+    // 6. File → Close returns cleanly to the Start Screen (accept unsaved-changes window.confirm)
+    const fileMenuBtn = page.locator("[role='menubar'] [role='menuitem']").filter({ hasText: /^File$/i }).first();
+    await fileMenuBtn.waitFor({ state: "visible", timeout: 3000 });
+    await fileMenuBtn.click();
+    await page.waitForTimeout(150);
+    const closeItem = page.locator("[role='menu'] [role='menuitem']").filter({ hasText: /^Close$/i }).first();
+    await closeItem.waitFor({ state: "visible", timeout: 3000 });
+    page.once("dialog", (d) => d.accept());
+    await closeItem.click();
+    await page.waitForTimeout(250);
+    await page.locator("[data-start-cloud-bar]").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-start-cloud-helper]").first().waitFor({ state: "visible", timeout: 3000 });
+    note("File → Close returns to Start Screen");
 
     if (pageErrors.length > 0 || consoleErrors.length > 0) {
       throw new Error(
