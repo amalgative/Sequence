@@ -249,6 +249,7 @@
     "moodboard.removeShape",
     "moodboard.removeStroke",
     "moodboard.removeSwatch",
+    "moodboard.reorderZ",
     "moodboard.restoreRevision",
     "moodboard.saveRevision",
     "moodboard.setBackground",

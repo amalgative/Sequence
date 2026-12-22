@@ -73,6 +73,49 @@ export function workingDayDelta(isWorking: (d: DayIndex) => boolean, from: DayIn
   return n;
 }
 
+/**
+ * Count working days between `fromDay` and `toDay` inclusive (order-independent),
+ * always returning at least `1` so drag-creating across a weekend still creates a 1-day task.
+ */
+export function countWorkingDaysInclusive(
+  fromDay: DayIndex,
+  toDay: DayIndex,
+  isWorking: (d: DayIndex) => boolean,
+): number {
+  const start = Math.min(fromDay, toDay);
+  const end = Math.max(fromDay, toDay);
+  let count = 0;
+  for (let d = start; d <= end; d++) {
+    if (isWorking(d)) count++;
+  }
+  return Math.max(1, count);
+}
+
+const CAL_ANCHOR_PREFIX = "sequence.calendar.anchor.";
+
+/** Read the last-viewed Calendar anchor ISO date (`YYYY-MM-DD`) for `sheetId`. */
+export function readCalendarAnchorForSheet(sheetId: string): string | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(`${CAL_ANCHOR_PREFIX}${sheetId}`);
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the last-viewed Calendar anchor ISO date (`YYYY-MM-DD`) for `sheetId`. */
+export function writeCalendarAnchorForSheet(sheetId: string, anchor: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(anchor)) {
+      localStorage.setItem(`${CAL_ANCHOR_PREFIX}${sheetId}`, anchor);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const refusal = (text: string): DragPlan => ({ writes: [], text, tone: "refusal" });
 
 /**

@@ -1596,7 +1596,7 @@ html[data-theme="light"] .presentation-deck-hud {
 [data-ribbon-tabs="true"] {
   display: flex;
   align-items: flex-end;
-  gap: 6px 8px;
+  gap: 4px 6px;
   flex-wrap: wrap;
   min-height: 36px;
   box-sizing: border-box;
@@ -1643,7 +1643,7 @@ html[data-theme="light"] .presentation-deck-hud {
   font-size: 11px;
   font-weight: 500;
   line-height: 1.2;
-  padding: 5px 11px 6px;
+  padding: 5px 9px 6px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1661,7 +1661,7 @@ html[data-theme="light"] .presentation-deck-hud {
   border: 1px solid var(--border);
   border-bottom: 1px solid var(--bg-elev);
   margin-bottom: -1px;
-  padding: 5px 12px 7px;
+  padding: 5px 10px 7px;
   box-shadow: inset 0 2.5px 0 var(--accent);
 }
 
@@ -1733,7 +1733,7 @@ html[data-theme="light"] .presentation-deck-hud {
   flex-direction: column;
   justify-content: space-between;
   gap: 3px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-right: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   flex: 0 0 auto;
 }
@@ -1750,7 +1750,7 @@ html[data-theme="light"] .presentation-deck-hud {
 [data-ribbon-group-controls="true"] {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: nowrap;
   min-height: 26px;
   box-sizing: border-box;
@@ -1943,6 +1943,68 @@ html[data-theme="light"] .presentation-deck-hud {
 
 [data-ribbon-mode-btn][aria-pressed="false"]:hover {
   background: var(--bg-elev);
+}
+
+@media (max-width: 1180px) {
+  [data-ribbon-tabs="true"] {
+    gap: 3px 4px;
+    padding: 5px 6px 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-ribbon-strip-item="true"] {
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  [data-ribbon-tab] {
+    padding: 5px 7px 6px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+
+  [data-board-ribbon="true"][data-ribbon-open="true"] [data-ribbon-tab][aria-selected="true"] {
+    padding: 5px 8px 7px;
+  }
+
+  [data-ribbon-tray="true"] {
+    padding: 6px 6px 5px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-ribbon-group="true"] {
+    padding: 0 5px;
+  }
+
+  [data-ribbon-group-controls="true"] {
+    gap: 3px;
+  }
+
+  [data-ribbon-btn],
+  [data-board-ribbon="true"] button.tool,
+  [data-board-ribbon="true"] button.btn {
+    padding: 0 5px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+
+  [data-ribbon-mode-btn] {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+
+  [data-ribbon-search="true"] input {
+    max-width: 104px;
+  }
+
+  [data-board-ribbon="true"] .uisel {
+    font-size: 10.5px;
+    padding: 0 6px;
+  }
 }
 
 

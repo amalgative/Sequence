@@ -2460,3 +2460,126 @@ export function reorderMoodboardItemZ(
     frames: nextFrames,
   };
 }
+
+/**
+ * Reorder one OR MORE foreground Design Board items together as a coherent group
+ * while preserving their relative stacking order and compacting foreground `z` to `1..N`.
+ */
+export function reorderMoodboardSelectionZ(
+  layout: MoodboardLayout,
+  rowIds: readonly string[],
+  targets: readonly MoodboardZTarget[],
+  direction: MoodboardZDirection,
+): MoodboardLayout {
+  const foregroundTargets = targets.filter((t): t is { kind: Exclude<MoodboardZKind, "frame">; id: string } => t.kind !== "frame");
+  if (foregroundTargets.length === 0) {
+    const firstFrame = targets.find((t) => t.kind === "frame");
+    return firstFrame ? reorderMoodboardItemZ(layout, rowIds, firstFrame, direction) : layout;
+  }
+  if (foregroundTargets.length === 1) {
+    return reorderMoodboardItemZ(layout, rowIds, foregroundTargets[0]!, direction);
+  }
+
+  const targetKeys = new Set(foregroundTargets.map((t) => `${t.kind}:${t.id}`));
+
+  // Materialize fallback card boxes so unplaced rows participate accurately in the unified stack
+  const cards: Record<string, MoodboardCardLayout> = { ...layout.cards };
+  let fallbackIdx = 0;
+  for (const rowId of rowIds) {
+    if (!cards[rowId]) {
+      const col = fallbackIdx % 4;
+      const r = Math.floor(fallbackIdx / 4);
+      fallbackIdx++;
+      cards[rowId] = {
+        x: 40 + col * 268,
+        y: 48 + r * 244,
+        w: 244,
+        h: 220,
+        z: fallbackIdx,
+        frame: "card",
+      };
+    }
+  }
+
+  interface StackEntry {
+    kind: Exclude<MoodboardZKind, "frame">;
+    id: string;
+    z: number;
+    tie: number;
+  }
+
+  const entries: StackEntry[] = [];
+  let tie = 0;
+  for (const sh of layout.shapes ?? []) {
+    entries.push({ kind: "shape", id: sh.id, z: sh.z ?? DEFAULT_SHAPE_Z, tie: tie++ });
+  }
+  for (const [rowId, box] of Object.entries(cards)) {
+    entries.push({ kind: "card", id: rowId, z: Math.max(1, box.z), tie: tie++ });
+  }
+  for (const sw of layout.swatches) {
+    entries.push({ kind: "swatch", id: sw.id, z: sw.z ?? DEFAULT_SWATCH_Z, tie: tie++ });
+  }
+  for (const pin of layout.pins ?? []) {
+    entries.push({ kind: "pin", id: pin.id, z: pin.z ?? DEFAULT_PIN_Z, tie: tie++ });
+  }
+
+  entries.sort((a, b) => a.z - b.z || a.tie - b.tie);
+  const isSelected = (e: StackEntry) => targetKeys.has(`${e.kind}:${e.id}`);
+
+  if (direction === "front") {
+    const rest = entries.filter((e) => !isSelected(e));
+    const sel = entries.filter(isSelected);
+    entries.splice(0, entries.length, ...rest, ...sel);
+  } else if (direction === "back") {
+    const sel = entries.filter(isSelected);
+    const rest = entries.filter((e) => !isSelected(e));
+    entries.splice(0, entries.length, ...sel, ...rest);
+  } else if (direction === "forward") {
+    for (let i = entries.length - 2; i >= 0; i--) {
+      if (isSelected(entries[i]!) && !isSelected(entries[i + 1]!)) {
+        const tmp = entries[i + 1]!;
+        entries[i + 1] = entries[i]!;
+        entries[i] = tmp;
+      }
+    }
+  } else if (direction === "backward") {
+    for (let i = 1; i < entries.length; i++) {
+      if (isSelected(entries[i]!) && !isSelected(entries[i - 1]!)) {
+        const tmp = entries[i - 1]!;
+        entries[i - 1] = entries[i]!;
+        entries[i] = tmp;
+      }
+    }
+  }
+
+  const zByKey = new Map<string, number>();
+  entries.forEach((entry, i) => {
+    zByKey.set(`${entry.kind}:${entry.id}`, i + 1);
+  });
+
+  const nextCards: Record<string, MoodboardCardLayout> = {};
+  for (const [rowId, box] of Object.entries(cards)) {
+    const nextZ = zByKey.get(`card:${rowId}`) ?? box.z;
+    nextCards[rowId] = nextZ === box.z ? box : { ...box, z: nextZ };
+  }
+  const nextShapes = (layout.shapes ?? []).map((sh) => {
+    const nextZ = zByKey.get(`shape:${sh.id}`) ?? sh.z ?? DEFAULT_SHAPE_Z;
+    return sh.z === nextZ ? sh : { ...sh, z: nextZ };
+  });
+  const nextSwatches = layout.swatches.map((sw) => {
+    const nextZ = zByKey.get(`swatch:${sw.id}`) ?? sw.z ?? DEFAULT_SWATCH_Z;
+    return sw.z === nextZ ? sw : { ...sw, z: nextZ };
+  });
+  const nextPins = (layout.pins ?? []).map((pin) => {
+    const nextZ = zByKey.get(`pin:${pin.id}`) ?? pin.z ?? DEFAULT_PIN_Z;
+    return pin.z === nextZ ? pin : { ...pin, z: nextZ };
+  });
+
+  return {
+    ...layout,
+    cards: nextCards,
+    shapes: nextShapes,
+    swatches: nextSwatches,
+    ...(layout.pins ? { pins: nextPins } : {}),
+  };
+}

@@ -48,12 +48,14 @@ import {
   parseClientHandoutFeedback,
   parseMoodboardTemplate,
   reorderMoodboardItemZ,
+  reorderMoodboardSelectionZ,
   serializeMoodboardTemplate,
   snapMoodboardCoord,
   ungroupMoodboardItems,
   type MoodboardCardLayout,
   type MoodboardLayout,
   type MoodboardZDirection,
+  type MoodboardZTarget,
 } from "../../model/moodboard";
 import { BOARD_MODES } from "../../model/view";
 import { newId } from "../../model/ids";
@@ -2841,5 +2843,31 @@ register({
     ]);
     const firmName = useStudioBrandStore.getState().brand.firmName || undefined;
     return draftPackCoverNarrative(s.sheets.length > 0 ? s.sheets : [s.sheet], s.sheet, { firmName, date });
+  },
+});
+
+register({
+  name: "moodboard.reorderZ",
+  title: "Reorder Design Board layer stacking",
+  summary: "Bring forward, send backward, bring to front, or send to back one or more Design Board items",
+  description: "Moves one or more selected cards, swatches, shapes, or pins together in the unified Design Board z-order stack.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string().min(1)).optional(),
+    swatchIds: z.array(z.string().min(1)).optional(),
+    shapeIds: z.array(z.string().min(1)).optional(),
+    pinIds: z.array(z.string().min(1)).optional(),
+    direction: z.enum(["front", "back", "forward", "backward"]),
+  }),
+  handler: ({ rowIds, swatchIds, shapeIds, pinIds, direction }) => {
+    const targets: MoodboardZTarget[] = [];
+    for (const id of rowIds ?? []) targets.push({ kind: "card", id });
+    for (const id of swatchIds ?? []) targets.push({ kind: "swatch", id });
+    for (const id of shapeIds ?? []) targets.push({ kind: "shape", id });
+    for (const id of pinIds ?? []) targets.push({ kind: "pin", id });
+    if (targets.length === 0) return { error: "Select at least one Design Board item to reorder." };
+    const allRowIds = currentRowIds();
+    store().setMoodboardLayout((prev) => reorderMoodboardSelectionZ(prev, allRowIds, targets, direction));
+    return { reordered: targets.length, direction };
   },
 });

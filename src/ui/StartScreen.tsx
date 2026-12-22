@@ -399,12 +399,18 @@ export function StartScreen() {
               )}
             </strong>
             <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{cloudIdentity}</span>
+            {!cloudProfile && !serverUrl && (
+              <span data-start-cloud-helper style={{ fontSize: 10.5, color: "var(--text-dim)", maxWidth: 460 }}>
+                {tr("Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.")}
+              </span>
+            )}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <button
               type="button"
               data-start-cloud-projects
               aria-expanded={cloudOpen}
+              title={tr("Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.")}
               onClick={handleLoadCloudProjects}
               style={{
                 padding: "4px 10px",

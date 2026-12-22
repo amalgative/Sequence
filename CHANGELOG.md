@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.37 — 2026-12-22
+### Added
+- **Mini-Map Quick Zoom Controls (`Fit` / `100%`)**: Added one-click **Fit** and **100%** buttons directly in the Design Board and Network floating mini-map headers.
+- **Design Board Multi-Select Z-Order & Layer Shortcuts**: Added unified multi-select reordering (`moodboard.reorderZ`) across cards, swatches, shapes, and callout pins preserving relative stack order, plus keyboard layer shortcuts: `]` (bring forward), `Shift + ]` / `Ctrl/Cmd + ]` (bring to front), `[` (send backward), and `Shift + [` / `Ctrl/Cmd + [` (send to back).
+- **Calendar Month & Week Power Polish**: Added **`+N more`** overflow pills opening a full task-list dialog on dense Month days, **drag-across-days** creation for multi-day tasks (measuring working days inclusively with inline rename on release), and **per-sheet remembered anchor dates** across sessions.
+- **Start Screen Cloud Projects Offline Helper**: Added an explanatory tooltip and inline helper text on the **Cloud Projects** button clarifying that connecting an Amalgative Cloud server is optional and local `.amsq` files always work offline.
+
+### Changed
+- **20-Locale Translation Sync**: Synced 16 new UI strings natively across English and all 19 additional locale bundles.
+
+### Fixed
+- **Narrow-Viewport Ribbon Height Stability**: Tightened default ribbon padding and switched narrow panes (`<= 1180px`) to single-row horizontally scrollable ribbon tabs and trays (`0px` height delta across Design Board, Schedule, Network, and Calendar at both `1280×800` and `1100×800`, keeping desktop dropdowns unclipped).
+- **Calendar Task Creation Pinning on Auto-Scheduled Sheets**: Fixed drag-create and quick-add on auto-scheduled sheets so newly created tasks are pinned to the chosen start date (using the default drag constraint, or switching to manual mode if placed before `projectStart`) instead of snapping back to `projectStart` and hiding the inline rename input.
+
+### Removed
+
+---
+
 ## 0.9.36 — 2026-12-22
 ### Added
 - **File → Close (`file.close`)**: Added **Close** to the File menu (and macOS system menu) to close the current schedule cleanly—disconnecting any active collaboration room, prompting before discarding unsaved changes, returning to the Start Screen, and disabling automatically when no document is open.

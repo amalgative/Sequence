@@ -4,6 +4,7 @@ import {
   defaultMoodboardLayout,
   nextMoodboardTopZ,
   reorderMoodboardItemZ,
+  reorderMoodboardSelectionZ,
   type MoodboardLayout,
 } from "./moodboard";
 
@@ -59,4 +60,48 @@ test("reorderMoodboardItemZ forward and backward swap one step cleanly", () => {
   const step2 = reorderMoodboardItemZ(step1, ["c1", "c2"], { kind: "card", id: "c1" }, "backward");
   assert.equal(step2.cards.c1!.z, 1);
   assert.equal(step2.shapes?.[0]?.z, 2);
+});
+
+test("reorderMoodboardSelectionZ moves multiple selected items together preserving relative order", () => {
+  const layout = fixtureLayout();
+  // Initial order: c1(1), shape(2), c2(3), swatch(5), pin(6)
+  const front = reorderMoodboardSelectionZ(
+    layout,
+    ["c1", "c2"],
+    [{ kind: "card", id: "c1" }, { kind: "card", id: "c2" }],
+    "front",
+  );
+  assert.equal(front.shapes?.[0]?.z, 1);
+  assert.equal(front.swatches[0]?.z, 2);
+  assert.equal(front.pins?.[0]?.z, 3);
+  assert.equal(front.cards.c1?.z, 4);
+  assert.equal(front.cards.c2?.z, 5);
+
+  const back = reorderMoodboardSelectionZ(
+    front,
+    ["c1", "c2"],
+    [{ kind: "swatch", id: "mbSwatch_1" }, { kind: "card", id: "c2" }],
+    "back",
+  );
+  assert.equal(back.swatches[0]?.z, 1);
+  assert.equal(back.cards.c2?.z, 2);
+  assert.ok((back.shapes?.[0]?.z ?? 0) > 2);
+
+  const fwd = reorderMoodboardSelectionZ(
+    layout,
+    ["c1", "c2"],
+    [{ kind: "card", id: "c1" }, { kind: "card", id: "c2" }],
+    "forward",
+  );
+  assert.equal(fwd.cards.c1?.z, 2);
+  assert.equal(fwd.cards.c2?.z, 4);
+
+  const bwd = reorderMoodboardSelectionZ(
+    fwd,
+    ["c1", "c2"],
+    [{ kind: "card", id: "c1" }, { kind: "card", id: "c2" }],
+    "backward",
+  );
+  assert.equal(bwd.cards.c1?.z, 1);
+  assert.equal(bwd.cards.c2?.z, 3);
 });

@@ -2553,24 +2553,62 @@ export function NetworkView({ save }: { save?: NetworkSaveFn } = {}) {
               }}
             >
               <span style={{ fontWeight: 600 }}>{tr("Mini-map")}</span>
-              <button
-                type="button"
-                data-network-minimap-close
-                aria-label={tr("Hide mini-map")}
-                title={tr("Hide mini-map")}
-                onClick={() => setShowMinimap(false)}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-dim)",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  lineHeight: 1,
-                  padding: "0 3px",
-                }}
-              >
-                ×
-              </button>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                <button
+                  type="button"
+                  data-network-minimap-fit
+                  title={tr("Fit")}
+                  onClick={fitToScreen}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 9.5,
+                    lineHeight: 1.2,
+                    padding: "1px 4px",
+                  }}
+                >
+                  {tr("Fit")}
+                </button>
+                <button
+                  type="button"
+                  data-network-minimap-reset
+                  title="Reset network zoom"
+                  onClick={() => setZoom(1)}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 9.5,
+                    lineHeight: 1.2,
+                    padding: "1px 4px",
+                  }}
+                >
+                  100%
+                </button>
+                <button
+                  type="button"
+                  data-network-minimap-close
+                  aria-label={tr("Hide mini-map")}
+                  title={tr("Hide mini-map")}
+                  onClick={() => setShowMinimap(false)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    lineHeight: 1,
+                    padding: "0 3px",
+                  }}
+                >
+                  ×
+                </button>
+              </span>
             </div>
             <svg
               ref={minimapSvgRef}

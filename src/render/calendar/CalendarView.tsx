@@ -27,7 +27,7 @@ import { projectWorkingCalendar } from "../../engine/bridge";
 import { fromDayIndex, toDayIndex, type DayIndex } from "../../model/dates";
 import { agenda, calendarExceptionMap, calendarGrid, shiftAnchor, weekdayHeadings, type CalendarMode } from "./layout";
 import { useSettingsStore } from "../../state/settingsStore";
-import { logicEarliest, type MoveLimit } from "../scheduleMove";
+import { dragConstraint, logicEarliest, type MoveLimit } from "../scheduleMove";
 import { commitDragPlan, type DragPreview } from "../gantt/dragPreview";
 import { todayLocal } from "../gantt/viewport";
 import { useNoticeStore } from "../../state/noticeStore";
@@ -35,7 +35,16 @@ import { formatDate } from "../../model/displayFormat";
 import { useLookAheadLens } from "../lookAheadLens";
 import { LookAheadBanner } from "../LookAheadBanner";
 import { conductor } from "../../conductor/actions";
-import { calendarRowIds, ghostSegments, ownDaysOff, previewCalendarDrag, type CalendarDragZone } from "./calendarDrag";
+import {
+  calendarRowIds,
+  countWorkingDaysInclusive,
+  ghostSegments,
+  ownDaysOff,
+  previewCalendarDrag,
+  readCalendarAnchorForSheet,
+  writeCalendarAnchorForSheet,
+  type CalendarDragZone,
+} from "./calendarDrag";
 import { calendarKeyAction } from "./calendarKeys";
 import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } from "../deleteSelectedItem";
 import { selectedRowIds } from "../../store/rowSelection";
@@ -44,6 +53,7 @@ import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { resolveResource } from "../../model/resource";
 import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
 import { ContextMenu } from "../../common/ContextMenu";
+import { Dialog } from "../../common/Dialog";
 import { Select } from "../../common/Select";
 import { useRowCommentsDialogStore } from "../../state/rowCommentsDialogStore";
 import { ImageLightbox } from "../../common/ImageLightbox";
@@ -258,8 +268,8 @@ export function CalendarView() {
     st.select(createdId, st.selection.columnId);
     await attachPictureToRow(String(createdId), file);
   };
-  const quickAddOnDay = (dayIndex: DayIndex) => {
-    const iso = fromDayIndex(dayIndex);
+  const createCalendarTaskOnDays = useCallback((startDay: DayIndex, duration: number) => {
+    const iso = fromDayIndex(startDay);
     let createdId: ReturnType<ReturnType<typeof useSheetStore.getState>["addRow"]> | null = null;
     useSheetStore.getState().runAsOneStep(() => {
       const st = useSheetStore.getState();
@@ -268,9 +278,18 @@ export function CalendarView() {
       const titleCol = next.sheet.columns[0];
       const startCol = next.sheet.columns.find((c) => c.system === "start");
       const durCol = next.sheet.columns.find((c) => c.system === "duration");
+      const constraintCol = next.sheet.columns.find((c) => c.system === "constraint");
+      const constraintDateCol = next.sheet.columns.find((c) => c.system === "constraintDate");
+      const schedulingCol = next.sheet.columns.find((c) => c.system === "scheduling");
       if (titleCol) next.setCell(createdId, titleCol.id, "New task");
       if (startCol) next.setCell(createdId, startCol.id, iso);
-      if (durCol) next.setCell(createdId, durCol.id, 1);
+      if (durCol) next.setCell(createdId, durCol.id, duration);
+      if (next.sheet.schedule.projectStart && iso < next.sheet.schedule.projectStart && schedulingCol) {
+        next.setCell(createdId, schedulingCol.id, "manual");
+      } else if (constraintCol && constraintDateCol) {
+        next.setCell(createdId, constraintCol.id, dragConstraint());
+        next.setCell(createdId, constraintDateCol.id, iso);
+      }
     });
     if (createdId) {
       const next = useSheetStore.getState();
@@ -279,6 +298,9 @@ export function CalendarView() {
       setEditingRowId(String(createdId));
       setEditingTitleDraft("New task");
     }
+  }, []);
+  const quickAddOnDay = (dayIndex: DayIndex) => {
+    createCalendarTaskOnDays(dayIndex, 1);
   };
   const dateFormat = useSettingsStore((s) => s.settings.grid.dateFormat);
   const fmt = (d: string) => formatDate(d, dateFormat);
@@ -315,9 +337,41 @@ export function CalendarView() {
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [setDayHeight, mode]);
-  const [anchor, setAnchor] = useState<string>(
-    () => sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "2026-01-05",
+  const [anchor, setAnchorState] = useState<string>(
+    () =>
+      readCalendarAnchorForSheet(String(sheet.id)) ??
+      sheet.schedule.dataDate ??
+      sheet.schedule.projectStart ??
+      "2026-01-05",
   );
+  const setAnchor = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      setAnchorState((prev) => {
+        const val = typeof next === "function" ? next(prev) : next;
+        writeCalendarAnchorForSheet(String(sheet.id), val);
+        return val;
+      });
+    },
+    [sheet.id],
+  );
+  const prevSheetIdRef = useRef<string>(String(sheet.id));
+  useEffect(() => {
+    const sid = String(sheet.id);
+    if (prevSheetIdRef.current !== sid) {
+      prevSheetIdRef.current = sid;
+      setAnchorState(
+        readCalendarAnchorForSheet(sid) ??
+          sheet.schedule.dataDate ??
+          sheet.schedule.projectStart ??
+          "2026-01-05",
+      );
+    }
+  }, [sheet.id, sheet.schedule.dataDate, sheet.schedule.projectStart]);
+
+  const [createDrag, setCreateDrag] = useState<{ startDay: DayIndex; endDay: DayIndex } | null>(null);
+  const createDragRef = useRef<{ startDay: DayIndex; endDay: DayIndex } | null>(null);
+  createDragRef.current = createDrag;
+  const [overflowDay, setOverflowDay] = useState<DayIndex | null>(null);
 
   /**
    * §6.4 — "Drag to reschedule with the same auto/manual flow as §6.2."
@@ -341,6 +395,32 @@ export function CalendarView() {
     const raw = cell?.dataset.day;
     return raw === undefined ? null : Number(raw);
   };
+
+  useEffect(() => {
+    if (!createDrag) return;
+    const onMove = (e: MouseEvent) => {
+      const hit = dayUnderPointer(e);
+      if (hit !== null && createDragRef.current && createDragRef.current.endDay !== hit) {
+        setCreateDrag({ startDay: createDragRef.current.startDay, endDay: hit });
+      }
+    };
+    const onUp = () => {
+      const cur = createDragRef.current;
+      setCreateDrag(null);
+      if (!cur || cur.startDay === cur.endDay) return;
+      const startDay = Math.min(cur.startDay, cur.endDay);
+      const endDay = Math.max(cur.startDay, cur.endDay);
+      const cal = projectWorkingCalendar(useSheetStore.getState().sheet, startDay, endDay);
+      const duration = countWorkingDaysInclusive(startDay, endDay, (d) => cal.isWorking(d));
+      createCalendarTaskOnDays(startDay, duration);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [createDrag !== null, createCalendarTaskOnDays]);
 
   const beginDrag = (rowId: string, zone: CalendarDragZone, e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -1137,14 +1217,34 @@ export function CalendarView() {
       </div>
 
       <div ref={gridScrollRef} data-calendar-grid style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto" }}>
-        {grid.weeks.map((week, weekIndex) => (
+        {grid.weeks.map((week, weekIndex) => {
+          const maxVisibleLanes = Math.max(3, Math.floor((dayHeight - 28) / laneH));
+          const hasOverflow = mode === "month" && !lens && week.laneCount > maxVisibleLanes;
+          const visibleSegments = hasOverflow ? week.segments.filter((s) => s.lane < maxVisibleLanes) : week.segments;
+          const hiddenCountByDay = new Map<DayIndex, number>();
+          if (hasOverflow) {
+            for (const s of week.segments) {
+              if (s.lane < maxVisibleLanes) continue;
+              for (let col = s.fromCol; col <= s.toCol; col++) {
+                const day = week.days[col];
+                if (day !== undefined) {
+                  hiddenCountByDay.set(day, (hiddenCountByDay.get(day) ?? 0) + 1);
+                }
+              }
+            }
+          }
+          const createMin = createDrag ? Math.min(createDrag.startDay, createDrag.endDay) : null;
+          const createMax = createDrag ? Math.max(createDrag.startDay, createDrag.endDay) : null;
+          return (
           <div
             key={week.days[0]}
             style={{
               position: "relative",
               display: "grid",
               gridTemplateColumns: "repeat(7, 1fr)",
-              minHeight: Math.max(mode === "week" ? Math.round(dayHeight * 1.45) : dayHeight, 34 + week.laneCount * laneH),
+              minHeight: hasOverflow
+                ? Math.max(dayHeight, 34 + maxVisibleLanes * laneH + 18)
+                : Math.max(mode === "week" ? Math.round(dayHeight * 1.45) : dayHeight, 34 + week.laneCount * laneH),
               borderBottom: "1px solid var(--border)",
             }}
           >
@@ -1158,6 +1258,8 @@ export function CalendarView() {
                   new Date(fromDayIndex(d) + "T00:00:00Z").getUTCMonth() === anchorMonth;
               const exc = exceptions.get(fromDayIndex(d));
               const target = drag !== null && d === drag.overDay;
+              const inCreateRange = createMin !== null && createMax !== null && createMin !== createMax && d >= createMin && d <= createMax;
+              const hiddenOnDay = hiddenCountByDay.get(d) ?? 0;
               return (
                 <div
                   key={d}
@@ -1166,7 +1268,15 @@ export function CalendarView() {
                   // down to the next one — with no geometry arithmetic, and so
                   // nothing to drift out of step with the layout module.
                   data-day={d}
+                  data-cal-create-preview={inCreateRange ? "true" : undefined}
                   title={exc?.note}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0 || lens || presentationMode) return;
+                    const t = e.target as HTMLElement;
+                    if (t.closest("[data-cal-row], button, input, [data-cal-row-resize]")) return;
+                    e.preventDefault();
+                    setCreateDrag({ startDay: d, endDay: d });
+                  }}
                   onDragOver={(e) => {
                     if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
                       e.preventDefault();
@@ -1180,14 +1290,23 @@ export function CalendarView() {
                     }
                   }}
                   style={{
+                    position: "relative",
                     borderRight: "1px solid var(--border)",
                     // §6.4's overlay. The SAME wash the Gantt uses for a
                     // non-working day (`Gantt.tsx`'s `nonWorking`), so the two
                     // surfaces showing the same fact do not disagree about how
                     // it looks — and a wash rather than a hue, so it reads as
                     // "nothing happens here" without competing with the spans.
-                    background: !showShading || working(d) ? "transparent" : "rgba(var(--wash-rgb), 0.035)",
-                    boxShadow: target ? "inset 0 0 0 2px var(--accent, #2c6fb5)" : undefined,
+                    background: inCreateRange
+                      ? "color-mix(in srgb, var(--accent) 16%, transparent)"
+                      : !showShading || working(d)
+                        ? "transparent"
+                        : "rgba(var(--wash-rgb), 0.035)",
+                    boxShadow: target
+                      ? "inset 0 0 0 2px var(--accent, #2c6fb5)"
+                      : inCreateRange
+                        ? "inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent)"
+                        : undefined,
                     // Days from the neighbouring month are real and carry real
                     // spans; they are dimmed, never hidden.
                     opacity: inMonth ? 1 : 0.45,
@@ -1235,11 +1354,37 @@ export function CalendarView() {
                       +
                     </button>
                   </div>
+                  {hiddenOnDay > 0 && (
+                    <button
+                      type="button"
+                      data-cal-more={fromDayIndex(d)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOverflowDay(d);
+                      }}
+                      style={{
+                        position: "absolute",
+                        left: 4,
+                        bottom: 4,
+                        fontSize: 10,
+                        fontWeight: 600,
+                        lineHeight: 1.2,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        border: "1px solid var(--border)",
+                        background: "var(--bg-panel)",
+                        color: "var(--accent)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      +{hiddenOnDay} {tr("more")}
+                    </button>
+                  )}
                 </div>
               );
             })}
 
-            {week.segments.map((s) => {
+            {visibleSegments.map((s) => {
               const selected = s.rowId === selection.rowId;
               const label = nameOf(s.rowId);
               const own = sheet.barOverrides[s.rowId];
@@ -1535,13 +1680,69 @@ export function CalendarView() {
               }}
             />
           </div>
-        ))}
+          );
+        })}
       </div>
         </>
       )}
       <span id="calendar-keys-hint" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
         {keysHint}
       </span>
+      {overflowDay !== null && (() => {
+        const dayIso = fromDayIndex(overflowDay);
+        const rowsOnDay = shownRowIds
+          .map((rid) => ({ rid, task: derived.tasks.get(rid) }))
+          .filter(({ task }) => task && task.startDay <= overflowDay && task.finishDay >= overflowDay);
+        return (
+          <Dialog
+            title={`${tr("Tasks on")} ${dayIso}`}
+            confirmLabel={tr("Close")}
+            onConfirm={() => setOverflowDay(null)}
+            onCancel={() => setOverflowDay(null)}
+          >
+            <div data-cal-overflow-list style={{ display: "grid", gap: 6, maxHeight: 320, overflowY: "auto" }}>
+              {rowsOnDay.map(({ rid, task }) => (
+                <div
+                  key={rid}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-app)",
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {nameOf(rid) || "Untitled task"}
+                    </div>
+                    {task && (
+                      <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>
+                        {fmt(task.start)} → {fmt(task.finish)}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="tool"
+                    onClick={() => {
+                      select(rid as never, selection.columnId);
+                      setOverflowDay(null);
+                      openPanel("detail");
+                    }}
+                  >
+                    {tr("Open")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Dialog>
+        );
+      })()}
       {previewImg && (
         <ImageLightbox
           title={previewImg.title}

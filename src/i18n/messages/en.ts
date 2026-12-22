@@ -1531,6 +1531,21 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Other",
   "Sign Requests",
   "Uploads",
+  "Mini-map",
+  "Hide mini-map",
+  "Show mini-map",
+  "Pan",
+  "Pan canvas (or hold Space + drag)",
+  "Bring forward",
+  "Send backward",
+  "Smaller day cards",
+  "Larger day cards",
+  "Reset day card height",
+  "Drag to resize day card height",
+  "Reset board zoom",
+  "The open schedule has unsaved changes. Close anyway and discard unsaved changes?",
+  "Optional: connect an Amalgative Cloud server to browse shared team projects and cross-app links. Local .amsq files always work offline.",
+  "Tasks on",
 ] as const;
 
 export interface LocaleBundle {

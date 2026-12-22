@@ -1417,19 +1417,31 @@ export function MoodboardView({
         {
           separatorBefore: true,
           label: tr("Bring to front"),
-          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, bringToFront: true }),
+          onClick: () =>
+            selectedIds.length >= 2 && selectedIds.includes(rowId)
+              ? void conductor.dispatch("moodboard.reorderZ", { rowIds: selectedIds, direction: "front" })
+              : void conductor.dispatch("moodboard.placeCard", { rowId, bringToFront: true }),
         },
         {
           label: tr("Bring forward"),
-          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, bringForward: true }),
+          onClick: () =>
+            selectedIds.length >= 2 && selectedIds.includes(rowId)
+              ? void conductor.dispatch("moodboard.reorderZ", { rowIds: selectedIds, direction: "forward" })
+              : void conductor.dispatch("moodboard.placeCard", { rowId, bringForward: true }),
         },
         {
           label: tr("Send backward"),
-          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, sendBackward: true }),
+          onClick: () =>
+            selectedIds.length >= 2 && selectedIds.includes(rowId)
+              ? void conductor.dispatch("moodboard.reorderZ", { rowIds: selectedIds, direction: "backward" })
+              : void conductor.dispatch("moodboard.placeCard", { rowId, sendBackward: true }),
         },
         {
           label: tr("Send to back"),
-          onClick: () => void conductor.dispatch("moodboard.placeCard", { rowId, sendToBack: true }),
+          onClick: () =>
+            selectedIds.length >= 2 && selectedIds.includes(rowId)
+              ? void conductor.dispatch("moodboard.reorderZ", { rowIds: selectedIds, direction: "back" })
+              : void conductor.dispatch("moodboard.placeCard", { rowId, sendToBack: true }),
         },
         {
           label: tr("Delete card"),
@@ -1695,6 +1707,34 @@ export function MoodboardView({
             else if (e.key === "ArrowRight") vp.scrollLeft = vp.scrollLeft + panStep;
             else if (e.key === "ArrowUp") vp.scrollTop = Math.max(0, vp.scrollTop - panStep);
             else if (e.key === "ArrowDown") vp.scrollTop = vp.scrollTop + panStep;
+            return;
+          }
+        }
+        if (e.code === "BracketRight" || e.code === "BracketLeft") {
+          const rowIdsZ =
+            selectedIds.length > 0
+              ? selectedIds
+              : selection.rowId && layout.cards[String(selection.rowId)]
+                ? [String(selection.rowId)]
+                : [];
+          if (rowIdsZ.length > 0 || selectedShapeId || selectedSwatchId || selectedPinId) {
+            e.preventDefault();
+            const extreme = e.shiftKey || e.ctrlKey || e.metaKey;
+            const direction =
+              e.code === "BracketRight"
+                ? extreme
+                  ? "front"
+                  : "forward"
+                : extreme
+                  ? "back"
+                  : "backward";
+            void conductor.dispatch("moodboard.reorderZ", {
+              ...(rowIdsZ.length > 0 ? { rowIds: rowIdsZ } : {}),
+              ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+              ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+              ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+              direction,
+            });
             return;
           }
         }
@@ -6194,24 +6234,62 @@ export function MoodboardView({
               }}
             >
               <span style={{ fontWeight: 600 }}>{tr("Mini-map")}</span>
-              <button
-                type="button"
-                data-moodboard-minimap-close
-                aria-label={tr("Hide mini-map")}
-                title={tr("Hide mini-map")}
-                onClick={() => setShowMinimap(false)}
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  color: "var(--text-dim)",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  lineHeight: 1,
-                  padding: "0 3px",
-                }}
-              >
-                ×
-              </button>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                <button
+                  type="button"
+                  data-moodboard-minimap-fit
+                  title={tr("Fit")}
+                  onClick={fitAll}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 9.5,
+                    lineHeight: 1.2,
+                    padding: "1px 4px",
+                  }}
+                >
+                  {tr("Fit")}
+                </button>
+                <button
+                  type="button"
+                  data-moodboard-minimap-reset
+                  title={tr("Reset zoom and view all")}
+                  onClick={() => setZoom(1)}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 9.5,
+                    lineHeight: 1.2,
+                    padding: "1px 4px",
+                  }}
+                >
+                  100%
+                </button>
+                <button
+                  type="button"
+                  data-moodboard-minimap-close
+                  aria-label={tr("Hide mini-map")}
+                  title={tr("Hide mini-map")}
+                  onClick={() => setShowMinimap(false)}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--text-dim)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    lineHeight: 1,
+                    padding: "0 3px",
+                  }}
+                >
+                  ×
+                </button>
+              </span>
             </div>
             <svg
               ref={minimapSvgRef}

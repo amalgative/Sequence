@@ -60,6 +60,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "file.open": () => ({ kind: "quiet" }), // the file is on screen, or the chooser was cancelled
   "file.openRecent": () => ({ kind: "quiet" }),
   "file.close": () => ({ kind: "quiet" }), // returning to the start screen is the visible outcome
+  "moodboard.reorderZ": (r) => ({
+    kind: "message",
+    text: `Reordered ${plural(num(r.reordered) ?? 0, "item")} (${str(r.direction) ?? "front"}).`,
+  }),
   "settings.open": () => ({ kind: "panel", panel: "settings" }),
   "window.newWindow": (r) =>
     r.opened ? { kind: "message", text: "Opened a new window." } : { kind: "quiet" },

@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   calendarRowIds,
+  countWorkingDaysInclusive,
   ghostSegments,
   ownDaysOff,
   planCalendarDrag,
@@ -352,4 +353,13 @@ test("start edge on Calendar shrinks from the left and extends left while anchor
 
   const m = planCalendarDrag(input(sheet, ids.handover, "start", "2026-03-12", "2026-03-10"), say(sheet))!;
   assert.equal(m.text, MILESTONE_RESIZE_REFUSAL);
+});
+
+test("countWorkingDaysInclusive counts working days in either direction and floors at 1", () => {
+  // 2026-03-06 is Fri, 07 Sat, 08 Sun, 09 Mon
+  const isWork = (d: number) => d !== 1 && d !== 2;
+  assert.equal(countWorkingDaysInclusive(0, 3, isWork), 2);
+  assert.equal(countWorkingDaysInclusive(3, 0, isWork), 2);
+  // Weekend-only selection still returns at least 1 day
+  assert.equal(countWorkingDaysInclusive(1, 2, isWork), 1);
 });
