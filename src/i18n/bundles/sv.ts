@@ -1995,6 +1995,17 @@ const sv: LocaleBundle = {
     "Wk #": "V. #",
     "Show ISO week numbers": "Visa ISO-veckonummer",
     "Wk": "V.",
+    "Scan LAN": "Skanna LAN",
+    "Scanning…": "Skannar…",
+    "Scan your local network for Amalgative Servers": "Skanna det lokala nätverket efter Amalgative-servrar",
+    "No local servers found": "Inga lokala servrar hittades",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "Kopiera CardDAV",
+    "QR Invite…": "QR-inbjudan…",
+    "QR Invite": "QR-inbjudan",
+    "Download SVG": "Ladda ner SVG",
+    "Export .ambrand.json": "Exportera .ambrand.json",
+    "Import…": "Importera…",
   },
 };
 

@@ -1913,6 +1913,17 @@ const hi: LocaleBundle = {
     "Wk #": "सप्ताह #",
     "Show ISO week numbers": "ISO सप्ताह संख्या दिखाएँ",
     "Wk": "स.",
+    "Scan LAN": "LAN स्कैन करें",
+    "Scanning…": "स्कैन हो रहा है…",
+    "Scan your local network for Amalgative Servers": "Amalgative सर्वर के लिए अपना स्थानीय नेटवर्क स्कैन करें",
+    "No local servers found": "कोई स्थानीय सर्वर नहीं मिला",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "CardDAV कॉपी करें",
+    "QR Invite…": "QR आमंत्रण…",
+    "QR Invite": "QR आमंत्रण",
+    "Download SVG": "SVG डाउनलोड करें",
+    "Export .ambrand.json": ".ambrand.json निर्यात करें",
+    "Import…": "आयात करें…",
   },
 };
 

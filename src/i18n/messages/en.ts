@@ -1555,6 +1555,17 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Wk #",
   "Show ISO week numbers",
   "Wk",
+  "Scan LAN",
+  "Scanning…",
+  "Scan your local network for Amalgative Servers",
+  "No local servers found",
+  "CalDAV",
+  "Copy CardDAV",
+  "QR Invite…",
+  "QR Invite",
+  "Download SVG",
+  "Export .ambrand.json",
+  "Import…",
 ] as const;
 
 export interface LocaleBundle {

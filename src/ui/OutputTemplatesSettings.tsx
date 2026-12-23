@@ -25,11 +25,13 @@
  * guards on — and the old refusal was right about that half.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useOutputStore } from "../state/outputStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { normaliseImage } from "./OutputSettings";
 import { useStudioBrandStore } from "../state/studioBrandStore";
+import { parseStudioBrandBundle, serializeStudioBrandBundle } from "../model/studioBrand";
+import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { PACK_PAGE_SIZES, type PackPageSize } from "../model/pack";
 import { PAGE_SIZE_LABELS } from "../model/pageSize";
 import { pageSize } from "../output/template";
@@ -56,6 +58,8 @@ export function OutputTemplatesSettings() {
   const updateBrand = useStudioBrandStore((s) => s.update);
   const resetBrand = useStudioBrandStore((s) => s.reset);
   const [newName, setNewName] = useState("");
+  const [brandNote, setBrandNote] = useState<string | null>(null);
+  const brandImportRef = useRef<HTMLInputElement>(null);
 
   /**
    * ⚠ **`null` is rendered as the first template, not as "none".** That is what
@@ -80,12 +84,68 @@ export function OutputTemplatesSettings() {
           gap: 8,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
           <div style={heading}>{tr("Studio Brand Kit")}</div>
-          <button type="button" style={metaBtn} onClick={() => resetBrand()}>
-            {tr("Reset")}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <input
+              ref={brandImportRef}
+              type="file"
+              accept=".ambrand.json,.json,application/json"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                void file.text().then((text) => {
+                  const res = parseStudioBrandBundle(text);
+                  if ("error" in res) {
+                    setBrandNote(res.error);
+                    return;
+                  }
+                  updateBrand(res.brand);
+                  setBrandNote(`Imported ${file.name}`);
+                });
+              }}
+            />
+            <button
+              type="button"
+              data-brand-export
+              style={metaBtn}
+              onClick={() => {
+                const json = serializeStudioBrandBundle(brand);
+                const stem = (brand.firmName || "studio").replace(/[^\w-]+/g, "_").toLowerCase();
+                const defaultName = `${stem}.ambrand.json`;
+                void saveArtifact({
+                  defaultName,
+                  data: json,
+                  mime: "application/json;charset=utf-8",
+                  format: ARTIFACT_FORMATS.json,
+                  title: tr("Export .ambrand.json"),
+                })
+                  .then((saved) => {
+                    if (saved) setBrandNote(`Exported ${defaultName}`);
+                  })
+                  .catch((err: unknown) => {
+                    setBrandNote(err instanceof Error ? err.message : String(err));
+                  });
+              }}
+            >
+              {tr("Export .ambrand.json")}
+            </button>
+            <button
+              type="button"
+              data-brand-import
+              style={metaBtn}
+              onClick={() => brandImportRef.current?.click()}
+            >
+              {tr("Import…")}
+            </button>
+            <button type="button" style={metaBtn} onClick={() => resetBrand()}>
+              {tr("Reset")}
+            </button>
+          </div>
         </div>
+        {brandNote && <div style={{ ...hint, color: "var(--accent)" }}>{brandNote}</div>}
         <div style={hint}>
           {tr("Workspace defaults inherited by Design Board exports, PDF plots, PPTX decks, Report Packs, and HTML Handouts.")}
         </div>

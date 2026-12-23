@@ -258,8 +258,8 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     why: "sticky capacity heatmap corner header and period/resource sticky headers inside the pane's own overflow scroller",
   },
   "render/board/BoardView.tsx": {
-    values: [20, 20],
-    why: "card-fields and lane-options popovers anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context",
+    values: [20],
+    why: "lane-options popover anchored inside BoardView (`position: relative`), above board lane cards inside the dock pane stacking context; card-fields now portals to document.body with .uisel-popup",
   },
   "render/board/MoodboardView.tsx": {
     values: [20, 900, 899, 30, 100],

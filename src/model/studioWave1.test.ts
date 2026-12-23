@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_STUDIO_BRAND_KIT,
   mergeExportHeaderWithBrand,
+  parseStudioBrandBundle,
   parseStudioBrandKit,
+  serializeStudioBrandBundle,
   StudioBrandKitSchema,
 } from "./studioBrand";
 import {
@@ -41,6 +43,13 @@ describe("Wave 1 models: Brand Kit, Material Library, Revisions, Card Transforms
     const overridden = mergeExportHeaderWithBrand({ clientName: "Canal Library", subtitle: "" }, brand);
     assert.equal(overridden.clientName, "Canal Library");
     assert.equal(overridden.subtitle, "60% DD Submittal");
+
+    const serialized = serializeStudioBrandBundle(brand);
+    const roundTripped = parseStudioBrandBundle(serialized);
+    assert.ok("ok" in roundTripped && roundTripped.ok);
+    if ("ok" in roundTripped) assert.deepEqual(roundTripped.brand, brand);
+    assert.ok("error" in parseStudioBrandBundle("{bad"));
+    assert.ok("error" in parseStudioBrandBundle(JSON.stringify({ format: "wrong-format", brand })));
   });
 
   it("Material Library round-trips JSON export/import and mints valid mat_ ids", () => {

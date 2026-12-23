@@ -8,7 +8,9 @@ import { useStudioModeStore } from "../../state/studioModeStore";
 import { NO_ARGS, register, store } from "./context";
 import {
   alignMoodboardCards,
+  alignMoodboardSelection,
   alignMoodboardSwatches,
+  distributeMoodboardSelection,
   autoKeyMoodboardSpecs,
   batchUpdateMoodboardCards,
   captureMoodboardRevision,
@@ -1101,38 +1103,52 @@ register({
 register({
   name: "moodboard.alignCards",
   title: "Align selected design board cards",
-  summary: "Align two or more Design Board cards along an edge or centerline",
-  description: "Align cards (`left`, `center`, `right`, `top`, `middle`, `bottom`) in one undo step.",
+  summary: "Align two or more Design Board items (cards, shapes, swatches, pins) along an edge or centerline",
+  description: "Align selected cards/shapes/swatches/pins (`left`, `center`, `right`, `top`, `middle`, `bottom`) in one undo step.",
   kind: "mutate",
   params: z.object({
-    rowIds: z.array(z.string().min(1)).min(2),
+    rowIds: z.array(z.string().min(1)).default([]),
+    shapeIds: z.array(z.string().min(1)).optional(),
+    swatchIds: z.array(z.string().min(1)).optional(),
+    pinIds: z.array(z.string().min(1)).optional(),
     edge: z.enum(MOODBOARD_ALIGN_EDGES),
   }),
-  handler: ({ rowIds, edge }) => {
-    store().setMoodboardLayout((prev) => ({
-      ...prev,
-      cards: alignMoodboardCards(prev.cards, rowIds, edge, prev.snapToGrid),
-    }));
-    return { edge, count: rowIds.length };
+  handler: ({ rowIds, shapeIds, swatchIds, pinIds, edge }) => {
+    const total = rowIds.length + (shapeIds?.length ?? 0) + (swatchIds?.length ?? 0) + (pinIds?.length ?? 0);
+    if (total < 2) return { edge, count: 0 };
+    const hasMixed = Boolean(shapeIds?.length || swatchIds?.length || pinIds?.length);
+    store().setMoodboardLayout((prev) =>
+      hasMixed
+        ? alignMoodboardSelection(prev, { rowIds, shapeIds, swatchIds, pinIds }, edge, prev.snapToGrid)
+        : { ...prev, cards: alignMoodboardCards(prev.cards, rowIds, edge, prev.snapToGrid) },
+    );
+    return { edge, count: total };
   },
 });
 
 register({
   name: "moodboard.distributeCards",
   title: "Distribute selected design board cards",
-  summary: "Evenly space three or more Design Board cards horizontally or vertically",
-  description: "Distribute selected cards along `horizontal` or `vertical` axis in one undo step.",
+  summary: "Evenly space three or more Design Board items (cards, shapes, swatches, pins) horizontally or vertically",
+  description: "Distribute selected cards/shapes/swatches/pins along `horizontal` or `vertical` axis in one undo step.",
   kind: "mutate",
   params: z.object({
-    rowIds: z.array(z.string().min(1)).min(3),
+    rowIds: z.array(z.string().min(1)).default([]),
+    shapeIds: z.array(z.string().min(1)).optional(),
+    swatchIds: z.array(z.string().min(1)).optional(),
+    pinIds: z.array(z.string().min(1)).optional(),
     axis: z.enum(["horizontal", "vertical"]),
   }),
-  handler: ({ rowIds, axis }) => {
-    store().setMoodboardLayout((prev) => ({
-      ...prev,
-      cards: distributeMoodboardCards(prev.cards, rowIds, axis, prev.snapToGrid),
-    }));
-    return { axis, count: rowIds.length };
+  handler: ({ rowIds, shapeIds, swatchIds, pinIds, axis }) => {
+    const total = rowIds.length + (shapeIds?.length ?? 0) + (swatchIds?.length ?? 0) + (pinIds?.length ?? 0);
+    if (total < 3) return { axis, count: 0 };
+    const hasMixed = Boolean(shapeIds?.length || swatchIds?.length || pinIds?.length);
+    store().setMoodboardLayout((prev) =>
+      hasMixed
+        ? distributeMoodboardSelection(prev, { rowIds, shapeIds, swatchIds, pinIds }, axis, prev.snapToGrid)
+        : { ...prev, cards: distributeMoodboardCards(prev.cards, rowIds, axis, prev.snapToGrid) },
+    );
+    return { axis, count: total };
   },
 });
 

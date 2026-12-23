@@ -492,6 +492,154 @@ export function distributeMoodboardCards(
   return next;
 }
 
+export interface MoodboardSelectionIds {
+  readonly rowIds?: readonly string[];
+  readonly shapeIds?: readonly string[];
+  readonly swatchIds?: readonly string[];
+  readonly pinIds?: readonly string[];
+}
+
+interface AlignItemRect {
+  readonly kind: "card" | "shape" | "swatch" | "pin";
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+function collectAlignItems(layout: MoodboardLayout, targets: MoodboardSelectionIds): AlignItemRect[] {
+  const items: AlignItemRect[] = [];
+  for (const id of targets.rowIds ?? []) {
+    const box = layout.cards[id];
+    if (box) items.push({ kind: "card", id, x: box.x, y: box.y, w: box.w, h: box.h });
+  }
+  const shapeSet = new Set(targets.shapeIds ?? []);
+  for (const sh of layout.shapes ?? []) {
+    if (shapeSet.has(sh.id)) items.push({ kind: "shape", id: sh.id, x: sh.x, y: sh.y, w: sh.w, h: sh.h });
+  }
+  const swatchSet = new Set(targets.swatchIds ?? []);
+  for (const sw of layout.swatches) {
+    if (swatchSet.has(sw.id)) {
+      const w = sw.width ?? 164;
+      const h = sw.layout === "tall" ? 132 : 36;
+      items.push({ kind: "swatch", id: sw.id, x: sw.x, y: sw.y, w, h });
+    }
+  }
+  const pinSet = new Set(targets.pinIds ?? []);
+  for (const p of layout.pins ?? []) {
+    if (pinSet.has(p.id)) items.push({ kind: "pin", id: p.id, x: p.x, y: p.y, w: 32, h: 32 });
+  }
+  return items;
+}
+
+function applyAlignPositions(
+  layout: MoodboardLayout,
+  updates: ReadonlyMap<string, { x: number; y: number }>,
+): MoodboardLayout {
+  const cards = { ...layout.cards };
+  for (const id of Object.keys(cards)) {
+    const pos = updates.get(`card:${id}`);
+    if (pos) cards[id] = { ...cards[id]!, x: pos.x, y: pos.y };
+  }
+  const shapes = (layout.shapes ?? []).map((sh) => {
+    const pos = updates.get(`shape:${sh.id}`);
+    return pos ? { ...sh, x: pos.x, y: pos.y } : sh;
+  });
+  const swatches = layout.swatches.map((sw) => {
+    const pos = updates.get(`swatch:${sw.id}`);
+    return pos ? { ...sw, x: pos.x, y: pos.y } : sw;
+  });
+  const pins = (layout.pins ?? []).map((p) => {
+    const pos = updates.get(`pin:${p.id}`);
+    if (!pos) return p;
+    const dx = pos.x - p.x;
+    const dy = pos.y - p.y;
+    return { ...p, x: pos.x, y: pos.y, targetX: p.targetX + dx, targetY: p.targetY + dy };
+  });
+  return { ...layout, cards, shapes, swatches, pins };
+}
+
+/**
+ * Align a mixed selection of cards, shapes, swatches, and callout pins along a common edge or centerline.
+ */
+export function alignMoodboardSelection(
+  layout: MoodboardLayout,
+  targets: MoodboardSelectionIds,
+  edge: MoodboardAlignEdge,
+  snapToGrid = false,
+): MoodboardLayout {
+  const items = collectAlignItems(layout, targets);
+  if (items.length < 2) return layout;
+
+  let anchor = 0;
+  if (edge === "left") anchor = Math.min(...items.map((t) => t.x));
+  else if (edge === "right") anchor = Math.max(...items.map((t) => t.x + t.w));
+  else if (edge === "center") {
+    const minX = Math.min(...items.map((t) => t.x));
+    const maxX = Math.max(...items.map((t) => t.x + t.w));
+    anchor = (minX + maxX) / 2;
+  } else if (edge === "top") anchor = Math.min(...items.map((t) => t.y));
+  else if (edge === "bottom") anchor = Math.max(...items.map((t) => t.y + t.h));
+  else {
+    const minY = Math.min(...items.map((t) => t.y));
+    const maxY = Math.max(...items.map((t) => t.y + t.h));
+    anchor = (minY + maxY) / 2;
+  }
+
+  const updates = new Map<string, { x: number; y: number }>();
+  for (const item of items) {
+    let x = item.x;
+    let y = item.y;
+    if (edge === "left") x = anchor;
+    else if (edge === "center") x = anchor - item.w / 2;
+    else if (edge === "right") x = anchor - item.w;
+    else if (edge === "top") y = anchor;
+    else if (edge === "middle") y = anchor - item.h / 2;
+    else if (edge === "bottom") y = anchor - item.h;
+    updates.set(`${item.kind}:${item.id}`, {
+      x: snapMoodboardCoord(Math.max(0, x), snapToGrid),
+      y: snapMoodboardCoord(Math.max(0, y), snapToGrid),
+    });
+  }
+  return applyAlignPositions(layout, updates);
+}
+
+/**
+ * Evenly distribute 3+ mixed Design Board items (cards, shapes, swatches, pins) along an axis.
+ */
+export function distributeMoodboardSelection(
+  layout: MoodboardLayout,
+  targets: MoodboardSelectionIds,
+  axis: "horizontal" | "vertical",
+  snapToGrid = false,
+): MoodboardLayout {
+  const items = collectAlignItems(layout, targets);
+  if (items.length < 3) return layout;
+
+  const sorted = [...items].sort((a, b) => (axis === "horizontal" ? a.x - b.x : a.y - b.y));
+  const first = sorted[0]!;
+  const last = sorted[sorted.length - 1]!;
+  const start = axis === "horizontal" ? first.x : first.y;
+  const end = axis === "horizontal" ? last.x + last.w : last.y + last.h;
+  const occupied = sorted.reduce((sum, t) => sum + (axis === "horizontal" ? t.w : t.h), 0);
+  const gap = (end - start - occupied) / (sorted.length - 1);
+
+  const updates = new Map<string, { x: number; y: number }>();
+  let cursor = start;
+  for (let i = 0; i < sorted.length; i++) {
+    const item = sorted[i]!;
+    if (i > 0 && i < sorted.length - 1) {
+      updates.set(`${item.kind}:${item.id}`, {
+        x: axis === "horizontal" ? snapMoodboardCoord(Math.max(0, cursor), snapToGrid) : item.x,
+        y: axis === "vertical" ? snapMoodboardCoord(Math.max(0, cursor), snapToGrid) : item.y,
+      });
+    }
+    cursor += (axis === "horizontal" ? item.w : item.h) + gap;
+  }
+  return applyAlignPositions(layout, updates);
+}
+
 /**
  * Return ids of Mood Board cards intersecting a normalized canvas marquee rectangle.
  */

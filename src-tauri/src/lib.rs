@@ -68,6 +68,7 @@ pub fn run() {
             appmenu::set_app_menu,
             commands::open_new_window,
             commands::take_launch_deep_link,
+            commands::lan_discovery::scan_lan_servers,
         ])
         .on_menu_event(|app, event| appmenu::on_menu_event(app, event))
         /*

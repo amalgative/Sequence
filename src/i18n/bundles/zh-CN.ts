@@ -1929,6 +1929,17 @@ const zhCN: LocaleBundle = {
     "Wk #": "周数",
     "Show ISO week numbers": "显示 ISO 周数",
     "Wk": "周",
+    "Scan LAN": "扫描局域网",
+    "Scanning…": "正在扫描…",
+    "Scan your local network for Amalgative Servers": "在局域网中搜索 Amalgative 服务器",
+    "No local servers found": "未找到本地服务器",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "复制 CardDAV",
+    "QR Invite…": "QR 邀请…",
+    "QR Invite": "QR 邀请",
+    "Download SVG": "下载 SVG",
+    "Export .ambrand.json": "导出 .ambrand.json",
+    "Import…": "导入…",
   },
 };
 

@@ -529,6 +529,32 @@ async function main() {
         await kanbanTabBtn.click();
         await page.waitForTimeout(250);
       }
+      const kanbanRibbonSel = "[data-board-ribbon='true']:has([aria-label='Board ribbon'])";
+      const kanbanRibbon = page.locator(kanbanRibbonSel).first();
+      if ((await kanbanRibbon.count()) > 0 && (await kanbanRibbon.isVisible().catch(() => false))) {
+        await verifyRibbonStability(page, "Kanban", kanbanRibbonSel, note);
+        await page.setViewportSize({ width: 1100, height: 800 });
+        await page.waitForTimeout(120);
+        await verifyRibbonStability(page, "Kanban @1100px", kanbanRibbonSel, note);
+        await kanbanRibbon.locator("[data-ribbon-tab='cards']").first().click();
+        await page.waitForTimeout(100);
+        const fieldsToggle = page.locator("[data-board-fields-toggle]").first();
+        if (await fieldsToggle.isVisible().catch(() => false)) {
+          await fieldsToggle.click();
+          const fieldsPopover = page.locator("[data-board-fields-popover]").first();
+          await fieldsPopover.waitFor({ state: "visible", timeout: 3000 });
+          const fpBox = await fieldsPopover.boundingBox();
+          if (!fpBox || fpBox.height < 60) {
+            throw new Error(`Kanban Fields popover clipped at 1100px: height=${fpBox?.height ?? 0}px`);
+          }
+          await page.keyboard.press("Escape");
+          await fieldsPopover.waitFor({ state: "hidden", timeout: 3000 });
+        }
+        await kanbanRibbon.locator("[data-ribbon-tab='organize']").first().click();
+        await page.waitForTimeout(100);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.waitForTimeout(120);
+      }
       const boardScroll = page.locator("[data-board-scroll]").first();
       if (await boardScroll.isVisible().catch(() => false)) {
         const bb = await boardScroll.boundingBox();

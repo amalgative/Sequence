@@ -1929,6 +1929,17 @@ const ko: LocaleBundle = {
     "Wk #": "주 #",
     "Show ISO week numbers": "ISO 주차 번호 표시",
     "Wk": "주",
+    "Scan LAN": "LAN 스캔",
+    "Scanning…": "스캔 중…",
+    "Scan your local network for Amalgative Servers": "로컬 네트워크에서 Amalgative 서버 검색",
+    "No local servers found": "로컬 서버를 찾지 못했습니다",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "CardDAV 복사",
+    "QR Invite…": "QR 초대…",
+    "QR Invite": "QR 초대",
+    "Download SVG": "SVG 다운로드",
+    "Export .ambrand.json": ".ambrand.json 내보내기",
+    "Import…": "가져오기…",
   },
 };
 

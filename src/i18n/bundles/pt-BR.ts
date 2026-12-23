@@ -1929,6 +1929,17 @@ const ptBR: LocaleBundle = {
     "Wk #": "Sem. #",
     "Show ISO week numbers": "Mostrar números de semana ISO",
     "Wk": "Sem",
+    "Scan LAN": "Escanear LAN",
+    "Scanning…": "Escaneando…",
+    "Scan your local network for Amalgative Servers": "Procure servidores Amalgative na sua rede local",
+    "No local servers found": "Nenhum servidor local encontrado",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "Copiar CardDAV",
+    "QR Invite…": "Convite QR…",
+    "QR Invite": "Convite QR",
+    "Download SVG": "Baixar SVG",
+    "Export .ambrand.json": "Exportar .ambrand.json",
+    "Import…": "Importar…",
   },
 };
 

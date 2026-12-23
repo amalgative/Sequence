@@ -1995,6 +1995,17 @@ const zhTw: LocaleBundle = {
     "Wk #": "週數",
     "Show ISO week numbers": "顯示 ISO 週數",
     "Wk": "週",
+    "Scan LAN": "掃描區域網路",
+    "Scanning…": "正在掃描…",
+    "Scan your local network for Amalgative Servers": "在區域網路中搜尋 Amalgative 伺服器",
+    "No local servers found": "找不到本機伺服器",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "複製 CardDAV",
+    "QR Invite…": "QR 邀請…",
+    "QR Invite": "QR 邀請",
+    "Download SVG": "下載 SVG",
+    "Export .ambrand.json": "匯出 .ambrand.json",
+    "Import…": "匯入…",
   },
 };
 

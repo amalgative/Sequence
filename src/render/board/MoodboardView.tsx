@@ -3210,8 +3210,21 @@ export function MoodboardView({
               </div>
             )}
 
-            {/* Multi-selection alignment & batch styling bar (appears contextually when 2+ cards selected) */}
-            {selectedIds.length >= 2 && (
+            {/* Multi-selection alignment & batch styling bar (appears contextually when 2+ items selected) */}
+            {(() => {
+              const totalSelCount =
+                selectedIds.length +
+                (selectedShapeId ? 1 : 0) +
+                (selectedSwatchId ? 1 : 0) +
+                (selectedPinId ? 1 : 0);
+              if (totalSelCount < 2) return null;
+              const mixedPayload = {
+                rowIds: selectedIds,
+                ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
+                ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
+                ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
+              };
+              return (
               <div
                 data-moodboard-align-bar
                 style={{
@@ -3226,7 +3239,7 @@ export function MoodboardView({
                 }}
               >
                 <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text)" }} data-moodboard-selection-count>
-                  {selectedIds.length} {tr("selected")}
+                  {totalSelCount} {tr("selected")}
                 </span>
                 {(["left", "center", "right", "top", "middle", "bottom"] as MoodboardAlignEdge[]).map((edge) => (
                   <button
@@ -3234,12 +3247,14 @@ export function MoodboardView({
                     type="button"
                     className="tool"
                     data-moodboard-align={edge}
-                    onClick={() => void conductor.dispatch("moodboard.alignCards", { rowIds: selectedIds, edge })}
+                    onClick={() => void conductor.dispatch("moodboard.alignCards", { ...mixedPayload, edge })}
                     title={`${tr("Align")}: ${tr(edge)}`}
                   >
                     {edge[0]!.toUpperCase()}
                   </button>
                 ))}
+                {selectedIds.length >= 2 && (
+                  <>
                 <button
                   type="button"
                   className="tool"
@@ -3267,6 +3282,8 @@ export function MoodboardView({
                 >
                   {tr("Match Both")}
                 </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="tool"
@@ -3303,13 +3320,13 @@ export function MoodboardView({
                 >
                   {tr("Back")}
                 </button>
-                {selectedIds.length >= 3 && (
+                {totalSelCount >= 3 && (
                   <>
                     <button
                       type="button"
                       className="tool"
                       data-moodboard-distribute="horizontal"
-                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { rowIds: selectedIds, axis: "horizontal" })}
+                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { ...mixedPayload, axis: "horizontal" })}
                       title={tr("Distribute horizontally")}
                     >
                       {tr("Distribute H")}
@@ -3318,7 +3335,7 @@ export function MoodboardView({
                       type="button"
                       className="tool"
                       data-moodboard-distribute="vertical"
-                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { rowIds: selectedIds, axis: "vertical" })}
+                      onClick={() => void conductor.dispatch("moodboard.distributeCards", { ...mixedPayload, axis: "vertical" })}
                       title={tr("Distribute vertically")}
                     >
                       {tr("Distribute V")}
@@ -3428,7 +3445,8 @@ export function MoodboardView({
                   {tr("Clear")}
                 </button>
               </div>
-            )}
+              );
+            })()}
           </div>
         );
       })()}

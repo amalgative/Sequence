@@ -1929,6 +1929,17 @@ const es: LocaleBundle = {
     "Wk #": "Sem. #",
     "Show ISO week numbers": "Mostrar números de semana ISO",
     "Wk": "Sem",
+    "Scan LAN": "Escanear LAN",
+    "Scanning…": "Escaneando…",
+    "Scan your local network for Amalgative Servers": "Busca servidores de Amalgative en tu red local",
+    "No local servers found": "No se encontraron servidores locales",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "Copiar CardDAV",
+    "QR Invite…": "Invitación QR…",
+    "QR Invite": "Invitación QR",
+    "Download SVG": "Descargar SVG",
+    "Export .ambrand.json": "Exportar .ambrand.json",
+    "Import…": "Importar…",
   },
 };
 

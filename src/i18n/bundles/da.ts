@@ -1953,6 +1953,17 @@ const da: LocaleBundle = {
     "Wk #": "Uge #",
     "Show ISO week numbers": "Vis ISO-ugenumre",
     "Wk": "Ug",
+    "Scan LAN": "Scan LAN",
+    "Scanning…": "Scanner…",
+    "Scan your local network for Amalgative Servers": "Scan dit lokale netværk for Amalgative-servere",
+    "No local servers found": "Ingen lokale servere fundet",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "Kopiér CardDAV",
+    "QR Invite…": "QR-invitation…",
+    "QR Invite": "QR-invitation",
+    "Download SVG": "Download SVG",
+    "Export .ambrand.json": "Eksportér .ambrand.json",
+    "Import…": "Importér…",
   },
 };
 

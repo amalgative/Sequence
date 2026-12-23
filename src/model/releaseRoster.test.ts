@@ -80,7 +80,8 @@ test("⚠⚠ no entry is claimed under two different states", { skip }, () => {
   }
   // ⚠ The control. Every assertion above passes vacuously on a file that parsed
   // to nothing, and this test is the one that would not notice.
-  assert.ok(seen.size >= 8, `only ${seen.size} roster entries parsed — the reader is broken, not the file`);
+  // Floor lowered 8 → 7 when `sequence.plot` shipped and left the open roster.
+  assert.ok(seen.size >= 7, `only ${seen.size} roster entries parsed — the reader is broken, not the file`);
 });
 
 test("the two exportSchedule features are not confused for one another", { skip }, () => {

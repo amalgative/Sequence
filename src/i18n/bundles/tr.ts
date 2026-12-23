@@ -1953,6 +1953,17 @@ const tr: LocaleBundle = {
     "Wk #": "Hf #",
     "Show ISO week numbers": "ISO hafta numaralarını göster",
     "Wk": "Hf",
+    "Scan LAN": "LAN tara",
+    "Scanning…": "Taranıyor…",
+    "Scan your local network for Amalgative Servers": "Yerel ağınızda Amalgative sunucularını tara",
+    "No local servers found": "Yerel sunucu bulunamadı",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "CardDAV kopyala",
+    "QR Invite…": "QR Davet…",
+    "QR Invite": "QR Davet",
+    "Download SVG": "SVG indir",
+    "Export .ambrand.json": ".ambrand.json dışa aktar",
+    "Import…": "İçe aktar…",
   },
 };
 

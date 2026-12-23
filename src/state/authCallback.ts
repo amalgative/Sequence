@@ -78,7 +78,14 @@ export function extractConnectUriFromSearch(search: string): ParsedConnectUri | 
   return parseConnectUri(raw);
 }
 
-export const DEEP_LINK_RESOURCE_KINDS = ["planroom", "huddle", "draft_space", "sequence_room"] as const;
+export const DEEP_LINK_RESOURCE_KINDS = [
+  "planroom",
+  "huddle",
+  "draft_space",
+  "sequence_room",
+  "sign_request",
+  "mail_thread",
+] as const;
 export type DeepLinkResourceKind = (typeof DEEP_LINK_RESOURCE_KINDS)[number];
 
 export interface ParsedDeepLink {
@@ -94,12 +101,15 @@ const APP_SCHEMES_BY_KIND: Record<DeepLinkResourceKind, string> = {
   huddle: "amalgative-redline://open",
   draft_space: "amalgative-draft://open",
   sequence_room: "amalgative-sequence://open",
+  sign_request: "amalgative-redline://open",
+  mail_thread: "amalgative-mail://open",
 };
 const ALLOWED_DEEP_LINK_PROTOCOLS = new Set([
   "amalgative:",
   "amalgative-redline:",
   "amalgative-draft:",
   "amalgative-sequence:",
+  "amalgative-mail:",
 ]);
 const ALLOWED_EXTERNAL_LINK_PROTOCOLS = new Set([
   "http:",
@@ -108,6 +118,7 @@ const ALLOWED_EXTERNAL_LINK_PROTOCOLS = new Set([
   "amalgative-redline:",
   "amalgative-draft:",
   "amalgative-sequence:",
+  "amalgative-mail:",
 ]);
 
 function httpOriginFromServerUrl(serverUrl: string | null | undefined): string | null {
@@ -148,6 +159,19 @@ export function buildResourceOpenUrl(
     openUrl: `${baseScheme}?${qs}`,
     appUrl: `${APP_SCHEMES_BY_KIND[target.kind]}?${qs}`,
     webOpenUrl: origin ? `${origin}${normalizedPath}?${qs}` : null,
+  };
+}
+
+/** Amalgative Server v0.2.14+: read-only CalDAV & CardDAV subscription URLs for a server. */
+export function davUrlsForServer(serverUrl: string | null | undefined): {
+  readonly caldavUrl: string;
+  readonly carddavUrl: string;
+} | null {
+  const origin = httpOriginFromServerUrl(serverUrl);
+  if (!origin) return null;
+  return {
+    caldavUrl: `${origin}/caldav/team/`,
+    carddavUrl: `${origin}/carddav/directory/`,
   };
 }
 

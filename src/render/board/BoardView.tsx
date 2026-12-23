@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Column, Row, RowId, SheetId } from "../../model";
 import { activeBaseline } from "../../model/baseline";
@@ -190,6 +191,10 @@ export function BoardView() {
   const [submittalsOnly, setSubmittalsOnly] = useState(false);
   const [kanbanTab, setKanbanTab] = useState<KanbanRibbonTab>("organize");
   const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [fieldsAnchor, setFieldsAnchor] = useState<{ top: number; left: number } | null>(null);
+  const fieldsBtnRef = useRef<HTMLButtonElement>(null);
+  const fieldsPopoverRef = useRef<HTMLDivElement>(null);
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [bulkOwnerDraft, setBulkOwnerDraft] = useState<string>("");
   const shiftAnchorRef = useRef<string | null>(null);
@@ -206,6 +211,37 @@ export function BoardView() {
     origScrollTop: number;
   } | null>(null);
   const keysHintId = useId();
+
+  useEffect(() => {
+    if (kanbanTab !== "cards" || ribbonCollapsed) {
+      setFieldsOpen(false);
+    }
+  }, [kanbanTab, ribbonCollapsed]);
+
+  useEffect(() => {
+    if (!fieldsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (fieldsBtnRef.current?.contains(target) || fieldsPopoverRef.current?.contains(target)) return;
+      setFieldsOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFieldsOpen(false);
+        fieldsBtnRef.current?.focus();
+      }
+    };
+    const onResize = () => setFieldsOpen(false);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [fieldsOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1157,30 +1193,46 @@ export function BoardView() {
               <>
                 <div data-ribbon-group="true">
                   <div data-ribbon-group-controls="true">
-                    <details style={{ position: "relative" }}>
-                      <summary
-                        aria-label="Card fields"
-                        data-ribbon-btn=""
-                        style={{ listStyle: "none", userSelect: "none" }}
-                      >
-                        <RibbonIcon name="cards" />
-                        <span>Fields ({effectiveFieldColumnIds.length})</span>
-                      </summary>
+                    <button
+                      type="button"
+                      ref={fieldsBtnRef}
+                      data-ribbon-btn=""
+                      data-board-fields-toggle
+                      aria-label="Card fields"
+                      aria-expanded={fieldsOpen}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        if (fieldsOpen) {
+                          setFieldsOpen(false);
+                          return;
+                        }
+                        const r = fieldsBtnRef.current?.getBoundingClientRect();
+                        if (r) {
+                          setFieldsAnchor({
+                            top: r.bottom + 4,
+                            left: Math.max(8, Math.min(r.left, window.innerWidth - 210)),
+                          });
+                        }
+                        setFieldsOpen(true);
+                      }}
+                    >
+                      <RibbonIcon name="cards" />
+                      <span>Fields ({effectiveFieldColumnIds.length})</span>
+                    </button>
+                    {fieldsOpen && fieldsAnchor && createPortal(
                       <div
+                        ref={fieldsPopoverRef}
+                        className="uisel-popup"
+                        data-board-fields-popover
+                        role="dialog"
+                        aria-label="Card fields"
                         style={{
-                          position: "absolute",
-                          top: "100%",
-                          left: 0,
-                          marginTop: 4,
-                          zIndex: 20,
-                          minWidth: 190,
-                          maxHeight: 240,
-                          overflow: "auto",
+                          position: "fixed",
+                          top: fieldsAnchor.top,
+                          left: fieldsAnchor.left,
+                          minWidth: 196,
                           padding: 8,
-                          background: "var(--bg-panel)",
-                          border: "1px solid var(--border)",
                           borderRadius: 4,
-                          boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
                         }}
                       >
                         <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
@@ -1233,8 +1285,9 @@ export function BoardView() {
                             </label>
                           );
                         })}
-                      </div>
-                    </details>
+                      </div>,
+                      document.body,
+                    )}
                     <button
                       type="button"
                       data-ribbon-btn=""

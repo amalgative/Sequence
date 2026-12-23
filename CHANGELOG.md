@@ -21,6 +21,39 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.40 — 2026-12-22
+### Added
+
+### Changed
+
+### Fixed
+- **Public Snapshot Hygiene**: Replaced RFC 1918 and subdomain test literals in LAN discovery and QR invite unit tests with RFC 5737 (`203.0.113.42`) and `example.com` documentation fixtures.
+
+### Removed
+
+---
+
+## 0.9.39 — 2026-12-22
+### Added
+- **LAN Server Discovery (`Scan LAN`)**: Pure-Rust RFC 6762 mDNS scanner (`_amalgative._tcp.local`) for desktop plus fast loopback `:8788` `GET /info` probing, exposed via a one-click **`Scan LAN`** button on the Start Screen.
+- **Amalgative Server `v0.2.14` Suite Parity**: Added read-only **`CalDAV`** (Calendar `Export` ribbon) and **`Copy CardDAV`** (Resources panel) subscription URL helpers, `GET /me/spaces` support, and `sign_request` / `mail_thread` cross-app deep links (`amalgative-mail://`).
+- **SVG QR Invite Cards**: Pure-TypeScript vector QR Invite Card generator with credential/token refusal guard and **`QR Invite…`** dialog in Permissions ▸ Room (saving via native/web `saveArtifact`).
+- **Portable `.ambrand.json` Studio Brand Kits**: Export and import workspace Studio Brand Kits in Settings ▸ Output ▸ Templates via `.ambrand.json` bundles.
+- **Design Board Mixed-Selection Align & Distribute**: Unified **Align** and **Distribute** across mixed selections of cards, shapes, swatches, and callout pins.
+- **Expanded CI Coverage & Scale Benchmarks**: Added 1,000-row Calendar & Network scale benchmarks (`scalePerf.test.ts`), expanded Playwright E2E to **30 steps** (including Kanban `1280×800` & `1100×800` ribbon stability and narrow-viewport popover checks), and expanded WCAG 2.1 AA `axe-core` audit to **17 surfaces** (adding Kanban dark & light).
+
+### Changed
+- **20-Locale Parity**: Synced 11 new UI phrases natively across English and all 19 locale bundles.
+- **Release Roster Cleanup**: Moved `sequence.plot` from `partial` to `shipped` now that CJK OpenType CFF (`/FontFile3` / `CIDFontType0`) vector PDF output ships.
+
+### Fixed
+- **Kanban Ribbon `Fields` Popover**: Portalled the `Fields (N)` picker to `document.body` using `.uisel-popup` so it never clips inside narrow (`<= 1180px`) scrollable ribbon trays and closes cleanly on `Escape` without dismissing the Board panel underneath.
+- **Desktop Artifact Downloads**: Routed QR Invite SVG and `.ambrand.json` exports through `platform/exportFile.ts` (`saveArtifact`) so Tauri desktop builds open the in-app save chooser rather than dropping `<a download>`.
+
+### Removed
+
+---
+
 ## 0.9.38 — 2026-12-22
 ### Added
 - **Design Board Multi-Select Bar (`Match Both`, `Front`, `Back`)**: Added one-click **Match Both** (width and height), **Front**, and **Back** buttons directly in the multi-selection bar.

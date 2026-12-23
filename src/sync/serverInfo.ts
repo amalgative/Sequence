@@ -285,4 +285,35 @@ export async function logoutOtherSessions(
   return { ok: true, revoked: typeof res.data.revoked === "number" ? res.data.revoked : 0 };
 }
 
+export interface ServerSpaceSummary {
+  readonly id: string;
+  readonly kind?: string;
+  readonly label?: string;
+  readonly private?: boolean;
+  readonly updatedAt?: number;
+  readonly [key: string]: unknown;
+}
+
+/** Amalgative Server v0.2.14+: fetch private-space filtered rooms for the signed-in user. */
+export async function fetchMySpaces(
+  serverUrl: string,
+  token: string,
+  fetcher?: Fetcher,
+): Promise<{ ok: true; spaces: ServerSpaceSummary[] } | { error: string }> {
+  const tok = token.trim();
+  if (!tok) return { error: "No session token set." };
+  const res = await jsonRequest<{ spaces?: ServerSpaceSummary[] }>(
+    serverUrl,
+    "/me/spaces",
+    {
+      method: "GET",
+      headers: { authorization: `Bearer ${tok}` },
+    },
+    "list accessible spaces",
+    fetcher,
+  );
+  if ("error" in res) return res;
+  return { ok: true, spaces: Array.isArray(res.data.spaces) ? res.data.spaces : [] };
+}
+
 export { summarizeCloudCapabilities } from "../model/cloudCapabilities";

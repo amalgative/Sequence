@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  alignMoodboardSelection,
   defaultMoodboardLayout,
+  distributeMoodboardSelection,
   matchMoodboardCardSizes,
   nextMoodboardTopZ,
   reorderMoodboardItemZ,
@@ -129,4 +131,41 @@ test("matchMoodboardCardSizes both matches width and height while reorderMoodboa
   );
   assert.ok((reordered.cards.c2?.z ?? 0) > (reordered.cards.c1?.z ?? 0));
   assert.ok((reordered.cards.c1?.z ?? 0) > (reordered.pins?.[0]?.z ?? 0));
+});
+
+test("alignMoodboardSelection and distributeMoodboardSelection handle mixed cards, shapes, and swatches", () => {
+  const layout: MoodboardLayout = {
+    ...fixtureLayout(),
+    cards: {
+      c1: { x: 20, y: 10, w: 100, h: 80, z: 1, frame: "card" },
+    },
+    shapes: [
+      { id: "mbShape_1" as never, kind: "rect", x: 180, y: 50, w: 60, h: 40, text: "", color: "#111", fill: null, fontSize: 13 },
+    ],
+    swatches: [
+      { id: "mbSwatch_1" as never, label: "Oak", hex: "#8c6d46", x: 360, y: 90, width: 80 },
+    ],
+  };
+
+  const aligned = alignMoodboardSelection(
+    layout,
+    { rowIds: ["c1"], shapeIds: ["mbShape_1"], swatchIds: ["mbSwatch_1"] },
+    "top",
+    false,
+  );
+  assert.equal(aligned.cards.c1?.y, 10);
+  assert.equal(aligned.shapes?.[0]?.y, 10);
+  assert.equal(aligned.swatches[0]?.y, 10);
+
+  const dist = distributeMoodboardSelection(
+    aligned,
+    { rowIds: ["c1"], shapeIds: ["mbShape_1"], swatchIds: ["mbSwatch_1"] },
+    "horizontal",
+    false,
+  );
+  // span: 20..(360+80=440) = 420; widths: 100+60+80 = 240; gap = (420-240)/2 = 90
+  // c1: 20..120, shape: 210..270, swatch: 360..440
+  assert.equal(dist.cards.c1?.x, 20);
+  assert.equal(dist.shapes?.[0]?.x, 210);
+  assert.equal(dist.swatches[0]?.x, 360);
 });

@@ -1996,6 +1996,17 @@ const nl: LocaleBundle = {
     "Wk #": "Wk #",
     "Show ISO week numbers": "ISO-weeknummers tonen",
     "Wk": "Wk",
+    "Scan LAN": "LAN scannen",
+    "Scanning…": "Scannen…",
+    "Scan your local network for Amalgative Servers": "Scan je lokale netwerk op Amalgative-servers",
+    "No local servers found": "Geen lokale servers gevonden",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "CardDAV kopiëren",
+    "QR Invite…": "QR-uitnodiging…",
+    "QR Invite": "QR-uitnodiging",
+    "Download SVG": "SVG downloaden",
+    "Export .ambrand.json": ".ambrand.json exporteren",
+    "Import…": "Importeren…",
   },
 };
 

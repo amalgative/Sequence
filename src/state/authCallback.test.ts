@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildResourceOpenUrl,
+  davUrlsForServer,
   defaultAppRedirect,
   extractAuthTokenFromHash,
   extractConnectUriFromSearch,
@@ -93,4 +94,21 @@ test("parseDeepLinkUri, extractDeepLinkFromSearch, and isSafeExternalLinkUrl val
   assert.equal(isSafeExternalLinkUrl("javascript:alert(1)"), false);
   assert.equal(isSafeExternalLinkUrl("data:text/html,<script>"), false);
   assert.equal(isSafeExternalLinkUrl(""), false);
+  assert.equal(isSafeExternalLinkUrl("amalgative-mail://open?kind=mail_thread&id=m-1"), true);
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?kind=sign_request&id=sr-9"),
+    { kind: "sign_request", id: "sr-9" },
+  );
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?kind=mail_thread&id=mt-4"),
+    { kind: "mail_thread", id: "mt-4" },
+  );
+});
+
+test("davUrlsForServer returns read-only CalDAV/CardDAV URLs for Amalgative Server v0.2.14", () => {
+  assert.deepEqual(davUrlsForServer("wss://studio.example.com/ws"), {
+    caldavUrl: "https://studio.example.com/caldav/team/",
+    carddavUrl: "https://studio.example.com/carddav/directory/",
+  });
+  assert.equal(davUrlsForServer(""), null);
 });

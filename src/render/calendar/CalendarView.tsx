@@ -51,6 +51,8 @@ import { deleteSelectedRowsWithNotice, isDeleteItemKey, isEditableKeyTarget } fr
 import { selectedRowIds } from "../../store/rowSelection";
 import { liveSnapSay } from "../dragSnap";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useCollabStore } from "../../state/collabStore";
+import { davUrlsForServer } from "../../state/authCallback";
 import { resolveResource } from "../../model/resource";
 import { NOBODY_ASSIGNED, useCalendarViewStore } from "../../state/calendarViewStore";
 import { ContextMenu } from "../../common/ContextMenu";
@@ -128,6 +130,8 @@ export function CalendarView() {
   const criticalOnly = useSheetStore((s) => s.view.criticalOnly);
   const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);
   const pool = useResourcePoolStore((s) => s.pool);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
+  const davUrls = useMemo(() => davUrlsForServer(serverUrl), [serverUrl]);
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
   const showImages = useCalendarViewStore((s) => s.showImages);
@@ -1059,6 +1063,22 @@ export function CalendarView() {
                           <RibbonIcon name="calendar" />
                           <span>ICS…</span>
                         </button>
+                        {davUrls && (
+                          <button
+                            type="button"
+                            data-ribbon-btn=""
+                            data-cal-copy-caldav
+                            title={davUrls.caldavUrl}
+                            onClick={() => {
+                              void navigator.clipboard
+                                ?.writeText(davUrls.caldavUrl)
+                                .then(() => useNoticeStore.getState().show(`Copied CalDAV URL: ${davUrls.caldavUrl}`))
+                                .catch(() => useNoticeStore.getState().show(davUrls.caldavUrl));
+                            }}
+                          >
+                            <span>{tr("CalDAV")}</span>
+                          </button>
+                        )}
                       </div>
                       <div data-ribbon-group-label="true">{tr("Export")}</div>
                     </div>

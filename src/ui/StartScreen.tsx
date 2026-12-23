@@ -6,6 +6,8 @@ import { useStudioModeStore } from "../state/studioModeStore";
 import { useUpdaterStore } from "../state/updaterStore";
 import { useCollabStore } from "../state/collabStore";
 import { isSafeExternalLinkUrl } from "../state/authCallback";
+import { scanLanServers } from "../ipc/commands";
+import { discoverLanServers, type DiscoveredServer } from "../state/lanDiscovery";
 import type { CloudProjectLink } from "../sync/cloudClient";
 import { usePwaInstallStore } from "../platform/pwaInstall";
 import { openPanel } from "../model/viewSurfaces";
@@ -64,6 +66,8 @@ export function StartScreen() {
   const [pairOpen, setPairOpen] = useState(false);
   const [pairUri, setPairUri] = useState("");
   const [pairBusy, setPairBusy] = useState(false);
+  const [lanBusy, setLanBusy] = useState(false);
+  const [lanServers, setLanServers] = useState<DiscoveredServer[] | null>(null);
   const [projectLinksById, setProjectLinksById] = useState<Record<string, CloudProjectLink[]>>({});
   const [expandedLinksId, setExpandedLinksId] = useState<string | null>(null);
   const [linksBusyId, setLinksBusyId] = useState<string | null>(null);
@@ -102,6 +106,19 @@ export function StartScreen() {
 
   const cloudIdentity =
     cloudProfile?.email || cloudProfile?.displayName || cloudProfile?.identity || serverUrl || tr("Not connected");
+
+  const handleScanLan = () => {
+    setLanBusy(true);
+    setCloudError(null);
+    setCloudMessage(null);
+    void discoverLanServers({ desktopScan: scanLanServers })
+      .then((found) => {
+        setLanServers(found);
+        if (found.length === 0) setCloudMessage(tr("No local servers found"));
+      })
+      .catch((err: unknown) => setCloudError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLanBusy(false));
+  };
 
   const handleLoadCloudProjects = () => {
     const nextOpen = !cloudOpen;
@@ -426,6 +443,24 @@ export function StartScreen() {
             </button>
             <button
               type="button"
+              data-start-scan-lan
+              disabled={lanBusy}
+              onClick={handleScanLan}
+              title={tr("Scan your local network for Amalgative Servers")}
+              style={{
+                padding: "4px 10px",
+                fontSize: 11,
+                borderRadius: 6,
+                border: "1px solid var(--border)",
+                background: "var(--bg-app)",
+                color: "var(--text)",
+                cursor: lanBusy ? "wait" : "pointer",
+              }}
+            >
+              {lanBusy ? tr("Scanning…") : tr("Scan LAN")}
+            </button>
+            <button
+              type="button"
               data-start-pair-uri-toggle
               aria-expanded={pairOpen}
               onClick={() => {
@@ -446,6 +481,57 @@ export function StartScreen() {
             </button>
           </div>
         </div>
+
+        {lanServers && lanServers.length > 0 && (
+          <div data-start-lan-results style={{ display: "grid", gap: 4 }}>
+            {lanServers.map((srv) => (
+              <div
+                key={srv.url}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "4px 8px",
+                  borderRadius: 6,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-app)",
+                  fontSize: 11,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <strong>{srv.name}</strong>
+                  {srv.version && <span style={{ color: "var(--text-dim)", marginLeft: 6 }}>v{srv.version}</span>}
+                  <div style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "monospace" }}>{srv.url}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void conductor.dispatch("collab.applyConnectUri", { uri: srv.url }).then((r) => {
+                      if (r.ok) {
+                        setCloudMessage(`${tr("Paired with")} ${srv.url}`);
+                        setLanServers(null);
+                      } else {
+                        setCloudError(r.error);
+                      }
+                    });
+                  }}
+                  style={{
+                    padding: "2px 8px",
+                    fontSize: 10.5,
+                    borderRadius: 5,
+                    border: "1px solid var(--accent)",
+                    background: "var(--accent)",
+                    color: "var(--accent-fg)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {tr("Connect")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {pairOpen && (
           <form onSubmit={handlePairSubmit} style={{ display: "flex", alignItems: "center", gap: 6 }}>

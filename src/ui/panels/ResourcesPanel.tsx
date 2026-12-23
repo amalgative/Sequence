@@ -45,10 +45,14 @@ import { TimeCaptureSection } from "./TimeCaptureSection";
 import { useT } from "../../i18n";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { useNoticeStore } from "../../state/noticeStore";
+import { useCollabStore } from "../../state/collabStore";
+import { davUrlsForServer } from "../../state/authCallback";
 
 export function ResourcesPanel() {
   const { tr } = useT();
   const pool = useResourcePoolStore((s) => s.pool);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
+  const davUrls = useMemo(() => davUrlsForServer(serverUrl), [serverUrl]);
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
   const selection = useSheetStore((s) => s.selection);
@@ -409,6 +413,25 @@ export function ResourcesPanel() {
           {tr("XLSX…")}
         </button>
       </div>
+      {davUrls && (
+        <div style={{ padding: "0 12px 8px" }}>
+          <button
+            type="button"
+            data-resources-copy-carddav
+            className="rail-btn"
+            title={davUrls.carddavUrl}
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(davUrls.carddavUrl)
+                .then(() => useNoticeStore.getState().show(`Copied CardDAV URL: ${davUrls.carddavUrl}`))
+                .catch(() => useNoticeStore.getState().show(davUrls.carddavUrl));
+            }}
+            style={{ width: "100%" }}
+          >
+            {tr("Copy CardDAV")}
+          </button>
+        </div>
+      )}
 
       <Conflicts />
 

@@ -13,6 +13,7 @@ pub mod amsq;
 pub mod config;
 pub mod deep_link;
 pub mod fs;
+pub mod lan_discovery;
 
 pub use amsq::*;
 pub use config::*;

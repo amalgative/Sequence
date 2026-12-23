@@ -242,6 +242,22 @@ async function main() {
       record("Network (light)", await runAxe(page, "Network (light)"));
     }
 
+    // 11. Kanban (Dark & Light)
+    const boardBtn = page.locator("button[aria-label='Board']").first();
+    if ((await boardBtn.count()) > 0 && (await boardBtn.isVisible().catch(() => false))) {
+      await boardBtn.click();
+      await page.waitForTimeout(400);
+      const kanbanModeBtn = page.locator("[data-board-ribbon='true'] button").filter({ hasText: /^Kanban$/i }).first();
+      if (await kanbanModeBtn.isVisible().catch(() => false)) {
+        await kanbanModeBtn.click();
+        await page.waitForTimeout(400);
+      }
+      await setTheme(page, "dark");
+      record("Kanban (dark)", await runAxe(page, "Kanban (dark)"));
+      await setTheme(page, "light");
+      record("Kanban (light)", await runAxe(page, "Kanban (light)"));
+    }
+
     console.log(
       `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor}`,
     );

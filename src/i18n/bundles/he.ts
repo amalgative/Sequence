@@ -1929,6 +1929,17 @@ const he: LocaleBundle = {
     "Wk #": "שב׳ #",
     "Show ISO week numbers": "הצג מספרי שבוע ISO",
     "Wk": "שב׳",
+    "Scan LAN": "סרוק LAN",
+    "Scanning…": "סורק…",
+    "Scan your local network for Amalgative Servers": "סרוק את הרשת המקומית לאיתור שרתי Amalgative",
+    "No local servers found": "לא נמצאו שרתים מקומיים",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "העתק CardDAV",
+    "QR Invite…": "הזמנת QR…",
+    "QR Invite": "הזמנת QR",
+    "Download SVG": "הורד SVG",
+    "Export .ambrand.json": "ייצא .ambrand.json",
+    "Import…": "ייבא…",
   },
 };
 

@@ -35,6 +35,49 @@ export function parseStudioBrandKit(raw: string | null): StudioBrandKit {
   }
 }
 
+export const STUDIO_BRAND_BUNDLE_FORMAT = "amalgative-sequence-brand-kit";
+export const STUDIO_BRAND_BUNDLE_VERSION = 1;
+
+export interface StudioBrandBundle {
+  readonly format: typeof STUDIO_BRAND_BUNDLE_FORMAT;
+  readonly version: typeof STUDIO_BRAND_BUNDLE_VERSION;
+  readonly brand: StudioBrandKit;
+}
+
+/** Serialize a Studio Brand Kit to a portable `.ambrand.json` bundle string. */
+export function serializeStudioBrandBundle(brand: StudioBrandKit): string {
+  const validated = StudioBrandKitSchema.parse(brand);
+  const bundle: StudioBrandBundle = {
+    format: STUDIO_BRAND_BUNDLE_FORMAT,
+    version: STUDIO_BRAND_BUNDLE_VERSION,
+    brand: validated,
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+/** Parse and validate a `.ambrand.json` bundle (or raw StudioBrandKit JSON). */
+export function parseStudioBrandBundle(raw: string): { ok: true; brand: StudioBrandKit } | { error: string } {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    return { error: "Could not parse brand kit file as valid JSON." };
+  }
+  if (!parsedJson || typeof parsedJson !== "object") {
+    return { error: "Brand kit file must be a JSON object." };
+  }
+  const obj = parsedJson as Record<string, unknown>;
+  const candidate = obj.format === STUDIO_BRAND_BUNDLE_FORMAT ? obj.brand : obj;
+  if (obj.format !== undefined && obj.format !== STUDIO_BRAND_BUNDLE_FORMAT) {
+    return { error: `Unexpected brand kit format "${String(obj.format)}".` };
+  }
+  const res = StudioBrandKitSchema.safeParse(candidate);
+  if (!res.success) {
+    return { error: "Brand kit file failed validation." };
+  }
+  return { ok: true, brand: res.data };
+}
+
 export interface EffectiveExportHeader {
   readonly clientName?: string;
   readonly subtitle?: string;

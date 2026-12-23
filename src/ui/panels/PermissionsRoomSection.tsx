@@ -8,6 +8,9 @@ import { conductor } from "../../conductor/actions";
 import { SpecRef } from "../specRef";
 import { isCloudOrgOwner, summarizeCloudCapabilities, type CloudCapabilitiesMap } from "../../model/cloudCapabilities";
 import { buildResourceOpenUrl } from "../../state/authCallback";
+import { buildQrInviteCardSvg } from "../../output/qrInviteCard";
+import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
+import { Dialog } from "../../common/Dialog";
 import { useT } from "../../i18n";
 
 import { row, field, groupTitle } from "./permissionsPanelStyles";
@@ -82,6 +85,7 @@ export function RoomSection() {
   const [orgNameDraft, setOrgNameDraft] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
   const [billingLink, setBillingLink] = useState<{ label: string; url: string } | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const loadCloudOrg = async () => {
     const r = (await conductor.dispatch("collab.cloudOrg", {})) as {
@@ -248,6 +252,65 @@ export function RoomSection() {
             >
               {tr("Copy deep link")}
             </button>
+            <button
+              type="button"
+              data-room-qr-invite
+              onClick={() => setQrOpen(true)}
+              style={{ fontSize: 10, padding: "1px 6px" }}
+            >
+              {tr("QR Invite…")}
+            </button>
+            {qrOpen && (() => {
+              const links = buildResourceOpenUrl(
+                serverUrl,
+                { kind: "sequence_room", id: roomId, label: sheetName },
+                serverInfo?.deepLinks ?? collabServerInfo?.deepLinks,
+              );
+              const targetUrl = links.webOpenUrl ?? links.openUrl;
+              const qr = buildQrInviteCardSvg({
+                url: targetUrl,
+                title: sheetName || "Amalgative Sequence Room",
+                subtitle: "Scan to join room",
+              });
+              return (
+                <Dialog
+                  title={tr("QR Invite")}
+                  confirmLabel={tr("Close")}
+                  onConfirm={() => setQrOpen(false)}
+                  onCancel={() => setQrOpen(false)}
+                >
+                  <div data-room-qr-dialog style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+                    {"error" in qr ? (
+                      <div style={{ fontSize: 12, color: "var(--danger)" }}>{qr.error}</div>
+                    ) : (
+                      <>
+                        <div
+                          dangerouslySetInnerHTML={{ __html: qr.svg }}
+                          style={{ maxWidth: "100%", overflow: "hidden", borderRadius: 12 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const defaultName = `${(sheetName || "room").replace(/[^\w-]+/g, "_")}-invite-qr.svg`;
+                            void saveArtifact({
+                              defaultName,
+                              data: qr.svg,
+                              mime: "image/svg+xml;charset=utf-8",
+                              format: ARTIFACT_FORMATS.svg,
+                              title: tr("Download SVG"),
+                            }).catch((err: unknown) => {
+                              setNote(err instanceof Error ? err.message : String(err));
+                            });
+                          }}
+                        >
+                          {tr("Download SVG")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </Dialog>
+              );
+            })()}
           </div>
         ) : (
           <div style={{ fontSize: 12, color: "var(--text-dim)" }}>

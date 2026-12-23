@@ -695,3 +695,24 @@ export async function takeLaunchDeepLink(): Promise<string | null> {
     return null;
   }
 }
+
+export interface DesktopLanServer {
+  readonly name: string;
+  readonly host: string;
+  readonly port: number;
+  readonly url: string;
+  readonly version: string | null;
+  readonly path: string;
+  readonly pki: boolean;
+}
+
+/** Pure-Rust RFC 6762 mDNS scan for `_amalgative._tcp.local` servers on desktop (`[]` on web). */
+export async function scanLanServers(timeoutMs = 1000): Promise<DesktopLanServer[]> {
+  if (!hasTauri()) return [];
+  try {
+    const list = await invoke<DesktopLanServer[]>("scan_lan_servers", { timeoutMs });
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}

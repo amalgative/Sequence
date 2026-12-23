@@ -1913,6 +1913,17 @@ const vi: LocaleBundle = {
     "Wk #": "Tuần #",
     "Show ISO week numbers": "Hiển thị số tuần ISO",
     "Wk": "T.",
+    "Scan LAN": "Quét LAN",
+    "Scanning…": "Đang quét…",
+    "Scan your local network for Amalgative Servers": "Quét mạng nội bộ để tìm máy chủ Amalgative",
+    "No local servers found": "Không tìm thấy máy chủ cục bộ",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "Sao chép CardDAV",
+    "QR Invite…": "Lời mời QR…",
+    "QR Invite": "Lời mời QR",
+    "Download SVG": "Tải xuống SVG",
+    "Export .ambrand.json": "Xuất .ambrand.json",
+    "Import…": "Nhập…",
   },
 };
 

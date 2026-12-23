@@ -1929,6 +1929,17 @@ const ja: LocaleBundle = {
     "Wk #": "週 #",
     "Show ISO week numbers": "ISO 週番号を表示",
     "Wk": "週",
+    "Scan LAN": "LAN をスキャン",
+    "Scanning…": "スキャン中…",
+    "Scan your local network for Amalgative Servers": "ローカルネットワーク上の Amalgative サーバーを検索",
+    "No local servers found": "ローカルサーバーが見つかりません",
+    "CalDAV": "CalDAV",
+    "Copy CardDAV": "CardDAV をコピー",
+    "QR Invite…": "QR 招待…",
+    "QR Invite": "QR 招待",
+    "Download SVG": "SVG をダウンロード",
+    "Export .ambrand.json": ".ambrand.json を書き出し",
+    "Import…": "読み込み…",
   },
 };
 

@@ -8,6 +8,8 @@ import { AssignmentSchema, type AssignmentsByRow } from "../model/assignment";
 import { ResourceSchema } from "../model/resource";
 import { newId } from "../model/ids";
 import { buildBoard, shouldVirtualizeLane } from "../render/board/layout";
+import { calendarGrid } from "../render/calendar/layout";
+import { buildNetworkLayout } from "../output/networkDiagram";
 import { proposeLevelling } from "./levelling";
 import { scheduleSheet } from "./bridge";
 
@@ -224,4 +226,49 @@ test("scale: 5,000-row CPM schedule + 200-card / 60-swatch Design Board culling,
   assert.ok(pages.length >= 2, `expected multi-page continuation for 60 swatches, got ${pages.length}`);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
   assert.ok(pdfMs < 2000, `composeArchitecturalSheets+PDF(60) took ${pdfMs.toFixed(1)}ms`);
+});
+
+test("scale: calendarGrid and buildNetworkLayout handle 1,000-task schedules cleanly", () => {
+  const sheet = createScheduleSheet("Scale 1k Calendar & Network");
+  sheet.schedule = { ...sheet.schedule, projectStart: "2026-03-02" };
+  const nameCol = sheet.columns[0]!;
+  const durCol = findSystemColumn(sheet.columns, "duration")!;
+  const predCol = findSystemColumn(sheet.columns, "predecessors")!;
+
+  const rows: ReturnType<typeof createRow>[] = [];
+  for (let i = 0; i < 1000; i++) {
+    const prev: string[] = i > 0 && i % 5 !== 0 ? [`${rows[i - 1]!.id}:FS:0`] : [];
+    rows.push(
+      createRow({
+        [nameCol.id]: `Activity ${i + 1}`,
+        [durCol.id]: "2d",
+        ...(prev.length ? { [predCol.id]: prev } : {}),
+      }),
+    );
+  }
+  const populated = { ...sheet, rows };
+  const result = scheduleSheet(populated)!;
+  assert.equal(result.tasks.size, 1000);
+  const rowIds = rows.map((r) => String(r.id));
+
+  const tCal = performance.now();
+  const cal = calendarGrid({
+    anchor: "2026-03-02",
+    mode: "month",
+    result,
+    rowIds,
+  });
+  const calMs = performance.now() - tCal;
+  assert.ok(cal.weeks.length >= 4);
+  assert.ok(cal.weeks.reduce((sum, w) => sum + w.segments.length, 0) >= 1000);
+  assert.ok(calMs < 1500, `calendarGrid(1000) took ${calMs.toFixed(1)}ms`);
+
+  const tNet = performance.now();
+  const net = buildNetworkLayout(populated, result, { includeSummaries: false });
+  const netMs = performance.now() - tNet;
+  assert.equal(net.nodes.length, 1000);
+  for (const node of net.nodes) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y), "network node coordinates must be finite");
+  }
+  assert.ok(netMs < 2000, `buildNetworkLayout(1000) took ${netMs.toFixed(1)}ms`);
 });

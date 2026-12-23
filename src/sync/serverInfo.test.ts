@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   fetchAuthConfig,
   fetchAuthSession,
+  fetchMySpaces,
   fetchServerInfo,
   getBrowserLoginUrl,
   getOidcStartUrl,
@@ -237,4 +238,14 @@ test("fetchServerInfo preserves additive deepLinks metadata (Server v0.2.13+)", 
       scheme: "amalgative://open",
     });
   }
+});
+
+test("fetchMySpaces supports Amalgative Server v0.2.14", async () => {
+  const res = await fetchMySpaces("https://studio.example.com", "ams_test", async (url, init) => {
+    assert.equal(String(url), "https://studio.example.com/me/spaces");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer ams_test");
+    return new Response(JSON.stringify({ spaces: [{ id: "sp_1", kind: "sequence_room", label: "Canal Library" }] }), { status: 200 });
+  });
+  assert.equal("ok" in res && res.ok, true);
+  if ("ok" in res) assert.equal(res.spaces[0]?.id, "sp_1");
 });
