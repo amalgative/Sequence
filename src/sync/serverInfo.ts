@@ -6,7 +6,29 @@
  * values and never throwing or logging credentials.
  */
 
-import { httpOriginFrom, type Fetcher } from "./serverAdmin";
+import { formatServiceDisabledError, httpOriginFrom, type Fetcher } from "./serverAdmin";
+
+export const SERVER_SERVICE_KEYS = [
+  "redline",
+  "draft",
+  "sequence",
+  "mailDav",
+  "mailShares",
+  "mailAutoReply",
+  "mcp",
+  "pkiRelay",
+] as const;
+export type ServerServiceKey = (typeof SERVER_SERVICE_KEYS)[number];
+export type ServerServicesMap = Partial<Record<ServerServiceKey, boolean>>;
+
+export interface ServerMailIntegrationInfo {
+  readonly enabled?: boolean;
+  readonly caldavPath?: string;
+  readonly carddavPath?: string;
+  readonly spacesPath?: string;
+  readonly mailShares?: boolean;
+  readonly autoReply?: boolean;
+}
 
 export interface AuthConfig {
   readonly mode: "off" | "optional" | "required";
@@ -31,12 +53,16 @@ export interface ServerInfo {
   readonly rooms: number;
   readonly license?: string;
   readonly adminConfigured?: boolean;
+  /** Optional live per-service toggle flags advertised by Amalgative Server v0.2.17+. */
+  readonly services?: ServerServicesMap;
   readonly pkiRelay?: { readonly enabled: boolean };
   readonly auth?: AuthConfig;
   /** Optional desktop pairing URI exposed by Amalgative Server v0.2.12+ (`amalgative://connect?url=...`). */
   readonly connectUri?: string;
   /** Optional cross-app deep-link capability advertised by Amalgative Server v0.2.13+. */
   readonly deepLinks?: ServerDeepLinksInfo;
+  /** Optional Mail/CalDAV/CardDAV integration flags advertised by Amalgative Server v0.2.14+. */
+  readonly mailIntegration?: ServerMailIntegrationInfo;
   readonly schemas?: Readonly<Record<string, string>>;
   /** Optional additive server capabilities (e.g. `capabilities.cloud` in v0.2.5+). */
   readonly capabilities?: {
@@ -101,6 +127,14 @@ async function jsonRequest<T>(
   }
 
   if (!res.ok) {
+    if (
+      res.status === 503 &&
+      body &&
+      typeof body === "object" &&
+      (body as { error?: unknown }).error === "service disabled"
+    ) {
+      return { error: formatServiceDisabledError((body as { service?: unknown }).service) };
+    }
     const msg =
       body && typeof body === "object" && "error" in body && typeof (body as { error?: unknown }).error === "string"
         ? ` — ${(body as { error: string }).error}`

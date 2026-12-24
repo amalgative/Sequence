@@ -1,11 +1,11 @@
 /**
- * Amalgative Server v0.2.12–v0.2.13 & Amalgative Cloud v0.1.0 client helpers:
+ * Amalgative Server v0.2.12–v0.2.17 & Amalgative Cloud v0.1.0 client helpers:
  * - `GET /cloud/me`
  * - `GET / POST / DELETE /cloud/projects`, `GET /cloud/projects/:id/links`
  * - `GET / PATCH /cloud/org`
  * - `POST /cloud/billing/checkout`, `POST /cloud/billing/portal`
  * - `GET /cloud/notifications/stream` (Server-Sent Events)
- * - Server v0.2.13 outbound webhook event registry
+ * - Server v0.2.13–v0.2.17 outbound webhook event registry
  *
  * Pure over an injected `Fetcher`, returning typed `{ ok: true, ... } | { error: string }`
  * values and never throwing or logging session credentials.
@@ -22,6 +22,8 @@ export const SERVER_WEBHOOK_EVENTS = [
   "signrequest.completed",
   "signrequest.deleted",
   "upload.aborted",
+  "mailshare.revoked",
+  "service.toggled",
 ] as const;
 
 export type ServerWebhookEvent = (typeof SERVER_WEBHOOK_EVENTS)[number];
@@ -34,6 +36,8 @@ const WEBHOOK_EVENT_LABELS: Record<ServerWebhookEvent, string> = {
   "signrequest.completed": "Signature request completed",
   "signrequest.deleted": "Signature request deleted",
   "upload.aborted": "File upload aborted",
+  "mailshare.revoked": "Mail share link revoked",
+  "service.toggled": "Server service toggled",
 };
 
 export function isKnownWebhookEvent(event: string): event is ServerWebhookEvent {

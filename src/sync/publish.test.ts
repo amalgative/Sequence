@@ -154,6 +154,17 @@ test("⚠ an unremarkable failure still carries its status and the server's deta
   assert.match(out.error, /disk full/);
 });
 
+test("Server v0.2.17 503 service-disabled refusal names the disabled service and /admin ▸ Services", async () => {
+  const { fetcher } = fakeFetch({
+    ok: false,
+    status: 503,
+    json: async () => ({ error: "service disabled", service: "sequence" }),
+  });
+  const out = await mintPublishedLink({ ...DEPS, fetcher }, REQUEST);
+  assert.ok("error" in out);
+  assert.match(out.error, /Sequence service is disabled.*\/admin/i);
+});
+
 test("⚠ EQUIVALENT — the chunk loop's `<` at an EXACT multiple of the chunk size", () => {
   // Sweep fifteen: `for (let i = 0; i < bytes.length; i += CHUNK)` survives as `<=`.
   // ⛔ **Do not retry it.** The extra iteration happens only when `bytes.length` is an

@@ -249,3 +249,31 @@ test("fetchMySpaces supports Amalgative Server v0.2.14", async () => {
   assert.equal("ok" in res && res.ok, true);
   if ("ok" in res) assert.equal(res.spaces[0]?.id, "sp_1");
 });
+
+test("fetchServerInfo parses Server v0.2.17 services flags and fetchMySpaces formats 503 service disabled", async () => {
+  const infoRes = await fetchServerInfo("https://studio.example.com", async () =>
+    new Response(
+      JSON.stringify({
+        name: "amalgative-self-hosted",
+        version: "0.2.17",
+        rooms: 2,
+        services: { sequence: true, mailDav: false, mcp: false, pkiRelay: false },
+        mailIntegration: { enabled: false, caldavPath: "/caldav/team/", carddavPath: "/carddav/directory/" },
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal("ok" in infoRes && infoRes.ok, true);
+  if ("ok" in infoRes) {
+    assert.equal(infoRes.info.services?.sequence, true);
+    assert.equal(infoRes.info.services?.mailDav, false);
+    assert.equal(infoRes.info.services?.mcp, false);
+    assert.equal(infoRes.info.mailIntegration?.caldavPath, "/caldav/team/");
+  }
+
+  const disabledRes = await fetchMySpaces("https://studio.example.com", "ams_test", async () =>
+    new Response(JSON.stringify({ error: "service disabled", service: "mailDav" }), { status: 503 }),
+  );
+  assert.ok("error" in disabledRes);
+  assert.match(disabledRes.error, /CalDAV & CardDAV service is disabled.*\/admin/i);
+});

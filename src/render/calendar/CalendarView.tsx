@@ -131,6 +131,7 @@ export function CalendarView() {
   const setCriticalOnly = useSheetStore((s) => s.setCriticalOnly);
   const pool = useResourcePoolStore((s) => s.pool);
   const serverUrl = useCollabStore((s) => s.serverUrl);
+  const mailDavDisabled = useCollabStore((s) => s.serverInfo?.services?.mailDav === false);
   const davUrls = useMemo(() => davUrlsForServer(serverUrl), [serverUrl]);
   const person = useCalendarViewStore((s) => s.person);
   const setPerson = useCalendarViewStore((s) => s.setPerson);
@@ -1068,7 +1069,12 @@ export function CalendarView() {
                             type="button"
                             data-ribbon-btn=""
                             data-cal-copy-caldav
-                            title={davUrls.caldavUrl}
+                            disabled={mailDavDisabled}
+                            title={
+                              mailDavDisabled
+                                ? "CalDAV & CardDAV service is disabled on this server (/admin ▸ Services)"
+                                : davUrls.caldavUrl
+                            }
                             onClick={() => {
                               void navigator.clipboard
                                 ?.writeText(davUrls.caldavUrl)

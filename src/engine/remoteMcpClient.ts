@@ -84,9 +84,13 @@ export async function callRemoteMcp<T = unknown>(opts: {
     };
   }
 
-  let payload: { result?: T; error?: { code?: number; message?: string } } | null = null;
+  let payload: { result?: T; error?: string | { code?: number; message?: string }; service?: string } | null = null;
   try {
-    payload = (await response.json()) as { result?: T; error?: { code?: number; message?: string } };
+    payload = (await response.json()) as {
+      result?: T;
+      error?: string | { code?: number; message?: string };
+      service?: string;
+    };
   } catch {
     return {
       ok: false,
@@ -96,10 +100,21 @@ export async function callRemoteMcp<T = unknown>(opts: {
   }
 
   if (!response.ok || payload?.error) {
+    if (response.status === 503 && payload?.error === "service disabled") {
+      return {
+        ok: false,
+        status: response.status,
+        error: "Remote MCP service is disabled on this server (re-enable it in /admin ▸ Services).",
+      };
+    }
+    const errText =
+      typeof payload?.error === "string"
+        ? payload.error
+        : payload?.error?.message;
     return {
       ok: false,
       status: response.status,
-      error: payload?.error?.message || `Remote MCP HTTP ${response.status}`,
+      error: errText || `Remote MCP HTTP ${response.status}`,
     };
   }
 

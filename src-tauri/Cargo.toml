@@ -1,6 +1,6 @@
 [package]
 name = "amalgative-sequence"
-version = "0.9.40"
+version = "0.9.41"
 description = "Amalgative Sequence — scheduling and project management"
 authors = ["Amalgative"]
 license = "Apache-2.0"

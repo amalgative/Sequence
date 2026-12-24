@@ -52,6 +52,7 @@ export function ResourcesPanel() {
   const { tr } = useT();
   const pool = useResourcePoolStore((s) => s.pool);
   const serverUrl = useCollabStore((s) => s.serverUrl);
+  const mailDavDisabled = useCollabStore((s) => s.serverInfo?.services?.mailDav === false);
   const davUrls = useMemo(() => davUrlsForServer(serverUrl), [serverUrl]);
   const sheet = useSheetStore((s) => s.sheet);
   const sheets = useSheetStore((s) => s.sheets);
@@ -419,7 +420,12 @@ export function ResourcesPanel() {
             type="button"
             data-resources-copy-carddav
             className="rail-btn"
-            title={davUrls.carddavUrl}
+            disabled={mailDavDisabled}
+            title={
+              mailDavDisabled
+                ? "CalDAV & CardDAV service is disabled on this server (/admin ▸ Services)"
+                : davUrls.carddavUrl
+            }
             onClick={() => {
               void navigator.clipboard
                 ?.writeText(davUrls.carddavUrl)

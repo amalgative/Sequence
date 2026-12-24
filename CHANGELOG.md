@@ -21,6 +21,20 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.41 — 2026-12-24
+### Added
+- **Amalgative Server `v0.2.17` Live Service Toggle Awareness**: Parsed `services` and `mailIntegration` from `GET /info`, added disabled-service warnings in **Permissions ▸ Room** (`Check server`), and disabled Calendar's **`CalDAV`** and Resources' **`Copy CardDAV`** buttons with an explanatory tooltip when `mailDav` is toggled off on the server.
+- **Server Webhook Event Parity**: Added `mailshare.revoked` (`v0.2.15`) and `service.toggled` (`v0.2.17`) to `SERVER_WEBHOOK_EVENTS` and human-readable notification labels.
+
+### Changed
+
+### Fixed
+- **Friendly `503 service disabled` Errors**: Updated Remote MCP (`callRemoteMcp`), `serverAdmin.ts` (`refusalText`), and `serverInfo.ts` (`jsonRequest`) to parse plain-string `503 { error: "service disabled", service }` payloads cleanly, naming the disabled service and pointing to `/admin ▸ Services`.
+
+### Removed
+
+---
+
 ## 0.9.40 — 2026-12-22
 ### Added
 

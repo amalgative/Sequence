@@ -184,8 +184,10 @@ test("Cloud v0.1.0 hub links, org/project CRUD, billing URLs, and webhook event 
   );
   assert.ok("error" in badPortal);
 
-  // Server v0.2.13 outbound webhook events
-  assert.equal(SERVER_WEBHOOK_EVENTS.length, 7);
+  // Server v0.2.13–v0.2.17 outbound webhook events
+  assert.equal(SERVER_WEBHOOK_EVENTS.length, 9);
+  assert.equal(isKnownWebhookEvent("mailshare.revoked"), true);
+  assert.equal(isKnownWebhookEvent("service.toggled"), true);
   for (const ev of SERVER_WEBHOOK_EVENTS) {
     assert.equal(isKnownWebhookEvent(ev), true);
     assert.notEqual(describeWebhookEvent(ev), ev);

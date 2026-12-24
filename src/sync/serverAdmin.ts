@@ -74,6 +74,24 @@ export function serverAdminPreflight(deps: ServerAdminDeps): { origin: string } 
   return httpOriginFrom(deps.serverUrl);
 }
 
+const SERVICE_LABELS: Record<string, string> = {
+  redline: "Redline",
+  draft: "Draft",
+  sequence: "Sequence",
+  mailDav: "CalDAV & CardDAV",
+  mailShares: "Mail Shares",
+  mailAutoReply: "Mail Auto-Reply",
+  mcp: "Remote MCP",
+  pkiRelay: "PKI Relay",
+};
+
+/** Format Amalgative Server v0.2.17+ `503 { error: "service disabled", service }` responses. */
+export function formatServiceDisabledError(service: unknown): string {
+  const key = typeof service === "string" ? service.trim() : "";
+  const label = (key && SERVICE_LABELS[key]) || (key || "requested");
+  return `The ${label} service is disabled on this server (re-enable it in /admin ▸ Services).`;
+}
+
 /**
  * ⚠ **A 401 is named for what it is.** "Failed: 401" sends somebody to look at
  * their network; "the admin token was refused" sends them to the one setting that
@@ -84,7 +102,10 @@ export async function refusalText(res: Response, what: string): Promise<string> 
   if (res.status === 413) return "That is too large for this server to accept.";
   let detail = "";
   try {
-    const body = (await res.json()) as { error?: string };
+    const body = (await res.json()) as { error?: string; service?: string };
+    if (res.status === 503 && body.error === "service disabled") {
+      return formatServiceDisabledError(body.service);
+    }
     detail = body.error ? ` — ${body.error}` : "";
   } catch {
     /* a non-JSON body tells the reader nothing useful */

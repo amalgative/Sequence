@@ -70,4 +70,24 @@ test("callRemoteMcp and callRemoteMcpTool surface 401, JSON-RPC errors, and netw
   assert.equal(badNet.ok, false);
   assert.equal(badNet.status, 0);
   assert.equal(badNet.error, "ECONNREFUSED");
+
+  // Server v0.2.17 live service toggle: 503 { error: "service disabled", service: "mcp" }
+  const disabled = await probeRemoteMcp({
+    url: "https://sync.example.com",
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ error: "service disabled", service: "mcp" }), { status: 503 })) as unknown as typeof fetch,
+  });
+  assert.equal(disabled.ok, false);
+  assert.equal(disabled.status, 503);
+  assert.match(disabled.error ?? "", /Remote MCP service is disabled.*\/admin/i);
+
+  const plainErr = await callRemoteMcp({
+    url: "https://sync.example.com",
+    method: "tools/list",
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ error: "rate limited" }), { status: 429 })) as unknown as typeof fetch,
+  });
+  assert.equal(plainErr.ok, false);
+  assert.equal(plainErr.status, 429);
+  assert.equal(plainErr.error, "rate limited");
 });

@@ -33,6 +33,7 @@ interface ServerDiscoverySummary {
   auth?: { mode: string; emailEnabled: boolean; oidcEnabled: boolean };
   capabilities?: CloudCapabilitiesMap;
   deepLinks?: { enabled: boolean; openPath?: string; scheme?: string } | null;
+  services?: Partial<Record<string, boolean>>;
 }
 
 interface SessionSummary {
@@ -371,6 +372,27 @@ export function RoomSection() {
                 Deep links: {serverInfo.deepLinks.scheme ?? "amalgative://open"} · {serverInfo.deepLinks.openPath ?? "/open/resource"}
               </div>
             )}
+            {serverInfo.services?.sequence === false && (
+              <div
+                data-testid="server-service-disabled-sequence"
+                style={{ marginTop: 3, color: "var(--danger, #d24b4b)", fontWeight: 600 }}
+              >
+                ⚠ Sequence service is disabled on this server (re-enable it in /admin ▸ Services).
+              </div>
+            )}
+            {(() => {
+              const svcs = serverInfo.services;
+              if (!svcs) return null;
+              const off: string[] = [];
+              if (svcs.mailDav === false) off.push("CalDAV/CardDAV");
+              if (svcs.mcp === false) off.push("Remote MCP");
+              if (off.length === 0) return null;
+              return (
+                <div data-testid="server-disabled-services" style={{ marginTop: 2, color: "var(--warn, #d97706)" }}>
+                  Disabled on server: {off.join(" · ")} (/admin ▸ Services)
+                </div>
+              );
+            })()}
           </div>
         )}
 
