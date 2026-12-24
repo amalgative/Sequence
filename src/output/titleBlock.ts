@@ -1,5 +1,7 @@
 import type { DrawOp, PlottedPage } from "./draw";
 import { readImageSrc } from "./image";
+import { encodeQr } from "./qrEncode";
+import { validateQrInviteUrl } from "./qrInviteCard";
 
 export interface ArchitecturalTitleBlockRevision {
   readonly rev: string;
@@ -22,6 +24,8 @@ export interface ArchitecturalTitleBlockOptions {
   readonly showScaleBar?: boolean;
   /** Optional submittal stamp framed to the left of the title block. */
   readonly stampText?: string;
+  /** Optional safe review/room URL rendered as a crisp vector QR badge beside the title block. */
+  readonly qrUrl?: string | null;
 }
 
 /**
@@ -322,9 +326,10 @@ export function applyArchitecturalTitleBlock(
       return items;
     })();
     const stampLabel = opts.stampText?.trim() || "";
+    const stampW = stampLabel ? Math.min(180, Math.max(118, Math.round(stampLabel.length * 6.4 + 22))) : 0;
     const stampOps: DrawOp[] = (() => {
       if (!stampLabel) return [];
-      const stW = Math.min(180, Math.max(118, Math.round(stampLabel.length * 6.4 + 22)));
+      const stW = stampW;
       const stH = 30;
       const stX = Math.max(margin + 12, tbX - stW - 14);
       const stY = tbY + Math.round((tbH - stH) / 2);
@@ -369,6 +374,66 @@ export function applyArchitecturalTitleBlock(
           from: "titleblock",
         },
       ];
+    })();
+    const qrOps: DrawOp[] = (() => {
+      const rawQr = opts.qrUrl?.trim();
+      if (!rawQr) return [];
+      const valid = validateQrInviteUrl(rawQr);
+      if ("error" in valid) return [];
+      const encoded = encodeQr(valid.url);
+      const boxW = 54;
+      const boxH = tbH;
+      const rightEdge = stampLabel ? Math.max(margin + 12, tbX - stampW - 14) - 10 : tbX - 10;
+      const qx = rightEdge - boxW;
+      if (qx < margin + 12) return [];
+      const qy = tbY;
+      const pad = 5;
+      const codeSize = 44;
+      const mod = codeSize / encoded.size;
+      const items: DrawOp[] = [
+        {
+          op: "rect" as const,
+          x: qx,
+          y: qy,
+          w: boxW,
+          h: boxH,
+          fill: "#ffffff",
+          stroke: "#1b1f24",
+          strokeWidth: 0.9,
+          layer: "chrome" as const,
+          from: "titleblock",
+        },
+      ];
+      for (let r = 0; r < encoded.size; r++) {
+        const row = encoded.modules[r]!;
+        for (let c = 0; c < encoded.size; c++) {
+          if (!row[c]) continue;
+          items.push({
+            op: "rect" as const,
+            x: qx + pad + c * mod,
+            y: qy + pad + r * mod,
+            w: mod + 0.05,
+            h: mod + 0.05,
+            fill: "#111827",
+            layer: "chrome" as const,
+            from: "titleblock",
+          });
+        }
+      }
+      items.push({
+        op: "text" as const,
+        x: qx + boxW / 2,
+        y: qy + boxH - 4.5,
+        text: "SCAN",
+        size: 6,
+        family: "sans-serif",
+        weight: 700,
+        anchor: "middle" as const,
+        fill: "#475569",
+        layer: "chrome" as const,
+        from: "titleblock",
+      });
+      return items;
     })();
     return {
       ...p,
@@ -437,6 +502,7 @@ export function applyArchitecturalTitleBlock(
         ...northArrowOps,
         ...scaleBarOps,
         ...stampOps,
+        ...qrOps,
       ],
     };
   });

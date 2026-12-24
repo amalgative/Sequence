@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   alignMoodboardSelection,
+  arrangeMoodboardSelectionGrid,
+  computeMoodboardCardHeightForRatio,
   defaultMoodboardLayout,
   distributeMoodboardSelection,
   matchMoodboardCardSizes,
@@ -168,4 +170,49 @@ test("alignMoodboardSelection and distributeMoodboardSelection handle mixed card
   assert.equal(dist.cards.c1?.x, 20);
   assert.equal(dist.shapes?.[0]?.x, 210);
   assert.equal(dist.swatches[0]?.x, 360);
+});
+
+test("arrangeMoodboardSelectionGrid lays out mixed items into 2-column grid and horizontal strip", () => {
+  const layout: MoodboardLayout = {
+    ...fixtureLayout(),
+    cards: {
+      c1: { x: 100, y: 120, w: 200, h: 100, z: 1, frame: "card" },
+      c2: { x: 400, y: 130, w: 160, h: 120, z: 2, frame: "card" },
+    },
+    shapes: [
+      { id: "mbShape_1" as never, kind: "rect", x: 110, y: 300, w: 100, h: 80, text: "", color: "#111", fill: null, fontSize: 13 },
+    ],
+    swatches: [
+      { id: "mbSwatch_1" as never, label: "Oak", hex: "#8c6d46", x: 390, y: 310, width: 80 },
+    ],
+  };
+  const targets = { rowIds: ["c1", "c2"], shapeIds: ["mbShape_1"], swatchIds: ["mbSwatch_1"] };
+  const grid2 = arrangeMoodboardSelectionGrid(layout, targets, { columns: 2, gap: 20 });
+  assert.equal(grid2.cards.c1?.x, 100);
+  assert.equal(grid2.cards.c1?.y, 120);
+  assert.equal(grid2.cards.c2?.x, 320);
+  assert.equal(grid2.cards.c2?.y, 120);
+  assert.equal(grid2.shapes?.[0]?.x, 100);
+  assert.equal(grid2.shapes?.[0]?.y, 260);
+  assert.equal(grid2.swatches[0]?.x, 320);
+  assert.equal(grid2.swatches[0]?.y, 260);
+
+  const strip = arrangeMoodboardSelectionGrid(layout, targets, { columns: 4, gap: 10 });
+  assert.equal(strip.cards.c1?.y, 120);
+  assert.equal(strip.cards.c2?.y, 120);
+  assert.equal(strip.shapes?.[0]?.y, 120);
+  assert.equal(strip.swatches[0]?.y, 120);
+  assert.ok((strip.cards.c2?.x ?? 0) > (strip.cards.c1?.x ?? 0));
+  assert.ok((strip.shapes?.[0]?.x ?? 0) > (strip.cards.c2?.x ?? 0));
+  assert.ok((strip.swatches[0]?.x ?? 0) > (strip.shapes?.[0]?.x ?? 0));
+});
+
+test("computeMoodboardCardHeightForRatio handles 16:9, 3:2, 4:3, 1:1, and free", () => {
+  assert.equal(computeMoodboardCardHeightForRatio(320, "16:9", 220), 236);
+  assert.equal(computeMoodboardCardHeightForRatio(300, "3:2", 220), 256);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "4:3", 220), 236);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "1:1", 220), 296);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "free", 315), 315);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "free", 40), 120);
+  assert.equal(computeMoodboardCardHeightForRatio(240, "free", 1200), 960);
 });

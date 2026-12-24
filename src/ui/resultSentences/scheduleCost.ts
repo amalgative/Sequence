@@ -231,6 +231,18 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Imported ${plural(num(r.imported) ?? 0, "Draft sheet")} from "${str(r.listName) ?? "publish list"}".`,
   }),
+  "interop.importDraftSubmittalZip": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.imported) ?? 0, "Draft submittal sheet")} from "${str(r.projectName) || "submittal package"}".`,
+  }),
+  "interop.exportSubmittalPackageZip": (r) => ({
+    kind: "message",
+    text: `Built review ZIP "${str(r.fileName) ?? "submittal-package.zip"}" (${plural(num(r.entryCount) ?? 0, "file")}, ${plural(num(r.sheetCount) ?? 0, "sheet")}).`,
+  }),
+  "interop.importAmspec": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.submittalsImported) ?? 0, "spec submittal")} and ${plural(num(r.materialsAdded) ?? 0, "material")} from "${str(r.projectName) || ".amspec"}".`,
+  }),
   "interop.exportDraftPublishList": (r) => ({
     kind: "message",
     text: `Built Draft publish list (${plural(num(r.count) ?? 0, "sheet")}).`,

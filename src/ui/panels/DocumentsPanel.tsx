@@ -79,6 +79,8 @@ export function DocumentsPanel() {
   const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
   const redlineTakeoffInputRef = useRef<HTMLInputElement>(null);
   const draftPublishInputRef = useRef<HTMLInputElement>(null);
+  const draftSubmittalZipInputRef = useRef<HTMLInputElement>(null);
+  const amspecInputRef = useRef<HTMLInputElement>(null);
   const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
@@ -262,6 +264,94 @@ export function DocumentsPanel() {
     } else {
       setMessage({ text: `Imported ${res.imported ?? 0} sheets from “${res.listName ?? file.name}”.` });
     }
+  };
+
+  const handleDraftSubmittalZip = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const importMode = suiteTargetRef.current;
+    suiteTargetRef.current = "default";
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < buf.length; i += CHUNK) {
+      bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+    }
+    const r = await conductor.dispatch("interop.importDraftSubmittalZip", {
+      base64: btoa(bin),
+      target: importMode === "moodboard" ? "moodboard" : "default",
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      imported?: number;
+      projectName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported ${res.imported ?? 0} submittal sheets from “${res.projectName || file.name}”.`,
+    });
+  };
+
+  const handleAmspecFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const json = await file.text();
+    const r = await conductor.dispatch("interop.importAmspec", {
+      json,
+      seedMaterials: true,
+      seedDocuments: true,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      submittalsImported?: number;
+      materialsAdded?: number;
+      projectName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported ${res.submittalsImported ?? 0} spec submittal(s) and ${res.materialsAdded ?? 0} material(s) from “${res.projectName || file.name}”.`,
+    });
+  };
+
+  const exportSubmittalZip = async () => {
+    const r = await conductor.dispatch("interop.exportSubmittalPackageZip", {
+      transmittalNo: txNo.trim() || "T-001",
+      to: txTo.trim() || undefined,
+      purpose: txPurpose,
+      remarks: txRemarks.trim() || undefined,
+      includeSheetsPdf: true,
+      includeTransmittalPdf: true,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      zipBase64?: string;
+      fileName?: string;
+      entryCount?: number;
+      sheetCount?: number;
+    };
+    if (res.error || !res.zipBase64) {
+      setMessage({ text: res.error ?? "Review ZIP export failed.", error: true });
+      return;
+    }
+    const raw = atob(res.zipBase64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    await saveArtifact({
+      defaultName: res.fileName ?? "submittal-package.zip",
+      data: bytes,
+      mime: "application/zip",
+      format: { label: "Submittal Review Package (.zip)", extensions: ["zip"] },
+      title: "Export Review / Submittal Package (ZIP)",
+    });
+    setMessage({
+      text: `Exported review ZIP (${res.entryCount ?? 0} files, ${res.sheetCount ?? 0} sheets).`,
+    });
   };
 
   const exportDraftList = async () => {
@@ -531,6 +621,44 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="import-draft-submittal-zip"
+            onClick={() => {
+              suiteTargetRef.current = "default";
+              draftSubmittalZipInputRef.current?.click();
+            }}
+          >
+            {tr("Import Draft ZIP")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="pin-draft-zip-moodboard"
+            onClick={() => {
+              suiteTargetRef.current = "moodboard";
+              draftSubmittalZipInputRef.current?.click();
+            }}
+          >
+            {tr("Pin Draft ZIP to Board")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="export-submittal-package-zip"
+            onClick={() => void exportSubmittalZip()}
+          >
+            {tr("Export Review ZIP")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="import-amspec"
+            onClick={() => amspecInputRef.current?.click()}
+          >
+            {tr("Import .amspec")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             onClick={() => void exportDraftList()}
           >
             {tr("Export Draft .amdpub")}
@@ -680,6 +808,28 @@ export function DocumentsPanel() {
           aria-label="Choose Amalgative Draft .amdpub publish list"
           onChange={(e) => {
             void handleSuiteFile(e.target.files, "interop.importDraftPublishList");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={draftSubmittalZipInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          aria-label="Choose Amalgative Draft submittal ZIP package"
+          onChange={(e) => {
+            void handleDraftSubmittalZip(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={amspecInputRef}
+          type="file"
+          accept=".amspec,.json,application/json"
+          hidden
+          aria-label="Choose .amspec or SpecManifest JSON file"
+          onChange={(e) => {
+            void handleAmspecFile(e.target.files);
             e.target.value = "";
           }}
         />

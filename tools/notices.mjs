@@ -25,7 +25,16 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSy
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
-import { isPlatformBinary, platformNeutralName, rustStdDrift, rustStdWarningLines } from "./noticesRules.mjs";
+import {
+  bundleMentionsInDir,
+  classifyAndCheckNotice,
+  collectNpmDep,
+  formatNoticesSummary,
+  isNoticesInSync,
+  licenseOf,
+  rustStdDrift,
+  rustStdWarningLines,
+} from "./noticesRules.mjs";
 import { LICENSE_FILE, licenseFileNames, licenseParts, buildTextTable, PART_SEPARATOR } from "./noticesText.mjs";
 import { applySupplies, missingTexts } from "./noticesSupply.mjs";
 
@@ -75,43 +84,12 @@ function licenseText(dir) {
   return licenseParts(files);
 }
 
-/** Normalise the several shapes a package.json `license` field takes. */
-function licenseOf(pkg) {
-  if (typeof pkg.license === "string") return pkg.license;
-  if (pkg.license?.type) return pkg.license.type;
-  if (Array.isArray(pkg.licenses)) return pkg.licenses.map((l) => l.type ?? l).join(" OR ");
-  return null;
-}
-
-/**
- * ⚠⚠ **THIS TOOL AUDITS THE DECLARED RUNTIME TREE, NOT THE BUNDLE.** For a
- * tree-shaken web app those differ a lot: Draft declares `manifold-3d`, which
- * pulls `@gltf-transform/functions` → `ndarray-pixels` → `sharp` → LGPL-licensed
- * libvips binaries — none of which reach `dist/`, because nothing imports that
- * path. Over-listing is the safe direction, but an LGPL entry nobody can act on
- * teaches people to ignore the report.
- *
- * So a package may be excluded WITH A REASON, and the exclusion is CHECKED: the
- * tool refuses an exclusion whose files are actually present in `dist/`. An
- * allowlist that cannot be wrong is not a control.
- */
 const CONFIG_PATH = "tools/notices.config.json";
 const config = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : { exclude: {} };
 const EXCLUDE = config.exclude ?? {};
 
 function bundleMentions(name) {
-  if (!existsSync("dist")) return false;
-  const stack = ["dist"];
-  const needle = name.replace(/^@[^/]+\//, "");
-  while (stack.length) {
-    const dir = stack.pop();
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const p = join(dir, entry.name);
-      if (entry.isDirectory()) stack.push(p);
-      else if (/\.(js|mjs|cjs|html|css)$/.test(entry.name) && readFileSync(p, "utf8").includes(needle)) return true;
-    }
-  }
-  return false;
+  return bundleMentionsInDir("dist", name, { existsSync, readdirSync, readFileSync, join });
 }
 
 const entries = new Map();
@@ -152,17 +130,7 @@ const LOCK = existsSync("package-lock.json") ? JSON.parse(readFileSync("package-
 
 (function walk(node, parent) {
   for (const [rawName, dep] of Object.entries(node.dependencies ?? {})) {
-    const name = platformNeutralName(rawName, parent, isPlatformBinary(LOCK, rawName));
-    if (dep.version && !entries.has(`${name}@${dep.version}`)) {
-      const lic = licenseOf(dep) ?? licenseOf(dep.path && existsSync(join(dep.path, "package.json")) ? JSON.parse(readFileSync(join(dep.path, "package.json"), "utf8")) : {});
-      entries.set(`${name}@${dep.version}`, {
-        name,
-        version: dep.version,
-        license: lic,
-        parts: licenseText(dep.path),
-        source: "npm",
-      });
-    }
+    collectNpmDep(entries, rawName, dep, parent, LOCK, { existsSync, readFileSync, join, licenseText });
     walk(dep, rawName);
   }
 })(tree);
@@ -340,15 +308,8 @@ for (const e of [...entries.values()]) {
     entries.delete(`${e.name}@${e.version}`);
     continue;
   }
-  if (!e.license) {
-    problems.push(`${e.name}@${e.version} (${e.source}): no licence declared`);
-    continue;
-  }
-  const verdict = classify(e.license);
-  if (verdict === "copyleft")
-    problems.push(`⚠ COPYLEFT with no permissive alternative — ${e.name}@${e.version}: ${e.license}`);
-  else if (verdict === "unknown")
-    problems.push(`${e.name}@${e.version}: unrecognised licence "${e.license}" — add it to PERMISSIVE or check it`);
+  const problem = classifyAndCheckNotice(e, classify);
+  if (problem) problems.push(problem);
 }
 
 if (problems.length) {
@@ -432,7 +393,7 @@ export const NOTICE_COUNT = ${list.length};
 `;
 
 if (CHECK) {
-  if (existsSync(OUT) && readFileSync(OUT, "utf8") === body) {
+  if (isNoticesInSync(OUT, body, { existsSync, readFileSync })) {
     console.log(`notices: in sync — ${list.length} dependencies`);
     process.exit(0);
   }
@@ -442,10 +403,4 @@ if (CHECK) {
 
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, body);
-const withText = list.filter((e) => e.textIndex !== null).length;
-console.log(
-  `notices: ${list.length} dependencies (${list.filter((e) => e.source === "npm").length} npm, ` +
-    `${list.filter((e) => e.source === "cargo").length} cargo, ` +
-    `${list.filter((e) => e.source === "vendored").length} vendored), ${withText} with licence text ` +
-    `(${list.filter((e) => e.supplied).length} supplied), ${texts.length} distinct texts from ${parts.length} parts`,
-);
+console.log(formatNoticesSummary(list, texts.length, parts.length));

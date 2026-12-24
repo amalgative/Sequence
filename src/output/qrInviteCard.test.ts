@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildQrInviteCardSvg, validateQrInviteUrl } from "./qrInviteCard";
+import { buildClientHandoutHtml } from "./clientHandoutHtml";
 
 test("buildQrInviteCardSvg produces valid standalone vector SVG for safe links", () => {
   const res = buildQrInviteCardSvg({
@@ -26,4 +27,21 @@ test("validateQrInviteUrl refuses credentials, passwords, and auth tokens", () =
     const res = validateQrInviteUrl(bad);
     assert.ok("error" in res, `expected refusal for ${bad}`);
   }
+});
+
+test("buildClientHandoutHtml embeds inline cover QR badge for safe URLs and omits unsafe ones", () => {
+  const safe = buildClientHandoutHtml({
+    title: "Canal Review",
+    generatedDate: "2026-12-24",
+    qrUrl: "https://example.com/open/resource?kind=sequence_room&id=rm_99",
+  });
+  assert.match(safe, /data-handout-qr/);
+  assert.match(safe, /Scan to open live room/);
+
+  const unsafe = buildClientHandoutHtml({
+    title: "Canal Review",
+    generatedDate: "2026-12-24",
+    qrUrl: "https://example.com/room?password=secret",
+  });
+  assert.doesNotMatch(unsafe, /data-handout-qr/);
 });

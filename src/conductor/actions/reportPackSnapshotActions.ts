@@ -1426,13 +1426,28 @@ register({
       dashboard = dashboardData(dash, dashboardInputsFor(dashSheet, dashDerived, dash.id, sheets));
     }
 
-    const [{ buildClientHandoutHtml }, { useStudioBrandStore }, { mergeExportHeaderWithBrand }] = await Promise.all([
+    const [{ buildClientHandoutHtml }, { useStudioBrandStore }, { mergeExportHeaderWithBrand }, { useCollabStore }, { buildResourceOpenUrl }] = await Promise.all([
       import("../../output/clientHandoutHtml"),
       import("../../state/studioBrandStore"),
       import("../../model/studioBrand"),
+      import("../../state/collabStore"),
+      import("../../state/authCallback"),
     ]);
     const rawHeader = moodboardSheet?.moodboard?.exportHeader ?? s.sheet.moodboard?.exportHeader;
     const header = mergeExportHeaderWithBrand(rawHeader, useStudioBrandStore.getState().brand);
+    const collabState = useCollabStore.getState();
+    const targetRoomId = moodboardSheet?.roomId || s.sheet.roomId || "";
+    const handoutQrUrl =
+      targetRoomId && collabState.serverUrl
+        ? (() => {
+            const links = buildResourceOpenUrl(
+              collabState.serverUrl,
+              { kind: "sequence_room", id: targetRoomId, label: moodboardSheet?.name || s.sheet.name },
+              collabState.serverInfo?.deepLinks,
+            );
+            return links.webOpenUrl ?? links.openUrl;
+          })()
+        : null;
     let composedSheetSvgs: string[] | undefined;
     const savedComposed = moodboardSheet?.moodboard?.composedSheets;
     if (moodboardSheet && savedComposed && savedComposed.length > 0) {
@@ -1444,6 +1459,7 @@ register({
         firmName: header.clientName || undefined,
         logoDataUrl: header.logoDataUrl ?? null,
         date: new Date().toISOString().slice(0, 10),
+        qrUrl: handoutQrUrl,
       });
       composedSheetSvgs = pagesToSvg(pages);
     }
@@ -1459,6 +1475,7 @@ register({
       scheduleSvg,
       dashboard,
       composedSheetSvgs,
+      qrUrl: handoutQrUrl,
     });
 
     const bytes = new TextEncoder().encode(html);

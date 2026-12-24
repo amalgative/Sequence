@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.42 — 2026-12-24
+### Added
+- **Draft Submittal ZIP Import & Sequence Review Package ZIP Export (`amalgative-submittal-package` v1)**: Import Draft submittal/permit `.zip` packages into the Documents Register or pin straight to the Design Board, and export round-trip Review Package `.zip` archives (`manifest.json`, `sheets-index.csv`, `submittal-log.csv`, `finish-schedule.csv`, Transmittal Cover PDF, and composed Design Board sheets PDF).
+- **`.amspec` & `SpecManifest` Interop**: Import Draft/Record `.amspec` and `SpecManifest` JSON files into the Documents Register and workspace Material & Finish Library (including directly via the Materials drawer).
+- **Design Board Pin-Up Grid Arrange & Aspect-Ratio Presets**: Added `Grid 2×`, `Grid 3×`, `Strip`, and conditional `Ungroup` to the multi-select bar, plus `16:9`, `3:2`, `4:3`, `1:1`, and `Free` card aspect presets in the Reframe & Rotate bar and card context menu.
+- **Presentation Deck Slide Overview (`G`)**: Press `G` or click **Overview** during a client presentation to open a responsive grid of enabled slides and jump directly to any slide.
+- **Opt-In QR Review Links on Title Blocks & Handouts**: Optional safe QR review link stamp on Sheet Composer title blocks (`Include QR review link`) and Client Handout covers when connected to a live room.
+
+### Changed
+- **Hardening & Test Coverage**: Burned down all remaining open mutation survivors (`15 -> 0`), expanded the Playwright E2E gate to 33 steps, and kept 20-locale parity across all new UI copy.
+
+### Fixed
+- **Design Board Ribbon Select Clipping**: Fixed 1px bottom descender clipping on `"Arrange: Masonry"` in the Design Board ribbon (`line-height: 1.25`) and removed duplicate nested selection buttons from the PDF page picker dialog.
+
+### Removed
+
+---
+
 ## 0.9.41 — 2026-12-24
 ### Added
 - **Amalgative Server `v0.2.17` Live Service Toggle Awareness**: Parsed `services` and `mailIntegration` from `GET /info`, added disabled-service warnings in **Permissions ▸ Room** (`Check server`), and disabled Calendar's **`CalDAV`** and Resources' **`Copy CardDAV`** buttons with an explanatory tooltip when `mailDav` is toggled off on the server.

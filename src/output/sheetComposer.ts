@@ -37,6 +37,7 @@ export interface SheetComposerOptions {
   readonly family?: string;
   readonly measure?: MeasureText;
   readonly includeRevisions?: boolean;
+  readonly qrUrl?: string | null;
 }
 
 export function defaultComposedSheets(): ComposedSheetSpec[] {
@@ -611,6 +612,7 @@ export function composeArchitecturalSheets(
       showNorthArrow: d.showNorthArrow,
       showScaleBar: d.showScaleBar,
       stampText: d.stampText,
+      qrUrl: opts.qrUrl ?? null,
     });
     return withTb!;
   });

@@ -18,6 +18,14 @@ import {
   parseRedlineTakeoffInput,
   submittalPackageIndexToCsv,
 } from "../../model/suiteInterop";
+import { parseDraftSubmittalZip } from "../../io/import/draftSubmittalZip";
+import { buildSequenceSubmittalZip } from "../../io/export/submittalPackageZip";
+import {
+  extractSubmittalRequirements,
+  parseAmspecOrManifestJson,
+  specItemsToMaterialEntries,
+  specManifestToMaterialEntries,
+} from "../../io/import/amspec";
 import { showBoard } from "../../model/viewSurfaces";
 import { useBoardViewStore } from "../../state/boardViewStore";
 import {
@@ -890,6 +898,150 @@ register({
 });
 
 register({
+  name: "interop.importDraftSubmittalZip",
+  title: "Import Draft submittal ZIP",
+  summary: "Import an Amalgative Draft submittal package (.zip) into tracked submittal rows and optionally pin onto the Design Board",
+  description:
+    "Parses a Draft `amalgative-submittal-package` v1 ZIP archive, creates or updates submittal rows for each sheet in `sheets-index.csv` (enriching revision/issued dates from `submittal-log.csv`), attaches DocumentLink records, and optionally frames the imported cards on the active Design Board.",
+  kind: "mutate",
+  params: z.object({
+    base64: z.string().min(1).describe("Base64-encoded Draft submittal .zip archive"),
+    target: z.enum(["default", "moodboard"]).default("default").describe("Import into the active sheet or also pin cards onto the Design Board"),
+  }),
+  handler: async ({ base64, target }) => {
+    let bytes: Uint8Array;
+    try {
+      const bin = atob(base64);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } catch {
+      return { error: "Could not decode Draft submittal ZIP archive." };
+    }
+    let pkg;
+    try {
+      pkg = await parseDraftSubmittalZip(bytes);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+    const items =
+      pkg.sheets.length > 0
+        ? pkg.sheets.map((sh) => {
+            const logMatch = pkg.submittalLog.find(
+              (l) => l.id && l.id.toLowerCase() === sh.number.toLowerCase(),
+            );
+            return {
+              sheetNo: sh.number || sh.name,
+              title: sh.name || sh.number,
+              revision: logMatch?.revision || "",
+              issuedDate: /^\d{4}-\d{2}-\d{2}$/.test(logMatch?.date ?? "") ? logMatch!.date : null,
+            };
+          })
+        : pkg.submittalLog.map((l) => ({
+            sheetNo: l.id || l.title,
+            title: l.title || l.id,
+            revision: l.revision || "",
+            issuedDate: /^\d{4}-\d{2}-\d{2}$/.test(l.date) ? l.date : null,
+          }));
+    if (items.length === 0) {
+      return { error: "This Draft submittal package contains no sheets or submittal log entries." };
+    }
+
+    const pinnedIds: string[] = [];
+    let imported = 0;
+    store().runAsOneStep(() => {
+      const st = store();
+      const titleCol = st.sheet.columns[0]?.id ?? null;
+      const numCol = ensureSheetColumn("Sheet Number", "text");
+      const revCol = ensureSheetColumn("Revision", "text");
+      let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+
+      for (const item of items) {
+        const existingRow = store().sheet.rows.find((r) => {
+          const curNum = numCol ? String(r.cells[numCol] ?? "").trim().toLowerCase() : "";
+          return Boolean(item.sheetNo) && curNum === item.sheetNo.toLowerCase();
+        });
+        const rowId: RowId = existingRow ? existingRow.id : store().addRow(lastRowId, "below");
+        if (!existingRow) lastRowId = rowId;
+
+        const writes: { rowId: RowId; columnId: ColumnId; value: string }[] = [];
+        if (titleCol) writes.push({ rowId, columnId: titleCol, value: `${item.sheetNo} ${item.title}`.trim() });
+        if (numCol && item.sheetNo) writes.push({ rowId, columnId: numCol, value: item.sheetNo });
+        if (revCol && item.revision) writes.push({ rowId, columnId: revCol, value: item.revision });
+        if (writes.length > 0) store().setCells(writes);
+
+        const existingLinks = store().sheet.documentLinks?.[rowId] ?? [];
+        const hasLink = existingLinks.some((d) => d.title.trim().toLowerCase() === item.title.trim().toLowerCase());
+        if (!hasLink) {
+          const link = DocumentLinkSchema.parse({
+            id: `doc_${newId("media")}`,
+            title: item.title,
+            url: "",
+            revision: item.revision,
+            issuedDate: item.issuedDate,
+          });
+          store().addDocumentLink(rowId, link);
+        }
+        pinnedIds.push(String(rowId));
+        imported++;
+      }
+
+      if (target === "moodboard" && pinnedIds.length > 0) {
+        store().setMoodboardLayout((prev) => {
+          const cols = Math.min(3, Math.max(1, pinnedIds.length));
+          const rowsCount = Math.ceil(pinnedIds.length / cols);
+          const fx = 40;
+          const fy = 40 + prev.frames.length * 44;
+          const fw = Math.max(320, cols * 260 + 36);
+          const fh = Math.max(260, rowsCount * 204 + 60);
+          const nextFrames = [
+            ...prev.frames,
+            {
+              id: newId("mbFrame"),
+              title: pkg.manifest.projectName || "Draft Submittal",
+              x: fx,
+              y: fy,
+              w: fw,
+              h: fh,
+              color: "#2563eb",
+            },
+          ];
+          const nextCards = { ...prev.cards };
+          const baseZ = Object.keys(nextCards).length + 1;
+          pinnedIds.forEach((id, idx) => {
+            const col = idx % cols;
+            const r = Math.floor(idx / cols);
+            nextCards[id] = {
+              x: fx + 18 + col * 260,
+              y: fy + 44 + r * 200,
+              w: 240,
+              h: 180,
+              z: baseZ + idx,
+              frame: "blueprint",
+            };
+          });
+          return { ...prev, frames: nextFrames, cards: nextCards };
+        });
+      }
+    });
+
+    if (target === "moodboard") {
+      useBoardViewStore.getState().setMode("moodboard");
+      showBoard();
+    }
+
+    return {
+      imported,
+      projectName: pkg.manifest.projectName,
+      projectNumber: pkg.manifest.projectNumber,
+      sheetCount: pkg.sheets.length,
+      specItems: pkg.manifest.counts.specItems,
+      targetSheetId: store().sheet.id,
+      target,
+    };
+  },
+});
+
+register({
   name: "interop.exportDraftPublishList",
   title: "Export Draft publish list (.amdpub)",
   summary: "Build an Amalgative Draft .amdpub publish list from rows with drawing links or Drawing File cells",
@@ -1311,6 +1463,240 @@ register({
       base64: btoa(bin),
       ...(loggedSheetId ? { loggedSheetId } : {}),
       ...(loggedRowId ? { loggedRowId } : {}),
+    };
+  },
+});
+
+register({
+  name: "interop.exportSubmittalPackageZip",
+  title: "Export review / submittal package ZIP",
+  summary: "Export a Draft/Redline-compatible submittal package ZIP with logs, finishes, and PDFs",
+  description:
+    "Compiles project submittal entries, composed Design Board sheets, Finish / FF&E Schedule CSV, and optional Transmittal Cover / Design Board PDFs into a deterministic `amalgative-submittal-package` v1 ZIP archive that round-trips cleanly with Draft and Redline.",
+  kind: "read",
+  params: z.object({
+    transmittalNo: z.string().optional(),
+    to: z.string().optional(),
+    purpose: z.enum(["approval", "review", "construction", "information", "requested"]).default("review"),
+    remarks: z.string().optional(),
+    includeSheetsPdf: z.boolean().default(true),
+    includeTransmittalPdf: z.boolean().default(true),
+  }),
+  handler: async ({ transmittalNo, to, purpose, remarks, includeSheetsPdf, includeTransmittalPdf }) => {
+    const s = store();
+    const sheets = s.sheets.length > 0 ? s.sheets : [s.sheet];
+    const projectName = sheets[0]?.name || s.sheet.name || "Project Submittal";
+    const entries = buildSubmittalPackageIndex(sheets, s.derived);
+    const boardSheet = sheets.find((sh) => sh.moodboard && (Object.keys(sh.moodboard.cards ?? {}).length > 0 || (sh.moodboard.swatches?.length ?? 0) > 0 || (sh.moodboard.composedSheets?.length ?? 0) > 0)) ?? s.sheet;
+    const savedComposed = boardSheet.moodboard?.composedSheets ?? [];
+
+    const [{ collectFinishSchedule }, { useStudioBrandStore }, { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY }, { pagesToPdf }] =
+      await Promise.all([
+        import("../../io/export/finishSchedule"),
+        import("../../state/studioBrandStore"),
+        import("../../output/faceStore"),
+        import("../../output/pdf"),
+      ]);
+    const finishEntries = collectFinishSchedule(boardSheet, boardSheet.id === s.sheet.id ? s.derived : null);
+    const brand = useStudioBrandStore.getState().brand;
+    const txNo = transmittalNo?.trim() || "T-001";
+    const recipient =
+      to?.trim() ||
+      sheets.find((sh) => sh.moodboard?.exportHeader?.clientName)?.moodboard?.exportHeader?.clientName ||
+      "Client / Recipient";
+    const issueDate = todayDate();
+    const logoDataUrl = brand.logoDataUrl || boardSheet.moodboard?.exportHeader?.logoDataUrl || undefined;
+
+    let transmittalPdf: Uint8Array | null = null;
+    if (includeTransmittalPdf) {
+      await ensureFamilyLoaded(SHIPPED_FAMILY);
+      const { transmittalCoverToPdfPages } = await import("../../output/transmittalPage");
+      const pages = transmittalCoverToPdfPages(entries, {
+        projectName,
+        transmittalNo: txNo,
+        issueDate,
+        to: recipient,
+        attention: "Project Team",
+        from: brand.firmName || "Amalgative Studio",
+        purpose,
+        remarks,
+        clientName: brand.firmName || undefined,
+        subtitle: brand.subtitle || undefined,
+        accent: brand.primaryAccent || "#2e7d32",
+        footerText: brand.titleBlockFooter || undefined,
+        logoDataUrl,
+        size: "11x17 landscape",
+        family: SHIPPED_FAMILY,
+        measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      });
+      transmittalPdf = pagesToPdf(pages, { library: faceLibrary() });
+    }
+
+    let designBoardSheetsPdf: Uint8Array | null = null;
+    const composedRows = savedComposed.map((cs, idx) => ({
+      number: cs.number || `ID-${String(idx + 1).padStart(2, "0")}`,
+      name: cs.title || "Design Board Sheet",
+      viewports: Math.max(1, cs.sections?.length ?? 1),
+    }));
+    const hasBoardContent =
+      Object.keys(boardSheet.moodboard?.cards ?? {}).length > 0 ||
+      (boardSheet.moodboard?.swatches?.length ?? 0) > 0 ||
+      savedComposed.length > 0;
+    if (includeSheetsPdf && hasBoardContent) {
+      await ensureFamilyLoaded(SHIPPED_FAMILY);
+      const { composeArchitecturalSheets, defaultComposedSheets } = await import("../../output/sheetComposer");
+      const specs = savedComposed.length > 0 ? savedComposed : defaultComposedSheets();
+      const pages = composeArchitecturalSheets(sheets, boardSheet, specs, {
+        firmName: brand.firmName || undefined,
+        accent: brand.primaryAccent || "#2e7d32",
+        logoDataUrl: logoDataUrl ?? null,
+        date: issueDate,
+        family: SHIPPED_FAMILY,
+        measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
+      });
+      designBoardSheetsPdf = pagesToPdf(pages, { library: faceLibrary() });
+    }
+
+    const built = buildSequenceSubmittalZip({
+      projectName,
+      entries,
+      composedSheets: composedRows,
+      finishEntries,
+      finishBoardName: boardSheet.name || "Design Board",
+      transmittalPdf,
+      designBoardSheetsPdf,
+    });
+
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < built.bytes.length; i += CHUNK) {
+      bin += String.fromCharCode(...built.bytes.subarray(i, i + CHUNK));
+    }
+    const stem = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
+    return {
+      zipBase64: btoa(bin),
+      fileName: `${stem}-submittal-package.zip`,
+      entryCount: built.entryNames.length,
+      sheetCount: built.sheetCount,
+      submittalCount: built.submittalCount,
+      finishCount: built.finishCount,
+    };
+  },
+});
+
+register({
+  name: "interop.importAmspec",
+  title: "Import .amspec / SpecManifest",
+  summary: "Import a Draft or Record .amspec / SpecManifest JSON file into Documents Register and Material Library",
+  description:
+    "Parses an `amalgative-spec` v1 or `amalgative-spec-manifest` v1 JSON payload, optionally seeds active submittal requirements into tracked rows with DocumentLink records (one undo step), and optionally adds mapped materials into the workspace Material & Finish Library.",
+  kind: "mutate",
+  params: z.object({
+    json: z.string().min(1).describe("Raw .amspec or SpecManifest JSON text"),
+    seedMaterials: z.boolean().default(true).describe("Add mapped finish/product items to the Material & Finish Library"),
+    seedDocuments: z.boolean().default(true).describe("Add active submittal requirements or assigned sections to the active sheet"),
+  }),
+  handler: async ({ json, seedMaterials, seedDocuments }) => {
+    const parsed = parseAmspecOrManifestJson(json);
+    if (parsed.kind === "error") {
+      return { error: parsed.error };
+    }
+
+    const projectName = parsed.kind === "spec" ? parsed.doc.project.name : parsed.manifest.project.name;
+    const specItems = parsed.kind === "spec" ? parsed.doc.items.length : parsed.manifest.assigned.length;
+    let submittalsImported = 0;
+
+    if (seedDocuments) {
+      const rowsToSeed =
+        parsed.kind === "spec"
+          ? (() => {
+              const reqs = extractSubmittalRequirements(parsed.doc);
+              if (reqs.length > 0) {
+                return reqs.map((r) => ({ code: r.code, title: r.title, detail: r.requirement }));
+              }
+              return parsed.doc.items
+                .filter((it) => it.status === "active")
+                .map((it) => ({ code: it.code, title: it.title, detail: it.metadata.finish || it.title }));
+            })()
+          : parsed.manifest.assigned.map((a) => ({
+              code: a.code,
+              title: a.title,
+              detail: a.materials.length > 0 ? a.materials.join(", ") : a.title,
+            }));
+
+      if (rowsToSeed.length > 0) {
+        store().runAsOneStep(() => {
+          const st = store();
+          const titleCol = st.sheet.columns[0]?.id ?? null;
+          const specCol = ensureSheetColumn("Spec Section", "text");
+          const submittalCol = ensureSheetColumn("Submittal", "text");
+          let lastRowId: RowId | undefined = store().sheet.rows[store().sheet.rows.length - 1]?.id;
+
+          for (const item of rowsToSeed) {
+            const existingRow = store().sheet.rows.find((r) => {
+              const curCode = specCol ? String(r.cells[specCol] ?? "").trim().toLowerCase() : "";
+              const curSub = submittalCol ? String(r.cells[submittalCol] ?? "").trim().toLowerCase() : "";
+              return (
+                Boolean(item.code) &&
+                curCode === item.code.trim().toLowerCase() &&
+                curSub === item.detail.trim().toLowerCase()
+              );
+            });
+            const rowId: RowId = existingRow ? existingRow.id : store().addRow(lastRowId, "below");
+            if (!existingRow) lastRowId = rowId;
+
+            const writes: { rowId: RowId; columnId: ColumnId; value: string }[] = [];
+            if (titleCol) writes.push({ rowId, columnId: titleCol, value: `${item.code} ${item.title}`.trim() });
+            if (specCol && item.code) writes.push({ rowId, columnId: specCol, value: item.code });
+            if (submittalCol && item.detail) writes.push({ rowId, columnId: submittalCol, value: item.detail });
+            if (writes.length > 0) store().setCells(writes);
+
+            const existingLinks = store().sheet.documentLinks?.[rowId] ?? [];
+            const linkTitle = `${item.code} — ${item.detail}`.trim();
+            if (!existingLinks.some((d) => d.title.trim().toLowerCase() === linkTitle.toLowerCase())) {
+              const link = DocumentLinkSchema.parse({
+                id: `doc_${newId("media")}`,
+                title: linkTitle,
+                url: "",
+                revision: "",
+                issuedDate: null,
+              });
+              store().addDocumentLink(rowId, link);
+            }
+            submittalsImported++;
+          }
+        });
+      }
+    }
+
+    let materialsAdded = 0;
+    if (seedMaterials) {
+      const { useMaterialLibraryStore } = await import("../../state/materialLibraryStore");
+      const lib = useMaterialLibraryStore.getState();
+      const mapped =
+        parsed.kind === "spec"
+          ? specItemsToMaterialEntries(parsed.doc)
+          : specManifestToMaterialEntries(parsed.manifest);
+      const existingKeys = new Set(
+        lib.entries.map((e) => `${e.specKey.trim().toLowerCase()}::${e.name.trim().toLowerCase()}`),
+      );
+      const fresh = mapped.filter((m) => {
+        const key = `${m.specKey.trim().toLowerCase()}::${m.name.trim().toLowerCase()}`;
+        if (existingKeys.has(key)) return false;
+        existingKeys.add(key);
+        return true;
+      });
+      if (fresh.length > 0) {
+        materialsAdded = lib.importEntries(fresh);
+      }
+    }
+
+    return {
+      kind: parsed.kind,
+      specItems,
+      submittalsImported,
+      materialsAdded,
+      projectName,
     };
   },
 });

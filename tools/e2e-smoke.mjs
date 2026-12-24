@@ -125,11 +125,18 @@ async function main() {
 
     // Dismiss first-run welcome tour overlay if present on a clean browser profile.
     const tourOverlay = page.locator("[data-tour-overlay='true']").first();
-    if ((await tourOverlay.count()) > 0 && (await tourOverlay.isVisible().catch(() => false))) {
-      const skipBtn = tourOverlay.locator("button").filter({ hasText: /Skip|Close|Dismiss|Got it|Done/i }).first();
-      if ((await skipBtn.count()) > 0) await skipBtn.click();
-      else await page.keyboard.press("Escape");
-      await tourOverlay.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    const dismissTourIfOpen = async () => {
+      if ((await tourOverlay.count()) > 0 && (await tourOverlay.isVisible().catch(() => false))) {
+        const skipBtn = tourOverlay.locator("button").filter({ hasText: /Skip|Close|Dismiss|Got it|Done/i }).first();
+        if ((await skipBtn.count()) > 0) await skipBtn.click();
+        else await page.keyboard.press("Escape");
+        await tourOverlay.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+        return true;
+      }
+      return false;
+    };
+    await tourOverlay.waitFor({ state: "visible", timeout: 2000 }).catch(() => {});
+    if (await dismissTourIfOpen()) {
       note("Dismissed first-run tour overlay");
     }
 
@@ -141,9 +148,11 @@ async function main() {
       const cloudBtn = cloudBar.locator("[data-start-cloud-projects]").first();
       const cloudTitle = await cloudBtn.getAttribute("title");
       if (!cloudTitle || cloudTitle.length < 15) throw new Error("Expected descriptive title on [data-start-cloud-projects]");
+      await dismissTourIfOpen();
       const pairToggle = cloudBar.locator("[data-start-pair-uri-toggle]").first();
       await pairToggle.click();
       await cloudBar.locator("[data-start-pair-uri-input]").first().waitFor({ state: "visible", timeout: 3000 });
+      await dismissTourIfOpen();
       await pairToggle.click();
       note("Start Screen Cloud & Pairing bar + offline helper");
     }
@@ -209,8 +218,40 @@ async function main() {
       const zBack = (await getAllZ()).find((x) => x.id === lowest.id)?.z ?? 0;
       if (!(zFront > zBack)) throw new Error(`Expected Design Board layer shortcuts to change zIndex (zFront=${zFront}, zBack=${zBack})`);
       note("Design Board mini-map Fit/100% & layer shortcuts");
+
+      // Multi-select Grid 2x/3x/Strip & Group/Ungroup
+      const ids = (await getAllZ()).map((x) => x.id).filter(Boolean).slice(0, 2);
+      if (ids.length >= 2) {
+        await page.locator(`[data-moodboard-card="${ids[0]}"]`).click({ position: { x: 24, y: 24 }, force: true });
+        await page.keyboard.down("Shift");
+        await page.locator(`[data-moodboard-card="${ids[1]}"]`).click({ position: { x: 24, y: 24 }, force: true });
+        await page.keyboard.up("Shift");
+        await page.waitForTimeout(150);
+        const grid2Btn = page.locator("[data-mb-grid='2']").first();
+        await grid2Btn.waitFor({ state: "visible", timeout: 3000 });
+        await page.locator("[data-mb-grid='3']").first().waitFor({ state: "visible", timeout: 3000 });
+        await page.locator("[data-mb-grid='strip']").first().waitFor({ state: "visible", timeout: 3000 });
+        await grid2Btn.click();
+        await page.waitForTimeout(150);
+        const groupBtn = page.locator("button").filter({ hasText: /^Group$/ }).first();
+        if (await groupBtn.isVisible().catch(() => false)) {
+          await groupBtn.click();
+          await page.waitForTimeout(150);
+          const ungroupBtn = page.locator("[data-mb-ungroup]").first();
+          await ungroupBtn.waitFor({ state: "visible", timeout: 3000 });
+          await ungroupBtn.click();
+          await page.waitForTimeout(150);
+        }
+        const clearSelBtn = page.locator("[data-mb-group]").first().locator("xpath=..").locator("button").filter({ hasText: /^Clear$/i }).first();
+        if (await clearSelBtn.isVisible().catch(() => false)) {
+          await clearSelBtn.click();
+          await page.waitForTimeout(100);
+        }
+        note("Design Board multi-select Grid 2×/3×/Strip & Group/Ungroup");
+      }
     }
 
+    const dbRibbon = page.locator("[data-board-ribbon='true']:has([aria-label='Design Board ribbon'])");
     const materialsToggle = page.locator("[data-moodboard-materials-toggle]").first();
     if ((await materialsToggle.count()) > 0 && (await materialsToggle.isVisible().catch(() => false))) {
       await materialsToggle.click();
@@ -284,6 +325,11 @@ async function main() {
     }
 
     // 2a. Sheet Composer modal (live SVG preview + add sheet)
+    const exportTabBtn = dbRibbon.locator("[data-ribbon-tab='export']").first();
+    if ((await exportTabBtn.count()) > 0) {
+      await exportTabBtn.click();
+      await page.waitForTimeout(150);
+    }
     const exportMenuToggle = page.locator("[data-moodboard-export-menu-toggle]").first();
     if ((await exportMenuToggle.count()) > 0 && (await exportMenuToggle.isVisible().catch(() => false))) {
       await exportMenuToggle.click();
@@ -312,6 +358,11 @@ async function main() {
       const addSheetBtn = composerModal.locator("[data-sheet-composer-add]").first();
       if ((await addSheetBtn.count()) > 0) await addSheetBtn.click();
       await page.waitForTimeout(150);
+      // QR review link toggle should only appear when connected to a live room (cleanly absent offline)
+      const qrToggleCount = await composerModal.locator("[data-sheet-composer-qr-toggle]").count();
+      if (qrToggleCount > 0 && !(await composerModal.locator("[data-sheet-composer-qr-toggle]").first().isVisible().catch(() => false))) {
+        throw new Error("Expected QR toggle when present to be visible");
+      }
       const rowsCount = await composerModal.locator("[data-sheet-composer-row]").count();
       if (rowsCount < 3) throw new Error(`Expected >= 3 composed sheets after add, got ${rowsCount}`);
       const saveSetBtn = composerModal.locator("[data-sheet-composer-save]").first();
@@ -322,6 +373,63 @@ async function main() {
       await page.keyboard.press("Escape");
       await composerModal.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
       note("Sheet Composer modal (live SVG preview, add sheet & Save Set)", true, `${rowsCount} sheets`);
+    }
+
+    // 2.0c Ribbon .uisel descender line-height check in dark & light themes
+    const checkRibbonSelectLH = async (themeLabel) => {
+      const lh = await page.evaluate(() => {
+        const sel = document.querySelector("[data-board-ribbon='true'] .uisel");
+        if (!sel) return null;
+        return parseFloat(getComputedStyle(sel).lineHeight);
+      });
+      if (lh !== null && !(lh > 12)) {
+        throw new Error(`Expected Design Board ribbon .uisel lineHeight > 12px in ${themeLabel}, got ${lh}`);
+      }
+    };
+    const arrangeTab = page.locator("[data-board-ribbon='true']:has([aria-label='Design Board ribbon']) [data-ribbon-tabs='true'] [role='tab']").filter({ hasText: /Canvas/i }).first();
+    if ((await arrangeTab.count()) > 0) {
+      await arrangeTab.click();
+      await page.waitForTimeout(100);
+    }
+    await checkRibbonSelectLH("dark");
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = "light";
+    });
+    await page.waitForTimeout(100);
+    await checkRibbonSelectLH("light");
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = "dark";
+    });
+    await page.waitForTimeout(100);
+    note("Design Board ribbon .uisel line-height (dark & light)");
+
+    // 2.0d Presentation Deck Slide Overview (G) via View → Present client deck…
+    const viewMenuBtn = page.locator("[role='menubar'] [role='menuitem']").filter({ hasText: /^View$/i }).first();
+    if ((await viewMenuBtn.count()) > 0 && (await viewMenuBtn.isVisible().catch(() => false))) {
+      await viewMenuBtn.click();
+      await page.waitForTimeout(150);
+      const presentDeckItem = page.locator("[role='menu'] [role='menuitem']").filter({ hasText: /Present client deck/i }).first();
+      if ((await presentDeckItem.count()) > 0 && (await presentDeckItem.isVisible().catch(() => false))) {
+        await presentDeckItem.click();
+        await page.locator("[data-deck-overview-toggle]").first().waitFor({ state: "visible", timeout: 4000 });
+        await page.keyboard.press("g");
+        const overviewModal = page.locator("[data-deck-overview-modal='true']").first();
+        await overviewModal.waitFor({ state: "visible", timeout: 3000 });
+        const overviewCards = overviewModal.locator("[data-deck-overview-slide]");
+        const slideCount = await overviewCards.count();
+        if (slideCount < 2) throw new Error(`Expected >= 2 slides in Slide Overview, got ${slideCount}`);
+        await overviewCards.nth(1).click();
+        await overviewModal.waitFor({ state: "hidden", timeout: 3000 });
+        await page.locator("[data-deck-exit]").first().click();
+        await page.waitForTimeout(250);
+        if ((await mbTab.count()) > 0 && (await mbTab.isVisible().catch(() => false))) {
+          await mbTab.click();
+          await page.waitForTimeout(300);
+        }
+        note("Presentation Deck Slide Overview (G)", true, `${slideCount} slides`);
+      } else {
+        await page.keyboard.press("Escape");
+      }
     }
 
     // 2b. Rail panel workflows: Dashboards -> Studio Portfolio modal, AI Assistant -> Audit, Documents -> Transmittal form
@@ -376,9 +484,12 @@ async function main() {
       await openRailById("documents");
     }
     if ((await txTrigger.count()) > 0 && (await txTrigger.isVisible().catch(() => false))) {
+      await page.locator("[data-testid='import-draft-submittal-zip']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='export-submittal-package-zip']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='import-amspec']").first().waitFor({ state: "visible", timeout: 3000 });
       await txTrigger.click();
       await page.locator("[data-transmittal-form]").first().waitFor({ state: "visible", timeout: 5000 });
-      note("Documents Transmittal PDF form");
+      note("Documents interop controls & Transmittal PDF form");
       await txTrigger.click();
     }
 

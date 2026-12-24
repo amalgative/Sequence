@@ -10,6 +10,7 @@ import {
   alignMoodboardCards,
   alignMoodboardSelection,
   alignMoodboardSwatches,
+  arrangeMoodboardSelectionGrid,
   distributeMoodboardSelection,
   autoKeyMoodboardSpecs,
   batchUpdateMoodboardCards,
@@ -2026,6 +2027,36 @@ register({
 });
 
 register({
+  name: "moodboard.arrangeSelection",
+  title: "Arrange selected items in a grid",
+  summary: "Lay out 2+ selected Design Board items in a uniform Pin-Up grid or horizontal strip",
+  description:
+    "Repositions selected Design Board cards, shapes, swatches, and pins into clean rows and columns with uniform gutters anchored at the selection's top-left corner.",
+  kind: "mutate",
+  params: z.object({
+    rowIds: z.array(z.string()).default([]),
+    shapeIds: z.array(z.string()).optional(),
+    swatchIds: z.array(z.string()).optional(),
+    pinIds: z.array(z.string()).optional(),
+    columns: z.number().int().min(1).max(24).optional(),
+    gap: z.number().min(0).max(200).optional(),
+  }),
+  handler: ({ rowIds, shapeIds, swatchIds, pinIds, columns, gap }) => {
+    const targets = { rowIds, shapeIds, swatchIds, pinIds };
+    const total = rowIds.length + (shapeIds?.length ?? 0) + (swatchIds?.length ?? 0) + (pinIds?.length ?? 0);
+    if (total < 2) return { arranged: 0, error: "Select at least 2 Design Board items to arrange." };
+    store().setMoodboardLayout((prev) =>
+      arrangeMoodboardSelectionGrid(prev, targets, {
+        columns,
+        gap,
+        snapToGrid: prev.snapToGrid,
+      }),
+    );
+    return { arranged: total, columns: columns ?? 3 };
+  },
+});
+
+register({
   name: "moodboard.groupItems",
   title: "Group selected design board items",
   summary: "Lock selected Design Board items into a shared group",
@@ -2490,8 +2521,9 @@ register({
     cropX: z.number().min(0).max(100).nullable().optional(),
     cropY: z.number().min(0).max(100).nullable().optional(),
     richNote: z.boolean().nullable().optional(),
+    aspectRatio: z.enum(MOODBOARD_ASPECT_RATIOS).optional(),
   }),
-  handler: ({ rowId, rotation, cropZoom, cropX, cropY, richNote }) => {
+  handler: ({ rowId, rotation, cropZoom, cropX, cropY, richNote, aspectRatio }) => {
     let updated = false;
     store().setMoodboardLayout((prev) => {
       const box = prev.cards[rowId];
@@ -2517,6 +2549,12 @@ register({
       if (richNote !== undefined) {
         if (richNote === null || richNote === false) delete next.richNote;
         else next.richNote = true;
+      }
+      if (aspectRatio !== undefined) {
+        next.aspectRatio = aspectRatio;
+        if (aspectRatio !== "free") {
+          next.h = computeMoodboardCardHeightForRatio(next.w, aspectRatio, next.h);
+        }
       }
       return { ...prev, cards: { ...prev.cards, [rowId]: next } };
     });
@@ -2736,8 +2774,9 @@ register({
   params: z.object({
     specsJson: z.string().optional(),
     includeRevisions: z.boolean().optional(),
+    qrUrl: z.string().nullable().optional(),
   }),
-  handler: async ({ specsJson, includeRevisions }) => {
+  handler: async ({ specsJson, includeRevisions, qrUrl }) => {
     const s = store();
     const [
       { composeArchitecturalSheets, defaultComposedSheets },
@@ -2770,6 +2809,7 @@ register({
         accent: brand.primaryAccent || "#2e7d32",
         date: new Date().toISOString().slice(0, 10),
         includeRevisions,
+        qrUrl: qrUrl ?? null,
         family: SHIPPED_FAMILY,
         measure: faceMeasurer(SHIPPED_FAMILY) ?? undefined,
       },

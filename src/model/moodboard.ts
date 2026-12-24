@@ -24,7 +24,7 @@ export type MoodboardImageFit = (typeof MOODBOARD_IMAGE_FITS)[number];
 export const MOODBOARD_IMAGE_POSITIONS = ["center", "top", "bottom", "left", "right"] as const;
 export type MoodboardImagePosition = (typeof MOODBOARD_IMAGE_POSITIONS)[number];
 
-export const MOODBOARD_ASPECT_RATIOS = ["free", "16:9", "4:3", "1:1"] as const;
+export const MOODBOARD_ASPECT_RATIOS = ["free", "16:9", "3:2", "4:3", "1:1"] as const;
 export type MoodboardAspectRatio = (typeof MOODBOARD_ASPECT_RATIOS)[number];
 
 export const MOODBOARD_CONNECTOR_STYLES = ["solid", "dashed", "dotted"] as const;
@@ -637,6 +637,62 @@ export function distributeMoodboardSelection(
     }
     cursor += (axis === "horizontal" ? item.w : item.h) + gap;
   }
+  return applyAlignPositions(layout, updates);
+}
+
+/**
+ * Arrange 2+ mixed Design Board items (cards, shapes, swatches, pins) into a clean
+ * uniform grid or horizontal strip anchored at the selection's top-left corner.
+ */
+export function arrangeMoodboardSelectionGrid(
+  layout: MoodboardLayout,
+  targets: MoodboardSelectionIds,
+  opts: { columns?: number; gap?: number; snapToGrid?: boolean } = {},
+): MoodboardLayout {
+  const items = collectAlignItems(layout, targets);
+  if (items.length < 2) return layout;
+
+  const snapToGrid = Boolean(opts.snapToGrid);
+  const gap = Math.max(0, Math.min(200, Math.round(opts.gap ?? 24)));
+  const cols = Math.max(1, Math.min(items.length, Math.round(opts.columns ?? 3)));
+  const originX = Math.min(...items.map((t) => t.x));
+  const originY = Math.min(...items.map((t) => t.y));
+
+  // Preserve reading order (roughly top-to-bottom bands, then left-to-right).
+  const sorted = [...items].sort((a, b) => {
+    const dy = a.y - b.y;
+    if (Math.abs(dy) > 40) return dy;
+    return a.x - b.x;
+  });
+
+  const colWidths = new Array<number>(cols).fill(0);
+  const rowCount = Math.ceil(sorted.length / cols);
+  const rowHeights = new Array<number>(rowCount).fill(0);
+  sorted.forEach((item, idx) => {
+    const c = idx % cols;
+    const r = Math.floor(idx / cols);
+    colWidths[c] = Math.max(colWidths[c]!, item.w);
+    rowHeights[r] = Math.max(rowHeights[r]!, item.h);
+  });
+
+  const colX = new Array<number>(cols).fill(originX);
+  for (let c = 1; c < cols; c++) {
+    colX[c] = colX[c - 1]! + colWidths[c - 1]! + gap;
+  }
+  const rowY = new Array<number>(rowCount).fill(originY);
+  for (let r = 1; r < rowCount; r++) {
+    rowY[r] = rowY[r - 1]! + rowHeights[r - 1]! + gap;
+  }
+
+  const updates = new Map<string, { x: number; y: number }>();
+  sorted.forEach((item, idx) => {
+    const c = idx % cols;
+    const r = Math.floor(idx / cols);
+    updates.set(`${item.kind}:${item.id}`, {
+      x: snapMoodboardCoord(Math.max(0, colX[c]!), snapToGrid),
+      y: snapMoodboardCoord(Math.max(0, rowY[r]!), snapToGrid),
+    });
+  });
   return applyAlignPositions(layout, updates);
 }
 
@@ -1910,9 +1966,11 @@ export function computeMoodboardCardHeightForRatio(
   const mediaH =
     ratio === "16:9"
       ? Math.round((width * 9) / 16)
-      : ratio === "4:3"
-        ? Math.round((width * 3) / 4)
-        : Math.round(width);
+      : ratio === "3:2"
+        ? Math.round((width * 2) / 3)
+        : ratio === "4:3"
+          ? Math.round((width * 3) / 4)
+          : Math.round(width);
   return Math.max(120, Math.min(960, mediaH + 56));
 }
 

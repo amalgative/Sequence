@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.41 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.42 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,7 +210,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">633</span><span class="l">actions</span></div>
+  <div><span class="n">637</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
   <div><span class="n">68</span><span class="l">settings</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>246 read</strong> / <strong>387 mutate</strong>. Consent guards: 621 none, 10 proposal,
+<p class="meta">Actions split <strong>247 read</strong> / <strong>390 mutate</strong>. Consent guards: 625 none, 10 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -256,7 +256,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tbody>
 <tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">70</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.exportPdf</code> <span class="none">+64 more</span></td></tr>
 <tr><td>Set durations</td><td class="chord"><span class="tag tag-read">33</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+27 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">66</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.cloudProjectLinks</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <span class="none">+60 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">68</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.cloudProjectLinks</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <span class="none">+62 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.exportCompressionCsv</code> <code>schedule.forensicCollapsedAsBuilt</code> <code>schedule.scenario.compare</code> <span class="none">+7 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.describe</code> <code>board.setHideDates</code> <code>board.setLanes</code> <code>pack.save</code> <code>portfolio.exportCsv</code> <code>project.syncConventions</code> <span class="none">+15 more</span></td></tr>
@@ -279,10 +279,10 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
-<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">37</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+31 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">45</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+39 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">106</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+100 more</span></td></tr>
-<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">85</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+79 more</span></td></tr>
+<tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">39</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+33 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">46</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+40 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">107</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+101 more</span></td></tr>
+<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">86</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+80 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>format.applyStyle</code> <code>format.copy</code> <code>format.deleteStyle</code> <code>format.listStyles</code> <code>format.openStudio</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.exportCsv</code> <code>comment.list</code> <span class="none">+18 more</span></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 633, grouped by namespace, with the chord that reaches each one where there is
+<p>All 637, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-598 are reached by menu, panel or agent only.</strong></p>
+602 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -1691,7 +1691,7 @@ one. <strong>35 have a chord;
 <td class="desc">Put a row's cells back as they stood at a moment in its history. &#9888; It REFUSES when the log does not reach back that far &#8212; restoring to a state that was never real would write a fiction into the schedule and record it as an edit somebody made. &#9888; Only cells are restored: a deleted row is not resurrected and a move is not undone. &#9888; The restore is itself an edit &#8212; it is recorded, it syncs, and one undo takes it back.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-interop"><code>interop</code> <span class="count">16</span></h3>
+<h3 id="ns-interop"><code>interop</code> <span class="count">19</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1731,11 +1731,25 @@ one. <strong>35 have a chord;
 <td class="desc">Aggregates linked Draft drawings (.amdr/.amdpub), Redline PDFs, revision tags, Design Board approval stamps, and deliverable dates across all sheets into an architectural 11&#215;17 PDF cover index or CSV.</td>
 </tr>
 <tr>
+<td><code>interop.exportSubmittalPackageZip</code></td>
+<td>Export review / submittal package ZIP</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Compiles project submittal entries, composed Design Board sheets, Finish / FF&amp;E Schedule CSV, and optional Transmittal Cover / Design Board PDFs into a deterministic `amalgative-submittal-package` v1 ZIP archive that round-trips cleanly with Draft and Redline.</td>
+</tr>
+<tr>
 <td><code>interop.exportTransmittalPdf</code></td>
 <td>Export formal transmittal cover sheet (PDF)</td>
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Compiles all linked Draft/Redline drawings and attached PDFs across the project into a formal architectural Letter of Transmittal cover sheet PDF, inheriting Studio Brand Kit defaults, embedding a vector QR code and logo, and optionally logging the issue to a Transmittal Log sheet.</td>
+</tr>
+<tr>
+<td><code>interop.importAmspec</code></td>
+<td>Import .amspec / SpecManifest</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parses an `amalgative-spec` v1 or `amalgative-spec-manifest` v1 JSON payload, optionally seeds active submittal requirements into tracked rows with DocumentLink records (one undo step), and optionally adds mapped materials into the workspace Material &amp; Finish Library.</td>
 </tr>
 <tr>
 <td><code>interop.importChangeFragnet</code></td>
@@ -1750,6 +1764,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Parses an Amalgative Draft publish list (.amdpub JSON), inserts deliverables rows for enabled sheets, and attaches DocumentLink entries for days-of-cover tracking.</td>
+</tr>
+<tr>
+<td><code>interop.importDraftSubmittalZip</code></td>
+<td>Import Draft submittal ZIP</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Parses a Draft `amalgative-submittal-package` v1 ZIP archive, creates or updates submittal rows for each sheet in `sheets-index.csv` (enriching revision/issued dates from `submittal-log.csv`), attaches DocumentLink records, and optionally frames the imported cards on the active Design Board.</td>
 </tr>
 <tr>
 <td><code>interop.importRecordTime</code></td>
@@ -2066,7 +2087,7 @@ one. <strong>35 have a chord;
 <td class="desc">Update a row picture's Gantt offset (ganttOffsetX, ganttOffsetY) or height (ganttHeight), or reset them back to default. One undo step.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">53</span></h3>
+<h3 id="ns-moodboard"><code>moodboard</code> <span class="count">54</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -2132,6 +2153,13 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Re-aligns Design Board swatches along the requested axis/edge in a single undo step.</td>
+</tr>
+<tr>
+<td><code>moodboard.arrangeSelection</code></td>
+<td>Arrange selected items in a grid</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Repositions selected Design Board cards, shapes, swatches, and pins into clean rows and columns with uniform gutters anchored at the selection's top-left corner.</td>
 </tr>
 <tr>
 <td><code>moodboard.autoArrange</code></td>

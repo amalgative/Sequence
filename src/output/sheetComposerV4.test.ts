@@ -101,4 +101,34 @@ describe("Sheet Composer V4 (North Arrow, Graphic Scale, Submittal Stamp)", () =
     const header = new TextDecoder().decode(pdfBytes.slice(0, 5));
     assert.equal(header, "%PDF-");
   });
+
+  it("renders vector QR badge on title block for safe room URLs and refuses credentials", () => {
+    const basePage: PlottedPage = {
+      index: 1,
+      total: 1,
+      widthPx: 1200,
+      heightPx: 800,
+      widthMm: 431.8,
+      heightMm: 279.4,
+      bleedPx: 0,
+      ops: [],
+    };
+    const [withQr] = applyArchitecturalTitleBlock([basePage], {
+      clientName: "Canal Studio",
+      title: "Live Review",
+      sheetLabel: "ID-01",
+      date: "2026-12-24",
+      stampText: "FOR CLIENT REVIEW",
+      qrUrl: "https://example.com/open/resource?kind=sequence_room&id=rm_42",
+    });
+    assert.ok(withQr!.ops.some((o) => o.op === "text" && o.text === "SCAN" && o.from === "titleblock"));
+
+    const [unsafeQr] = applyArchitecturalTitleBlock([basePage], {
+      clientName: "Canal Studio",
+      title: "Unsafe Link",
+      sheetLabel: "ID-02",
+      qrUrl: "https://example.com/room?token=ams_secret",
+    });
+    assert.ok(!unsafeQr!.ops.some((o) => o.op === "text" && o.text === "SCAN"));
+  });
 });

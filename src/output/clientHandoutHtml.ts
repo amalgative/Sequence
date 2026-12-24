@@ -1,6 +1,8 @@
 import type { Sheet } from "../model/sheet";
 import { collectMoodboardMaterialLegend, defaultMoodboardLayout } from "../model/moodboard";
 import type { DashboardData } from "../engine/dashboard";
+import { encodeQr } from "./qrEncode";
+import { validateQrInviteUrl } from "./qrInviteCard";
 
 export interface ClientHandoutInput {
   readonly title: string;
@@ -13,6 +15,8 @@ export interface ClientHandoutInput {
   readonly scheduleSvg?: string | null;
   readonly dashboard?: DashboardData | null;
   readonly composedSheetSvgs?: readonly string[];
+  /** Optional safe review/room URL rendered as an inline vector QR badge on the cover. */
+  readonly qrUrl?: string | null;
 }
 
 function escapeHtml(value: string): string {
@@ -51,6 +55,30 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
   const client = input.clientName?.trim() || "Amalgative Sequence";
   const subtitle = input.subtitle?.trim() || "Client Review Package";
   const logoSrc = safeImageSrc(input.logoDataUrl);
+  const coverQrHtml = (() => {
+    const raw = input.qrUrl?.trim();
+    if (!raw) return "";
+    const valid = validateQrInviteUrl(raw);
+    if ("error" in valid) return "";
+    const qr = encodeQr(valid.url);
+    const cell = 3;
+    const quiet = 6;
+    const dim = qr.size * cell + quiet * 2;
+    const parts: string[] = [];
+    for (let r = 0; r < qr.size; r++) {
+      const row = qr.modules[r]!;
+      for (let c = 0; c < qr.size; c++) {
+        if (row[c]) parts.push(`M${quiet + c * cell},${quiet + r * cell}h${cell}v${cell}h-${cell}z`);
+      }
+    }
+    return `<div class="cover-qr" data-handout-qr title="${escapeHtml(valid.url)}">
+      <svg viewBox="0 0 ${dim} ${dim}" width="72" height="72" role="img" aria-label="QR link to live room">
+        <rect width="${dim}" height="${dim}" fill="#ffffff" rx="4"/>
+        <path d="${parts.join("")}" fill="#111827"/>
+      </svg>
+      <span>Scan to open live room</span>
+    </div>`;
+  })();
 
   const sections: string[] = [];
 
@@ -345,6 +373,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
   }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 36px 24px 64px; }
   .cover {
+    position: relative;
     background: #ffffff;
     border: 1px solid #e2dcd2;
     border-radius: 14px;
@@ -352,6 +381,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
     box-shadow: 0 10px 28px rgba(28, 24, 20, 0.06);
     margin-bottom: 28px;
   }
+  .cover-qr { position: absolute; top: 28px; right: 32px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid #e2dcd2; border-radius: 8px; background: #faf8f4; font-size: 9px; color: #615b52; text-transform: uppercase; letter-spacing: 0.06em; }
   .cover-eyebrow { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; color: #3d5245; margin-bottom: 8px; }
   .cover h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
   .cover-sub { margin: 0; color: #615b52; font-size: 15px; }
@@ -452,6 +482,7 @@ export function buildClientHandoutHtml(input: ClientHandoutInput): string {
 <body>
   <main class="wrap">
     <header class="cover">
+      ${coverQrHtml}
       ${logoSrc ? `<img class="cover-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(client)}" />` : ""}
       <div class="cover-eyebrow">${escapeHtml(client)}</div>
       <h1>${escapeHtml(input.title)}</h1>

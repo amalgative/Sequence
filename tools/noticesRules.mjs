@@ -62,3 +62,80 @@ export function rustStdWarningLines(warning, { githubActions }) {
   if (githubActions) lines.push(`::warning title=Rust standard library notice::${warning}`);
   return lines;
 }
+
+/** Normalise the several shapes a package.json `license` field takes. */
+export function licenseOf(pkg) {
+  if (!pkg) return null;
+  if (typeof pkg.license === "string") return pkg.license;
+  if (pkg.license?.type) return pkg.license.type;
+  if (Array.isArray(pkg.licenses)) return pkg.licenses.map((l) => l.type ?? l).join(" OR ");
+  return null;
+}
+
+/** Scan a built directory for references to a package name (used to validate exclusions). */
+export function bundleMentionsInDir(dir, name, fsOps) {
+  if (!fsOps.existsSync(dir)) return false;
+  const stack = [dir];
+  const needle = name.replace(/^@[^/]+\//, "");
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const entry of fsOps.readdirSync(cur, { withFileTypes: true })) {
+      const p = fsOps.join(cur, entry.name);
+      if (entry.isDirectory()) stack.push(p);
+      else if (/\.(js|mjs|cjs|html|css)$/.test(entry.name) && fsOps.readFileSync(p, "utf8").includes(needle)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Record one npm dependency into `entries` using the platform-neutral census name. */
+export function collectNpmDep(entries, rawName, dep, parent, lock, deps) {
+  const name = platformNeutralName(rawName, parent, isPlatformBinary(lock, rawName));
+  if (dep.version && !entries.has(`${name}@${dep.version}`)) {
+    const pkgPath = dep.path ? deps.join(dep.path, "package.json") : null;
+    const fallbackPkg = pkgPath && deps.existsSync(pkgPath) ? JSON.parse(deps.readFileSync(pkgPath, "utf8")) : {};
+    const lic = licenseOf(dep) ?? licenseOf(fallbackPkg);
+    entries.set(`${name}@${dep.version}`, {
+      name,
+      version: dep.version,
+      license: lic,
+      parts: deps.licenseText(dep.path),
+      source: "npm",
+    });
+    return true;
+  }
+  return false;
+}
+
+/** Return the audit problem string for a non-excluded notice entry, or `null` if permissive. */
+export function classifyAndCheckNotice(entry, classifyFn) {
+  if (!entry.license) {
+    return `${entry.name}@${entry.version} (${entry.source}): no licence declared`;
+  }
+  const verdict = classifyFn(entry.license);
+  if (verdict === "copyleft") {
+    return `⚠ COPYLEFT with no permissive alternative — ${entry.name}@${entry.version}: ${entry.license}`;
+  }
+  if (verdict === "unknown") {
+    return `${entry.name}@${entry.version}: unrecognised licence "${entry.license}" — add it to PERMISSIVE or check it`;
+  }
+  return null;
+}
+
+/** True iff `outPath` exists on disk and its UTF-8 content matches `body` byte-for-byte. */
+export function isNoticesInSync(outPath, body, fsOps) {
+  return fsOps.existsSync(outPath) && fsOps.readFileSync(outPath, "utf8") === body;
+}
+
+/** Format the single-line summary printed by `tools/notices.mjs` after writing `OUT`. */
+export function formatNoticesSummary(list, textsCount, partsCount) {
+  const withText = list.filter((e) => e.textIndex !== null).length;
+  return (
+    `notices: ${list.length} dependencies (${list.filter((e) => e.source === "npm").length} npm, ` +
+    `${list.filter((e) => e.source === "cargo").length} cargo, ` +
+    `${list.filter((e) => e.source === "vendored").length} vendored), ${withText} with licence text ` +
+    `(${list.filter((e) => e.supplied).length} supplied), ${textsCount} distinct texts from ${partsCount} parts`
+  );
+}

@@ -1422,6 +1422,19 @@ export function MoodboardView({
                 label: `${(curBox.cropZoom ?? 1) === z ? "✓ " : ""}${tr(label)}`,
                 onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, cropZoom: z === 1 ? null : z }),
               })),
+              ...(
+                [
+                  ["16:9", "Aspect ratio: 16:9"],
+                  ["3:2", "Aspect ratio: 3:2"],
+                  ["4:3", "Aspect ratio: 4:3"],
+                  ["1:1", "Aspect ratio: 1:1"],
+                  ["free", "Aspect ratio: Free"],
+                ] as const
+              ).map(([ar, label], idx) => ({
+                ...(idx === 0 ? { separatorBefore: true } : {}),
+                label: `${(curBox.aspectRatio ?? "free") === ar ? "✓ " : ""}${tr(label)}`,
+                onClick: () => void conductor.dispatch("moodboard.updateCardTransform", { rowId, aspectRatio: ar }),
+              })),
             ]
           : []),
         {
@@ -3345,6 +3358,39 @@ export function MoodboardView({
                 <button
                   type="button"
                   className="tool"
+                  data-mb-grid="2"
+                  onClick={() => void conductor.dispatch("moodboard.arrangeSelection", { ...mixedPayload, columns: 2, gap: 24 })}
+                  title={tr("Arrange selection in a 2-column Pin-Up grid")}
+                >
+                  {tr("Grid 2×")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-mb-grid="3"
+                  onClick={() => void conductor.dispatch("moodboard.arrangeSelection", { ...mixedPayload, columns: 3, gap: 24 })}
+                  title={tr("Arrange selection in a 3-column Pin-Up grid")}
+                >
+                  {tr("Grid 3×")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-mb-grid="strip"
+                  onClick={() =>
+                    void conductor.dispatch("moodboard.arrangeSelection", {
+                      ...mixedPayload,
+                      columns: Math.max(2, totalSelCount),
+                      gap: 24,
+                    })
+                  }
+                  title={tr("Arrange selection in a single horizontal strip")}
+                >
+                  {tr("Strip")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
                   data-mb-group
                   onClick={() =>
                     void conductor.dispatch("moodboard.groupItems", {
@@ -3358,6 +3404,20 @@ export function MoodboardView({
                 >
                   {tr("Group")}
                 </button>
+                {(selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) ||
+                  Boolean(selectedShapeId && layout.shapes?.find((s) => s.id === selectedShapeId)?.groupId) ||
+                  Boolean(selectedSwatchId && layout.swatches.find((s) => s.id === selectedSwatchId)?.groupId) ||
+                  Boolean(selectedPinId && layout.pins?.find((p) => p.id === selectedPinId)?.groupId)) && (
+                  <button
+                    type="button"
+                    className="tool"
+                    data-mb-ungroup
+                    onClick={() => void conductor.dispatch("moodboard.ungroupItems", mixedPayload)}
+                    title={tr("Ungroup selected items")}
+                  >
+                    {tr("Ungroup")}
+                  </button>
+                )}
                 <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
                   {(
                     [
@@ -5077,6 +5137,35 @@ export function MoodboardView({
                           />
                           <span>{reframeDraft.rotation}°</span>
                         </label>
+                        <div style={{ display: "flex", alignItems: "center", gap: 3, flexWrap: "wrap" }}>
+                          <span style={{ width: 42, opacity: 0.78 }}>{tr("Ratio")}</span>
+                          {(
+                            [
+                              ["16:9", "16:9"],
+                              ["3:2", "3:2"],
+                              ["4:3", "4:3"],
+                              ["1:1", "1:1"],
+                              ["free", tr("Free")],
+                            ] as const
+                          ).map(([ar, label]) => {
+                            const active = (box.aspectRatio ?? "free") === ar;
+                            return (
+                              <button
+                                key={ar}
+                                type="button"
+                                className={active ? "btn" : "tool"}
+                                data-card-aspect={ar}
+                                aria-pressed={active}
+                                style={{ fontSize: 9.5, padding: "1px 5px" }}
+                                onClick={() =>
+                                  void conductor.dispatch("moodboard.updateCardTransform", { rowId, aspectRatio: ar })
+                                }
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
                         <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
                           <button
                             type="button"
@@ -6882,20 +6971,30 @@ export function MoodboardView({
             <input
               ref={materialImportRef}
               type="file"
-              accept=".json,application/json"
+              accept=".json,.amspec,application/json"
               style={{ display: "none" }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
                 if (!f) return;
-                void f.text().then((txt) => {
+                void f.text().then(async (txt) => {
                   const parsed = parseMaterialLibraryImport(txt);
-                  if (!parsed.ok) {
-                    useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
+                  if (parsed.ok) {
+                    const added = useMaterialLibraryStore.getState().importEntries(parsed.entries);
+                    useNoticeStore.getState().show(`Imported ${added} material(s).`);
                     return;
                   }
-                  const added = useMaterialLibraryStore.getState().importEntries(parsed.entries);
-                  useNoticeStore.getState().show(`Imported ${added} material(s).`);
+                  const r = await conductor.dispatch("interop.importAmspec", {
+                    json: txt,
+                    seedMaterials: true,
+                    seedDocuments: false,
+                  });
+                  const res = (r.ok ? r.result : { error: r.error }) as { error?: string; materialsAdded?: number };
+                  if (!res.error) {
+                    useNoticeStore.getState().show(`Imported ${res.materialsAdded ?? 0} material(s) from ${f.name}.`);
+                    return;
+                  }
+                  useNoticeStore.getState().show(parsed.error, { tone: "refusal", undoAfter: null });
                 });
               }}
             />
@@ -7326,97 +7425,6 @@ export function MoodboardView({
             />
           </DialogField>
           <div style={{ marginTop: 10 }}>
-            <button
-              type="button"
-              className="tool"
-              data-mb-group
-              onClick={() =>
-                void conductor.dispatch("moodboard.groupItems", {
-                  rowIds: selectedIds,
-                  ...(selectedShapeId ? { shapeIds: [selectedShapeId] } : {}),
-                  ...(selectedSwatchId ? { swatchIds: [selectedSwatchId] } : {}),
-                  ...(selectedPinId ? { pinIds: [selectedPinId] } : {}),
-                })
-              }
-              title={tr("Group selected items so they move together")}
-            >
-              {tr("Group")}
-            </button>
-            <span data-mb-batch-approval style={{ display: "inline-flex", gap: 2 }}>
-              {(
-                [
-                  ["approved", "✓", "Approved"],
-                  ["revise", "↻", "Revise"],
-                  ["hold", "⏸", "Hold"],
-                ] as const
-              ).map(([stamp, icon, label]) => (
-                <button
-                  key={stamp}
-                  type="button"
-                  className="tool"
-                  data-mb-batch-stamp={stamp}
-                  title={`${tr("Batch stamp")}: ${tr(label)}`}
-                  onClick={() =>
-                    void conductor.dispatch("moodboard.batchStyleCards", {
-                      rowIds: selectedIds,
-                      approval: stamp,
-                    })
-                  }
-                >
-                  {icon}
-                </button>
-              ))}
-            </span>
-            <select
-              aria-label={tr("Batch frame style")}
-              data-mb-batch-frame
-              value=""
-              onChange={(e) => {
-                const val = e.target.value as MoodboardFrameStyle;
-                if (!val) return;
-                void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
-              }}
-              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-            >
-              <option value="">{tr("Frame…")}</option>
-              {MOODBOARD_FRAMES.map((fs) => (
-                <option key={fs} value={fs}>
-                  {tr(`Frame: ${fs}`)}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={tr("Batch card tint")}
-              data-mb-batch-tint
-              value=""
-              onChange={(e) => {
-                const idx = Number(e.target.value);
-                if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
-                void conductor.dispatch("moodboard.batchStyleCards", {
-                  rowIds: selectedIds,
-                  bgColor: CARD_TINTS[idx]!.value,
-                });
-              }}
-              style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-            >
-              <option value="">{tr("Tint…")}</option>
-              {CARD_TINTS.map((t, idx) => (
-                <option key={t.label} value={String(idx)}>
-                  {tr(`Tint: ${t.label}`)}
-                </option>
-              ))}
-            </select>
-            {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
-              <button
-                type="button"
-                className="tool"
-                data-mb-ungroup
-                onClick={() => void conductor.dispatch("moodboard.ungroupItems", { rowIds: selectedIds })}
-                title={tr("Ungroup selected items")}
-              >
-                {tr("Ungroup")}
-              </button>
-            )}
             <button
               type="button"
               className="tool"

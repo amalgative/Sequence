@@ -14,6 +14,8 @@ import { ARTIFACT_FORMATS, saveArtifact } from "../platform/exportFile";
 import { useNoticeStore } from "../state/noticeStore";
 import { useSheetComposerModalStore } from "../state/sheetComposerModalStore";
 import { useStudioBrandStore } from "../state/studioBrandStore";
+import { useCollabStore } from "../state/collabStore";
+import { buildResourceOpenUrl } from "../state/authCallback";
 import { useSheetStore } from "../store/sheetStore";
 import { useT } from "../i18n";
 
@@ -31,6 +33,8 @@ export function SheetComposerModal() {
   const sheets = useSheetStore((s) => s.sheets);
   const activeSheet = useSheetStore((s) => s.sheet);
   const brand = useStudioBrandStore((s) => s.brand);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
+  const serverInfo = useCollabStore((s) => s.serverInfo);
 
   const [specs, setSpecs] = useState<ComposedSheetSpec[]>(() =>
     activeSheet.moodboard?.composedSheets && activeSheet.moodboard.composedSheets.length > 0
@@ -39,6 +43,7 @@ export function SheetComposerModal() {
   );
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [includeRevisions, setIncludeRevisions] = useState(true);
+  const [includeQrLink, setIncludeQrLink] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dropIdx, setDropIdx] = useState<number | null>(null);
@@ -53,6 +58,15 @@ export function SheetComposerModal() {
 
   const safeIdx = Math.min(selectedIdx, Math.max(0, specs.length - 1));
   const selected = specs[safeIdx];
+  const roomQrUrl = useMemo(() => {
+    if (!activeSheet.roomId || !serverUrl) return null;
+    const links = buildResourceOpenUrl(
+      serverUrl,
+      { kind: "sequence_room", id: activeSheet.roomId, label: activeSheet.name },
+      serverInfo?.deepLinks,
+    );
+    return links.webOpenUrl ?? links.openUrl;
+  }, [activeSheet.roomId, activeSheet.name, serverUrl, serverInfo?.deepLinks]);
 
   const previewSvg = useMemo(() => {
     if (!open || !selected) return "";
@@ -62,9 +76,10 @@ export function SheetComposerModal() {
       accent: brand.primaryAccent || "#2e7d32",
       date: new Date().toISOString().slice(0, 10),
       includeRevisions,
+      qrUrl: includeQrLink ? roomQrUrl : null,
     });
     return pagesToSvg(pages)[0] ?? "";
-  }, [open, selected, sheets, activeSheet, brand, includeRevisions]);
+  }, [open, selected, sheets, activeSheet, brand, includeRevisions, includeQrLink, roomQrUrl]);
 
   if (!open) return null;
 
@@ -143,6 +158,7 @@ export function SheetComposerModal() {
       const res = await conductor.dispatch("sheetComposer.exportPdf", {
         specsJson: JSON.stringify(specs),
         includeRevisions,
+        qrUrl: includeQrLink ? roomQrUrl : null,
       });
       const payload = res.ok
         ? (res.result as { filename?: string; base64?: string; pageCount?: number; error?: string })
@@ -347,6 +363,17 @@ export function SheetComposerModal() {
                 />
                 <span>{tr("Graphic Scale")}</span>
               </label>
+              {roomQrUrl && (
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    data-sheet-composer-qr-toggle
+                    checked={includeQrLink}
+                    onChange={(e) => setIncludeQrLink(e.target.checked)}
+                  />
+                  <span>{tr("Include QR review link")}</span>
+                </label>
+              )}
               <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                 <span>{tr("Stamp")}</span>
                 <select

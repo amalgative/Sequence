@@ -14,6 +14,7 @@ import { useCollabStore } from "../state/collabStore";
 import { useSheetStore } from "../store/sheetStore";
 import { openPanel, showBoard, showGrid } from "../model/viewSurfaces";
 import { useT } from "../i18n";
+import { isTopModalNow, useModalFocus } from "../common/modalFocus";
 
 function isMoodboardSheet(s: ReturnType<typeof useSheetStore.getState>["sheet"]): boolean {
   return Boolean(
@@ -295,7 +296,10 @@ export function PresentationDeckBar() {
   const [pinPopoverOpen, setPinPopoverOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState("");
   const [stripOpen, setStripOpen] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const overviewModalRef = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  useModalFocus(overviewModalRef, { open: overviewOpen });
   const [elapsedSec, setElapsedSec] = useState(0);
   const [timerPaused, setTimerPaused] = useState(false);
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
@@ -379,12 +383,24 @@ export function PresentationDeckBar() {
       const tgt = e.target as HTMLElement | null;
       if (tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
       if (e.key === "Escape") {
+        if (overviewOpen) {
+          if (!isTopModalNow(overviewModalRef.current)) return;
+          e.preventDefault();
+          setOverviewOpen(false);
+          return;
+        }
         e.preventDefault();
         if (pinPopoverOpen) setPinPopoverOpen(false);
         else if (markupOn) setMarkupOn(false);
         else if (coverEditorOpen) setCoverEditorOpen(false);
         else if (customizerOpen) setCustomizerOpen(false);
         else stop();
+      } else if (e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        setStripOpen(false);
+        setPinPopoverOpen(false);
+        setMoreOpen(false);
+        setOverviewOpen((v) => !v);
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
         next();
@@ -398,7 +414,7 @@ export function PresentationDeckBar() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, pinPopoverOpen, markupOn, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
+  }, [active, overviewOpen, pinPopoverOpen, markupOn, coverEditorOpen, customizerOpen, setCustomizerOpen, stop, next, prev]);
 
   useEffect(() => {
     if (!active || autoAdvanceSec <= 0 || coverActive || customizerOpen || coverEditorOpen) {
@@ -858,6 +874,23 @@ export function PresentationDeckBar() {
         <button
           type="button"
           className="tool"
+          data-deck-overview-toggle
+          aria-pressed={overviewOpen}
+          onClick={() => {
+            setStripOpen(false);
+            setPinPopoverOpen(false);
+            setMoreOpen(false);
+            setMarkupOn(false);
+            setOverviewOpen((v) => !v);
+          }}
+          style={overviewOpen ? { borderColor: "var(--accent)", color: "var(--accent)", fontSize: 11, padding: "2px 8px" } : { fontSize: 11, padding: "2px 8px" }}
+          title={tr("Slide overview (G)")}
+        >
+          {tr("Overview")}
+        </button>
+        <button
+          type="button"
+          className="tool"
           data-deck-timer
           onClick={(e) => {
             if (e.shiftKey) setElapsedSec(0);
@@ -1266,6 +1299,64 @@ export function PresentationDeckBar() {
               </button>
             );
           })}
+        </div>
+      )}
+      {overviewOpen && (
+        <div
+          data-deck-overview-backdrop="true"
+          onClick={() => setOverviewOpen(false)}
+        >
+          <div
+            ref={overviewModalRef}
+            data-deck-overview-modal="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("Slide overview")}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="deck-overview-header">
+              <strong>{tr("Slide overview")}</strong>
+              <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                {String(visibleSlides.length)} {tr("slides")} · G
+              </span>
+              <button
+                type="button"
+                className="tool"
+                data-deck-overview-close
+                aria-label={tr("Close")}
+                onClick={() => setOverviewOpen(false)}
+                style={{ marginLeft: "auto", padding: "2px 8px" }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="deck-overview-grid">
+              {visibleSlides.map((s, idx) => {
+                const isActive = !coverActive && idx === safeIndex;
+                const num = String(idx + 1).padStart(2, "0");
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-deck-overview-slide={s.id}
+                    aria-current={isActive ? "true" : undefined}
+                    className={isActive ? "deck-overview-card is-active" : "deck-overview-card"}
+                    onClick={() => {
+                      goTo(idx);
+                      setOverviewOpen(false);
+                    }}
+                  >
+                    <div className="deck-overview-card-top">
+                      <span className="deck-overview-num">{num}</span>
+                      <span className="deck-overview-badge">{s.id}</span>
+                    </div>
+                    <div className="deck-overview-title">{tr(s.label)}</div>
+                    {s.note && <div className="deck-overview-note">{s.note}</div>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
       {pinPopoverOpen && (

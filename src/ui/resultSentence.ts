@@ -420,6 +420,10 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Long-lead procurement (${str(r.targetSheet) ?? "Schedule"}): ${plural(num(r.created) ?? 0, "task")} added, ${num(r.updated) ?? 0} updated.`,
   }),
+  "moodboard.arrangeSelection": (r) => ({
+    kind: "message",
+    text: `Arranged ${plural(num(r.arranged) ?? 0, "Design Board item")} into ${num(r.columns) ?? 3} columns.`,
+  }),
   "moodboard.groupItems": (r) => ({
     kind: "message",
     text:
