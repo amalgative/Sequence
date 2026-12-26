@@ -2028,6 +2028,16 @@ const nl: LocaleBundle = {
     "Aspect ratio: 4:3": "Beeldverhouding: 4:3",
     "Aspect ratio: 1:1": "Beeldverhouding: 1:1",
     "Aspect ratio: Free": "Beeldverhouding: Vrij",
+    "Record bundle": "Record-bundel",
+    "Hours": "Uren",
+    "Delays": "Vertragingen",
+    "Cost codes": "Kostenplaatscodes",
+    "Import Record bundle": "Record-bundel importeren",
+    "Export Record Milestones": "Record-mijlpalen exporteren",
+    "Export Record SOV (JSON)": "Record-SOV exporteren (JSON)",
+    "Record delay review queue": "Record-vertragingscontrole",
+    "No Record daily-log delays queued yet.": "Nog geen dagelijkse vertragingen uit Record in de wachtrij.",
+    "Mark reviewed": "Markeren als beoordeeld",
   },
 };
 

@@ -1961,6 +1961,16 @@ const ptBR: LocaleBundle = {
     "Aspect ratio: 4:3": "Proporção: 4:3",
     "Aspect ratio: 1:1": "Proporção: 1:1",
     "Aspect ratio: Free": "Proporção: Livre",
+    "Record bundle": "Pacote Record",
+    "Hours": "Horas",
+    "Delays": "Atrasos",
+    "Cost codes": "Códigos de custo",
+    "Import Record bundle": "Importar pacote Record",
+    "Export Record Milestones": "Exportar marcos do Record",
+    "Export Record SOV (JSON)": "Exportar SOV do Record (JSON)",
+    "Record delay review queue": "Fila de revisão de atrasos do Record",
+    "No Record daily-log delays queued yet.": "Nenhum atraso diário do Record na fila ainda.",
+    "Mark reviewed": "Marcar como revisado",
   },
 };
 

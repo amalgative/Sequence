@@ -21,6 +21,7 @@ type ColumnSlice = Pick<
   | "setColumnHeaderStyle"
   | "setColumnDateFormat"
   | "setColumnWidth"
+  | "setColumnMeta"
   | "applyColumnSet"
 >;
 
@@ -232,6 +233,21 @@ export function createColumnSlice(set: SheetSet, get: SheetGet, commit: SheetCom
             c.id === columnId ? { ...c, width: Math.max(48, Math.round(width)) } : c,
           ),
         },
+      })),
+
+    setColumnMeta: (columnId, meta) =>
+      commit((sheet) => ({
+        ...sheet,
+        columns: sheet.columns.map((c) =>
+          c.id === columnId
+            ? {
+                ...c,
+                ...(meta.locked !== undefined ? { locked: meta.locked } : {}),
+                ...(meta.description !== undefined ? { description: meta.description } : {}),
+                ...(meta.options !== undefined ? { options: { ...c.options, ...meta.options } } : {}),
+              }
+            : c,
+        ),
       })),
 
     applyColumnSet: (entries) => {

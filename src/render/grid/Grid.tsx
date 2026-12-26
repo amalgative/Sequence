@@ -605,6 +605,11 @@ export function Grid({
       // §4.8 — a summary's Duration is derived too. Typing into it would write a cell
       // the display then ignores: A5's shape, where a write appears to work.
       if (summaryDurationText(col, derived?.tasks.get(row.id)) !== null) return;
+      // §2.2 / §11.6 — read-only reference columns synced from Record (or locked columns) refuse inline edits.
+      if (col.locked || col.options?.readOnlyReference === true) {
+        setCellError("This column is a read-only reference synced from Record.");
+        return;
+      }
       // §2.2 — said BEFORE the editor opens, rather than letting the typing be refused afterwards.
       if (sheet.lockedRows?.includes(row.id)) {
         setCellError("This row is locked — unlock it (Edit ▸ Unlock row) to edit it.");

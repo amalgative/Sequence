@@ -1961,6 +1961,16 @@ const ar: LocaleBundle = {
     "Aspect ratio: 4:3": "نسبة العرض إلى الارتفاع: 4:3",
     "Aspect ratio: 1:1": "نسبة العرض إلى الارتفاع: 1:1",
     "Aspect ratio: Free": "نسبة العرض إلى الارتفاع: حر",
+    "Record bundle": "حزمة Record",
+    "Hours": "الساعات",
+    "Delays": "التأخيرات",
+    "Cost codes": "رموز التكلفة",
+    "Import Record bundle": "استيراد حزمة Record",
+    "Export Record Milestones": "تصدير معالم Record",
+    "Export Record SOV (JSON)": "تصدير SOV لـ Record (JSON)",
+    "Record delay review queue": "قائمة مراجعة تأخيرات Record",
+    "No Record daily-log delays queued yet.": "لا توجد تأخيرات يومية من Record في قائمة الانتظار بعد.",
+    "Mark reviewed": "تحديد كمراجع",
   },
 };
 

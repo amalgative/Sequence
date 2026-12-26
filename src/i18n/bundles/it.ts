@@ -2027,6 +2027,16 @@ const it: LocaleBundle = {
     "Aspect ratio: 4:3": "Proporzioni: 4:3",
     "Aspect ratio: 1:1": "Proporzioni: 1:1",
     "Aspect ratio: Free": "Proporzioni: Libero",
+    "Record bundle": "Pacchetto Record",
+    "Hours": "Ore",
+    "Delays": "Ritardi",
+    "Cost codes": "Codici di costo",
+    "Import Record bundle": "Importa pacchetto Record",
+    "Export Record Milestones": "Esporta milestone Record",
+    "Export Record SOV (JSON)": "Esporta SOV Record (JSON)",
+    "Record delay review queue": "Coda revisione ritardi Record",
+    "No Record daily-log delays queued yet.": "Nessun ritardo giornaliero Record in coda.",
+    "Mark reviewed": "Segna come revisionato",
   },
 };
 

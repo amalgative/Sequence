@@ -1985,6 +1985,16 @@ const tr: LocaleBundle = {
     "Aspect ratio: 4:3": "En-boy oranı: 4:3",
     "Aspect ratio: 1:1": "En-boy oranı: 1:1",
     "Aspect ratio: Free": "En-boy oranı: Serbest",
+    "Record bundle": "Record paketi",
+    "Hours": "Saatler",
+    "Delays": "Gecikmeler",
+    "Cost codes": "Maliyet kodları",
+    "Import Record bundle": "Record paketini içe aktar",
+    "Export Record Milestones": "Record kilometre taşlarını dışa aktar",
+    "Export Record SOV (JSON)": "Record SOV dışa aktar (JSON)",
+    "Record delay review queue": "Record gecikme inceleme kuyruğu",
+    "No Record daily-log delays queued yet.": "Kuyrukta henüz Record günlük gecikmesi yok.",
+    "Mark reviewed": "İncelendi olarak işaretle",
   },
 };
 

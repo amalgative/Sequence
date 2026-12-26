@@ -1961,6 +1961,16 @@ const fr: LocaleBundle = {
     "Aspect ratio: 4:3": "Format : 4:3",
     "Aspect ratio: 1:1": "Format : 1:1",
     "Aspect ratio: Free": "Format : Libre",
+    "Record bundle": "Lot Record",
+    "Hours": "Heures",
+    "Delays": "Retards",
+    "Cost codes": "Codes de coût",
+    "Import Record bundle": "Importer le lot Record",
+    "Export Record Milestones": "Exporter les jalons Record",
+    "Export Record SOV (JSON)": "Exporter le SOV Record (JSON)",
+    "Record delay review queue": "File de revue des retards Record",
+    "No Record daily-log delays queued yet.": "Aucun retard de journal quotidien Record en attente.",
+    "Mark reviewed": "Marquer comme vérifié",
   },
 };
 

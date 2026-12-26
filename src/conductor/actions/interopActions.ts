@@ -5,8 +5,10 @@ import { isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import {
   ChangeFragnetPayloadSchema,
   DocumentLinkSchema,
+  RECORD_DELAY_REVIEW_STATUSES,
   RECORD_TIME_FEED_MODES,
   RecordApprovedHoursPayloadSchema,
+  SequenceExportBundleSchema,
 } from "../../model/interop";
 import {
   buildDraftPublishList,
@@ -30,10 +32,12 @@ import { showBoard } from "../../model/viewSurfaces";
 import { useBoardViewStore } from "../../state/boardViewStore";
 import {
   auditInteropLinks,
+  buildRecordMilestonesPayload,
   buildRecordSovHandoff,
   computeDaysOfCover,
   exportRecordedTimesheetCsv,
   planRecordTimeFeed,
+  resolveRecordApprovedHours,
 } from "../../engine/interopBridge";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
 import { rowLabel } from "../../model/rowLabel";
@@ -1697,6 +1701,285 @@ register({
       submittalsImported,
       materialsAdded,
       projectName,
+    };
+  },
+});
+
+register({
+  name: "interop.importRecordBundle",
+  title: "Import Amalgative Record bundle",
+  summary: "Consume Record JSON bundle: hours, links, delay queue, and read-only costs",
+  description:
+    "Parses a Record `SequenceExportBundle` JSON file (`buildSequenceExport`). Feeds approved hours into Units % Complete only (never Physical % Complete), links companion documents, queues daily-log delays for review without auto-editing logic, and populates locked read-only Record Budget / Committed / Actual reference columns.",
+  kind: "mutate",
+  guard: "proposal",
+  params: z.object({
+    payload: z.string().min(1).describe("JSON SequenceExportBundle exported by Amalgative Record"),
+    applyHours: z.boolean().default(false).describe("When true in suggest mode, applies Units % Complete and remaining duration"),
+    targetRowId: z.string().optional().describe("Fallback row id for unlinked Record documents"),
+    importDocuments: z.boolean().default(true).describe("Attach or refresh Record DocumentLink entries"),
+    importDelays: z.boolean().default(true).describe("Queue Record daily-log delay items for review"),
+    importCostSummary: z.boolean().default(true).describe("Write read-only Record Budget / Committed / Actual reference columns"),
+  }),
+  handler: ({ payload, applyHours, targetRowId, importDocuments, importDelays, importCostSummary }) => {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(payload);
+    } catch {
+      return { error: "Record export bundle is not valid JSON." };
+    }
+    const parsed = SequenceExportBundleSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        error: `Invalid Record export bundle: ${parsed.error.issues[0]?.path.join(".") || "root"} — ${parsed.error.issues[0]?.message}`,
+      };
+    }
+    const bundle = parsed.data;
+    const s = store();
+    const sheet0 = s.sheet;
+    const hoursMode = sheet0.recordTimeFeedMode ?? "suggest";
+    const resolvedHours = resolveRecordApprovedHours(sheet0, bundle.approvedHours);
+    const plan = planRecordTimeFeed(sheet0, resolvedHours.payload, hoursMode);
+
+    let hoursApplied = false;
+    let hoursUpdatedRows = 0;
+    let documentsLinked = 0;
+    let documentsUpdated = 0;
+    let delaysQueued = 0;
+    let costCodesMatched = 0;
+    const costCodesUnmatched: string[] = [];
+
+    const importedAt = new Date().toISOString();
+
+    s.runAsOneStep(() => {
+      // 1. Approved hours -> Units % Complete & Remaining Duration ONLY (never Physical % Complete)
+      const shouldApplyHours =
+        hoursMode !== "off" &&
+        (hoursMode === "automatic" || applyHours === true) &&
+        plan.diffs.length > 0;
+      if (shouldApplyHours) {
+        const cur = store();
+        const pctUnitsCol = findSystemColumn(cur.sheet.columns, "percentCompleteUnits");
+        const remDurCol = findSystemColumn(cur.sheet.columns, "remainingDuration");
+        const writes: { rowId: RowId; columnId: ColumnId; value: number | string }[] = [];
+        for (const d of plan.diffs) {
+          if (pctUnitsCol) {
+            writes.push({ rowId: d.rowId as RowId, columnId: pctUnitsCol.id, value: d.proposedUnitsFraction });
+          }
+          if (remDurCol && d.proposedRemainingDuration !== null) {
+            writes.push({ rowId: d.rowId as RowId, columnId: remDurCol.id, value: d.proposedRemainingDuration });
+          }
+        }
+        if (writes.length > 0) {
+          cur.setCells(writes);
+          hoursApplied = true;
+          hoursUpdatedRows = plan.diffs.length;
+        }
+      }
+
+      // 2. Document links -> companion references on matching or target rows
+      if (importDocuments && bundle.documentLinks.length > 0) {
+        const cur = store();
+        const numCol = cur.sheet.columns.find((c) => /^sheet\s*(no\.?|number)$/i.test(c.name.trim()));
+        const fallbackRow =
+          (targetRowId && cur.sheet.rows.find((r) => String(r.id) === targetRowId)) ||
+          cur.sheet.rows[0] ||
+          null;
+        for (const link of bundle.documentLinks) {
+          const stNow = store();
+          let existingHit: { rowId: RowId; linkId: string } | null = null;
+          for (const [rId, links] of Object.entries(stNow.sheet.documentLinks ?? {})) {
+            const match = links.find(
+              (d) =>
+                (link.recordDocumentId && d.recordDocumentId === link.recordDocumentId) ||
+                d.id === link.id,
+            );
+            if (match) {
+              existingHit = { rowId: rId as RowId, linkId: match.id };
+              break;
+            }
+          }
+          if (existingHit) {
+            stNow.updateDocumentLink(existingHit.rowId, existingHit.linkId, {
+              title: link.title,
+              url: link.url,
+              revision: link.revision,
+              issuedDate: link.issuedDate,
+              ...(link.requiredByDate ? { requiredByDate: link.requiredByDate } : {}),
+              ...(link.recordDocumentId ? { recordDocumentId: link.recordDocumentId } : {}),
+            });
+            documentsUpdated++;
+            continue;
+          }
+          const sheetNoPrefix = link.title.split(/[—–-]/)[0]?.trim().toLowerCase() ?? "";
+          const rowBySheetNo =
+            numCol && sheetNoPrefix
+              ? stNow.sheet.rows.find((r) => String(r.cells[numCol.id] ?? "").trim().toLowerCase() === sheetNoPrefix)
+              : undefined;
+          const dest = rowBySheetNo ?? fallbackRow;
+          if (!dest) continue;
+          stNow.addDocumentLink(dest.id, DocumentLinkSchema.parse(link));
+          documentsLinked++;
+        }
+      }
+
+      // 3. Daily-log delays -> review queue only (NEVER edits durations/logic)
+      if (importDelays && bundle.delays.length > 0) {
+        const res = store().queueRecordDelays(
+          bundle.delays.map((d) => ({
+            ...d,
+            status: "pending" as const,
+            importedAt,
+            note: "",
+          })),
+        );
+        delaysQueued = res.added + res.updated;
+      }
+
+      // 4. Cost summary -> locked read-only Budget / Committed / Actual reference columns
+      if (importCostSummary && bundle.costSummary.length > 0) {
+        const ensureReadOnlyCurrencyCol = (name: string): ColumnId | null => {
+          const cur = store();
+          const hit = cur.sheet.columns.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+          let colId: ColumnId | null = hit ? hit.id : cur.addColumn(name, "currency");
+          if (colId) {
+            store().setColumnMeta(colId, {
+              locked: true,
+              description: "Read-only reference synced from Amalgative Record",
+              options: { readOnlyReference: true, source: "record" },
+            });
+          }
+          return colId;
+        };
+
+        const budgetCol = ensureReadOnlyCurrencyCol("Record Budget");
+        const committedCol = ensureReadOnlyCurrencyCol("Record Committed");
+        const actualCol = ensureReadOnlyCurrencyCol("Record Actual");
+
+        const stNow = store();
+        const costCodeCol = stNow.sheet.columns.find((c) => /^cost\s*code$/i.test(c.name.trim()));
+        const primaryCol =
+          stNow.sheet.columns.find((c) => c.type === "text") ?? stNow.sheet.columns[0] ?? null;
+        const parentIds = new Set(stNow.sheet.rows.map((r) => r.parentId).filter(Boolean));
+        const writes: { rowId: RowId; columnId: ColumnId; value: number }[] = [];
+
+        for (const costRow of bundle.costSummary) {
+          const codeKey = costRow.code.trim().toLowerCase();
+          const nameKey = costRow.name.trim().toLowerCase();
+          const matchedRows = stNow.sheet.rows.filter((r) => {
+            if (parentIds.has(r.id)) return false;
+            if (costCodeCol) {
+              const cellCode = String(r.cells[costCodeCol.id] ?? "").trim().toLowerCase();
+              if (cellCode && cellCode === codeKey) return true;
+            }
+            if (primaryCol) {
+              const label = String(r.cells[primaryCol.id] ?? "").trim().toLowerCase();
+              if (label && (label === codeKey || (nameKey && label === nameKey))) return true;
+            }
+            return false;
+          });
+
+          if (matchedRows.length === 0) {
+            costCodesUnmatched.push(costRow.code);
+            continue;
+          }
+          costCodesMatched++;
+          const share = 1 / matchedRows.length;
+          for (const r of matchedRows) {
+            if (budgetCol && costRow.budget !== null) {
+              writes.push({
+                rowId: r.id,
+                columnId: budgetCol,
+                value: Number((costRow.budget * share).toFixed(2)),
+              });
+            }
+            if (committedCol) {
+              writes.push({
+                rowId: r.id,
+                columnId: committedCol,
+                value: Number((costRow.committed * share).toFixed(2)),
+              });
+            }
+            if (actualCol) {
+              writes.push({
+                rowId: r.id,
+                columnId: actualCol,
+                value: Number((costRow.actual * share).toFixed(2)),
+              });
+            }
+          }
+        }
+
+        if (writes.length > 0) {
+          store().setCells(writes);
+        }
+      }
+    });
+
+    return {
+      projectName: bundle.projectName,
+      job: bundle.job,
+      hoursMode,
+      hoursApplied,
+      hoursUpdatedRows,
+      hoursDiffs: plan.diffs,
+      hoursUnmatched: resolvedHours.unmatched,
+      documentsLinked,
+      documentsUpdated,
+      delaysQueued,
+      costCodesMatched,
+      costCodesUnmatched,
+    };
+  },
+});
+
+register({
+  name: "interop.updateRecordDelayStatus",
+  title: "Review queued Record delay",
+  summary: "Mark a queued Record daily-log delay entry pending, reviewed, or dismissed",
+  description:
+    "Updates the review status and optional note on a Record daily-log delay item queued in this sheet without modifying schedule tasks or durations.",
+  kind: "mutate",
+  params: z.object({
+    recordId: z.string().min(1).describe("Record daily log identifier"),
+    status: z.enum(RECORD_DELAY_REVIEW_STATUSES).describe("New review status"),
+    note: z.string().optional().describe("Optional reviewer note"),
+  }),
+  handler: ({ recordId, status, note }) => {
+    const ok = store().updateRecordDelayStatus(recordId, status, note);
+    if (!ok) {
+      return { error: `No queued Record delay entry ${recordId} on this sheet.` };
+    }
+    return { recordId, status };
+  },
+});
+
+register({
+  name: "interop.exportRecordMilestones",
+  title: "Export milestones for Record",
+  summary: "Export milestone dates as JSON for Amalgative Record preview",
+  description:
+    "Serializes schedule milestones into `{ schemaVersion, source: \"sequence\", projectName, milestones: [{ id, name, date, jobDateKey? }] }` for side-by-side preview inside Amalgative Record.",
+  kind: "read",
+  params: z.object({
+    sheetId: z.string().optional().describe("Target sheet id; defaults to the active sheet"),
+  }),
+  handler: ({ sheetId }) => {
+    const s = store();
+    const target = sheetId ? s.sheets.find((sh) => sh.id === sheetId) : s.sheet;
+    if (!target) {
+      return { error: `No sheet ${sheetId} found in this project.` };
+    }
+    const targetDerived = target.id === s.sheet.id ? s.derived : null;
+    const payload = buildRecordMilestonesPayload(target, targetDerived);
+    const stem = (target.name || "schedule").trim().replace(/[^\w-]+/g, "_") || "schedule";
+    return {
+      sheetId: target.id,
+      projectName: payload.projectName,
+      milestoneCount: payload.milestones.length,
+      filename: `${stem}-record-milestones.json`,
+      text: JSON.stringify(payload, null, 2),
+      payload,
     };
   },
 });

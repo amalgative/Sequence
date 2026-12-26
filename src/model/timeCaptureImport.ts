@@ -10,6 +10,7 @@
 import {
   INTEROP_SCHEMA_VERSION,
   RecordApprovedHoursPayloadSchema,
+  SequenceExportBundleSchema,
   type RecordApprovedHoursEntry,
   type RecordApprovedHoursPayload,
 } from "./interop";
@@ -128,9 +129,60 @@ function resolveEntries(
   };
 }
 
+function buildCostCodeLookup(sheet: Sheet): Map<string, string[]> {
+  const col = sheet.columns.find((c) => /^cost\s*code$/i.test((c.name ?? "").trim()));
+  const map = new Map<string, string[]>();
+  if (!col) return map;
+  const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+  for (const row of sheet.rows) {
+    if (parentIds.has(row.id)) continue;
+    const raw = row.cells[col.id];
+    if (typeof raw !== "string") continue;
+    const key = raw.trim().toLowerCase();
+    if (!key) continue;
+    const list = map.get(key) ?? [];
+    list.push(row.id);
+    map.set(key, list);
+  }
+  return map;
+}
+
+function matchHoursEntriesToSheet(
+  entries: readonly RecordApprovedHoursEntry[],
+  sheet: Sheet,
+): { matched: RecordApprovedHoursEntry[]; unmatched: string[] } {
+  const rowIds = new Set<string>(sheet.rows.map((r) => String(r.id)));
+  const byCostCode = buildCostCodeLookup(sheet);
+  const matched: RecordApprovedHoursEntry[] = [];
+  const unmatched: string[] = [];
+  for (const e of entries) {
+    if (rowIds.has(e.rowId)) {
+      matched.push(e);
+      continue;
+    }
+    const codeMatches = byCostCode.get(e.rowId.trim().toLowerCase());
+    if (codeMatches && codeMatches.length > 0) {
+      const share = 1 / codeMatches.length;
+      for (const targetRowId of codeMatches) {
+        matched.push({
+          rowId: targetRowId,
+          approvedHours: Number((e.approvedHours * share).toFixed(4)),
+          period: e.period,
+          ...(e.actualCost !== undefined
+            ? { actualCost: Number((e.actualCost * share).toFixed(2)) }
+            : {}),
+        });
+      }
+      continue;
+    }
+    unmatched.push(e.rowId);
+  }
+  return { matched, unmatched };
+}
+
 /**
- * Parse approved time capture input (JSON or CSV) into a validated
- * `RecordApprovedHoursPayload` for preview and application.
+ * Parse approved time capture input (JSON, full Record `SequenceExportBundle`, or CSV)
+ * into a validated `RecordApprovedHoursPayload` for preview and application.
  */
 export function parseTimeCaptureInput(raw: string, sheet: Sheet): TimeCaptureParseResult {
   const trimmed = raw.trim();
@@ -144,15 +196,19 @@ export function parseTimeCaptureInput(raw: string, sheet: Sheet): TimeCapturePar
       return { ok: false, error: "Time capture JSON could not be parsed." };
     }
 
+    const bundle = SequenceExportBundleSchema.safeParse(json);
+    if (bundle.success) {
+      const { matched, unmatched } = matchHoursEntriesToSheet(bundle.data.approvedHours.entries, sheet);
+      return {
+        ok: true,
+        payload: { ...bundle.data.approvedHours, entries: matched },
+        unmatched,
+      };
+    }
+
     const direct = RecordApprovedHoursPayloadSchema.safeParse(json);
     if (direct.success) {
-      const rowIds = new Set<string>(sheet.rows.map((r) => String(r.id)));
-      const matched: RecordApprovedHoursEntry[] = [];
-      const unmatched: string[] = [];
-      for (const e of direct.data.entries) {
-        if (rowIds.has(e.rowId)) matched.push(e);
-        else unmatched.push(e.rowId);
-      }
+      const { matched, unmatched } = matchHoursEntriesToSheet(direct.data.entries, sheet);
       return {
         ok: true,
         payload: { ...direct.data, entries: matched },

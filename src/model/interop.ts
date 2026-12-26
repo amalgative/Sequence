@@ -124,3 +124,79 @@ export const RecordSovHandoffSchema = z
   .strict();
 
 export type RecordSovHandoff = z.infer<typeof RecordSovHandoffSchema>;
+
+/** Daily-log delay item exported by Amalgative Record (`src/ipc/sequence-bridge.ts`). */
+export const RecordDelayExportItemSchema = z
+  .object({
+    recordId: z.string().min(1),
+    date: z.string(),
+    delays: z.string(),
+    weather: z.string(),
+  })
+  .strict();
+
+export type RecordDelayExportItem = z.infer<typeof RecordDelayExportItemSchema>;
+
+/** Review status for a Record delay entry queued inside Sequence (never auto-applied). */
+export const RECORD_DELAY_REVIEW_STATUSES = ["pending", "reviewed", "dismissed"] as const;
+export type RecordDelayReviewStatus = (typeof RECORD_DELAY_REVIEW_STATUSES)[number];
+
+export const RecordDelayReviewItemSchema = RecordDelayExportItemSchema.extend({
+  status: z.enum(RECORD_DELAY_REVIEW_STATUSES).default("pending"),
+  importedAt: z.string().default(""),
+  note: z.string().default(""),
+}).strict();
+
+export type RecordDelayReviewItem = z.infer<typeof RecordDelayReviewItemSchema>;
+
+/** Read-only budget/committed/actual cost rollup exported by Amalgative Record. */
+export const RecordCostSummaryRowSchema = z
+  .object({
+    code: z.string().min(1),
+    name: z.string(),
+    budget: z.number().nullable(),
+    committed: z.number(),
+    actual: z.number(),
+  })
+  .strict();
+
+export type RecordCostSummaryRow = z.infer<typeof RecordCostSummaryRowSchema>;
+
+/** Complete Record -> Sequence JSON export bundle (`buildSequenceExport`). */
+export const SequenceExportBundleSchema = z
+  .object({
+    schemaVersion: z.literal(INTEROP_SCHEMA_VERSION),
+    source: z.literal("record"),
+    job: z.string(),
+    projectName: z.string(),
+    approvedHours: RecordApprovedHoursPayloadSchema,
+    delays: z.array(RecordDelayExportItemSchema),
+    costSummary: z.array(RecordCostSummaryRowSchema),
+    documentLinks: z.array(DocumentLinkSchema),
+  })
+  .strict();
+
+export type SequenceExportBundle = z.infer<typeof SequenceExportBundleSchema>;
+
+/** Milestone proposal item exported from Sequence for Record preview (`parseSequenceMilestones`). */
+export const RecordMilestoneExportItemSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    jobDateKey: z.string().optional(),
+  })
+  .strict();
+
+export type RecordMilestoneExportItem = z.infer<typeof RecordMilestoneExportItemSchema>;
+
+export const RecordMilestonesPayloadSchema = z
+  .object({
+    schemaVersion: z.literal(INTEROP_SCHEMA_VERSION),
+    source: z.literal("sequence"),
+    projectName: z.string(),
+    milestones: z.array(RecordMilestoneExportItemSchema),
+  })
+  .strict();
+
+export type RecordMilestonesPayload = z.infer<typeof RecordMilestonesPayloadSchema>;

@@ -1961,6 +1961,16 @@ const ja: LocaleBundle = {
     "Aspect ratio: 4:3": "アスペクト比: 4:3",
     "Aspect ratio: 1:1": "アスペクト比: 1:1",
     "Aspect ratio: Free": "アスペクト比: 自由",
+    "Record bundle": "Record バンドル",
+    "Hours": "時間",
+    "Delays": "遅延",
+    "Cost codes": "原価コード",
+    "Import Record bundle": "Record バンドルを読み込み",
+    "Export Record Milestones": "Record マイルストーンを書き出し",
+    "Export Record SOV (JSON)": "Record SOV を書き出し (JSON)",
+    "Record delay review queue": "Record 遅延レビューキュー",
+    "No Record daily-log delays queued yet.": "キューに追加された Record 日報遅延はありません。",
+    "Mark reviewed": "確認済みにする",
   },
 };
 

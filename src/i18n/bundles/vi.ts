@@ -1945,6 +1945,16 @@ const vi: LocaleBundle = {
     "Aspect ratio: 4:3": "Tỷ lệ khung hình: 4:3",
     "Aspect ratio: 1:1": "Tỷ lệ khung hình: 1:1",
     "Aspect ratio: Free": "Tỷ lệ khung hình: Tự do",
+    "Record bundle": "Gói Record",
+    "Hours": "Giờ công",
+    "Delays": "Chậm tiến độ",
+    "Cost codes": "Mã chi phí",
+    "Import Record bundle": "Nhập gói Record",
+    "Export Record Milestones": "Xuất mốc tiến độ Record",
+    "Export Record SOV (JSON)": "Xuất SOV cho Record (JSON)",
+    "Record delay review queue": "Hàng đợi xem xét chậm trễ Record",
+    "No Record daily-log delays queued yet.": "Chưa có chậm trễ nhật ký hằng ngày từ Record.",
+    "Mark reviewed": "Đánh dấu đã xem xét",
   },
 };
 

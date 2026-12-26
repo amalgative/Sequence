@@ -1985,6 +1985,16 @@ const da: LocaleBundle = {
     "Aspect ratio: 4:3": "Billedformat: 4:3",
     "Aspect ratio: 1:1": "Billedformat: 1:1",
     "Aspect ratio: Free": "Billedformat: Fri",
+    "Record bundle": "Record-pakke",
+    "Hours": "Timer",
+    "Delays": "Forsinkelser",
+    "Cost codes": "Omkostningskoder",
+    "Import Record bundle": "Importer Record-pakke",
+    "Export Record Milestones": "Eksporter Record-milepæle",
+    "Export Record SOV (JSON)": "Eksporter Record-SOV (JSON)",
+    "Record delay review queue": "Record-forsinkelsesgennemgang",
+    "No Record daily-log delays queued yet.": "Ingen daglige forsinkelser fra Record i kø endnu.",
+    "Mark reviewed": "Marker som gennemgået",
   },
 };
 

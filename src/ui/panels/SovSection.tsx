@@ -639,6 +639,37 @@ export function SovSection({
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  data-sov-export-record-handoff=""
+                  onClick={async () => {
+                    const res = await conductor.dispatch("interop.exportSovHandoff", {
+                      sheetId: focused.sheetId,
+                    });
+                    const out = (res.ok ? res.result : { error: res.error }) as {
+                      error?: string;
+                      sheetName?: string;
+                      applicationNumber?: number;
+                      text?: string;
+                    };
+                    if (out.error || !out.text) {
+                      setStatusNote(out.error ?? "Record SOV export failed.");
+                      return;
+                    }
+                    const stem = (out.sheetName || "sov").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sov";
+                    await saveArtifact({
+                      defaultName: `${stem}-app${out.applicationNumber ?? 1}-record-sov.json`,
+                      data: new TextEncoder().encode(out.text),
+                      mime: "application/json",
+                      format: { label: "Record SOV Handoff (.json)", extensions: ["json"] },
+                      title: tr("Export Record SOV (JSON)"),
+                    });
+                    setStatusNote(`Exported Record SOV proposal (App #${out.applicationNumber ?? 1}).`);
+                  }}
+                  style={{ ...fieldStyle, width: "100%", marginTop: 4, cursor: "pointer" }}
+                >
+                  {tr("Export Record SOV (JSON)")}
+                </button>
               </div>
             </div>
           )}

@@ -7,7 +7,7 @@ import type { Snapshot } from "../model/snapshot";
 import type { Pack } from "../model/pack";
 import type { AutomationRule, AutomationRun } from "../model/automation";
 import type { WorkflowRequest } from "../model/workflowRequest";
-import type { DocumentLink, RecordTimeFeedMode } from "../model/interop";
+import type { DocumentLink, RecordDelayReviewItem, RecordDelayReviewStatus, RecordTimeFeedMode } from "../model/interop";
 import type { RowAttachment } from "../model/attachment";
 import type { ChecklistItem } from "../model/checklist";
 import type { NetworkCanvas } from "../model/networkCanvas";
@@ -1325,6 +1325,15 @@ export interface SheetState {
   removeDocumentLink: (rowId: RowId, linkId: string) => void;
   /** Record a published calendar feed link on the active sheet. */
   recordCalendarFeed: (feed: NonNullable<Sheet["calendarFeeds"]>[number]) => void;
+  /** Queue daily-log delay items imported from Record for review only (never auto-applied). */
+  queueRecordDelays: (items: readonly RecordDelayReviewItem[]) => { added: number; updated: number };
+  /** Update review status (and optional note) on a queued Record delay item. */
+  updateRecordDelayStatus: (recordId: string, status: RecordDelayReviewStatus, note?: string) => boolean;
+  /** Update column metadata (locked state, description, options) without altering column type. */
+  setColumnMeta: (
+    columnId: ColumnId,
+    meta: { locked?: boolean; description?: string; options?: Record<string, unknown> },
+  ) => void;
   switchSheet: (sheetId: SheetId) => boolean;
   renameSheet: (sheetId: SheetId, name: string) => boolean;
   duplicateSheet: (sheetId: SheetId, name?: string) => SheetId | null;

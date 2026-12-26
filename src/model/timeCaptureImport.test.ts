@@ -63,3 +63,50 @@ test("parseTimeCaptureInput refuses malformed CSV headers and negative hours", (
   assert.equal(anonUnmatched.ok, true);
   if (anonUnmatched.ok) assert.deepEqual(anonUnmatched.unmatched, ["row 1"]);
 });
+
+test("parseTimeCaptureInput unwraps SequenceExportBundle JSON and resolves cost-code rowIds", () => {
+  const sheet = demoSheet();
+  const costColId = "col_costcode_test" as typeof sheet.columns[number]["id"];
+  const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+  const leaves = sheet.rows.filter((r) => !parentIds.has(r.id)).slice(0, 2);
+  const augmented = {
+    ...sheet,
+    columns: [
+      ...sheet.columns,
+      { id: costColId, name: "Cost code", type: "text" as const, options: {} },
+    ],
+    rows: sheet.rows.map((r) =>
+      r.id === leaves[0]!.id || r.id === leaves[1]!.id
+        ? { ...r, cells: { ...r.cells, [costColId]: "03-300" } }
+        : r,
+    ),
+  };
+
+  const bundle = {
+    schemaVersion: 1,
+    source: "record",
+    job: "job_1",
+    projectName: "Canal Library",
+    approvedHours: {
+      schemaVersion: 1,
+      source: "record",
+      project: "Canal Library",
+      entries: [
+        { rowId: "03-300", approvedHours: 16, period: "2026-12", actualCost: 1600 },
+        { rowId: "99-999", approvedHours: 4, period: "2026-12" },
+      ],
+    },
+    delays: [],
+    costSummary: [],
+    documentLinks: [],
+  };
+
+  const res = parseTimeCaptureInput(JSON.stringify(bundle), augmented);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.payload.entries.length, 2);
+  assert.equal(res.payload.entries[0]!.approvedHours, 8);
+  assert.equal(res.payload.entries[1]!.approvedHours, 8);
+  assert.equal(res.payload.entries[0]!.actualCost, 800);
+  assert.deepEqual(res.unmatched, ["99-999"]);
+});

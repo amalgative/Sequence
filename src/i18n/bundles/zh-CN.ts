@@ -1961,6 +1961,16 @@ const zhCN: LocaleBundle = {
     "Aspect ratio: 4:3": "宽高比：4:3",
     "Aspect ratio: 1:1": "宽高比：1:1",
     "Aspect ratio: Free": "宽高比：自由",
+    "Record bundle": "Record 数据包",
+    "Hours": "工时",
+    "Delays": "延误",
+    "Cost codes": "成本科目",
+    "Import Record bundle": "导入 Record 数据包",
+    "Export Record Milestones": "导出 Record 里程碑",
+    "Export Record SOV (JSON)": "导出 Record SOV (JSON)",
+    "Record delay review queue": "Record 延误审核队列",
+    "No Record daily-log delays queued yet.": "队列中暂无 Record 日报延误。",
+    "Mark reviewed": "标记为已审核",
   },
 };
 

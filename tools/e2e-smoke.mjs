@@ -127,7 +127,11 @@ async function main() {
     const tourOverlay = page.locator("[data-tour-overlay='true']").first();
     const dismissTourIfOpen = async () => {
       if ((await tourOverlay.count()) > 0 && (await tourOverlay.isVisible().catch(() => false))) {
-        const skipBtn = tourOverlay.locator("button").filter({ hasText: /Skip|Close|Dismiss|Got it|Done/i }).first();
+        const directSkip = tourOverlay.locator("[data-tour-skip]").first();
+        const skipBtn =
+          (await directSkip.count()) > 0
+            ? directSkip
+            : tourOverlay.locator("button").filter({ hasText: /Skip|Close|Dismiss|Got it|Done/i }).first();
         if ((await skipBtn.count()) > 0) await skipBtn.click();
         else await page.keyboard.press("Escape");
         await tourOverlay.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
@@ -135,7 +139,7 @@ async function main() {
       }
       return false;
     };
-    await tourOverlay.waitFor({ state: "visible", timeout: 2000 }).catch(() => {});
+    await tourOverlay.waitFor({ state: "visible", timeout: 3500 }).catch(() => {});
     if (await dismissTourIfOpen()) {
       note("Dismissed first-run tour overlay");
     }
@@ -471,7 +475,18 @@ async function main() {
     if (!(await workflowStrip.isVisible().catch(() => false))) {
       await openRailById("assistant");
     }
-    await workflowStrip.waitFor({ state: "visible", timeout: 5000 });
+    try {
+      await workflowStrip.waitFor({ state: "visible", timeout: 2000 });
+    } catch {
+      const assistantBtn = page.locator("button[data-panel='assistant']").first();
+      if (
+        (await assistantBtn.count()) > 0 &&
+        (await assistantBtn.getAttribute("aria-pressed")) === "false"
+      ) {
+        await assistantBtn.click();
+      }
+      await workflowStrip.waitFor({ state: "visible", timeout: 10000 });
+    }
     const auditBtn = workflowStrip.locator("button").filter({ hasText: /Audit Design Board/i }).first();
     if ((await auditBtn.count()) > 0) {
       await auditBtn.click();
@@ -487,6 +502,8 @@ async function main() {
       await page.locator("[data-testid='import-draft-submittal-zip']").first().waitFor({ state: "visible", timeout: 3000 });
       await page.locator("[data-testid='export-submittal-package-zip']").first().waitFor({ state: "visible", timeout: 3000 });
       await page.locator("[data-testid='import-amspec']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='import-record-bundle']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='export-record-milestones']").first().waitFor({ state: "visible", timeout: 3000 });
       await txTrigger.click();
       await page.locator("[data-transmittal-form]").first().waitFor({ state: "visible", timeout: 5000 });
       note("Documents interop controls & Transmittal PDF form");

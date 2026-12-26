@@ -2027,6 +2027,16 @@ const zhTw: LocaleBundle = {
     "Aspect ratio: 4:3": "長寬比：4:3",
     "Aspect ratio: 1:1": "長寬比：1:1",
     "Aspect ratio: Free": "長寬比：自由",
+    "Record bundle": "Record 資料包",
+    "Hours": "工時",
+    "Delays": "延誤",
+    "Cost codes": "成本代碼",
+    "Import Record bundle": "匯入 Record 資料包",
+    "Export Record Milestones": "匯出 Record 里程碑",
+    "Export Record SOV (JSON)": "匯出 Record SOV (JSON)",
+    "Record delay review queue": "Record 延誤審核佇列",
+    "No Record daily-log delays queued yet.": "佇列中尚無 Record 日報延誤。",
+    "Mark reviewed": "標記為已審核",
   },
 };
 

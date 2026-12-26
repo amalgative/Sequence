@@ -1945,6 +1945,16 @@ const hi: LocaleBundle = {
     "Aspect ratio: 4:3": "पहलू अनुपात: 4:3",
     "Aspect ratio: 1:1": "पहलू अनुपात: 1:1",
     "Aspect ratio: Free": "पहलू अनुपात: मुक्त",
+    "Record bundle": "Record बंडल",
+    "Hours": "घंटे",
+    "Delays": "देरी",
+    "Cost codes": "लागत कोड",
+    "Import Record bundle": "Record बंडल आयात करें",
+    "Export Record Milestones": "Record मील के पत्थर निर्यात करें",
+    "Export Record SOV (JSON)": "Record SOV निर्यात करें (JSON)",
+    "Record delay review queue": "Record देरी समीक्षा कतार",
+    "No Record daily-log delays queued yet.": "अभी कोई Record दैनिक-लॉग देरी कतार में नहीं है।",
+    "Mark reviewed": "समीक्षित चिह्नित करें",
   },
 };
 

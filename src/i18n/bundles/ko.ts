@@ -1961,6 +1961,16 @@ const ko: LocaleBundle = {
     "Aspect ratio: 4:3": "화면 비율: 4:3",
     "Aspect ratio: 1:1": "화면 비율: 1:1",
     "Aspect ratio: Free": "화면 비율: 자유",
+    "Record bundle": "Record 번들",
+    "Hours": "시간",
+    "Delays": "지연",
+    "Cost codes": "원가 코드",
+    "Import Record bundle": "Record 번들 가져오기",
+    "Export Record Milestones": "Record 마일스톤 내보내기",
+    "Export Record SOV (JSON)": "Record SOV 내보내기 (JSON)",
+    "Record delay review queue": "Record 지연 검토 대기열",
+    "No Record daily-log delays queued yet.": "대기 중인 Record 일일 로그 지연이 없습니다.",
+    "Mark reviewed": "검토 완료로 표시",
   },
 };
 

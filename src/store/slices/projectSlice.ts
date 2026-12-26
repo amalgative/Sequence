@@ -12,7 +12,7 @@ import { costOfFor } from "../../engine/cost";
 import { scheduleProject } from "../../engine/bridge";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { evaluateApprovalOutcome, type WorkflowRequest } from "../../model/workflowRequest";
-import type { DocumentLink, RecordTimeFeedMode } from "../../model/interop";
+import type { DocumentLink, RecordDelayReviewItem, RecordDelayReviewStatus, RecordTimeFeedMode } from "../../model/interop";
 import { useHistoryStore } from "../../state/historyStore";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useSettingsStore } from "../../state/settingsStore";
@@ -36,6 +36,8 @@ type ProjectSlice = Pick<
   | "updateDocumentLink"
   | "removeDocumentLink"
   | "recordCalendarFeed"
+  | "queueRecordDelays"
+  | "updateRecordDelayStatus"
   | "switchSheet"
   | "renameSheet"
   | "duplicateSheet"
@@ -690,6 +692,67 @@ export function createProjectSlice(
         const updated = apply(get().sheet);
         set({ sheet: updated, sheets: syncProjectSheets(get().sheets, updated), dirty: true });
       }
+    },
+
+    queueRecordDelays: (items: readonly RecordDelayReviewItem[]) => {
+      let added = 0;
+      let updated = 0;
+      const apply = (s2: Sheet): Sheet => {
+        const prev = s2.recordDelays ?? [];
+        const byId = new Map(prev.map((d) => [d.recordId, d]));
+        const next = prev.slice();
+        for (const item of items) {
+          const existing = byId.get(item.recordId);
+          if (existing) {
+            const idx = next.findIndex((d) => d.recordId === item.recordId);
+            if (idx >= 0) {
+              next[idx] = {
+                ...existing,
+                date: item.date,
+                delays: item.delays,
+                weather: item.weather,
+              };
+            }
+            updated++;
+          } else {
+            next.push(item);
+            byId.set(item.recordId, item);
+            added++;
+          }
+        }
+        return { ...s2, recordDelays: next };
+      };
+      if (commit) {
+        commit(apply);
+      } else {
+        const nextSheet = apply(get().sheet);
+        set({ sheet: nextSheet, sheets: syncProjectSheets(get().sheets, nextSheet), dirty: true });
+      }
+      return { added, updated };
+    },
+
+    updateRecordDelayStatus: (recordId: string, status: RecordDelayReviewStatus, note?: string) => {
+      let found = false;
+      const apply = (s2: Sheet): Sheet => {
+        const prev = s2.recordDelays ?? [];
+        if (!prev.some((d) => d.recordId === recordId)) return s2;
+        found = true;
+        return {
+          ...s2,
+          recordDelays: prev.map((d) =>
+            d.recordId === recordId
+              ? { ...d, status, ...(note !== undefined ? { note } : {}) }
+              : d,
+          ),
+        };
+      };
+      if (commit) {
+        commit(apply);
+      } else {
+        const nextSheet = apply(get().sheet);
+        set({ sheet: nextSheet, sheets: syncProjectSheets(get().sheets, nextSheet), dirty: true });
+      }
+      return found;
     },
 
     switchSheet: (sheetId) => {

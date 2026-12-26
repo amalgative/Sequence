@@ -81,6 +81,7 @@ export function DocumentsPanel() {
   const draftPublishInputRef = useRef<HTMLInputElement>(null);
   const draftSubmittalZipInputRef = useRef<HTMLInputElement>(null);
   const amspecInputRef = useRef<HTMLInputElement>(null);
+  const recordBundleInputRef = useRef<HTMLInputElement>(null);
   const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
@@ -317,6 +318,61 @@ export function DocumentsPanel() {
     setMessage({
       text: `Imported ${res.submittalsImported ?? 0} spec submittal(s) and ${res.materialsAdded ?? 0} material(s) from “${res.projectName || file.name}”.`,
     });
+  };
+
+  const handleRecordBundleFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const payload = await file.text();
+    const r = await conductor.dispatch(
+      "interop.importRecordBundle",
+      {
+        payload,
+        applyHours: false,
+        importDocuments: true,
+        importDelays: true,
+        importCostSummary: true,
+      },
+      { consent: "confirm" },
+    );
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      projectName?: string;
+      documentsLinked?: number;
+      documentsUpdated?: number;
+      delaysQueued?: number;
+      costCodesMatched?: number;
+      hoursDiffs?: unknown[];
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported Record bundle “${res.projectName || file.name}”: ${(res.documentsLinked ?? 0) + (res.documentsUpdated ?? 0)} doc link(s), ${res.delaysQueued ?? 0} delay(s), ${res.costCodesMatched ?? 0} cost code(s), ${res.hoursDiffs?.length ?? 0} hour proposal(s).`,
+    });
+  };
+
+  const exportRecordMilestones = async () => {
+    const r = await conductor.dispatch("interop.exportRecordMilestones", {});
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      filename?: string;
+      text?: string;
+      milestoneCount?: number;
+    };
+    if (res.error || !res.text) {
+      setMessage({ text: res.error ?? "Record milestone export failed.", error: true });
+      return;
+    }
+    await saveArtifact({
+      defaultName: res.filename ?? "record-milestones.json",
+      data: new TextEncoder().encode(res.text),
+      mime: "application/json",
+      format: { label: "Record Milestones JSON (.json)", extensions: ["json"] },
+      title: tr("Export Record Milestones"),
+    });
+    setMessage({ text: `Exported ${res.milestoneCount ?? 0} milestone(s) for Record preview.` });
   };
 
   const exportSubmittalZip = async () => {
@@ -659,6 +715,22 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="import-record-bundle"
+            onClick={() => recordBundleInputRef.current?.click()}
+          >
+            {tr("Import Record bundle")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="export-record-milestones"
+            onClick={() => void exportRecordMilestones()}
+          >
+            {tr("Export Record Milestones")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             onClick={() => void exportDraftList()}
           >
             {tr("Export Draft .amdpub")}
@@ -830,6 +902,17 @@ export function DocumentsPanel() {
           aria-label="Choose .amspec or SpecManifest JSON file"
           onChange={(e) => {
             void handleAmspecFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={recordBundleInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          aria-label="Choose Amalgative Record export bundle JSON file"
+          onChange={(e) => {
+            void handleRecordBundleFile(e.target.files);
             e.target.value = "";
           }}
         />

@@ -742,6 +742,79 @@ export function RecoveryPanel() {
         })()}
       </div>
 
+      <div
+        data-record-delay-queue=""
+        style={{
+          padding: "8px 12px",
+          borderTop: "1px solid var(--border)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--text-dim)" }}>
+          {tr("Record delay review queue")} ({sheet.recordDelays?.length ?? 0})
+        </div>
+        {!sheet.recordDelays || sheet.recordDelays.length === 0 ? (
+          <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+            {tr("No Record daily-log delays queued yet.")}
+          </div>
+        ) : (
+          sheet.recordDelays.map((item) => (
+            <div
+              key={item.recordId}
+              data-record-delay-item={item.recordId}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                padding: "5px 7px",
+                fontSize: 10,
+                display: "flex",
+                flexDirection: "column",
+                gap: 3,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                <strong style={{ color: "var(--text)", fontWeight: 600 }}>{item.date || item.recordId}</strong>
+                <span style={{ color: "var(--text-dim)", textTransform: "capitalize" }}>{item.status}</span>
+              </div>
+              <div style={{ color: "var(--text)" }}>{item.delays}</div>
+              {item.weather && <div style={{ color: "var(--text-dim)" }}>{item.weather}</div>}
+              <div style={{ display: "flex", gap: 4, marginTop: 2 }}>
+                <button
+                  type="button"
+                  className="tool"
+                  data-record-delay-review={item.recordId}
+                  onClick={() =>
+                    void conductor.dispatch("interop.updateRecordDelayStatus", {
+                      recordId: item.recordId,
+                      status: "reviewed",
+                    })
+                  }
+                  style={{ fontSize: 10, padding: "2px 6px" }}
+                >
+                  {tr("Mark reviewed")}
+                </button>
+                <button
+                  type="button"
+                  className="tool"
+                  data-record-delay-dismiss={item.recordId}
+                  onClick={() =>
+                    void conductor.dispatch("interop.updateRecordDelayStatus", {
+                      recordId: item.recordId,
+                      status: "dismissed",
+                    })
+                  }
+                  style={{ fontSize: 10, padding: "2px 6px" }}
+                >
+                  {tr("Dismiss")}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
       <Note>
         Solving for a target date{specRef("§5.6")} is undecided, and the spec says it
         probably should not exist — automatic compression produces schedules nobody

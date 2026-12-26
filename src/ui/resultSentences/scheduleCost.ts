@@ -243,6 +243,18 @@ export const SCHEDULE_COST_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Imported ${plural(num(r.submittalsImported) ?? 0, "spec submittal")} and ${plural(num(r.materialsAdded) ?? 0, "material")} from "${str(r.projectName) || ".amspec"}".`,
   }),
+  "interop.importRecordBundle": (r) => ({
+    kind: "message",
+    text: `Imported Record bundle "${str(r.projectName) || "job"}": ${plural(num(r.hoursUpdatedRows) ?? 0, "hour row")}, ${plural((num(r.documentsLinked) ?? 0) + (num(r.documentsUpdated) ?? 0), "document link")}, ${plural(num(r.delaysQueued) ?? 0, "delay")}, ${plural(num(r.costCodesMatched) ?? 0, "cost code")}.`,
+  }),
+  "interop.updateRecordDelayStatus": (r) => ({
+    kind: "message",
+    text: `Marked Record delay ${str(r.recordId) ?? ""} as ${str(r.status) ?? "reviewed"}.`,
+  }),
+  "interop.exportRecordMilestones": (r) => ({
+    kind: "message",
+    text: `Prepared ${plural(num(r.milestoneCount) ?? 0, "milestone")} for Record preview.`,
+  }),
   "interop.exportDraftPublishList": (r) => ({
     kind: "message",
     text: `Built Draft publish list (${plural(num(r.count) ?? 0, "sheet")}).`,

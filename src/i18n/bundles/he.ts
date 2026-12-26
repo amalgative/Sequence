@@ -1961,6 +1961,16 @@ const he: LocaleBundle = {
     "Aspect ratio: 4:3": "יחס גובה-רוחב: 4:3",
     "Aspect ratio: 1:1": "יחס גובה-רוחב: 1:1",
     "Aspect ratio: Free": "יחס גובה-רוחב: חופשי",
+    "Record bundle": "חבילת Record",
+    "Hours": "שעות",
+    "Delays": "עיכובים",
+    "Cost codes": "קודי עלות",
+    "Import Record bundle": "ייבוא חבילת Record",
+    "Export Record Milestones": "ייצוא אבני דרך ל-Record",
+    "Export Record SOV (JSON)": "ייצוא SOV ל-Record (JSON)",
+    "Record delay review queue": "תור סקירת עיכובים מ-Record",
+    "No Record daily-log delays queued yet.": "אין עדיין עיכובי יומן יומי מ-Record בתור.",
+    "Mark reviewed": "סמן כנסקר",
   },
 };
 

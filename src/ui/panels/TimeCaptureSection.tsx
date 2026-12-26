@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSheetStore } from "../../store/sheetStore";
-import { RECORD_TIME_FEED_MODES, type RecordTimeFeedMode } from "../../model/interop";
+import { RECORD_TIME_FEED_MODES, SequenceExportBundleSchema, type RecordTimeFeedMode } from "../../model/interop";
 import { parseTimeCaptureInput, timeCaptureTemplateCsv } from "../../model/timeCaptureImport";
 import { planRecordTimeFeed } from "../../engine/interopBridge";
 import { conductor } from "../../conductor/actions";
@@ -20,6 +20,17 @@ export function TimeCaptureSection() {
   const mode: RecordTimeFeedMode = sheet.recordTimeFeedMode ?? "suggest";
   const [rawInput, setRawInput] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+
+  const recordBundle = useMemo(() => {
+    const trimmed = rawInput.trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+      const res = SequenceExportBundleSchema.safeParse(JSON.parse(trimmed));
+      return res.success ? res.data : null;
+    } catch {
+      return null;
+    }
+  }, [rawInput]);
 
   const parsed = useMemo(() => {
     if (!rawInput.trim()) return null;
@@ -89,6 +100,41 @@ export function TimeCaptureSection() {
     }
     setStatus(
       `Applied approved hours across ${out?.updatedRows ?? 0} row(s). Physical % complete stayed untouched.`,
+    );
+  };
+
+  const applyRecordBundle = async () => {
+    if (!recordBundle) return;
+    setStatus(null);
+    const res = await conductor.dispatch(
+      "interop.importRecordBundle",
+      {
+        payload: rawInput,
+        applyHours: mode !== "off",
+        importDocuments: true,
+        importDelays: true,
+        importCostSummary: true,
+      },
+      { consent: "confirm" },
+    );
+    if (!res.ok) {
+      setStatus(res.error);
+      return;
+    }
+    const out = res.result as {
+      error?: string;
+      hoursUpdatedRows?: number;
+      documentsLinked?: number;
+      documentsUpdated?: number;
+      delaysQueued?: number;
+      costCodesMatched?: number;
+    };
+    if (out?.error) {
+      setStatus(out.error);
+      return;
+    }
+    setStatus(
+      `Imported Record bundle: ${out.hoursUpdatedRows ?? 0} hour row(s), ${(out.documentsLinked ?? 0) + (out.documentsUpdated ?? 0)} doc link(s), ${out.delaysQueued ?? 0} delay(s), ${out.costCodesMatched ?? 0} cost code(s). Physical % complete untouched.`,
     );
   };
 
@@ -217,6 +263,48 @@ export function TimeCaptureSection() {
               {tr("Unmatched")}: {parsed.unmatched.length}
             </span>
           )}
+        </div>
+      )}
+
+      {recordBundle && (
+        <div
+          data-record-bundle-preview=""
+          style={{
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            padding: "6px 7px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 5,
+            fontSize: 10,
+          }}
+        >
+          <div style={{ fontWeight: 600, color: "var(--text)" }}>
+            {tr("Record bundle")}: {recordBundle.projectName || recordBundle.job}
+          </div>
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", color: "var(--text-dim)" }}>
+            <span>{tr("Hours")}: {recordBundle.approvedHours.entries.length}</span>
+            <span>{tr("Documents")}: {recordBundle.documentLinks.length}</span>
+            <span>{tr("Delays")}: {recordBundle.delays.length}</span>
+            <span>{tr("Cost codes")}: {recordBundle.costSummary.length}</span>
+          </div>
+          <button
+            type="button"
+            data-record-bundle-import=""
+            onClick={() => void applyRecordBundle()}
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "var(--accent-fg)",
+              border: 0,
+              borderRadius: 3,
+              padding: "4px 8px",
+              font: "inherit",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            {tr("Import Record bundle")}
+          </button>
         </div>
       )}
 

@@ -21,6 +21,22 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.43 — 2026-12-26
+### Added
+- **Amalgative Record Live Interop Bridge**: Added full `SequenceExportBundle` JSON import (`Import Record bundle` in **Resources ▸ Time capture feed** and **Documents**): approved hours feed **Units % Complete** & remaining duration only (never **Physical % Complete**, with cost-code matching and proportional splitting), companion `DocumentLink` entries attach or update by `recordDocumentId`, daily-log delays queue in **Impact & Recovery ▸ Record delay review queue** (**Mark reviewed** / **Dismiss**, never auto-editing durations), and cost summaries populate locked read-only **Record Budget**, **Record Committed**, and **Record Actual** columns.
+- **Record SOV & Milestone Proposals**: Added **Export Record Milestones** (`{ milestones: [{ id, name, date, jobDateKey? }] }`) in **Documents** and **Export Record SOV (JSON)** (`interop.exportSovHandoff`) in **Cost ▸ SOV** for side-by-side preview in Amalgative Record without overwriting accepted values.
+- **Cross-Repo Record Drift Guard**: Added automated schema-parity and live round-trip tests against Amalgative Record's `src/ipc/sequence-bridge.ts`.
+
+### Changed
+- **20-Locale Parity**: Added native translations for all new Record interop controls across all 20 locales.
+
+### Fixed
+- **Welcome Tour E2E Stability**: Hardened the first-run welcome tour dismissal wait (`[data-tour-skip]`) and AI Studio Workflows panel retry in `tools/e2e-smoke.mjs`.
+
+### Removed
+
+---
+
 ## 0.9.42 — 2026-12-24
 ### Added
 - **Draft Submittal ZIP Import & Sequence Review Package ZIP Export (`amalgative-submittal-package` v1)**: Import Draft submittal/permit `.zip` packages into the Documents Register or pin straight to the Design Board, and export round-trip Review Package `.zip` archives (`manifest.json`, `sheets-index.csv`, `submittal-log.csv`, `finish-schedule.csv`, Transmittal Cover PDF, and composed Design Board sheets PDF).

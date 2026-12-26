@@ -1961,6 +1961,16 @@ const de: LocaleBundle = {
     "Aspect ratio: 4:3": "Seitenverhältnis: 4:3",
     "Aspect ratio: 1:1": "Seitenverhältnis: 1:1",
     "Aspect ratio: Free": "Seitenverhältnis: Frei",
+    "Record bundle": "Record-Paket",
+    "Hours": "Stunden",
+    "Delays": "Verzögerungen",
+    "Cost codes": "Kostenstellen",
+    "Import Record bundle": "Record-Paket importieren",
+    "Export Record Milestones": "Record-Meilensteine exportieren",
+    "Export Record SOV (JSON)": "Record-SOV exportieren (JSON)",
+    "Record delay review queue": "Record-Verzögerungsprüfung",
+    "No Record daily-log delays queued yet.": "Noch keine Record-Tagesberichtsverzögerungen in der Warteschlange.",
+    "Mark reviewed": "Als geprüft markieren",
   },
 };
 

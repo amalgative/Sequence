@@ -5,15 +5,19 @@
  */
 
 import { findSystemColumn, type Sheet } from "../model";
-import { parseDuration } from "../model/duration";
+import { isMilestone, parseDuration } from "../model/duration";
 import type { CostCode } from "../model/costCode";
 import type { ExchangeRate } from "../model/costSettings";
 import { toDayIndex } from "../model/dates";
 import { hoursPerDayOf } from "../model/scheduleSettings";
 import {
   INTEROP_SCHEMA_VERSION,
+  RecordMilestonesPayloadSchema,
   RecordSovHandoffSchema,
+  type RecordApprovedHoursEntry,
   type RecordApprovedHoursPayload,
+  type RecordMilestoneExportItem,
+  type RecordMilestonesPayload,
   type RecordSovHandoff,
   type RecordSovHandoffStatus,
   type RecordTimeFeedMode,
@@ -389,4 +393,157 @@ export function exportRecordedTimesheetCsv(sheet: Sheet): { csv: string; rowCoun
     );
   }
   return { csv: [header, ...lines].join("\r\n"), rowCount: lines.length };
+}
+
+/**
+ * Resolve Record approved-hours entries against a sheet by exact `row.id` first,
+ * falling back to leaf rows whose `"Cost code"` column matches `entry.rowId`.
+ * Splits hours and actual cost proportionally to planned hours while preserving exact totals.
+ */
+export function resolveRecordApprovedHours(
+  sheet: Sheet,
+  payload: RecordApprovedHoursPayload,
+): { payload: RecordApprovedHoursPayload; unmatched: string[] } {
+  const rowIds = new Set<string>(sheet.rows.map((r) => String(r.id)));
+  const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+  const costCodeCol = sheet.columns.find((c) => /^cost\s*code$/i.test((c.name ?? "").trim()));
+  const durCol = findSystemColumn(sheet.columns, "duration");
+  const workCol = findSystemColumn(sheet.columns, "work");
+  const hoursPerDay = hoursPerDayOf(sheet.schedule);
+
+  const byCostCode = new Map<string, typeof sheet.rows>();
+  if (costCodeCol) {
+    for (const row of sheet.rows) {
+      if (parentIds.has(row.id)) continue;
+      const raw = row.cells[costCodeCol.id];
+      if (typeof raw !== "string") continue;
+      const key = raw.trim().toLowerCase();
+      if (!key) continue;
+      const list = byCostCode.get(key) ?? [];
+      list.push(row);
+      byCostCode.set(key, list);
+    }
+  }
+
+  const plannedHoursOf = (row: Sheet["rows"][number]): number => {
+    const workRaw = workCol ? row.cells[workCol.id] : undefined;
+    if (typeof workRaw === "number" && Number.isFinite(workRaw) && workRaw > 0) {
+      return workRaw * hoursPerDay;
+    }
+    const durRaw = durCol ? row.cells[durCol.id] : undefined;
+    const durParsed =
+      durRaw !== undefined && durRaw !== null && durRaw !== ""
+        ? parseDuration(durRaw as string | number, hoursPerDay)
+        : null;
+    return Math.max(0.01, (durParsed?.days ?? 1) * hoursPerDay);
+  };
+
+  const resolved: RecordApprovedHoursEntry[] = [];
+  const unmatched: string[] = [];
+
+  for (const entry of payload.entries) {
+    if (rowIds.has(entry.rowId)) {
+      resolved.push(entry);
+      continue;
+    }
+    const targets = byCostCode.get(entry.rowId.trim().toLowerCase());
+    if (!targets || targets.length === 0) {
+      unmatched.push(entry.rowId);
+      continue;
+    }
+    const weights = targets.map(plannedHoursOf);
+    const totalW = weights.reduce((a, b) => a + b, 0);
+    let remHours = entry.approvedHours;
+    let remCost = entry.actualCost ?? 0;
+
+    targets.forEach((row, idx) => {
+      const isLast = idx === targets.length - 1;
+      const share = totalW > 0 ? weights[idx]! / totalW : 1 / targets.length;
+      const hrs = isLast ? Number(remHours.toFixed(4)) : Number((entry.approvedHours * share).toFixed(4));
+      remHours = Math.max(0, remHours - hrs);
+      const outEntry: RecordApprovedHoursEntry = {
+        rowId: String(row.id),
+        approvedHours: hrs,
+        period: entry.period,
+        ...(entry.actualCost !== undefined
+          ? {
+              actualCost: isLast
+                ? Number(remCost.toFixed(2))
+                : Number((entry.actualCost * share).toFixed(2)),
+            }
+          : {}),
+      };
+      if (entry.actualCost !== undefined && !isLast) {
+        remCost = Math.max(0, remCost - (outEntry.actualCost ?? 0));
+      }
+      resolved.push(outEntry);
+    });
+  }
+
+  return {
+    payload: { ...payload, entries: resolved },
+    unmatched,
+  };
+}
+
+/** Match Record's canonical job date key naming (`src/ipc/sequence-bridge.ts#inferDateKey`). */
+export function inferRecordJobDateKey(name: string): string | undefined {
+  const n = name.toLowerCase();
+  if (n.includes("substantial") && n.includes("completion")) return "substantial_completion";
+  if (n.includes("scheduled") && n.includes("start")) return "scheduled_start";
+  if (n.includes("first") && n.includes("furnish")) return "first_furnishing";
+  if (n.includes("last") && n.includes("furnish")) return "last_furnishing";
+  if (n.includes("contract") && n.includes("date")) return "contract_date";
+  return undefined;
+}
+
+/**
+ * Build a validated milestone proposal payload matching Record's
+ * `parseSequenceMilestones` contract (`{ milestones: [{ id, name, date, jobDateKey? }] }`).
+ */
+export function buildRecordMilestonesPayload(
+  sheet: Sheet,
+  derived: ScheduleResult | null,
+): RecordMilestonesPayload {
+  const finishCol = findSystemColumn(sheet.columns, "finish");
+  const startCol = findSystemColumn(sheet.columns, "start");
+  const durCol = findSystemColumn(sheet.columns, "duration");
+  const hoursPerDay = hoursPerDayOf(sheet.schedule);
+  const milestones: RecordMilestoneExportItem[] = [];
+
+  for (const row of sheet.rows) {
+    const task = derived?.tasks.get(row.id);
+    const durRaw = durCol ? row.cells[durCol.id] : undefined;
+    const parsedDur =
+      durRaw !== undefined && durRaw !== null && durRaw !== ""
+        ? parseDuration(durRaw as string | number, hoursPerDay)
+        : null;
+    const isZeroDur = parsedDur !== null && isMilestone(parsedDur);
+    const isMilestoneRow = task?.role === "milestone" || isZeroDur;
+    if (!isMilestoneRow) continue;
+
+    const rawDate =
+      task?.finish ||
+      task?.start ||
+      (finishCol && typeof row.cells[finishCol.id] === "string" ? String(row.cells[finishCol.id]) : "") ||
+      (startCol && typeof row.cells[startCol.id] === "string" ? String(row.cells[startCol.id]) : "");
+    const date = rawDate.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+
+    const name = rowLabel(sheet.rows, sheet.columns, row.id).trim() || String(row.id);
+    const jobDateKey = inferRecordJobDateKey(name);
+    milestones.push({
+      id: String(row.id),
+      name,
+      date,
+      ...(jobDateKey ? { jobDateKey } : {}),
+    });
+  }
+
+  return RecordMilestonesPayloadSchema.parse({
+    schemaVersion: INTEROP_SCHEMA_VERSION,
+    source: "sequence",
+    projectName: sheet.name,
+    milestones,
+  });
 }

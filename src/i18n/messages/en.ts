@@ -1587,6 +1587,16 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Aspect ratio: 4:3",
   "Aspect ratio: 1:1",
   "Aspect ratio: Free",
+  "Record bundle",
+  "Hours",
+  "Delays",
+  "Cost codes",
+  "Import Record bundle",
+  "Export Record Milestones",
+  "Export Record SOV (JSON)",
+  "Record delay review queue",
+  "No Record daily-log delays queued yet.",
+  "Mark reviewed",
 ] as const;
 
 export interface LocaleBundle {

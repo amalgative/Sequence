@@ -26,7 +26,7 @@ import { SnapshotSchema } from "./snapshot";
 import { PackSchema } from "./pack";
 import { AutomationRuleSchema, AutomationRunSchema } from "./automation";
 import { WorkflowRequestSchema } from "./workflowRequest";
-import { DocumentLinkSchema, RECORD_TIME_FEED_MODES } from "./interop";
+import { DocumentLinkSchema, RECORD_TIME_FEED_MODES, RecordDelayReviewItemSchema } from "./interop";
 import { SavedSearchSchema } from "./savedSearch";
 import { FormatRuleSchema, RowFormatSchema } from "./formatting";
 import { NamedStyleSchema } from "./namedStyle";
@@ -322,6 +322,8 @@ export const SheetSchema = z
     recordTimeFeedMode: z.enum(RECORD_TIME_FEED_MODES).optional(),
     /** Optional document links per row for days-of-cover checks (degrades to plain URLs standalone). */
     documentLinks: z.record(z.array(DocumentLinkSchema)).optional(),
+    /** Optional Record daily-log delay review queue (imported for review only; never auto-applied). */
+    recordDelays: z.array(RecordDelayReviewItemSchema).optional(),
     /** Optional sheet-level saved formatting styles. */
     namedStyles: z.array(NamedStyleSchema).optional(),
     /** Optional published subscribable calendar feed links for this schedule. */
