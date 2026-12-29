@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NO_ARGS, register, store } from "./context";
 import { searchSettings, validateSetting } from "../../model/settingsTree";
 import { explainScope, resolveScope } from "../../model/settingScope";
-import { listProjectPresets, resolveProjectPreset, type PresetInitialView } from "../../model/projectPresets";
+import type { PresetInitialView } from "../../model/projectPresets";
 import { isDateStr, localToday, nextMonday, PROGRESS_SYSTEM_COLUMNS } from "../../model/scheduleTemplate";
 import { setPendingInitialView, showBoard, showCalendar, showGrid, showNetwork } from "../../model/viewSurfaces";
 import { useDashboardViewStore } from "../../state/dashboardViewStore";
@@ -445,7 +445,9 @@ register({
     "Returns shipped project and workflow presets spanning Architect/Pre-Design, 30% SD, 60% DD, 90% CD, 100% IFC, Bidding, Construction Admin (CA), and non-date Kanban boards or flow networks.",
   kind: "read",
   params: NO_ARGS,
-  handler: () => ({ presets: listProjectPresets() }),
+  handler: async () => ({
+    presets: (await import("../../model/projectPresets")).listProjectPresets(),
+  }),
 });
 
 register({
@@ -462,13 +464,14 @@ register({
     initialView: z.enum(["auto", "grid", "board", "network", "calendar", "dashboard"]).default("auto").describe("Surface to open after creation"),
     replaceUnsaved: z.boolean().optional().describe("Discard unsaved changes on the open schedule"),
   }),
-  handler: ({ preset, start, name, initialView, replaceUnsaved }) => {
+  handler: async ({ preset, start, name, initialView, replaceUnsaved }) => {
     const s = store();
     if (s.documentOpen && hasUnsavedWork(s) && !replaceUnsaved) {
       return { error: "The open schedule has unsaved changes. Save it first, or start the new one anyway to discard them." };
     }
     const when = start ?? nextMonday(localToday());
     if (!isDateStr(when)) return { error: `${when} is not a date. Use YYYY-MM-DD.` };
+    const { resolveProjectPreset } = await import("../../model/projectPresets");
     const found = resolveProjectPreset(preset);
     if ("error" in found) return found;
 

@@ -305,4 +305,41 @@ describe("Cross-repo schema drift & live round-trip vs Amalgative Record", () =>
     assert.equal(scProp.currentDate, "2027-01-15");
     assert.equal(typeof scProp.changed, "boolean");
   });
+
+  it("models a queued Record delay into a sandboxed scenario fragnet without touching live rows", async () => {
+    const base = demoSheet();
+    store().setSheet(base);
+    const liveRowCountBefore = store().sheet.rows.length;
+    const firstRowId = String(store().sheet.rows[0]!.id);
+    store().queueRecordDelays([
+      {
+        recordId: "log_delay_3d",
+        date: "2026-11-12",
+        delays: "Storm halted exterior framing for 3 days",
+        weather: "Heavy rain, 42 mph gusts",
+        status: "pending",
+        importedAt: "2026-11-12T17:00:00.000Z",
+        note: "",
+      },
+    ]);
+
+    const res = await call(
+      "interop.modelRecordDelay",
+      {
+        recordId: "log_delay_3d",
+        attachToRowId: firstRowId,
+        at: "2026-11-12T18:00:00.000Z",
+      },
+      { consent: "proposal" },
+    );
+
+    assert.equal(res.error, undefined);
+    assert.equal(res.addedDays, 3);
+    assert.equal(res.attachToRowId, firstRowId);
+    assert.equal(store().sheet.rows.length, liveRowCountBefore, "live rows must stay untouched");
+    assert.ok(store().sheet.scenarios.some((sc) => sc.id === res.scenarioId));
+    assert.ok(store().sheet.fragnets.some((f) => f.id === res.fragnetId));
+    const updated = (store().sheet.recordDelays ?? []).find((d) => d.recordId === "log_delay_3d");
+    assert.equal(updated?.status, "reviewed");
+  });
 });

@@ -14,6 +14,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { useCostCodeStore } from "../../state/costCodeStore";
@@ -282,18 +283,16 @@ export function CostPanel() {
         <label style={{ display: "block", fontSize: 10, color: "var(--text-dim)", marginBottom: 2 }}>
           Base currency
         </label>
-        <select
-          aria-label="Base currency"
+        <Select
+          ariaLabel="Base currency"
           value={baseCurrency}
-          onChange={(e) => void conductor.dispatch("cost.setBaseCurrency", { currency: e.target.value })}
+          onChange={(v) => void conductor.dispatch("cost.setBaseCurrency", { currency: v })}
           style={{ ...field, marginBottom: 6 }}
-        >
-          {currencyChoices.map((c) => (
-            <option key={c} value={c}>
-              {c} ({currencySymbol(c).trim()})
-            </option>
-          ))}
-        </select>
+          options={currencyChoices.map((c) => ({
+            value: c,
+            label: `${c} (${currencySymbol(c).trim()})`,
+          }))}
+        />
 
         {missingRates.length > 0 && (
           <div
@@ -338,18 +337,16 @@ export function CostPanel() {
           </div>
         ))}
 
-        <select
-          aria-label="Exchange rate currency"
+        <Select
+          ariaLabel="Exchange rate currency"
           value={effectiveFxCurrency}
-          onChange={(e) => setFxCurrency(e.target.value)}
+          onChange={setFxCurrency}
           style={{ ...field, marginTop: 4, marginBottom: 4 }}
-        >
-          {foreignChoices.map((c) => (
-            <option key={c} value={c}>
-              {c} → {baseCurrency}
-            </option>
-          ))}
-        </select>
+          options={foreignChoices.map((c) => ({
+            value: c,
+            label: `${c} → ${baseCurrency}`,
+          }))}
+        />
         <input
           aria-label="Exchange rate to base"
           value={fxRate}
@@ -522,12 +519,19 @@ export function CostPanel() {
           onKeyDown={(e) => { if (e.key === "Enter") add(); }} style={{ ...field, marginBottom: 4 }} />
         <input value={name} placeholder="Name…" onChange={(e) => setName(e.target.value)}
           style={{ ...field, marginBottom: 4 }} />
-        <select aria-label="Parent code" value={parentId} onChange={(e) => setParentId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
-          <option value="">No parent (top level)</option>
-          {codes.map((c) => (
-            <option key={c.id} value={c.id}>{c.code}{c.name ? ` — ${c.name}` : ""}</option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="Parent code"
+          value={parentId}
+          onChange={setParentId}
+          style={{ ...field, marginBottom: 4 }}
+          options={[
+            { value: "", label: "No parent (top level)" },
+            ...codes.map((c) => ({
+              value: c.id,
+              label: `${c.code}${c.name ? ` — ${c.name}` : ""}`,
+            })),
+          ]}
+        />
         {/* ⚠ Greyed until a code is typed: `add` refuses a blank code, and an enabled button that
             does nothing when pressed was found driving every panel before 0.6.4. */}
         <button onClick={add} disabled={!code.trim()} title={code.trim() ? undefined : "Type a code first, e.g. 01.100"}
@@ -636,20 +640,18 @@ export function CostPanel() {
         {/* Add another code to this row's split — §8.3's "several". */}
         {selectedRowId && codes.length > 0 && (
           <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
-            <select aria-label="Add a cost code to this row"
+            <Select
+              ariaLabel="Add a cost code to this row"
               value={addCodeId}
-              onChange={(e) => setAddCodeId(e.target.value)}
-              style={{ ...field, fontSize: 10 }}
-            >
-              <option value="">Add a code…</option>
-              {codes
-                .filter((c) => !split.some((a) => a.codeId === c.id))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code}
-                  </option>
-                ))}
-            </select>
+              onChange={setAddCodeId}
+              style={{ ...field, fontSize: 10, flex: 1 }}
+              options={[
+                { value: "", label: "Add a code…" },
+                ...codes
+                  .filter((c) => !split.some((a) => a.codeId === c.id))
+                  .map((c) => ({ value: c.id, label: c.code })),
+              ]}
+            />
             <button onClick={addToSplit} disabled={!addCodeId} style={ghost}>
               +
             </button>

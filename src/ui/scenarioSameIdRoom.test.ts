@@ -65,11 +65,11 @@ test("⛔ Compare names this person's own scenario as theirs — not 'shared by'
   useScenarioCompareStore.getState().show(["current", OWN, ROOM_ONLY]);
   try {
     const html = render();
-    const options = [...html.matchAll(/<option value="(scn_[^"]+)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
-    assert.ok(options.length > 0, "the control: Compare rendered its version list");
-    const own = options.filter(([id]) => id === OWN).map(([, name]) => name);
-    assert.ok(own.length > 0 && own.every((n) => n === "Recovery"), `the file's own was labelled ${JSON.stringify(own)}`);
-    assert.ok(options.some(([id, name]) => id === ROOM_ONLY && name === "Kim&#x27;s resequence (shared by Kim)"), `the room's own lost its label: ${JSON.stringify(options)}`);
+    const labels = [...html.matchAll(/<span class="uisel-label">([^<]*)<\/span>/g)].map((m) => m[1]);
+    assert.ok(labels.length >= 3, `the control: Compare rendered its version pickers: ${JSON.stringify(labels)}`);
+    assert.ok(labels.includes("Recovery"), `the file's own was mislabelled: ${JSON.stringify(labels)}`);
+    assert.ok(!labels.some((n) => n?.includes("Kim&#x27;s Recovery")), `the colleague's same-id copy leaked: ${JSON.stringify(labels)}`);
+    assert.ok(labels.includes("Kim&#x27;s resequence (shared by Kim)"), `the room's own lost its label: ${JSON.stringify(labels)}`);
   } finally {
     useScenarioCompareStore.getState().close();
     useSheetStore.setState({ sharedScenarios: [] });

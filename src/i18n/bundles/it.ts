@@ -2037,6 +2037,14 @@ const it: LocaleBundle = {
     "Record delay review queue": "Coda revisione ritardi Record",
     "No Record daily-log delays queued yet.": "Nessun ritardo giornaliero Record in coda.",
     "Mark reviewed": "Segna come revisionato",
+    "Model in TIA": "Modella in TIA",
+    "Create Fragnet": "Crea fragnet",
+    "Open in Record": "Apri in Record",
+    "Review delays in Recovery": "Rivedi i ritardi in Recupero",
+    "Preview Milestones": "Anteprima milestone",
+    "Unmatched cost codes": "Codici di costo non associati",
+    "Unmatched hour rows": "Righe ore non associate",
+    "No milestones on this schedule yet.": "Nessuna milestone in questo programma.",
   },
 };
 

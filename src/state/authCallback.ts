@@ -85,6 +85,7 @@ export const DEEP_LINK_RESOURCE_KINDS = [
   "sequence_room",
   "sign_request",
   "mail_thread",
+  "record_job",
 ] as const;
 export type DeepLinkResourceKind = (typeof DEEP_LINK_RESOURCE_KINDS)[number];
 
@@ -103,6 +104,7 @@ const APP_SCHEMES_BY_KIND: Record<DeepLinkResourceKind, string> = {
   sequence_room: "amalgative-sequence://open",
   sign_request: "amalgative-redline://open",
   mail_thread: "amalgative-mail://open",
+  record_job: "amalgative-record://open",
 };
 const ALLOWED_DEEP_LINK_PROTOCOLS = new Set([
   "amalgative:",
@@ -110,6 +112,7 @@ const ALLOWED_DEEP_LINK_PROTOCOLS = new Set([
   "amalgative-draft:",
   "amalgative-sequence:",
   "amalgative-mail:",
+  "amalgative-record:",
 ]);
 const ALLOWED_EXTERNAL_LINK_PROTOCOLS = new Set([
   "http:",
@@ -119,6 +122,7 @@ const ALLOWED_EXTERNAL_LINK_PROTOCOLS = new Set([
   "amalgative-draft:",
   "amalgative-sequence:",
   "amalgative-mail:",
+  "amalgative-record:",
 ]);
 
 function httpOriginFromServerUrl(serverUrl: string | null | undefined): string | null {

@@ -1971,6 +1971,14 @@ const zhCN: LocaleBundle = {
     "Record delay review queue": "Record 延误审核队列",
     "No Record daily-log delays queued yet.": "队列中暂无 Record 日报延误。",
     "Mark reviewed": "标记为已审核",
+    "Model in TIA": "在 TIA 中建模",
+    "Create Fragnet": "创建子网络",
+    "Open in Record": "在 Record 中打开",
+    "Review delays in Recovery": "在恢复中审查延误",
+    "Preview Milestones": "预览里程碑",
+    "Unmatched cost codes": "未匹配的成本代码",
+    "Unmatched hour rows": "未匹配的工时行",
+    "No milestones on this schedule yet.": "此进度表暂无里程碑。",
   },
 };
 

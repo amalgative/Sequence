@@ -2038,6 +2038,14 @@ const pl: LocaleBundle = {
     "Record delay review queue": "Kolejka przeglądu opóźnień Record",
     "No Record daily-log delays queued yet.": "Brak opóźnień z dziennika Record w kolejce.",
     "Mark reviewed": "Oznacz jako sprawdzone",
+    "Model in TIA": "Modeluj w TIA",
+    "Create Fragnet": "Utwórz fragnet",
+    "Open in Record": "Otwórz w Record",
+    "Review delays in Recovery": "Przejrzyj opóźnienia w Odzyskiwaniu",
+    "Preview Milestones": "Podgląd kamieni milowych",
+    "Unmatched cost codes": "Niedopasowane kody kosztów",
+    "Unmatched hour rows": "Niedopasowane wiersze godzin",
+    "No milestones on this schedule yet.": "Brak kamieni milowych w tym harmonogramie.",
   },
 };
 

@@ -219,7 +219,7 @@ const READERS: Record<string, readonly Link[]> = {
   ],
   "progress.statedProgressWins": [["store/slices/ioSlice.ts", /progressBasis: ws\.progress\.statedProgressWins/]],
   "progress.dataDateCadence": [
-    ["conductor/actions/costScenarioActions.ts", /const cadence = useSettingsStore\.getState\(\)\.settings\.progress\.dataDateCadence/],
+    ["conductor/impl/costScenarioHandlers.ts", /const cadence = useSettingsStore\.getState\(\)\.settings\.progress\.dataDateCadence/],
     ["ui/StatusBar.tsx", /const dataDateCadence = useSettingsStore\(\(s\) => s\.settings\.progress\.dataDateCadence\)/],
   ],
 
@@ -387,9 +387,9 @@ test("⛔⛔ every link in every reader's chain is present in CODE, not in a com
 test("control — the comment stripper is what stops a comment counting as a reader", () => {
   // `searchShellActions.ts` quotes the four backup paths in a comment. Raw, the text is
   // there; stripped, it must not be — otherwise a comment could wire a setting.
-  const raw = readFileSync(join(SRC, "conductor/actions/searchShellActions.ts"), "utf8");
+  const raw = readFileSync(join(SRC, "conductor/impl/searchShellHandlers.ts"), "utf8");
   assert.match(raw, /`backups\.keepLast`/);
-  assert.doesNotMatch(code("conductor/actions/searchShellActions.ts"), /`backups\.keepLast`/);
+  assert.doesNotMatch(code("conductor/impl/searchShellHandlers.ts"), /`backups\.keepLast`/);
 
   assert.equal(codeOnly("a(); // settings.x.y\nb();"), "a(); \nb();");
   assert.equal(codeOnly("/** settings.x.y */ go(settings.x.z);"), " go(settings.x.z);");

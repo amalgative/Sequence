@@ -92,7 +92,12 @@ test("live two-peer sync parity against real Server: presence, cells, LWW confli
     assert.equal("ok" in info && info.ok, true);
     if ("ok" in info) {
       assert.equal(info.info.schemas?.sequence, PRODUCT_SCHEMA_VERSION);
+      assert.equal(typeof info.info.services?.record, "boolean");
     }
+
+    const recordOpenRes = await fetch(`${httpBase}/open/resource?kind=record_job&id=job-1`);
+    assert.equal(recordOpenRes.status, 200);
+    assert.match(await recordOpenRes.text(), /amalgative-record:\/\/open/);
 
     const room = "project:live-parity";
     const sheetId = "seq-parity-ws";

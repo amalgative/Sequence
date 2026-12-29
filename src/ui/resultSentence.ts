@@ -190,6 +190,18 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Exported Transmittal ${str(r.transmittalNo) ?? "T-001"} (${plural(num(r.count) ?? 0, "item")}${str(r.filename) ? ` · ${str(r.filename)}` : ""}).`,
   }),
+  "interop.modelRecordDelay": (r) => {
+    const scenario = str(r.scenarioName) ?? "scenario";
+    const days = num(r.addedDays);
+    const delta = num(rec(r.impact)?.deltaDays);
+    const parts: string[] = [];
+    if (days !== undefined) parts.push(`${days}d`);
+    if (delta !== undefined) parts.push(`Δ ${delta > 0 ? `+${delta}` : delta}d`);
+    return {
+      kind: "message",
+      text: `Modeled Record delay in sandboxed scenario “${scenario}”${parts.length ? ` (${parts.join(", ")})` : ""}. Live schedule unchanged.`,
+    };
+  },
   "schedule.publishCalendarFeed": (r) =>
     r.mode === "feed"
       ? {

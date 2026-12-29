@@ -16,8 +16,12 @@
  */
 
 import { useMemo, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
+import { useSettingsStore } from "../../state/settingsStore";
+import { useCollabStore } from "../../state/collabStore";
+import { buildResourceOpenUrl } from "../../state/authCallback";
 import type { RowId } from "../../model";
 import { conductor } from "../../conductor/actions";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
@@ -45,6 +49,8 @@ export function RecoveryPanel() {
   const derived = useSheetStore((s) => s.derived);
   const selection = useSheetStore((s) => s.selection);
   const pool = useResourcePoolStore((s) => s.pool);
+  const serverUrl = useSettingsStore((s) => s.settings.collab.serverUrl);
+  const serverInfo = useCollabStore((s) => s.serverInfo);
 
   const [scenarioId, setScenarioId] = useState("");
   const [fragnetId, setFragnetId] = useState("");
@@ -60,6 +66,7 @@ export function RecoveryPanel() {
   const [collapsedCategory, setCollapsedCategory] = useState<DelayCategory>("non-excusable");
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [compressionNote, setCompressionNote] = useState<string | null>(null);
+  const [recordDelayStatus, setRecordDelayStatus] = useState<string | null>(null);
 
   const selectedRowId = selection.rowId ? String(selection.rowId) : null;
   const selectedRow = sheet.rows.find((r) => String(r.id) === selectedRowId);
@@ -264,22 +271,32 @@ export function RecoveryPanel() {
           </Note>
         ) : (
           <>
-            <select aria-label="Delay event" value={fragnetId} onChange={(e) => setFragnetId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
-              <option value="">Which delay event…</option>
-              {sheet.fragnets.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name} ({f.rows.length} rows)
-                </option>
-              ))}
-            </select>
-            <select aria-label="Scenario" value={scenarioId} onChange={(e) => setScenarioId(e.target.value)} style={{ ...field, marginBottom: 4 }}>
-              <option value="">Into which scenario…</option>
-              {sheet.scenarios.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="Delay event"
+              value={fragnetId}
+              onChange={setFragnetId}
+              style={{ ...field, marginBottom: 4 }}
+              options={[
+                { value: "", label: "Which delay event…" },
+                ...sheet.fragnets.map((f) => ({
+                  value: f.id,
+                  label: `${f.name} (${f.rows.length} rows)`,
+                })),
+              ]}
+            />
+            <Select
+              ariaLabel="Scenario"
+              value={scenarioId}
+              onChange={setScenarioId}
+              style={{ ...field, marginBottom: 4 }}
+              options={[
+                { value: "", label: "Into which scenario…" },
+                ...sheet.scenarios.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                })),
+              ]}
+            />
             <button
               type="button"
               onClick={insert}
@@ -337,19 +354,19 @@ export function RecoveryPanel() {
         ) : (
           <>
             {milestones.length > 0 && (
-              <select
+              <Select
                 value={measureTo}
-                onChange={(e) => setMeasureTo(e.target.value)}
+                onChange={setMeasureTo}
                 style={{ ...field, marginBottom: 6 }}
-                aria-label="Measure the finish of"
-              >
-                <option value="">Measure to: the project finish</option>
-                {milestones.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    Measure to: {m.name}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Measure the finish of"
+                options={[
+                  { value: "", label: "Measure to: the project finish" },
+                  ...milestones.map((m) => ({
+                    value: m.id,
+                    label: `Measure to: ${m.name}`,
+                  })),
+                ]}
+              />
             )}
             {series.windows.map((w) => (
               <div key={`${w.from.baselineId}>${w.to.baselineId}`} data-window style={{ marginBottom: 8 }}>
@@ -443,18 +460,26 @@ export function RecoveryPanel() {
           </Note>
         ) : (
           <>
-            <select aria-label="From baseline" value={fromBaseline} onChange={(e) => setFromBaseline(e.target.value)} style={{ ...field, marginBottom: 4 }}>
-              <option value="">From baseline…</option>
-              {sheet.baselines.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-            <select aria-label="To baseline" value={toBaseline} onChange={(e) => setToBaseline(e.target.value)} style={{ ...field, marginBottom: 4 }}>
-              <option value="">To baseline…</option>
-              {sheet.baselines.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="From baseline"
+              value={fromBaseline}
+              onChange={setFromBaseline}
+              style={{ ...field, marginBottom: 4 }}
+              options={[
+                { value: "", label: "From baseline…" },
+                ...sheet.baselines.map((b) => ({ value: b.id, label: b.name })),
+              ]}
+            />
+            <Select
+              ariaLabel="To baseline"
+              value={toBaseline}
+              onChange={setToBaseline}
+              style={{ ...field, marginBottom: 4 }}
+              options={[
+                { value: "", label: "To baseline…" },
+                ...sheet.baselines.map((b) => ({ value: b.id, label: b.name })),
+              ]}
+            />
           </>
         )}
 
@@ -540,16 +565,13 @@ export function RecoveryPanel() {
           const report = asPlannedVsAsBuilt(sheet, activeBase, derived);
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <select
-                aria-label="Forensic baseline"
+              <Select
+                ariaLabel="Forensic baseline"
                 value={activeBase.id}
-                onChange={(e) => setForensicBaselineId(e.target.value)}
+                onChange={setForensicBaselineId}
                 style={field}
-              >
-                {sheet.baselines.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
+                options={sheet.baselines.map((b) => ({ value: b.id, label: b.name }))}
+              />
               <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
                 Planned: {report.plannedFinish ?? "—"} · Current: {report.currentFinish ?? "—"} · Net Δ:{" "}
                 {report.projectFinishVarianceDays !== null ? `${report.projectFinishVarianceDays}d` : "—"}
@@ -638,11 +660,13 @@ export function RecoveryPanel() {
             : null;
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <select aria-label="TIA target row" value={targetId} onChange={(e) => setTiaTargetRowId(e.target.value)} style={field}>
-                {sheet.rows.slice(0, 40).map((r) => (
-                  <option key={String(r.id)} value={String(r.id)}>{nameOf(String(r.id))}</option>
-                ))}
-              </select>
+              <Select
+                ariaLabel="TIA target row"
+                value={targetId}
+                onChange={setTiaTargetRowId}
+                style={field}
+                options={sheet.rows.slice(0, 40).map((r) => ({ value: String(r.id), label: nameOf(String(r.id)) }))}
+              />
               <div style={{ display: "flex", gap: 4 }}>
                 <input
                   type="number"
@@ -652,11 +676,13 @@ export function RecoveryPanel() {
                   onChange={(e) => setTiaDays(Math.max(0, Number(e.target.value) || 0))}
                   style={{ ...field, width: 64 }}
                 />
-                <select aria-label="TIA delay category" value={tiaCategory} onChange={(e) => setTiaCategory(e.target.value as DelayCategory)} style={field}>
-                  {DELAY_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                <Select
+                  ariaLabel="TIA delay category"
+                  value={tiaCategory}
+                  onChange={(v) => setTiaCategory(v as DelayCategory)}
+                  style={{ ...field, flex: 1 }}
+                  options={DELAY_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                />
               </div>
               {tia && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -694,11 +720,13 @@ export function RecoveryPanel() {
             : null;
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <select aria-label="Collapsed target row" value={targetId} onChange={(e) => setCollapsedRowId(e.target.value)} style={field}>
-                {sheet.rows.slice(0, 40).map((r) => (
-                  <option key={String(r.id)} value={String(r.id)}>{nameOf(String(r.id))}</option>
-                ))}
-              </select>
+              <Select
+                ariaLabel="Collapsed target row"
+                value={targetId}
+                onChange={setCollapsedRowId}
+                style={field}
+                options={sheet.rows.slice(0, 40).map((r) => ({ value: String(r.id), label: nameOf(String(r.id)) }))}
+              />
               <div style={{ display: "flex", gap: 4 }}>
                 <input
                   type="number"
@@ -708,11 +736,13 @@ export function RecoveryPanel() {
                   onChange={(e) => setCollapsedDays(Math.max(0, Number(e.target.value) || 0))}
                   style={{ ...field, width: 64 }}
                 />
-                <select aria-label="Collapsed delay category" value={collapsedCategory} onChange={(e) => setCollapsedCategory(e.target.value as DelayCategory)} style={field}>
-                  {DELAY_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                <Select
+                  ariaLabel="Collapsed delay category"
+                  value={collapsedCategory}
+                  onChange={(v) => setCollapsedCategory(v as DelayCategory)}
+                  style={{ ...field, flex: 1 }}
+                  options={DELAY_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                />
               </div>
               {cab && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -755,63 +785,145 @@ export function RecoveryPanel() {
         <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--text-dim)" }}>
           {tr("Record delay review queue")} ({sheet.recordDelays?.length ?? 0})
         </div>
+        {recordDelayStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-record-delay-status=""
+            style={{ fontSize: 10, color: "var(--accent)", lineHeight: 1.4 }}
+          >
+            {recordDelayStatus}
+          </div>
+        )}
         {!sheet.recordDelays || sheet.recordDelays.length === 0 ? (
           <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
             {tr("No Record daily-log delays queued yet.")}
           </div>
         ) : (
-          sheet.recordDelays.map((item) => (
-            <div
-              key={item.recordId}
-              data-record-delay-item={item.recordId}
-              style={{
-                border: "1px solid var(--border)",
-                borderRadius: 4,
-                padding: "5px 7px",
-                fontSize: 10,
-                display: "flex",
-                flexDirection: "column",
-                gap: 3,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
-                <strong style={{ color: "var(--text)", fontWeight: 600 }}>{item.date || item.recordId}</strong>
-                <span style={{ color: "var(--text-dim)", textTransform: "capitalize" }}>{item.status}</span>
+          sheet.recordDelays.map((item) => {
+            const matchDays = /(\d+)\s*(?:working\s*)?(?:day|days|d\b)/i.exec(item.delays);
+            const inferredDays = matchDays ? Math.max(1, Math.min(365, Number.parseInt(matchDays[1]!, 10))) : 1;
+            const isWeather = /rain|storm|snow|wind|ice|weather|heat|flood|freeze/i.test(
+              `${item.delays} ${item.weather ?? ""}`,
+            );
+            const openLinks = buildResourceOpenUrl(
+              serverUrl,
+              { kind: "record_job", id: item.recordId, label: item.date || item.recordId },
+              serverInfo?.deepLinks,
+            );
+            return (
+              <div
+                key={item.recordId}
+                data-record-delay-item={item.recordId}
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: 4,
+                  padding: "5px 7px",
+                  fontSize: 10,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                  <strong style={{ color: "var(--text)", fontWeight: 600 }}>{item.date || item.recordId}</strong>
+                  <span style={{ color: "var(--text-dim)", textTransform: "capitalize" }}>{item.status}</span>
+                </div>
+                <div style={{ color: "var(--text)" }}>{item.delays}</div>
+                {item.weather && <div style={{ color: "var(--text-dim)" }}>{item.weather}</div>}
+                <div style={{ display: "flex", gap: 4, marginTop: 2, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="tool"
+                    data-record-delay-tia={item.recordId}
+                    onClick={() => {
+                      const target = selectedRowId ?? String(sheet.rows[0]?.id ?? "");
+                      setForensicTab("tia");
+                      if (target) setTiaTargetRowId(target);
+                      setTiaDays(inferredDays);
+                      setTiaCategory(isWeather ? "excusable-non-compensable" : "excusable-compensable");
+                      setRecordDelayStatus(
+                        `Seeded TIA with ${inferredDays}d (${isWeather ? "excusable-non-compensable" : "excusable-compensable"}) from ${item.date || item.recordId}.`,
+                      );
+                    }}
+                    style={{ fontSize: 10, padding: "2px 6px" }}
+                  >
+                    {tr("Model in TIA")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    data-record-delay-fragnet={item.recordId}
+                    onClick={async () => {
+                      const r = await conductor.dispatch(
+                        "interop.modelRecordDelay",
+                        {
+                          recordId: item.recordId,
+                          ...(selectedRowId ? { attachToRowId: selectedRowId } : {}),
+                        },
+                        { consent: "proposal" },
+                      );
+                      const res = (r.ok ? r.result : { error: r.error }) as {
+                        error?: string;
+                        scenarioName?: string;
+                        addedDays?: number;
+                        impact?: { deltaDays?: number };
+                      };
+                      if (res.error) {
+                        setRecordDelayStatus(res.error);
+                        return;
+                      }
+                      const delta = res.impact?.deltaDays ?? 0;
+                      setRecordDelayStatus(
+                        `Created sandboxed scenario "${res.scenarioName}" (${res.addedDays ?? inferredDays}d, Δ ${delta > 0 ? `+${delta}` : delta}d).`,
+                      );
+                    }}
+                    style={{ fontSize: 10, padding: "2px 6px" }}
+                  >
+                    {tr("Create Fragnet")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    data-record-delay-review={item.recordId}
+                    onClick={() =>
+                      void conductor.dispatch("interop.updateRecordDelayStatus", {
+                        recordId: item.recordId,
+                        status: "reviewed",
+                      })
+                    }
+                    style={{ fontSize: 10, padding: "2px 6px" }}
+                  >
+                    {tr("Mark reviewed")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tool"
+                    data-record-delay-dismiss={item.recordId}
+                    onClick={() =>
+                      void conductor.dispatch("interop.updateRecordDelayStatus", {
+                        recordId: item.recordId,
+                        status: "dismissed",
+                      })
+                    }
+                    style={{ fontSize: 10, padding: "2px 6px" }}
+                  >
+                    {tr("Dismiss")}
+                  </button>
+                  <a
+                    href={openLinks.webOpenUrl ?? openLinks.appUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="tool"
+                    data-record-delay-open-record={item.recordId}
+                    style={{ fontSize: 10, padding: "2px 6px", textDecoration: "none" }}
+                  >
+                    {tr("Open in Record")}
+                  </a>
+                </div>
               </div>
-              <div style={{ color: "var(--text)" }}>{item.delays}</div>
-              {item.weather && <div style={{ color: "var(--text-dim)" }}>{item.weather}</div>}
-              <div style={{ display: "flex", gap: 4, marginTop: 2 }}>
-                <button
-                  type="button"
-                  className="tool"
-                  data-record-delay-review={item.recordId}
-                  onClick={() =>
-                    void conductor.dispatch("interop.updateRecordDelayStatus", {
-                      recordId: item.recordId,
-                      status: "reviewed",
-                    })
-                  }
-                  style={{ fontSize: 10, padding: "2px 6px" }}
-                >
-                  {tr("Mark reviewed")}
-                </button>
-                <button
-                  type="button"
-                  className="tool"
-                  data-record-delay-dismiss={item.recordId}
-                  onClick={() =>
-                    void conductor.dispatch("interop.updateRecordDelayStatus", {
-                      recordId: item.recordId,
-                      status: "dismissed",
-                    })
-                  }
-                  style={{ fontSize: 10, padding: "2px 6px" }}
-                >
-                  {tr("Dismiss")}
-                </button>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

@@ -4,6 +4,7 @@
  */
 
 import { useState } from "react";
+import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import { evaluateProjectSov } from "../../engine/scheduleOfValues";
 import { useSheetStore } from "../../store/sheetStore";
@@ -524,15 +525,16 @@ export function SovSection({
                     LATEST: #{latestApp.number} · {latestApp.periodLabel} ({latestApp.status})
                   </div>
                   <div style={{ display: "flex", gap: 4, marginBottom: 4 }}>
-                    <select
-                      aria-label="Certification status"
+                    <Select
+                      ariaLabel="Certification status"
                       value={certStatus}
-                      onChange={(e) => setCertStatus(e.target.value as "certified" | "disputed")}
+                      onChange={(v) => setCertStatus(v as "certified" | "disputed")}
                       style={{ ...fieldStyle, width: 92 }}
-                    >
-                      <option value="certified">Certify</option>
-                      <option value="disputed">Dispute</option>
-                    </select>
+                      options={[
+                        { value: "certified", label: "Certify" },
+                        { value: "disputed", label: "Dispute" },
+                      ]}
+                    />
                     <input
                       aria-label="Certified by"
                       value={certifiedBy}
@@ -616,16 +618,17 @@ export function SovSection({
                 <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>
                   EXPORT CERTIFIED / APPLICATION
                 </div>
-                <select
-                  aria-label="SOV export layout"
+                <Select
+                  ariaLabel="SOV export layout"
                   value={layout}
-                  onChange={(e) => setLayout(e.target.value as SovExportLayout)}
+                  onChange={(v) => setLayout(v as SovExportLayout)}
                   style={{ ...fieldStyle, marginBottom: 4 }}
-                >
-                  <option value="us-continuation">US Continuation (G702/G703-style)</option>
-                  <option value="uk-valuation">UK Interim Valuation & Notice</option>
-                  <option value="neutral">Neutral SOV Schedule</option>
-                </select>
+                  options={[
+                    { value: "us-continuation", label: "US Continuation (G702/G703-style)" },
+                    { value: "uk-valuation", label: "UK Interim Valuation & Notice" },
+                    { value: "neutral", label: "Neutral SOV Schedule" },
+                  ]}
+                />
                 <div style={{ display: "flex", gap: 4 }}>
                   {(["csv", "xlsx", "pdf", "json"] as const).map((fmt) => (
                     <button

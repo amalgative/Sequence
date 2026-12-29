@@ -151,6 +151,19 @@ test("companionAppFor matches Redline PDFs and Draft drawings safely", () => {
   assert.equal(webRedline?.app, "redline");
   assert.ok(webRedline?.url.includes("page=5") && webRedline?.url.includes("anchor=call-3"));
   assert.ok(webRedline?.desktopUrl?.includes("page=5") && webRedline?.desktopUrl?.includes("anchor=call-3"));
+
+  const recordById = companionAppFor({ name: "Submittal Log", recordDocumentId: "rec_doc_42" });
+  assert.equal(recordById?.app, "record");
+  assert.equal(recordById?.label, "Open in Record");
+  assert.equal(recordById?.url, "amalgative-record://open?kind=record_job&id=rec_doc_42");
+
+  const recordScheme = companionAppFor({ url: "amalgative-record://open?kind=record_job&id=j-9" });
+  assert.equal(recordScheme?.app, "record");
+  assert.equal(recordScheme?.desktopUrl, "amalgative-record://open?kind=record_job&id=j-9");
+
+  const recordWeb = companionAppFor({ url: "https://record.amalgative.com/jobs/j-9" });
+  assert.equal(recordWeb?.app, "record");
+  assert.ok(recordWeb?.desktopUrl?.startsWith("amalgative-record://open?doc="));
 });
 
 test("parseDrawingRevisionBadge extracts sheet numbers and revisions without false-matching words like Room", () => {

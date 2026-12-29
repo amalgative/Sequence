@@ -1971,6 +1971,14 @@ const de: LocaleBundle = {
     "Record delay review queue": "Record-Verzögerungsprüfung",
     "No Record daily-log delays queued yet.": "Noch keine Record-Tagesberichtsverzögerungen in der Warteschlange.",
     "Mark reviewed": "Als geprüft markieren",
+    "Model in TIA": "In TIA modellieren",
+    "Create Fragnet": "Fragnet erstellen",
+    "Open in Record": "In Record öffnen",
+    "Review delays in Recovery": "Verzögerungen in Wiederherstellung prüfen",
+    "Preview Milestones": "Meilensteine vorschauen",
+    "Unmatched cost codes": "Nicht zugeordnete Kostencodes",
+    "Unmatched hour rows": "Nicht zugeordnete Stundenzeilen",
+    "No milestones on this schedule yet.": "Noch keine Meilensteine in diesem Terminplan.",
   },
 };
 

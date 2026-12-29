@@ -25,6 +25,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { HISTORY_LIMIT, useHistoryStore } from "../../state/historyStore";
 import { retentionCutoff } from "../../model/history";
@@ -295,36 +296,30 @@ export function HistoryPanel() {
             </button>
           ))}
         </div>
-        <select
+        <Select
           value={kind}
-          onChange={(e) => setKind(e.target.value as KindFilter)}
-          aria-label="Filter by kind"
+          onChange={(v) => setKind(v as KindFilter)}
+          ariaLabel="Filter by kind"
           style={field}
-        >
-          {KIND_FILTERS.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABELS[k]}
-              {k === "all" ? ` (${source.length})` : ` (${counts[k]})`}
-            </option>
-          ))}
-        </select>
+          options={KIND_FILTERS.map((k) => ({
+            value: k,
+            label: `${KIND_LABELS[k]}${k === "all" ? ` (${source.length})` : ` (${counts[k]})`}`,
+          }))}
+        />
 
         {/* ⚠ Offered only when the log names anybody. A picker with one empty
             option on a solo programme is a control that cannot do anything. */}
         {people.length > 0 && (
-          <select
+          <Select
             value={author}
-            onChange={(e) => setAuthor(e.target.value)}
-            aria-label="Filter by person"
+            onChange={setAuthor}
+            ariaLabel="Filter by person"
             style={{ ...field, marginTop: 4 }}
-          >
-            <option value="">Everyone</option>
-            {people.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "Everyone" },
+              ...people.map((p) => ({ value: p, label: p })),
+            ]}
+          />
         )}
 
         {/* §19's date range. ⚠ Two boxes rather than a picker: the rail is

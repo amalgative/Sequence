@@ -1597,6 +1597,14 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Record delay review queue",
   "No Record daily-log delays queued yet.",
   "Mark reviewed",
+  "Model in TIA",
+  "Create Fragnet",
+  "Open in Record",
+  "Review delays in Recovery",
+  "Preview Milestones",
+  "Unmatched cost codes",
+  "Unmatched hour rows",
+  "No milestones on this schedule yet.",
 ] as const;
 
 export interface LocaleBundle {

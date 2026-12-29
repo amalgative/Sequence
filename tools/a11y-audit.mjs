@@ -242,6 +242,49 @@ async function main() {
       record("Network (light)", await runAxe(page, "Network (light)"));
     }
 
+    const ensurePanelOpen = async (panelId) => {
+      let btn = page.locator(`button[data-panel='${panelId}']`).first();
+      if (!(await btn.isVisible().catch(() => false))) {
+        const morePanels = page.locator("button[aria-label='More panels']").first();
+        if (await morePanels.isVisible().catch(() => false)) {
+          await morePanels.click();
+          await page.waitForTimeout(200);
+          btn = page.locator(`button[data-panel='${panelId}']`).first();
+        }
+      }
+      if ((await btn.count()) === 0 || !(await btn.isVisible().catch(() => false))) return false;
+      if ((await btn.getAttribute("aria-pressed")) !== "true") {
+        await btn.click();
+        await page.waitForTimeout(450);
+      }
+      return true;
+    };
+
+    const checkRailSelectOverflow = async (surfaceName) => {
+      const hits = await page.evaluate(() => {
+        const bad = [];
+        for (const el of document.querySelectorAll(".rail-panel-body .uisel, [data-rail-body] .uisel")) {
+          const box = el.getBoundingClientRect();
+          if (box.width === 0 || box.height === 0) continue;
+          const container = el.closest(".rail-panel-body, [data-rail-body], .dv-content-container");
+          if (!container) continue;
+          const cbox = container.getBoundingClientRect();
+          if (cbox.width === 0) continue;
+          const over = box.right - cbox.right;
+          if (over > 2) {
+            bad.push({ label: el.getAttribute("aria-label") || el.textContent?.trim() || "(select)", over: Math.round(over * 10) / 10 });
+          }
+        }
+        return bad;
+      });
+      if (hits.length > 0) {
+        console.log(`  [OVERFLOW] ${surfaceName}: ${JSON.stringify(hits)}`);
+      }
+      return hits;
+    };
+
+    const railOverflows = [];
+
     // 11. Kanban (Dark & Light)
     const boardBtn = page.locator("button[aria-label='Board']").first();
     if ((await boardBtn.count()) > 0 && (await boardBtn.isVisible().catch(() => false))) {
@@ -258,11 +301,29 @@ async function main() {
       record("Kanban (light)", await runAxe(page, "Kanban (light)"));
     }
 
+    // 12. Rail panels converted to themed <Select> (Dark & Light) + right-edge overflow check
+    for (const [panelId, label] of [
+      ["documents", "Documents Panel"],
+      ["recovery", "Recovery Panel"],
+      ["cost", "Cost Panel"],
+      ["lookahead", "Look-Ahead Panel"],
+      ["history", "History Panel"],
+    ]) {
+      if (await ensurePanelOpen(panelId)) {
+        await setTheme(page, "dark");
+        record(`${label} (dark)`, await runAxe(page, `${label} (dark)`));
+        railOverflows.push(...(await checkRailSelectOverflow(`${label} (dark)`)));
+        await setTheme(page, "light");
+        record(`${label} (light)`, await runAxe(page, `${label} (light)`));
+        railOverflows.push(...(await checkRailSelectOverflow(`${label} (light)`)));
+      }
+    }
+
     console.log(
-      `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor}`,
+      `a11y-audit: TOTAL critical=${totals.critical} serious=${totals.serious} moderate=${totals.moderate} minor=${totals.minor} railSelectOverflows=${railOverflows.length}`,
     );
-    if (criticalHits.length > 0) {
-      console.error(`a11y-audit: FAILED — ${criticalHits.length} critical violation(s) found.`);
+    if (criticalHits.length > 0 || railOverflows.length > 0) {
+      console.error(`a11y-audit: FAILED — ${criticalHits.length} critical violation(s), ${railOverflows.length} rail select overflow(s).`);
       process.exitCode = 1;
     } else {
       console.log("a11y-audit: OK (0 critical violations)");

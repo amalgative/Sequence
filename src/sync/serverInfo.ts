@@ -12,6 +12,7 @@ export const SERVER_SERVICE_KEYS = [
   "redline",
   "draft",
   "sequence",
+  "record",
   "mailDav",
   "mailShares",
   "mailAutoReply",

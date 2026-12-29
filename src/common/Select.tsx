@@ -20,6 +20,8 @@ export interface SelectOption<T extends string = string> {
   value: T;
   label: ReactNode;
   disabled?: boolean;
+  /** Optional non-interactive heading shown before the first consecutive option in this group. */
+  group?: string;
 }
 
 interface SelectProps<T extends string> {
@@ -27,10 +29,15 @@ interface SelectProps<T extends string> {
   options: SelectOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  id?: string;
   title?: string;
   ariaLabel?: string;
   /** Extra class(es) on the trigger button (for sizing per context). */
   className?: string;
+  /** Optional inline style on the trigger button (for width/flex sizing). */
+  style?: React.CSSProperties;
+  /** Optional data-* attributes forwarded to the trigger button. */
+  triggerProps?: Record<`data-${string}`, string | number | boolean | undefined>;
   /** Shown on the trigger when no option matches `value`. */
   placeholder?: string;
   /**
@@ -60,9 +67,12 @@ export function Select<T extends string>({
   options,
   onChange,
   disabled,
+  id,
   title,
   ariaLabel,
   className,
+  style,
+  triggerProps,
   placeholder = "Select…",
   buttonLabel,
   tooltip,
@@ -211,6 +221,7 @@ export function Select<T extends string>({
   const trigger = (
     <button
       ref={btnRef}
+      id={id}
       type="button"
       role="combobox"
       aria-haspopup="listbox"
@@ -219,10 +230,12 @@ export function Select<T extends string>({
       aria-activedescendant={open ? `${listId}-${highlight}` : undefined}
       aria-label={ariaLabel}
       className={`uisel${className ? " " + className : ""}`}
+      style={style}
       title={title}
       disabled={disabled}
       onClick={() => (open ? close() : openMenu())}
       onKeyDown={onKeyDown}
+      {...triggerProps}
     >
       <span className="uisel-label">
         {buttonLabel ?? selected?.label ?? placeholder}
@@ -273,28 +286,37 @@ export function Select<T extends string>({
               combinator on `.uisel-popup`, so the option rules still match.
             */}
             <div role="presentation" className="uisel-scale">
-            {options.map((o, i) => (
-              <div
-                key={o.value}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={o.value === value}
-                aria-disabled={o.disabled || undefined}
-                className={
-                  "uisel-option" +
-                  (i === highlight ? " highlight" : "") +
-                  (o.value === value ? " selected" : "") +
-                  (o.disabled ? " disabled" : "")
-                }
-                onMouseEnter={() => !o.disabled && setHighlight(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault(); // keep focus on the trigger
-                  choose(i);
-                }}
-              >
-                {o.label}
-              </div>
-            ))}
+            {options.map((o, i) => {
+              const showGroup = o.group && (i === 0 || options[i - 1]?.group !== o.group);
+              return (
+                <div key={o.value} role="presentation">
+                  {showGroup && (
+                    <div role="presentation" className="uisel-group">
+                      {o.group}
+                    </div>
+                  )}
+                  <div
+                    id={`${listId}-${i}`}
+                    role="option"
+                    aria-selected={o.value === value}
+                    aria-disabled={o.disabled || undefined}
+                    className={
+                      "uisel-option" +
+                      (i === highlight ? " highlight" : "") +
+                      (o.value === value ? " selected" : "") +
+                      (o.disabled ? " disabled" : "")
+                    }
+                    onMouseEnter={() => !o.disabled && setHighlight(i)}
+                    onMouseDown={(e) => {
+                      e.preventDefault(); // keep focus on the trigger
+                      choose(i);
+                    }}
+                  >
+                    {o.label}
+                  </div>
+                </div>
+              );
+            })}
             </div>
           </div>,
           document.body,

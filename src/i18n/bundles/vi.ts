@@ -1955,6 +1955,14 @@ const vi: LocaleBundle = {
     "Record delay review queue": "Hàng đợi xem xét chậm trễ Record",
     "No Record daily-log delays queued yet.": "Chưa có chậm trễ nhật ký hằng ngày từ Record.",
     "Mark reviewed": "Đánh dấu đã xem xét",
+    "Model in TIA": "Mô hình hóa trong TIA",
+    "Create Fragnet": "Tạo fragnet",
+    "Open in Record": "Mở trong Record",
+    "Review delays in Recovery": "Xem xét chậm trễ trong Phục hồi",
+    "Preview Milestones": "Xem trước cột mốc",
+    "Unmatched cost codes": "Mã chi phí chưa khớp",
+    "Unmatched hour rows": "Dòng giờ chưa khớp",
+    "No milestones on this schedule yet.": "Chưa có cột mốc nào trong lịch trình này.",
   },
 };
 

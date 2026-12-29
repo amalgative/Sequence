@@ -9,6 +9,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { Dialog } from "../common/Dialog";
+import { Select } from "../common/Select";
 import { conductor } from "../conductor/actions";
 import { recurrenceWorkingDay } from "../model/recurrence";
 import { useNoticeStore } from "../state/noticeStore";
@@ -148,16 +149,18 @@ export function RecurrenceDialog({ mode, onClose }: { mode: RecurrenceDialogMode
             </Radio>
             <Radio name="rc-month" value="weekday" current={form.monthBy} onPick={(v) => set("monthBy", v)}>
               the{" "}
-              <select aria-label="Which week of the month" value={form.nth} onChange={(e) => set("nth", e.target.value as RecurrenceForm["nth"])}>
-                {NTH_CHOICES.map((c) => (
-                  <option key={c.value} value={c.value}>{c.label}</option>
-                ))}
-              </select>{" "}
-              <select aria-label="Weekday" value={form.weekday} onChange={(e) => set("weekday", Number(e.target.value))}>
-                {WEEKDAY_FULL.map((w, d) => (
-                  <option key={w} value={d}>{w}</option>
-                ))}
-              </select>
+              <Select
+                ariaLabel="Which week of the month"
+                value={form.nth}
+                onChange={(v) => set("nth", v as RecurrenceForm["nth"])}
+                options={NTH_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+              />{" "}
+              <Select
+                ariaLabel="Weekday"
+                value={String(form.weekday)}
+                onChange={(v) => set("weekday", Number(v))}
+                options={WEEKDAY_FULL.map((w, d) => ({ value: String(d), label: w }))}
+              />
             </Radio>
           </Field>
         )}

@@ -384,6 +384,7 @@ export function RoomSection() {
               const svcs = serverInfo.services;
               if (!svcs) return null;
               const off: string[] = [];
+              if (svcs.record === false) off.push("Record");
               if (svcs.mailDav === false) off.push("CalDAV/CardDAV");
               if (svcs.mcp === false) off.push("Remote MCP");
               if (off.length === 0) return null;

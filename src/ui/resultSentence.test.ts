@@ -223,9 +223,9 @@ test("⛔ no text a person reads cites the repository — measured on the REAL a
    * actions.ts is put through `forPeople` here, not a hand-picked sample.
    */
   const actionsDir = join(here, "..", "conductor", "actions");
-  const actionsSrc = readdirSync(actionsDir)
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => readFileSync(join(actionsDir, f), "utf8"))
+  const implDir = join(here, "..", "conductor", "impl");
+  const actionsSrc = [actionsDir, implDir]
+    .flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(dir, f), "utf8")))
     .join("\n");
   const visible = [...actionsSrc.matchAll(/(?:error|reason|note|unchanged):\s*[`"]([^`"]{1,300})[`"]/g)].map((m) => m[1]);
   /*

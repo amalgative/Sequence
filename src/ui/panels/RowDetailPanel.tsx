@@ -442,86 +442,68 @@ function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId:
       )}
       <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
         {sheets.length > 1 && (
-          <select
-            aria-label="Predecessor source sheet"
+          <Select
+            ariaLabel="Predecessor source sheet"
             value={effectiveSheetId}
-            onChange={(e) => {
-              setSourceSheetId(e.target.value);
+            onChange={(v) => {
+              setSourceSheetId(v);
               setChosen("");
             }}
             style={{
               fontSize: 11,
               padding: "2px 4px",
-              background: "var(--bg-app)",
-              color: "var(--text)",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
               maxWidth: 115,
             }}
-          >
-            {sheets.map((s) => (
-              <option key={s.id} value={String(s.id)}>
-                {s.id === sheet.id ? `${s.name} (this sheet)` : s.name}
-              </option>
-            ))}
-          </select>
+            options={sheets.map((s) => ({
+              value: String(s.id),
+              label: s.id === sheet.id ? `${s.name} (this sheet)` : s.name,
+            }))}
+          />
         )}
-        <select
-          aria-label="Add predecessor"
+        <Select
+          ariaLabel="Add predecessor"
           value={chosen}
-          onChange={(e) => setChosen(e.target.value)}
+          onChange={setChosen}
           style={{
             fontSize: 11,
             padding: "2px 4px",
-            background: "var(--bg-app)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
             maxWidth: 145,
           }}
-        >
-          <option value="">+ Link…</option>
-          {sourceSheet.id === sheet.id ? (
-            <optgroup label="This sheet">
-              {sheet.rows.map((r, i) =>
-                String(r.id) === rowId ? null : (
-                  <option key={r.id} value={String(i + 1)}>
-                    {rowTitle(sheet, r, i)}
-                  </option>
-                ),
-              )}
-            </optgroup>
-          ) : (
-            <optgroup label={sourceSheet.name}>
-              {sourceSheet.rows.map((r, i) => {
-                const prefix = formatSheetPrefix(sourceSheet.name);
-                return (
-                  <option key={r.id} value={`${prefix}:${i + 1}`}>
-                    {`${prefix}:${i + 1} — ${rowTitle(sourceSheet, r, i).replace(/^\d+\s*(?:—\s*)?/, "") || `Row ${i + 1}`}`}
-                  </option>
-                );
-              })}
-            </optgroup>
-          )}
-        </select>
-        <select
-          aria-label="Predecessor link type"
+          options={[
+            { value: "", label: "+ Link…" },
+            ...(sourceSheet.id === sheet.id
+              ? sheet.rows
+                  .map((r, i) =>
+                    String(r.id) === rowId
+                      ? null
+                      : { value: String(i + 1), label: rowTitle(sheet, r, i), group: "This sheet" },
+                  )
+                  .filter((o): o is { value: string; label: string; group: string } => o !== null)
+              : sourceSheet.rows.map((r, i) => {
+                  const prefix = formatSheetPrefix(sourceSheet.name);
+                  return {
+                    value: `${prefix}:${i + 1}`,
+                    label: `${prefix}:${i + 1} — ${rowTitle(sourceSheet, r, i).replace(/^\d+\s*(?:—\s*)?/, "") || `Row ${i + 1}`}`,
+                    group: sourceSheet.name,
+                  };
+                })),
+          ]}
+        />
+        <Select
+          ariaLabel="Predecessor link type"
           value={relType}
-          onChange={(e) => setRelType(e.target.value as RelationshipType)}
+          onChange={(v) => setRelType(v as RelationshipType)}
           style={{
             fontSize: 11,
             padding: "2px 4px",
-            background: "var(--bg-app)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
           }}
-        >
-          <option value="FS">FS</option>
-          <option value="SS">SS</option>
-          <option value="FF">FF</option>
-          <option value="SF">SF</option>
-        </select>
+          options={[
+            { value: "FS", label: "FS" },
+            { value: "SS", label: "SS" },
+            { value: "FF", label: "FF" },
+            { value: "SF", label: "SF" },
+          ]}
+        />
         <input
           aria-label="Predecessor lag"
           value={lagText}
@@ -539,22 +521,19 @@ function AddPredecessorFromPanel({ rowId, columnId }: { rowId: string; columnId:
             boxSizing: "border-box",
           }}
         />
-        <select
-          aria-label="Predecessor lag unit"
+        <Select
+          ariaLabel="Predecessor lag unit"
           value={lagElapsed ? "ed" : "d"}
-          onChange={(e) => setLagElapsed(e.target.value === "ed")}
+          onChange={(v) => setLagElapsed(v === "ed")}
           style={{
             fontSize: 11,
             padding: "2px 4px",
-            background: "var(--bg-app)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: 3,
           }}
-        >
-          <option value="d">d</option>
-          <option value="ed">ed</option>
-        </select>
+          options={[
+            { value: "d", label: "d" },
+            { value: "ed", label: "ed" },
+          ]}
+        />
         <button type="button" className="tool" disabled={!chosen} onClick={add} style={{ fontSize: 11, padding: "2px 6px" }}>
           Add
         </button>
@@ -1140,57 +1119,49 @@ export function RowHammock() {
           <>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <span style={{ width: 46, color: "var(--text-dim)" }}>Start</span>
-              <select
-                aria-label="Hammock start row"
+              <Select
+                ariaLabel="Hammock start row"
                 value={startRow}
-                onChange={(e) => setStartRow(e.target.value)}
-                style={{ flex: "1 1 auto", minWidth: 0, font: "inherit", fontSize: 11 }}
-              >
-                {candidates.map((r) => {
+                onChange={setStartRow}
+                style={{ flex: "1 1 auto", minWidth: 0, fontSize: 11 }}
+                options={candidates.map((r) => {
                   const idx = sheet.rows.indexOf(r);
-                  return (
-                    <option key={String(r.id)} value={String(r.id)}>
-                      {rowLabel(r, idx)}
-                    </option>
-                  );
+                  return { value: String(r.id), label: rowLabel(r, idx) };
                 })}
-              </select>
-              <select
-                aria-label="Hammock start end"
+              />
+              <Select
+                ariaLabel="Hammock start end"
                 value={startEnd}
-                onChange={(e) => setStartEnd(e.target.value as HammockEnd)}
-                style={{ font: "inherit", fontSize: 11 }}
-              >
-                <option value="start">Start</option>
-                <option value="finish">Finish</option>
-              </select>
+                onChange={(v) => setStartEnd(v as HammockEnd)}
+                style={{ fontSize: 11 }}
+                options={[
+                  { value: "start", label: "Start" },
+                  { value: "finish", label: "Finish" },
+                ]}
+              />
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <span style={{ width: 46, color: "var(--text-dim)" }}>Finish</span>
-              <select
-                aria-label="Hammock finish row"
+              <Select
+                ariaLabel="Hammock finish row"
                 value={finishRow}
-                onChange={(e) => setFinishRow(e.target.value)}
-                style={{ flex: "1 1 auto", minWidth: 0, font: "inherit", fontSize: 11 }}
-              >
-                {candidates.map((r) => {
+                onChange={setFinishRow}
+                style={{ flex: "1 1 auto", minWidth: 0, fontSize: 11 }}
+                options={candidates.map((r) => {
                   const idx = sheet.rows.indexOf(r);
-                  return (
-                    <option key={String(r.id)} value={String(r.id)}>
-                      {rowLabel(r, idx)}
-                    </option>
-                  );
+                  return { value: String(r.id), label: rowLabel(r, idx) };
                 })}
-              </select>
-              <select
-                aria-label="Hammock finish end"
+              />
+              <Select
+                ariaLabel="Hammock finish end"
                 value={finishEnd}
-                onChange={(e) => setFinishEnd(e.target.value as HammockEnd)}
-                style={{ font: "inherit", fontSize: 11 }}
-              >
-                <option value="start">Start</option>
-                <option value="finish">Finish</option>
-              </select>
+                onChange={(v) => setFinishEnd(v as HammockEnd)}
+                style={{ fontSize: 11 }}
+                options={[
+                  { value: "start", label: "Start" },
+                  { value: "finish", label: "Finish" },
+                ]}
+              />
             </div>
             <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
               <button

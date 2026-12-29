@@ -295,3 +295,69 @@ test("interop.importDraftPublishList refreshes existing matching rows in place a
   assert.equal(appended.created, 1);
   assert.equal(store().sheet.rows.length, initialCount + 2);
 });
+
+test("planRecordTimeFeed aggregates actualCost, guards work<=0 fallback, and reports previousRemainingDuration", async () => {
+  const { planRecordTimeFeed } = await import("./interopBridge");
+  const base = demoSheet();
+  store().setSheet(base);
+  const workCol = findSystemColumn(store().sheet.columns, "work")!;
+  const remCol = findSystemColumn(store().sheet.columns, "remainingDuration")!;
+  const durCol = findSystemColumn(store().sheet.columns, "duration")!;
+  const rows = store().sheet.rows;
+  const r0 = rows[0]!;
+  const r1 = rows[1]!;
+  const r2 = rows[2]!;
+  const r3 = rows[3]!;
+
+  // r0: work=0 falls back to duration*hoursPerDay; existing remainingDuration="4d"
+  store().setCell(r0.id, workCol.id, 0);
+  store().setCell(r0.id, durCol.id, "5d");
+  store().setCell(r0.id, remCol.id, "4d");
+  // r1: negative work falls back to duration*hoursPerDay; empty remainingDuration -> null
+  store().setCell(r1.id, workCol.id, -2);
+  store().setCell(r1.id, durCol.id, "2d");
+  store().setCell(r1.id, remCol.id, null);
+  // r2: positive work=2 uses work*hoursPerDay
+  store().setCell(r2.id, workCol.id, 2);
+  store().setCell(r2.id, durCol.id, "10d");
+  // r3: only entries with undefined actualCost -> null
+  store().setCell(r3.id, workCol.id, 1);
+
+  const plan = planRecordTimeFeed(
+    store().sheet,
+    {
+      schemaVersion: 1,
+      source: "record",
+      project: "Canal",
+      entries: [
+        { rowId: String(r0.id), approvedHours: 4, period: "2026-W10", actualCost: 400 },
+        { rowId: String(r0.id), approvedHours: 4, period: "2026-W11" },
+        { rowId: String(r1.id), approvedHours: 4, period: "2026-W10", actualCost: 250 },
+        { rowId: String(r1.id), approvedHours: 4, period: "2026-W11", actualCost: 150 },
+        { rowId: String(r2.id), approvedHours: 8, period: "2026-W10" },
+        { rowId: String(r3.id), approvedHours: 2, period: "2026-W10" },
+      ],
+    },
+    "suggest",
+  );
+
+  const byId = new Map(plan.diffs.map((d) => [d.rowId, d]));
+  const d0 = byId.get(String(r0.id))!;
+  const d1 = byId.get(String(r1.id))!;
+  const d2 = byId.get(String(r2.id))!;
+  const d3 = byId.get(String(r3.id))!;
+
+  // actualCost aggregation boundaries
+  assert.equal(d0.actualCost, 400, "defined + undefined actualCost preserves 400");
+  assert.equal(d1.actualCost, 400, "two numeric actualCost values sum to 400");
+  assert.equal(d3.actualCost, null, "only undefined actualCost stays null");
+
+  // workRaw > 0 boundary
+  assert.equal(d0.plannedHours, 40, "work=0 falls back to 5d * 8h = 40h");
+  assert.equal(d1.plannedHours, 16, "work=-2 falls back to 2d * 8h = 16h");
+  assert.equal(d2.plannedHours, 16, "work=2 uses 2 * 8h = 16h");
+
+  // previousRemainingDuration populated vs null
+  assert.equal(d0.previousRemainingDuration, "4d");
+  assert.equal(d1.previousRemainingDuration, null);
+});

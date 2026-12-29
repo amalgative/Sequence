@@ -21,6 +21,26 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.44 — 2026-12-29
+### Added
+- **Amalgative Server v0.2.19 Parity**: Recognized the `record` service toggle (`GET /info.services.record` and `503` disabled-service messaging), `record_job` (`amalgative-record://open`) deep links, and outbound webhook events (`record.synced`, `record.portal.opened`, `record.portal.revoked`), plus **Open in Record** links on Record-linked documents and queued daily-log delays.
+- **Record Delay TIA & Sandboxed Fragnet Modeling**: Added one-click **Model in TIA**, **Create Fragnet** (`interop.modelRecordDelay`), and **Open in Record** actions on queued Record daily-log delays in **Impact & Recovery** — modeling delays inside a sandboxed scenario fork without modifying live schedule rows and marking reviewed entries.
+- **Record Import Summary & Milestone Preview**: Added a structured post-import summary card (Hours, Documents, Delays, Cost codes, unmatched items, and a direct **Review delays in Recovery** button) in **Documents** and **Time capture feed**, plus an in-panel **Preview Milestones** table with optional `jobDateKey` badges and one-click JSON export.
+- **Native Select Regression Guard**: Added automated test coverage preventing raw native `<select>` elements across `src/ui/` and `src/render/`.
+
+### Changed
+- **Themed Dropdown Sweep**: Replaced all 59 raw native `<select>` controls across 23 panels, dialogs, and views with Sequence's themed, portalled `<Select>` control (adding optional group-heading support) for consistent dark/light appearance, z-index stacking, and Escape-key behavior.
+- **Cold-Boot & Chunk Optimization**: Lazily split 16 conductor action handler modules into `src/conductor/impl/` along with heavy preset/export helpers (`conductor-core` reduced from `852 KiB` to `472.9 KiB`, `-44.5%`; every non-notices app chunk is now under `500 kB` with zero circular-chunk warnings).
+- **20-Locale Parity**: Added native translations for all new Record delay modeling, summary, and milestone preview controls across all 20 locales.
+- **Expanded E2E & Accessibility Audits**: Extended `tools/e2e-smoke.mjs` (`34` steps) to exercise the full Record export bundle -> import summary -> milestone preview -> Recovery delay queue -> TIA/fragnet workflow, and expanded `tools/a11y-audit.mjs` (`27` dark/light surfaces) to audit Documents, Recovery, Cost, Look-Ahead, and History rail panels plus `.uisel` right-edge overflow checks (`0` violations).
+
+### Fixed
+- **Baseline Test Guards**: Updated `automationRunner`, `qualityCheckSelection`, `qualityThresholds`, `resultSentence`, `identityWhole`, and `scenarioSameIdRoom` tests to match async lazy handlers and portalled `<Select>` rendering, and added boundary tests for `actualCost` aggregation, `work <= 0` fallback, `previousRemainingDuration`, and `record_job` deep-link validation.
+
+### Removed
+
+---
+
 ## 0.9.43 — 2026-12-26
 ### Added
 - **Amalgative Record Live Interop Bridge**: Added full `SequenceExportBundle` JSON import (`Import Record bundle` in **Resources ▸ Time capture feed** and **Documents**): approved hours feed **Units % Complete** & remaining duration only (never **Physical % Complete**, with cost-code matching and proportional splitting), companion `DocumentLink` entries attach or update by `recordDocumentId`, daily-log delays queue in **Impact & Recovery ▸ Record delay review queue** (**Mark reviewed** / **Dismiss**, never auto-editing durations), and cost summaries populate locked read-only **Record Budget**, **Record Committed**, and **Record Actual** columns.

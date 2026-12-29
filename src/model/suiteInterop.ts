@@ -9,7 +9,7 @@ import { z } from "zod";
 export type SuiteCompanionApp = "redline" | "draft";
 
 export interface CompanionAppLink {
-  app: SuiteCompanionApp;
+  app: SuiteCompanionApp | "record";
   label: string;
   url: string;
   desktopUrl?: string;
@@ -389,10 +389,12 @@ export function companionAppFor(ref: {
   mime?: string | null;
   page?: number | null;
   anchor?: string | null;
+  recordDocumentId?: string | null;
 }): CompanionAppLink | null {
   const name = (ref.name ?? "").trim();
   const url = (ref.url ?? "").trim();
   const mime = (ref.mime ?? "").trim().toLowerCase();
+  const recordDocumentId = (ref.recordDocumentId ?? "").trim();
   const lowerUrl = url.toLowerCase();
   const lowerName = name.toLowerCase();
   const hashPageMatch = url.match(/#page=(\d+)/i);
@@ -403,6 +405,18 @@ export function companionAppFor(ref: {
         ? Math.max(1, Number.parseInt(hashPageMatch[1]!, 10))
         : null;
   const effectiveAnchor = ref.anchor?.trim() || null;
+
+  if (lowerUrl.startsWith("amalgative-record://")) {
+    return { app: "record", label: "Open in Record", url, desktopUrl: url };
+  }
+  if (lowerUrl.includes("record.amalgative.com")) {
+    return {
+      app: "record",
+      label: "Open in Record",
+      url,
+      desktopUrl: `amalgative-record://open?doc=${encodeURIComponent(url)}`,
+    };
+  }
 
   if (lowerUrl.startsWith("amalgative-draft://")) {
     return { app: "draft", label: "Open in Draft", url, desktopUrl: url };
@@ -458,6 +472,16 @@ export function companionAppFor(ref: {
     };
   }
 
+  if (recordDocumentId) {
+    const deep = `amalgative-record://open?kind=record_job&id=${encodeURIComponent(recordDocumentId)}`;
+    return {
+      app: "record",
+      label: "Open in Record",
+      url: deep,
+      desktopUrl: deep,
+    };
+  }
+
   return null;
 }
 
@@ -489,7 +513,7 @@ export interface SubmittalIndexEntry {
   readonly sheetNo: string;
   readonly revision: string;
   readonly documentName: string;
-  readonly companionApp: "draft" | "redline" | "other";
+  readonly companionApp: "draft" | "redline" | "record" | "other";
   readonly sheetName: string;
   readonly rowId: string;
   readonly rowTitle: string;

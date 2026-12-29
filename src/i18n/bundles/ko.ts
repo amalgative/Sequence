@@ -1971,6 +1971,14 @@ const ko: LocaleBundle = {
     "Record delay review queue": "Record 지연 검토 대기열",
     "No Record daily-log delays queued yet.": "대기 중인 Record 일일 로그 지연이 없습니다.",
     "Mark reviewed": "검토 완료로 표시",
+    "Model in TIA": "TIA에서 모델링",
+    "Create Fragnet": "프래그넷 생성",
+    "Open in Record": "Record에서 열기",
+    "Review delays in Recovery": "복구에서 지연 검토",
+    "Preview Milestones": "마일스톤 미리보기",
+    "Unmatched cost codes": "일치하지 않는 비용 코드",
+    "Unmatched hour rows": "일치하지 않는 시간 행",
+    "No milestones on this schedule yet.": "이 일정에 아직 마일스톤이 없습니다.",
   },
 };
 

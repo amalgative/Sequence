@@ -178,6 +178,7 @@
     "interop.importRedlineMarkups",
     "interop.importRedlineTakeoff",
     "interop.linkDocument",
+    "interop.modelRecordDelay",
     "interop.refreshDocumentRevision",
     "interop.setTimeFeedMode",
     "interop.unlinkDocument",

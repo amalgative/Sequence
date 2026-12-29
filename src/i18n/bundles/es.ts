@@ -1971,6 +1971,14 @@ const es: LocaleBundle = {
     "Record delay review queue": "Cola de revisión de retrasos de Record",
     "No Record daily-log delays queued yet.": "Aún no hay retrasos de parte diario de Record en cola.",
     "Mark reviewed": "Marcar como revisado",
+    "Model in TIA": "Modelar en TIA",
+    "Create Fragnet": "Crear fragnet",
+    "Open in Record": "Abrir en Record",
+    "Review delays in Recovery": "Revisar retrasos en Recuperación",
+    "Preview Milestones": "Vista previa de hitos",
+    "Unmatched cost codes": "Códigos de costo sin coincidencia",
+    "Unmatched hour rows": "Filas de horas sin coincidencia",
+    "No milestones on this schedule yet.": "Aún no hay hitos en este cronograma.",
   },
 };
 

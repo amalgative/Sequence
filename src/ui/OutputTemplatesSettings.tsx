@@ -26,6 +26,7 @@
  */
 
 import { useRef, useState } from "react";
+import { Select } from "../common/Select";
 import { useOutputStore } from "../state/outputStore";
 import { useSettingsStore } from "../state/settingsStore";
 import { normaliseImage } from "./OutputSettings";
@@ -186,17 +187,13 @@ export function OutputTemplatesSettings() {
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
             <span>{tr("Default sheet size")}</span>
-            <select
+            <Select
+              ariaLabel={tr("Default sheet size")}
               value={brand.defaultPageSize}
-              onChange={(e) => updateBrand({ defaultPageSize: e.target.value as PackPageSize })}
-              style={{ padding: "4px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
-            >
-              {PACK_PAGE_SIZES.map((sz) => (
-                <option key={sz} value={sz}>
-                  {sz}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => updateBrand({ defaultPageSize: v as PackPageSize })}
+              style={{ padding: "4px 7px", fontSize: 12 }}
+              options={PACK_PAGE_SIZES.map((sz) => ({ value: sz, label: sz }))}
+            />
           </label>
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>

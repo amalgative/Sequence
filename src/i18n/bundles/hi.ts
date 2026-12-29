@@ -1955,6 +1955,14 @@ const hi: LocaleBundle = {
     "Record delay review queue": "Record देरी समीक्षा कतार",
     "No Record daily-log delays queued yet.": "अभी कोई Record दैनिक-लॉग देरी कतार में नहीं है।",
     "Mark reviewed": "समीक्षित चिह्नित करें",
+    "Model in TIA": "TIA में मॉडल करें",
+    "Create Fragnet": "फ्रैगनेट बनाएँ",
+    "Open in Record": "Record में खोलें",
+    "Review delays in Recovery": "पुनर्प्राप्ति में देरी की समीक्षा करें",
+    "Preview Milestones": "माइलस्टोन पूर्वावलोकन",
+    "Unmatched cost codes": "बेमेल लागत कोड",
+    "Unmatched hour rows": "बेमेल घंटे की पंक्तियाँ",
+    "No milestones on this schedule yet.": "इस शेड्यूल में अभी कोई माइलस्टोन नहीं है।",
   },
 };
 

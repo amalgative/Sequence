@@ -19,6 +19,7 @@
  */
 
 import { useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { COMMON_CURRENCIES, currencySymbol } from "../../model/costSettings";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
@@ -256,29 +257,30 @@ export function ResourceRow({
           />
           {/* §7.1's rate unit. ⚠ Not offered for a material — see `addRate`. */}
           {resource.kind !== "material" && (
-            <select
+            <Select
               value={rateUnit}
-              onChange={(e) => setRateUnit(e.target.value as Rate["unit"])}
-              aria-label="Rate unit"
+              onChange={(v) => setRateUnit(v as Rate["unit"])}
+              ariaLabel="Rate unit"
               style={{ ...field, marginTop: 2 }}
-            >
-              <option value="day">per day</option>
-              <option value="hour">per hour</option>
-            </select>
+              options={[
+                { value: "day", label: "per day" },
+                { value: "hour", label: "per hour" },
+              ]}
+            />
           )}
-          <select
+          <Select
             value={rateCurrency}
-            onChange={(e) => setRateCurrency(e.target.value)}
-            aria-label="Rate currency"
+            onChange={setRateCurrency}
+            ariaLabel="Rate currency"
             style={{ ...field, marginTop: 2 }}
-          >
-            <option value="">Project base ({baseCurrency})</option>
-            {COMMON_CURRENCIES.map((c) => (
-              <option key={c} value={c}>
-                {c} ({currencySymbol(c).trim()})
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: `Project base (${baseCurrency})` },
+              ...COMMON_CURRENCIES.map((c) => ({
+                value: c,
+                label: `${c} (${currencySymbol(c).trim()})`,
+              })),
+            ]}
+          />
           <input
             value={from}
             onChange={(e) => setFrom(e.target.value)}

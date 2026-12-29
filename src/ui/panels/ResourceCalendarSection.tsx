@@ -11,6 +11,7 @@
  */
 
 import { useRef, useState } from "react";
+import { Select } from "../../common/Select";
 import { rescueFocusSoon } from "../focusRescue";
 import { useSheetStore } from "../../store/sheetStore";
 import type { Resource } from "../../model/resource";
@@ -110,19 +111,16 @@ export function ResourceCalendarSection({ resource }: { resource: Resource }) {
           )}
           <label style={row}>
             <span style={label}>Based on</span>
-            <select
-              aria-label={`${resource.name}'s calendar is based on`}
+            <Select
+              ariaLabel={`${resource.name}'s calendar is based on`}
               value={entry?.baseCalendarId ?? ""}
-              onChange={(e) => void act("resource.setCalendar", { base: e.target.value === "" ? null : e.target.value })}
+              onChange={(v) => void act("resource.setCalendar", { base: v === "" ? null : v })}
               style={{ ...field, flex: 1 }}
-            >
-              <option value="">{project.name} (project)</option>
-              {calendars.slice(1).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: `${project.name} (project)` },
+                ...calendars.slice(1).map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </label>
 
           <div style={row} role="group" aria-label={`${resource.name}'s working days`}>

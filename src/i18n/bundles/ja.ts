@@ -1971,6 +1971,14 @@ const ja: LocaleBundle = {
     "Record delay review queue": "Record 遅延レビューキュー",
     "No Record daily-log delays queued yet.": "キューに追加された Record 日報遅延はありません。",
     "Mark reviewed": "確認済みにする",
+    "Model in TIA": "TIA でモデル化",
+    "Create Fragnet": "フラグネットを作成",
+    "Open in Record": "Record で開く",
+    "Review delays in Recovery": "リカバリで遅延を確認",
+    "Preview Milestones": "マイルストーンをプレビュー",
+    "Unmatched cost codes": "未一致のコストコード",
+    "Unmatched hour rows": "未一致の工数行",
+    "No milestones on this schedule yet.": "このスケジュールにはまだマイルストーンがありません。",
   },
 };
 

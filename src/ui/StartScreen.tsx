@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Select } from "../common/Select";
 import { conductor } from "../conductor/actions";
 import { useRecentFilesStore } from "../state/recentFilesStore";
 import { useTemplateDialogStore } from "../state/templateDialogStore";
@@ -239,28 +240,18 @@ export function StartScreen() {
         <label htmlFor="start-language-select" style={{ color: "var(--text-dim)" }}>
           {t("start.language")}
         </label>
-        <select
+        <Select
           id="start-language-select"
-          data-start-language-select
-          aria-label={t("start.language")}
+          triggerProps={{ "data-start-language-select": true }}
+          ariaLabel={t("start.language")}
           value={languageSetting}
-          onChange={(e) => run("settings.set", { path: "general.language", value: e.target.value })}
-          style={{
-            height: 26,
-            padding: "0 8px",
-            fontSize: 12,
-            background: "var(--bg-elev)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            borderRadius: 4,
-          }}
-        >
-          {LANGUAGE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.value === "auto" ? t("common.default") : opt.label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => run("settings.set", { path: "general.language", value: v })}
+          style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+          options={LANGUAGE_OPTIONS.map((opt) => ({
+            value: opt.value,
+            label: opt.value === "auto" ? t("common.default") : opt.label,
+          }))}
+        />
       </div>
       <div
         style={{

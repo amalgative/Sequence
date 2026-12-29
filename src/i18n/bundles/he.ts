@@ -1971,6 +1971,14 @@ const he: LocaleBundle = {
     "Record delay review queue": "תור סקירת עיכובים מ-Record",
     "No Record daily-log delays queued yet.": "אין עדיין עיכובי יומן יומי מ-Record בתור.",
     "Mark reviewed": "סמן כנסקר",
+    "Model in TIA": "מידול ב-TIA",
+    "Create Fragnet": "יצירת פרגנט",
+    "Open in Record": "פתיחה ב-Record",
+    "Review delays in Recovery": "סקירת עיכובים בהתאוששות",
+    "Preview Milestones": "תצוגה מקדימה של אבני דרך",
+    "Unmatched cost codes": "קודי עלות לא מותאמים",
+    "Unmatched hour rows": "שורות שעות לא מותאמות",
+    "No milestones on this schedule yet.": "אין עדיין אבני דרך בלוח זמנים זה.",
   },
 };
 

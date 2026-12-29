@@ -439,6 +439,16 @@ body {
   z-index: 10000;
 }
 
+.uisel-group {
+  padding: 5px 8px 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  user-select: none;
+}
+
 .uisel-option {
   padding: 5px 10px;
   color: var(--text);

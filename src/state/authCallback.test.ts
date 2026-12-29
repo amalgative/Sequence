@@ -103,6 +103,27 @@ test("parseDeepLinkUri, extractDeepLinkFromSearch, and isSafeExternalLinkUrl val
     extractDeepLinkFromSearch("?kind=mail_thread&id=mt-4"),
     { kind: "mail_thread", id: "mt-4" },
   );
+  const rec = buildResourceOpenUrl(
+    "wss://cloud.example.com/ws",
+    { kind: "record_job", id: "job-42", label: "Canal Job" },
+    { openPath: "/open/resource", scheme: "amalgative://open" },
+  );
+  assert.equal(rec.appUrl, "amalgative-record://open?kind=record_job&id=job-42&label=Canal+Job");
+  assert.equal(rec.webOpenUrl, "https://cloud.example.com/open/resource?kind=record_job&id=job-42&label=Canal+Job");
+  assert.equal(isSafeExternalLinkUrl("amalgative-record://open?kind=record_job&id=job-42"), true);
+  assert.deepEqual(
+    parseDeepLinkUri("amalgative-record://open?kind=record_job&id=job-42"),
+    { kind: "record_job", id: "job-42" },
+  );
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?kind=record_job&id=job-42"),
+    { kind: "record_job", id: "job-42" },
+  );
+  assert.deepEqual(
+    parseDeepLinkUri("https://cloud.example.com/open/resource/?kind=record_job&id=job-99"),
+    { kind: "record_job", id: "job-99" },
+  );
+  assert.equal(parseDeepLinkUri("amalgative-record://invalid?kind=record_job&id=1"), null);
 });
 
 test("davUrlsForServer returns read-only CalDAV/CardDAV URLs for Amalgative Server v0.2.14", () => {

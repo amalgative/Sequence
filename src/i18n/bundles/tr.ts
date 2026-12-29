@@ -1995,6 +1995,14 @@ const tr: LocaleBundle = {
     "Record delay review queue": "Record gecikme inceleme kuyruğu",
     "No Record daily-log delays queued yet.": "Kuyrukta henüz Record günlük gecikmesi yok.",
     "Mark reviewed": "İncelendi olarak işaretle",
+    "Model in TIA": "TIA içinde modelle",
+    "Create Fragnet": "Fragnet oluştur",
+    "Open in Record": "Record içinde aç",
+    "Review delays in Recovery": "Gecikmeleri Kurtarma bölümünde incele",
+    "Preview Milestones": "Kilometre taşlarını önizle",
+    "Unmatched cost codes": "Eşleşmeyen maliyet kodları",
+    "Unmatched hour rows": "Eşleşmeyen saat satırları",
+    "No milestones on this schedule yet.": "Bu programda henüz kilometre taşı yok.",
   },
 };
 

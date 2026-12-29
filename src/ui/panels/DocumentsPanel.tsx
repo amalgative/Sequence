@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
-import { computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interopBridge";
+import { buildRecordMilestonesPayload, computeDaysOfCover, type DaysOfCoverStatus } from "../../engine/interopBridge";
 import type { ColumnId, RowId } from "../../model";
 import type { DocumentLink } from "../../model/interop";
+import { openPanel } from "../../model/viewSurfaces";
 import {
   buildCompanionDeepLinkFromTransmittal,
   companionAppFor,
@@ -74,6 +75,17 @@ export function DocumentsPanel() {
   const [txPurpose, setTxPurpose] = useState<"approval" | "review" | "construction" | "information" | "requested">("review");
   const [txRemarks, setTxRemarks] = useState("");
   const [txLogToSheet, setTxLogToSheet] = useState(true);
+  const [recordSummary, setRecordSummary] = useState<{
+    projectName: string;
+    hoursUpdatedRows: number;
+    hoursDiffsCount: number;
+    hoursUnmatched: string[];
+    documentsTotal: number;
+    delaysQueued: number;
+    costCodesMatched: number;
+    costCodesUnmatched: string[];
+  } | null>(null);
+  const [showMilestonesPreview, setShowMilestonesPreview] = useState(false);
   const watchedFolderPath = useFileExplorerStore((s) => s.watchedFolderPath);
   const watchedFiles = useFileExplorerStore((s) => s.watchedFiles);
   const redlineMarkupsInputRef = useRef<HTMLInputElement>(null);
@@ -338,18 +350,32 @@ export function DocumentsPanel() {
     const res = (r.ok ? r.result : { error: r.error }) as {
       error?: string;
       projectName?: string;
+      hoursUpdatedRows?: number;
+      hoursUnmatched?: string[];
       documentsLinked?: number;
       documentsUpdated?: number;
       delaysQueued?: number;
       costCodesMatched?: number;
+      costCodesUnmatched?: string[];
       hoursDiffs?: unknown[];
     };
     if (res.error) {
       setMessage({ text: res.error, error: true });
       return;
     }
+    const documentsTotal = (res.documentsLinked ?? 0) + (res.documentsUpdated ?? 0);
+    setRecordSummary({
+      projectName: res.projectName || file.name,
+      hoursUpdatedRows: res.hoursUpdatedRows ?? 0,
+      hoursDiffsCount: res.hoursDiffs?.length ?? 0,
+      hoursUnmatched: res.hoursUnmatched ?? [],
+      documentsTotal,
+      delaysQueued: res.delaysQueued ?? 0,
+      costCodesMatched: res.costCodesMatched ?? 0,
+      costCodesUnmatched: res.costCodesUnmatched ?? [],
+    });
     setMessage({
-      text: `Imported Record bundle “${res.projectName || file.name}”: ${(res.documentsLinked ?? 0) + (res.documentsUpdated ?? 0)} doc link(s), ${res.delaysQueued ?? 0} delay(s), ${res.costCodesMatched ?? 0} cost code(s), ${res.hoursDiffs?.length ?? 0} hour proposal(s).`,
+      text: `Imported Record bundle “${res.projectName || file.name}”: ${documentsTotal} doc link(s), ${res.delaysQueued ?? 0} delay(s), ${res.costCodesMatched ?? 0} cost code(s), ${res.hoursDiffs?.length ?? 0} hour proposal(s).`,
     });
   };
 
@@ -723,6 +749,15 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="preview-record-milestones"
+            aria-pressed={showMilestonesPreview}
+            onClick={() => setShowMilestonesPreview((v) => !v)}
+          >
+            {tr("Preview Milestones")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             data-testid="export-record-milestones"
             onClick={() => void exportRecordMilestones()}
           >
@@ -968,6 +1003,138 @@ export function DocumentsPanel() {
         </div>
       )}
 
+      {recordSummary && (
+        <div
+          data-record-import-summary=""
+          style={{
+            margin: "2px 12px 8px",
+            padding: "8px 10px",
+            border: "1px solid var(--border)",
+            borderRadius: 6,
+            background: "var(--bg-elev)",
+            display: "grid",
+            gap: 5,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <strong style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {tr("Record bundle")}: {recordSummary.projectName}
+            </strong>
+            <button
+              type="button"
+              className="tool"
+              aria-label={tr("Dismiss")}
+              style={{ fontSize: 10, padding: "1px 5px" }}
+              onClick={() => setRecordSummary(null)}
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 10, color: "var(--text-dim)" }}>
+            <span>{tr("Hours")}: {recordSummary.hoursUpdatedRows} / {recordSummary.hoursDiffsCount}</span>
+            <span>{tr("Documents")}: {recordSummary.documentsTotal}</span>
+            <span>{tr("Delays")}: {recordSummary.delaysQueued}</span>
+            <span>{tr("Cost codes")}: {recordSummary.costCodesMatched}</span>
+          </div>
+          {recordSummary.costCodesUnmatched.length > 0 && (
+            <div style={{ fontSize: 10, color: "var(--warn, #d97706)" }}>
+              {tr("Unmatched cost codes")}: {recordSummary.costCodesUnmatched.join(", ")}
+            </div>
+          )}
+          {recordSummary.hoursUnmatched.length > 0 && (
+            <div style={{ fontSize: 10, color: "var(--warn, #d97706)" }}>
+              {tr("Unmatched hour rows")}: {recordSummary.hoursUnmatched.join(", ")}
+            </div>
+          )}
+          {recordSummary.delaysQueued > 0 && (
+            <button
+              type="button"
+              className="tool"
+              data-record-jump-recovery=""
+              onClick={() => openPanel("recovery")}
+              style={{ justifySelf: "start", fontSize: 10, padding: "2px 7px" }}
+            >
+              {tr("Review delays in Recovery")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {showMilestonesPreview && (() => {
+        const msPayload = buildRecordMilestonesPayload(sheet, derived);
+        return (
+          <div
+            data-record-milestones-preview=""
+            style={{
+              margin: "2px 12px 8px",
+              padding: "8px 10px",
+              border: "1px solid var(--border)",
+              borderRadius: 6,
+              background: "var(--bg-elev)",
+              display: "grid",
+              gap: 5,
+              fontSize: 11,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <strong style={{ fontSize: 11 }}>
+                {tr("Preview Milestones")} ({msPayload.milestones.length})
+              </strong>
+              <button
+                type="button"
+                className="tool"
+                style={{ fontSize: 10, padding: "2px 6px" }}
+                onClick={() => void exportRecordMilestones()}
+              >
+                {tr("Export JSON")}
+              </button>
+            </div>
+            {msPayload.milestones.length === 0 ? (
+              <div style={{ fontSize: 10, color: "var(--text-dim)" }}>
+                {tr("No milestones on this schedule yet.")}
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 4, maxHeight: 160, overflowY: "auto" }}>
+                {msPayload.milestones.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                      fontSize: 10,
+                      borderBottom: "1px solid var(--border)",
+                      paddingBottom: 3,
+                    }}
+                  >
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {m.name}
+                      {m.jobDateKey && (
+                        <span
+                          style={{
+                            marginLeft: 5,
+                            fontSize: 9,
+                            padding: "0 4px",
+                            borderRadius: 999,
+                            border: "1px solid var(--border)",
+                            color: "var(--accent)",
+                          }}
+                        >
+                          {m.jobDateKey}
+                        </span>
+                      )}
+                    </span>
+                    <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{m.date}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {message && (
         <p role={message.error ? "alert" : "status"} style={{ ...note, color: message.error ? "var(--danger)" : "var(--text)" }}>
           {message.text}
@@ -1053,7 +1220,11 @@ export function DocumentsPanel() {
       {filtered.map((e) => {
         const meta = linkMetaById.get(e.linkId);
         const badge = STATUS_BADGE[e.status];
-        const companion = companionAppFor({ name: e.title, url: e.url });
+        const companion = companionAppFor({
+          name: e.title,
+          url: e.url,
+          recordDocumentId: e.recordDocumentId,
+        });
         const coverText =
           e.daysOfCover === null
             ? badge.label

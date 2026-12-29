@@ -170,7 +170,7 @@ test("⛔⛔ EVERY caller of checkQuality supplies the authored thresholds", () 
     .map((path) => ({ path, code: codeOnly(readFileSync(path, "utf8")) }))
     // ⚠ The engine module DEFINES it; calling itself is not a caller.
     .filter((f) => !f.path.endsWith(join("engine", "schedule", "quality.ts")))
-    .filter((f) => f.code.includes("checkQuality("));
+    .filter((f) => /\bcheckQuality\s*\(/.test(f.code));
 
   /*
    * ⚠ ONE since 2026-09-23: the action and the panel each passed the same six options, and §12.2's

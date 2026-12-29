@@ -1627,25 +1627,16 @@ export function OutputPreview() {
                     borderRadius: 4,
                   }}
                 />
-                <select
-                  aria-label={tr("Font size")}
+                <Select
+                  ariaLabel={tr("Font size")}
                   value={String(selectedAnn.fontSize)}
-                  onChange={(e) => patchSelectedAnn({ fontSize: Number(e.target.value) || 9 })}
-                  style={{
-                    padding: "3px 6px",
-                    fontSize: 11,
-                    background: "var(--bg-panel)",
-                    color: "var(--text)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 4,
-                  }}
-                >
-                  {[7, 8, 9, 10, 12, 14, 18, 24].map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt}pt
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => patchSelectedAnn({ fontSize: Number(v) || 9 })}
+                  style={{ padding: "3px 6px", fontSize: 11 }}
+                  options={[7, 8, 9, 10, 12, 14, 18, 24].map((pt) => ({
+                    value: String(pt),
+                    label: `${pt}pt`,
+                  }))}
+                />
                 <button
                   type="button"
                   data-testid="output-ann-bold"
@@ -1672,26 +1663,17 @@ export function OutputPreview() {
               selectedAnn.kind === "note") && (
               <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 {tr("Stroke")}
-                <select
-                  data-testid="output-ann-stroke-width"
-                  aria-label={tr("Stroke width")}
+                <Select
+                  ariaLabel={tr("Stroke width")}
+                  triggerProps={{ "data-testid": "output-ann-stroke-width" }}
                   value={String(selectedAnn.strokeWidth ?? 1)}
-                  onChange={(e) => patchSelectedAnn({ strokeWidth: Number(e.target.value) || 1 })}
-                  style={{
-                    padding: "2px 4px",
-                    fontSize: 11,
-                    background: "var(--bg-panel)",
-                    color: "var(--text)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 4,
-                  }}
-                >
-                  {[0.5, 1, 1.5, 2, 3].map((sw) => (
-                    <option key={sw} value={sw}>
-                      {sw}pt
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => patchSelectedAnn({ strokeWidth: Number(v) || 1 })}
+                  style={{ padding: "2px 4px", fontSize: 11 }}
+                  options={[0.5, 1, 1.5, 2, 3].map((sw) => ({
+                    value: String(sw),
+                    label: `${sw}pt`,
+                  }))}
+                />
               </label>
             )}
             {(selectedAnn.kind === "callout" ||

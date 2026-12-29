@@ -351,7 +351,10 @@ async function main() {
       const stampSelect = composerModal.locator("[data-composer-stamp]").first();
       if ((await northToggle.count()) > 0) await northToggle.check();
       if ((await scaleToggle.count()) > 0) await scaleToggle.check();
-      if ((await stampSelect.count()) > 0) await stampSelect.selectOption("FOR CLIENT REVIEW");
+      if ((await stampSelect.count()) > 0) {
+        await stampSelect.click();
+        await page.locator(".uisel-popup [role='option']").filter({ hasText: "FOR CLIENT REVIEW" }).first().click();
+      }
       await page.waitForTimeout(200);
       const previewText = await composerModal.locator("[data-sheet-composer-preview]").first().innerText();
       const previewSvg = await composerModal.locator("[data-sheet-composer-preview] svg").first().innerHTML();
@@ -540,6 +543,78 @@ async function main() {
       await clientViewBtn.click();
       note("Gantt Client View toggle");
     }
+
+    // 3b. Record export bundle import -> Open in Record -> RecoveryPanel delay queue -> TIA & Fragnet
+    const recBundleInput = page.locator("input[aria-label='Choose Amalgative Record export bundle JSON file']").first();
+    if ((await recBundleInput.count()) === 0) {
+      await openRailById("documents");
+    }
+    await recBundleInput.waitFor({ state: "attached", timeout: 5000 });
+    const recordBundle = {
+      schemaVersion: 1,
+      source: "record",
+      job: "job_e2e_1",
+      projectName: "Canal Branch Library",
+      approvedHours: {
+        schemaVersion: 1,
+        source: "record",
+        project: "Canal Branch Library",
+        entries: [],
+      },
+      delays: [
+        {
+          recordId: "log_e2e_delay_1",
+          date: "2026-12-18",
+          delays: "High wind paused exterior metal screen installation for 2 days",
+          weather: "Wind gusts 38 mph",
+        },
+      ],
+      costSummary: [
+        {
+          code: "05-1200",
+          name: "Perforated Metal Screen",
+          budget: 145000,
+          committed: 132000,
+          actual: 48500,
+        },
+      ],
+      documentLinks: [
+        {
+          id: "dl_e2e_rec_1",
+          title: "S-402 Screen Anchorage Submittal",
+          url: "https://example.com/record/docs/s-402",
+          recordDocumentId: "rec_doc_e2e_1",
+          issuedDate: "2026-12-15",
+          revision: "Rev B",
+        },
+      ],
+    };
+    await recBundleInput.setInputFiles({
+      name: "canal-record-bundle.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(recordBundle), "utf8"),
+    });
+    await page.locator("[data-record-import-summary]").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-document-link-item='dl_e2e_rec_1']").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-document-link-item='dl_e2e_rec_1'] [data-companion-app='record']").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-testid='preview-record-milestones']").first().click();
+    await page.locator("[data-record-milestones-preview]").first().waitFor({ state: "visible", timeout: 5000 });
+    await page.locator("[data-testid='preview-record-milestones']").first().click();
+
+    await page.locator("[data-record-jump-recovery]").first().click();
+    await page.locator("[data-record-delay-queue]").first().waitFor({ state: "visible", timeout: 5000 });
+    const delayItem = page.locator("[data-record-delay-item='log_e2e_delay_1']").first();
+    await delayItem.waitFor({ state: "visible", timeout: 5000 });
+    await delayItem.locator("[data-record-delay-open-record='log_e2e_delay_1']").first().waitFor({ state: "visible", timeout: 3000 });
+    await delayItem.locator("[data-record-delay-tia='log_e2e_delay_1']").first().click();
+    await page.locator("[data-forensic-tia-result]").first().waitFor({ state: "visible", timeout: 5000 });
+    await delayItem.locator("[data-record-delay-fragnet='log_e2e_delay_1']").first().click();
+    await page.locator("[data-record-delay-status]").filter({ hasText: /sandboxed scenario/i }).first().waitFor({ state: "visible", timeout: 5000 });
+    const delayText = (await delayItem.innerText()).toLowerCase();
+    if (!delayText.includes("reviewed")) {
+      throw new Error(`Expected Record delay item to switch to reviewed after Create Fragnet, got: ${delayText}`);
+    }
+    note("Record bundle import, delay queue, TIA seed & sandboxed fragnet");
 
     // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability + new features
     const calBtn = page.locator("button[aria-label='Calendar']").first();

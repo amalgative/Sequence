@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { RECORD_TIME_FEED_MODES, SequenceExportBundleSchema, type RecordTimeFeedMode } from "../../model/interop";
 import { parseTimeCaptureInput, timeCaptureTemplateCsv } from "../../model/timeCaptureImport";
 import { planRecordTimeFeed } from "../../engine/interopBridge";
 import { conductor } from "../../conductor/actions";
+import { openPanel } from "../../model/viewSurfaces";
 import { useT } from "../../i18n";
 import { ARTIFACT_FORMATS, saveArtifact } from "../../platform/exportFile";
 import { field } from "./resourcePanelStyles";
@@ -20,6 +22,16 @@ export function TimeCaptureSection() {
   const mode: RecordTimeFeedMode = sheet.recordTimeFeedMode ?? "suggest";
   const [rawInput, setRawInput] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const [importSummary, setImportSummary] = useState<{
+    projectName: string;
+    hoursUpdatedRows: number;
+    hoursDiffsCount: number;
+    hoursUnmatched: string[];
+    documentsTotal: number;
+    delaysQueued: number;
+    costCodesMatched: number;
+    costCodesUnmatched: string[];
+  } | null>(null);
 
   const recordBundle = useMemo(() => {
     const trimmed = rawInput.trim();
@@ -123,18 +135,33 @@ export function TimeCaptureSection() {
     }
     const out = res.result as {
       error?: string;
+      projectName?: string;
       hoursUpdatedRows?: number;
+      hoursDiffs?: unknown[];
+      hoursUnmatched?: string[];
       documentsLinked?: number;
       documentsUpdated?: number;
       delaysQueued?: number;
       costCodesMatched?: number;
+      costCodesUnmatched?: string[];
     };
     if (out?.error) {
       setStatus(out.error);
       return;
     }
+    const documentsTotal = (out.documentsLinked ?? 0) + (out.documentsUpdated ?? 0);
+    setImportSummary({
+      projectName: out.projectName || recordBundle.projectName || recordBundle.job,
+      hoursUpdatedRows: out.hoursUpdatedRows ?? 0,
+      hoursDiffsCount: out.hoursDiffs?.length ?? 0,
+      hoursUnmatched: out.hoursUnmatched ?? [],
+      documentsTotal,
+      delaysQueued: out.delaysQueued ?? 0,
+      costCodesMatched: out.costCodesMatched ?? 0,
+      costCodesUnmatched: out.costCodesUnmatched ?? [],
+    });
     setStatus(
-      `Imported Record bundle: ${out.hoursUpdatedRows ?? 0} hour row(s), ${(out.documentsLinked ?? 0) + (out.documentsUpdated ?? 0)} doc link(s), ${out.delaysQueued ?? 0} delay(s), ${out.costCodesMatched ?? 0} cost code(s). Physical % complete untouched.`,
+      `Imported Record bundle: ${out.hoursUpdatedRows ?? 0} hour row(s), ${documentsTotal} doc link(s), ${out.delaysQueued ?? 0} delay(s), ${out.costCodesMatched ?? 0} cost code(s). Physical % complete untouched.`,
     );
   };
 
@@ -145,22 +172,20 @@ export function TimeCaptureSection() {
       </div>
       <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10, color: "var(--text-dim)" }}>
         Feed mode
-        <select
-          aria-label="Time capture feed mode"
+        <Select
+          ariaLabel="Time capture feed mode"
           value={mode}
-          onChange={(e) => {
+          onChange={(v) => {
             void conductor.dispatch("interop.setTimeFeedMode", {
-              mode: e.target.value as RecordTimeFeedMode,
+              mode: v as RecordTimeFeedMode,
             });
           }}
           style={field}
-        >
-          {RECORD_TIME_FEED_MODES.map((m) => (
-            <option key={m} value={m}>
-              {m === "off" ? "Off (cost only)" : m === "suggest" ? "Suggest diff" : "Automatic"}
-            </option>
-          ))}
-        </select>
+          options={RECORD_TIME_FEED_MODES.map((m) => ({
+            value: m,
+            label: m === "off" ? "Off (cost only)" : m === "suggest" ? "Suggest diff" : "Automatic",
+          }))}
+        />
       </label>
 
       <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
@@ -362,6 +387,52 @@ export function TimeCaptureSection() {
           >
             Apply approved hours
           </button>
+        </div>
+      )}
+
+      {importSummary && (
+        <div
+          data-record-import-summary=""
+          style={{
+            border: "1px solid var(--border)",
+            borderRadius: 4,
+            padding: "6px 7px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            fontSize: 10,
+          }}
+        >
+          <div style={{ fontWeight: 600, color: "var(--text)" }}>
+            {tr("Record bundle")}: {importSummary.projectName}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", color: "var(--text-dim)" }}>
+            <span>{tr("Hours")}: {importSummary.hoursUpdatedRows} / {importSummary.hoursDiffsCount}</span>
+            <span>{tr("Documents")}: {importSummary.documentsTotal}</span>
+            <span>{tr("Delays")}: {importSummary.delaysQueued}</span>
+            <span>{tr("Cost codes")}: {importSummary.costCodesMatched}</span>
+          </div>
+          {importSummary.costCodesUnmatched.length > 0 && (
+            <div style={{ color: "var(--warn, #d97706)" }}>
+              {tr("Unmatched cost codes")}: {importSummary.costCodesUnmatched.join(", ")}
+            </div>
+          )}
+          {importSummary.hoursUnmatched.length > 0 && (
+            <div style={{ color: "var(--warn, #d97706)" }}>
+              {tr("Unmatched hour rows")}: {importSummary.hoursUnmatched.join(", ")}
+            </div>
+          )}
+          {importSummary.delaysQueued > 0 && (
+            <button
+              type="button"
+              className="tool"
+              data-record-jump-recovery=""
+              onClick={() => openPanel("recovery")}
+              style={{ alignSelf: "flex-start", fontSize: 10, padding: "2px 7px" }}
+            >
+              {tr("Review delays in Recovery")}
+            </button>
+          )}
         </div>
       )}
 

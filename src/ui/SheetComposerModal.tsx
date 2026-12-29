@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../common/Dialog";
+import { Select } from "../common/Select";
 import { conductor } from "../conductor/actions";
 import {
   composeArchitecturalSheets,
@@ -304,26 +305,28 @@ export function SheetComposerModal() {
                 onChange={(e) => updateSpec(safeIdx, { title: e.target.value })}
                 style={{ flex: 1, minWidth: 160, padding: "4px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
               />
-              <select
-                aria-label={tr("Page size")}
+              <Select
+                ariaLabel={tr("Page size")}
                 value={selected.pageSize}
-                onChange={(e) => updateSpec(safeIdx, { pageSize: e.target.value as SheetComposerPageSize })}
-                style={{ padding: "4px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
-              >
-                <option value="11x17 landscape">11×17</option>
-                <option value="ARCH D landscape">ARCH D</option>
-              </select>
-              <select
-                data-sheet-composer-layout
-                aria-label={tr("Sheet layout")}
+                onChange={(v) => updateSpec(safeIdx, { pageSize: v as SheetComposerPageSize })}
+                style={{ padding: "4px 6px", fontSize: 11 }}
+                options={[
+                  { value: "11x17 landscape", label: "11×17" },
+                  { value: "ARCH D landscape", label: "ARCH D" },
+                ]}
+              />
+              <Select
+                ariaLabel={tr("Sheet layout")}
+                triggerProps={{ "data-sheet-composer-layout": true }}
                 value={selected.layout ?? "stacked"}
-                onChange={(e) => updateSpec(safeIdx, { layout: e.target.value as SheetComposerLayout })}
-                style={{ padding: "4px 6px", fontSize: 11, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-app)", color: "var(--text)" }}
-              >
-                <option value="stacked">{tr("Stacked")}</option>
-                <option value="twoColumn">{tr("2-Column")}</option>
-                <option value="pinupGrid">{tr("Pin-Up Grid")}</option>
-              </select>
+                onChange={(v) => updateSpec(safeIdx, { layout: v as SheetComposerLayout })}
+                style={{ padding: "4px 6px", fontSize: 11 }}
+                options={[
+                  { value: "stacked", label: tr("Stacked") },
+                  { value: "twoColumn", label: tr("2-Column") },
+                  { value: "pinupGrid", label: tr("Pin-Up Grid") },
+                ]}
+              />
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 11 }}>
               {(Object.keys(SECTION_LABELS) as SheetComposerItemKind[]).map((kind) => (
@@ -376,26 +379,20 @@ export function SheetComposerModal() {
               )}
               <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                 <span>{tr("Stamp")}</span>
-                <select
-                  data-composer-stamp
-                  aria-label={tr("Submittal stamp")}
+                <Select
+                  ariaLabel={tr("Submittal stamp")}
+                  triggerProps={{ "data-composer-stamp": true }}
                   value={selected.stampText ?? ""}
-                  onChange={(e) => updateSpec(safeIdx, { stampText: e.target.value || undefined })}
-                  style={{
-                    padding: "2px 6px",
-                    fontSize: 11,
-                    border: "1px solid var(--border)",
-                    borderRadius: 4,
-                    background: "var(--bg-app)",
-                    color: "var(--text)",
-                  }}
-                >
-                  <option value="">{tr("None")}</option>
-                  <option value="FOR CLIENT REVIEW">{tr("FOR CLIENT REVIEW")}</option>
-                  <option value="PRELIMINARY">{tr("PRELIMINARY")}</option>
-                  <option value="ISSUED FOR PERMIT">{tr("ISSUED FOR PERMIT")}</option>
-                  <option value="ISSUED FOR CONSTRUCTION">{tr("ISSUED FOR CONSTRUCTION")}</option>
-                </select>
+                  onChange={(v) => updateSpec(safeIdx, { stampText: v || undefined })}
+                  style={{ padding: "2px 6px", fontSize: 11 }}
+                  options={[
+                    { value: "", label: tr("None") },
+                    { value: "FOR CLIENT REVIEW", label: tr("FOR CLIENT REVIEW") },
+                    { value: "PRELIMINARY", label: tr("PRELIMINARY") },
+                    { value: "ISSUED FOR PERMIT", label: tr("ISSUED FOR PERMIT") },
+                    { value: "ISSUED FOR CONSTRUCTION", label: tr("ISSUED FOR CONSTRUCTION") },
+                  ]}
+                />
               </label>
             </div>
             <textarea

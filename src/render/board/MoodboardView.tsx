@@ -3438,42 +3438,38 @@ export function MoodboardView({
                     </button>
                   ))}
                 </span>
-                <select
-                  aria-label={tr("Batch frame style")}
-                  data-mb-batch-frame
+                <Select
+                  ariaLabel={tr("Batch frame style")}
+                  triggerProps={{ "data-mb-batch-frame": true }}
                   value=""
-                  onChange={(e) => {
-                    const val = e.target.value as MoodboardFrameStyle;
+                  buttonLabel={tr("Frame…")}
+                  onChange={(v) => {
+                    const val = v as MoodboardFrameStyle;
                     if (!val) return;
                     void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, frame: val });
                   }}
-                  style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-                >
-                  <option value="">{tr("Frame…")}</option>
-                  {MOODBOARD_FRAMES.map((fs) => (
-                    <option key={fs} value={fs}>
-                      {tr(`Frame: ${fs}`)}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label={tr("Batch card tint")}
-                  data-mb-batch-tint
+                  style={{ fontSize: 10, padding: "1px 4px" }}
+                  options={MOODBOARD_FRAMES.map((fs) => ({
+                    value: fs,
+                    label: tr(`Frame: ${fs}`),
+                  }))}
+                />
+                <Select
+                  ariaLabel={tr("Batch card tint")}
+                  triggerProps={{ "data-mb-batch-tint": true }}
                   value=""
-                  onChange={(e) => {
-                    const idx = Number(e.target.value);
+                  buttonLabel={tr("Tint…")}
+                  onChange={(v) => {
+                    const idx = Number(v);
                     if (!Number.isFinite(idx) || !CARD_TINTS[idx]) return;
                     void conductor.dispatch("moodboard.batchStyleCards", { rowIds: selectedIds, bgColor: CARD_TINTS[idx]!.value });
                   }}
-                  style={{ fontSize: 10, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)" }}
-                >
-                  <option value="">{tr("Tint…")}</option>
-                  {CARD_TINTS.map((t, idx) => (
-                    <option key={t.label} value={String(idx)}>
-                      {tr(`Tint: ${t.label}`)}
-                    </option>
-                  ))}
-                </select>
+                  style={{ fontSize: 10, padding: "1px 4px" }}
+                  options={CARD_TINTS.map((t, idx) => ({
+                    value: String(idx),
+                    label: tr(`Tint: ${t.label}`),
+                  }))}
+                />
                 {selectedIds.some((id) => Boolean(layout.cards[id]?.groupId)) && (
                   <button
                     type="button"
@@ -7755,18 +7751,17 @@ export function MoodboardView({
               <strong style={{ fontSize: 13, marginRight: 6 }}>{tr("Pin-Up Compare")}</strong>
               <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
                 <span style={{ color: "var(--text-dim)" }}>{tr("Option A")}</span>
-                <select
-                  data-compare-select="left"
+                <Select
+                  ariaLabel={tr("Option A")}
+                  triggerProps={{ "data-compare-select": "left" }}
                   value={leftTarget?.key ?? ""}
-                  onChange={(e) => setCompareLeftKey(e.target.value)}
-                  style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
-                >
-                  {compareTargets.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.kind === "frame" ? `▭ ${t.title}` : t.title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCompareLeftKey}
+                  style={{ padding: "3px 8px", fontSize: 12 }}
+                  options={compareTargets.map((t) => ({
+                    value: t.key,
+                    label: t.kind === "frame" ? `▭ ${t.title}` : t.title,
+                  }))}
+                />
               </label>
               <button
                 type="button"
@@ -7784,18 +7779,17 @@ export function MoodboardView({
               </button>
               <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
                 <span style={{ color: "var(--text-dim)" }}>{tr("Option B")}</span>
-                <select
-                  data-compare-select="right"
+                <Select
+                  ariaLabel={tr("Option B")}
+                  triggerProps={{ "data-compare-select": "right" }}
                   value={rightTarget?.key ?? ""}
-                  onChange={(e) => setCompareRightKey(e.target.value)}
-                  style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-app)", color: "var(--text)", fontSize: 12 }}
-                >
-                  {compareTargets.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {t.kind === "frame" ? `▭ ${t.title}` : t.title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCompareRightKey}
+                  style={{ padding: "3px 8px", fontSize: 12 }}
+                  options={compareTargets.map((t) => ({
+                    value: t.key,
+                    label: t.kind === "frame" ? `▭ ${t.title}` : t.title,
+                  }))}
+                />
               </label>
               {(() => {
                 const tally = tallyCompareVotes(compareVotes);

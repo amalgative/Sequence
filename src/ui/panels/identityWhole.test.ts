@@ -15,6 +15,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RowActivity, RowComments } from "./RowDetailPanel";
 import { PermissionsPanel } from "./PermissionsPanel";
 import { HistoryPanel } from "./HistoryPanel";
+import { authorsIn } from "./activityLog";
 import { useHistoryStore } from "../../state/historyStore";
 import { useSheetStore } from "../../store/sheetStore";
 import { useCommentsStore } from "../../state/commentsStore";
@@ -80,8 +81,10 @@ test("⚠⚠ the History panel names this machine's ann#site2 whole — in the l
     const shown = text(html);
     assert.match(shown, /Added row 2/, `the control: the entry is on screen: ${shown}`);
     assert.match(shown, /· ann#site2 /, `the entry's author was cut: ${shown}`);
-    assert.match(html, /<option value="ann#site2">ann#site2<\/option>/, "the picker cut the person");
-    assert.doesNotMatch(html, /<option value="ann">/, "the picker offered somebody else");
+    assert.match(html, /aria-label="Filter by person"/, "the person picker rendered");
+    const pickerPeople = authorsIn(useHistoryStore.getState().entries);
+    assert.deepEqual(pickerPeople, ["ann#site2"], "the picker cut or altered the person");
+    assert.ok(!pickerPeople.includes("ann"), "the picker offered somebody else");
   } finally {
     for (const k of Object.keys(init)) delete init[k];
     Object.assign(init, before);

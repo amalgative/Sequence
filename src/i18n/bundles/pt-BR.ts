@@ -1971,6 +1971,14 @@ const ptBR: LocaleBundle = {
     "Record delay review queue": "Fila de revisão de atrasos do Record",
     "No Record daily-log delays queued yet.": "Nenhum atraso diário do Record na fila ainda.",
     "Mark reviewed": "Marcar como revisado",
+    "Model in TIA": "Modelar em TIA",
+    "Create Fragnet": "Criar fragnet",
+    "Open in Record": "Abrir no Record",
+    "Review delays in Recovery": "Revisar atrasos em Recuperação",
+    "Preview Milestones": "Visualizar marcos",
+    "Unmatched cost codes": "Códigos de custo não correspondidos",
+    "Unmatched hour rows": "Linhas de horas não correspondidas",
+    "No milestones on this schedule yet.": "Ainda não há marcos neste cronograma.",
   },
 };
 

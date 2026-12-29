@@ -19,6 +19,7 @@
  */
 
 import { useMemo, useRef, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import {
@@ -244,17 +245,16 @@ export function ResourcesPanel() {
         <div className="rail-card-head" style={{ fontSize: 11, color: "var(--text-dim)" }}>
           Pool · shared across workspace
         </div>
-        <select aria-label="Kind of resource"
+        <Select
+          ariaLabel="Kind of resource"
           value={kind}
-          onChange={(e) => setKind(e.target.value as ResourceKind)}
+          onChange={(v) => setKind(v as ResourceKind)}
           className="rail-input"
-        >
-          {RESOURCE_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABEL[k]}
-            </option>
-          ))}
-        </select>
+          options={RESOURCE_KINDS.map((k) => ({
+            value: k,
+            label: KIND_LABEL[k],
+          }))}
+        />
         <input
           value={name}
           placeholder="Name…"

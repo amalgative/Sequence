@@ -38,6 +38,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
 import { lookaheadFor, type LookaheadRow } from "../../engine/lookahead";
@@ -241,21 +242,22 @@ export function LookaheadPanel() {
                 aria-invalid={!customValid}
                 style={{ ...field, flex: 1, minWidth: 0, border: `1px solid ${customValid ? "var(--border)" : "var(--danger)"}` }}
               />
-              <select
-                aria-label="Custom length unit"
+              <Select
+                ariaLabel="Custom length unit"
                 value={unit}
-                onChange={(e) => {
-                  const u = e.target.value as LookaheadUnit;
+                onChange={(v) => {
+                  const u = v as LookaheadUnit;
                   setCustomUnit(u);
                   // Re-read whatever is in the box in the new unit, so "10" + Days means 10 days.
                   const n = parseLength(customShown, u);
                   if (n !== null) set(u === "weeks" ? { weeks: n } : { days: n });
                 }}
                 style={{ ...field, width: "auto" }}
-              >
-                <option value="weeks">weeks</option>
-                <option value="days">days</option>
-              </select>
+                options={[
+                  { value: "weeks", label: "weeks" },
+                  { value: "days", label: "days" },
+                ]}
+              />
             </div>
             {!customValid && (
               <div style={{ color: "var(--danger)", fontSize: 10, marginBottom: 4 }}>
@@ -265,18 +267,16 @@ export function LookaheadPanel() {
 
             {/* ---- where it starts, and moving it ---- */}
             <Label htmlFor="la-start" style={{ marginTop: 6 }}>Starts from</Label>
-            <select
+            <Select
               id="la-start"
               value={settings.start}
-              onChange={(e) => set({ start: e.target.value, offsetWeeks: 0 })}
+              onChange={(v) => set({ start: v, offsetWeeks: 0 })}
               style={{ ...field, marginBottom: 4 }}
-            >
-              {LOOKAHEAD_STARTS.map((s) => (
-                <option key={s} value={s}>
-                  {LOOKAHEAD_START_LABELS[s]}
-                </option>
-              ))}
-            </select>
+              options={LOOKAHEAD_STARTS.map((s) => ({
+                value: s,
+                label: LOOKAHEAD_START_LABELS[s],
+              }))}
+            />
             <div role="group" aria-label="Move the window" style={{ display: "flex", gap: 4, marginBottom: 6 }}>
               <button onClick={() => set({ step: -1 })} style={{ ...chip, flex: 1 }} title="Move the window a week earlier">
                 ‹ Week earlier
@@ -293,19 +293,16 @@ export function LookaheadPanel() {
 
             {/* ---- what it shows ---- */}
             <Label htmlFor="la-group">Group by</Label>
-            <select
+            <Select
               id="la-group"
               value={groupBy}
-              onChange={(e) => set({ groupBy: e.target.value || null })}
+              onChange={(v) => set({ groupBy: v || null })}
               style={{ ...field, marginBottom: 6 }}
-            >
-              <option value="">No grouping</option>
-              {groupable.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "No grouping" },
+                ...groupable.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
 
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
               <input
@@ -367,18 +364,16 @@ export function LookaheadPanel() {
             </button>
             <Label htmlFor="la-print" style={{ marginTop: 6 }}>Wall print size</Label>
             <div style={{ display: "flex", gap: 4 }}>
-              <select
+              <Select
                 id="la-print"
                 value={settings.printSize}
-                onChange={(e) => set({ printSize: e.target.value })}
+                onChange={(v) => set({ printSize: v })}
                 style={{ ...field, width: "auto" }}
-              >
-                {LOOKAHEAD_PRINT_SIZES.map((id) => (
-                  <option key={id} value={id}>
-                    {pageSize(id)?.label ?? id}
-                  </option>
-                ))}
-              </select>
+                options={LOOKAHEAD_PRINT_SIZES.map((id) => ({
+                  value: id,
+                  label: pageSize(id)?.label ?? id,
+                }))}
+              />
               <button
                 onClick={() => void exportAs("pdf")}
                 style={{ ...chip, flex: 1 }}

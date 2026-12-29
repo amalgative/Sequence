@@ -1971,6 +1971,14 @@ const ar: LocaleBundle = {
     "Record delay review queue": "قائمة مراجعة تأخيرات Record",
     "No Record daily-log delays queued yet.": "لا توجد تأخيرات يومية من Record في قائمة الانتظار بعد.",
     "Mark reviewed": "تحديد كمراجع",
+    "Model in TIA": "نمذجة في تحليل تأثير الوقت",
+    "Create Fragnet": "إنشاء جزء شبكة",
+    "Open in Record": "فتح في Record",
+    "Review delays in Recovery": "مراجعة التأخيرات في الاسترداد",
+    "Preview Milestones": "معاينة المعالم",
+    "Unmatched cost codes": "رموز تكلفة غير متطابقة",
+    "Unmatched hour rows": "صفوف ساعات غير متطابقة",
+    "No milestones on this schedule yet.": "لا توجد معالم في هذا الجدول بعد.",
   },
 };
 

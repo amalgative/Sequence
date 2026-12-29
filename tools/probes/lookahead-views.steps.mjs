@@ -71,9 +71,14 @@ export default async ({ page, shot, expect }) => {
   const oneWeekRows = await page.locator("[data-lookahead-row]").count();
   expect(oneWeekRows === 1, `one week holds only Excavate (found ${oneWeekRows} rows)`);
 
+  const chooseSelect = async (selector, label) => {
+    await page.locator(selector).click();
+    await page.locator(".uisel-popup [role='option']").filter({ hasText: label }).first().click();
+  };
+
   // ── custom, in days ─────────────────────────────────────────────────────────
   await page.locator("#la-custom").fill("10");
-  await page.locator('select[aria-label="Custom length unit"]').selectOption("days");
+  await chooseSelect('[aria-label="Custom length unit"]', /^days$/);
   await page.locator("#la-custom").blur();
   await page.waitForTimeout(250);
   expect((await header()).includes("10 days · 2026-01-05 → 2026-01-14"), `custom 10 days (${(await header()).split("\n")[0]})`);
@@ -103,16 +108,16 @@ export default async ({ page, shot, expect }) => {
     const p = (n) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   });
-  await page.locator("#la-start").selectOption("today");
+  await chooseSelect("#la-start", /^Today$/i);
   await page.waitForTimeout(250);
   expect((await header()).includes(`Anchored to today (${today})`), `starts today (${today})`);
-  await page.locator("#la-start").selectOption("nextMonday");
+  await chooseSelect("#la-start", /^Next Monday$/i);
   await page.waitForTimeout(250);
   const nm = await header();
   expect(/Anchored to next Monday \(\d{4}-\d{2}-\d{2}\)/.test(nm), "starts next Monday");
   const monday = nm.match(/next Monday \((\d{4}-\d{2}-\d{2})\)/)?.[1];
   expect(monday && new Date(`${monday}T00:00:00Z`).getUTCDay() === 1 && monday > today, `next Monday is a Monday after today (${monday})`);
-  await page.locator("#la-start").selectOption("dataDate");
+  await chooseSelect("#la-start", /data date/i);
   await page.locator('[data-preset="3"]').click();
   await page.waitForTimeout(250);
 
@@ -293,7 +298,7 @@ export default async ({ page, shot, expect }) => {
     }
     return id;
   });
-  await page.locator("#la-group").selectOption(areaId);
+  await chooseSelect("#la-group", /^Area$/);
   await page.waitForTimeout(300);
   await page.getByRole("button", { name: "Show in Gantt" }).click();
   await page.waitForTimeout(900);
@@ -307,7 +312,7 @@ export default async ({ page, shot, expect }) => {
   // ⚠ By label: a summary row's own twisty carries `aria-expanded` too.
   const plainHeadings = (await page.locator('[role="row"] [aria-expanded]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")))).filter((h) => /Zone [AB]$/.test(h ?? ""));
   expect(plainHeadings.length === 0, `control: the normal view is not grouped by the text column (${plainHeadings.join(" | ")})`);
-  await page.locator("#la-group").selectOption("");
+  await chooseSelect("#la-group", /^No grouping$/);
   await page.waitForTimeout(200);
 
   // ── the wall print ──────────────────────────────────────────────────────────
@@ -365,11 +370,11 @@ export default async ({ page, shot, expect }) => {
 
   // ── remembered with the schedule: a real save and reopen ───────────────────
   await page.locator('[data-preset="2"]').click();
-  await page.locator("#la-start").selectOption("nextMonday");
+  await chooseSelect("#la-start", /^Next Monday$/i);
   await page.getByLabel("Show what is holding it up").uncheck().catch(async () => {
     await page.locator("label", { hasText: "Show what is holding it up" }).locator("input").uncheck();
   });
-  await page.locator("#la-print").selectOption("a0");
+  await chooseSelect("#la-print", /^A0\b/i);
   await page.waitForTimeout(250);
   const saved = await st(() => globalThis.__sqStore.getState().sheet.lookAhead);
   const [amsq] = await Promise.all([

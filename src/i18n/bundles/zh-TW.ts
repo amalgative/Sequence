@@ -2037,6 +2037,14 @@ const zhTw: LocaleBundle = {
     "Record delay review queue": "Record 延誤審核佇列",
     "No Record daily-log delays queued yet.": "佇列中尚無 Record 日報延誤。",
     "Mark reviewed": "標記為已審核",
+    "Model in TIA": "在 TIA 中建模",
+    "Create Fragnet": "建立子網路",
+    "Open in Record": "在 Record 中開啟",
+    "Review delays in Recovery": "在復原中檢視延誤",
+    "Preview Milestones": "預覽里程碑",
+    "Unmatched cost codes": "未比對的成本代碼",
+    "Unmatched hour rows": "未比對的工時列",
+    "No milestones on this schedule yet.": "此排程目前尚無里程碑。",
   },
 };
 

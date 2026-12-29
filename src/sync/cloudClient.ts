@@ -22,6 +22,9 @@ export const SERVER_WEBHOOK_EVENTS = [
   "signrequest.completed",
   "signrequest.deleted",
   "upload.aborted",
+  "record.synced",
+  "record.portal.opened",
+  "record.portal.revoked",
   "mailshare.revoked",
   "service.toggled",
 ] as const;
@@ -36,6 +39,9 @@ const WEBHOOK_EVENT_LABELS: Record<ServerWebhookEvent, string> = {
   "signrequest.completed": "Signature request completed",
   "signrequest.deleted": "Signature request deleted",
   "upload.aborted": "File upload aborted",
+  "record.synced": "Record workspace synced",
+  "record.portal.opened": "Record portal link opened",
+  "record.portal.revoked": "Record portal link revoked",
   "mailshare.revoked": "Mail share link revoked",
   "service.toggled": "Server service toggled",
 };

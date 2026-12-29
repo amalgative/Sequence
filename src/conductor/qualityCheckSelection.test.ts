@@ -222,7 +222,7 @@ test("⛔⛔ EVERY caller of checkQuality passes the selection, not just the thr
     .map((path) => ({ path, code: codeOnly(readFileSync(path, "utf8")) }))
     // ⚠ The engine module DEFINES it; calling itself is not a caller.
     .filter((f) => !f.path.endsWith(join("engine", "schedule", "quality.ts")))
-    .filter((f) => f.code.includes("checkQuality("));
+    .filter((f) => /\bcheckQuality\s*\(/.test(f.code));
 
   /*
    * ⚠ ONE since 2026-09-23: the action and the panel each passed the same six options, and §12.2's
@@ -287,7 +287,7 @@ test("⛔⛔ the panel says SWITCHED OFF where it says n/a for a check that coul
 test("⛔ the action, the panel and the dashboard all grade through the ONE helper", () => {
   // Without this the single remaining caller proves nothing: a surface that went back to calling
   // `checkQuality` itself would fail the count above, but one that skipped grading entirely would not.
-  for (const rel of ["conductor/actions/editScheduleActions.ts", "ui/panels/QualityPanel.tsx", "conductor/dashboardInputs.ts"]) {
+  for (const rel of ["conductor/impl/editScheduleHandlers.ts", "ui/panels/QualityPanel.tsx", "conductor/dashboardInputs.ts"]) {
     const code = codeOnly(readFileSync(join(SRC, rel), "utf8"));
     assert.ok(code.includes("qualityChecksFor("), `${rel} does not grade through qualityChecksFor`);
   }

@@ -43,17 +43,30 @@ export default defineConfig(async () => ({
           ) {
             return "vendor-misc";
           }
-          // Keep ALL of `src/conductor/` together in a single `conductor-core`
-          // chunk rather than splitting `actions/` subsets manually: manual
-          // splits across tightly coupled action files caused a static ESM cycle
-          // (`conductor-actions` <-> `conductor-actions-ext`) and TDZ error on
-          // startup in 0.8.0/0.8.1. Keeping it whole avoids any internal cycle
-          // while separating the action registry from the UI entry chunk.
+          // Keep ALL of `src/conductor/actions/` and core conductor modules together
+          // in `conductor-core` to avoid internal static ESM cycles and TDZ errors
+          // (seen in 0.8.0/0.8.1). Pure dynamically-imported leaf helpers return
+          // `undefined` so Rollup emits them as on-demand lazy chunks.
+          if (
+            id.includes("/src/conductor/impl/") ||
+            id.endsWith("/src/conductor/pack.ts") ||
+            id.endsWith("/src/conductor/milestoneMap.ts") ||
+            id.endsWith("/src/conductor/lookAheadPrint.ts") ||
+            id.endsWith("/src/conductor/widgetImages.ts") ||
+            id.endsWith("/src/conductor/portfolioLoader.ts") ||
+            id.endsWith("/src/conductor/templates.ts") ||
+            id.endsWith("/src/conductor/ganttImage.ts")
+          ) {
+            return undefined;
+          }
           if (id.includes("/src/conductor/")) {
             return "conductor-core";
           }
           if (id.includes("/src/engine/")) {
             return "engine-core";
+          }
+          if (id.endsWith("/src/model/projectPresets.ts")) {
+            return "model-presets";
           }
           if (id.includes("/src/model/")) {
             return "model-core";

@@ -16,6 +16,7 @@
  */
 
 import { useState } from "react";
+import { Select } from "../../common/Select";
 import { useCommentsStore } from "../../state/commentsStore";
 import { useCollabStore } from "../../state/collabStore";
 import { useNotificationsStore } from "../../state/notificationsStore";
@@ -586,27 +587,20 @@ export function NotificationsPanel() {
             `null` means "whatever I have set generally" and is not `off`, so a
             person must be able to get back to it after choosing a cadence.
           */}
-          <select
-            aria-label={`Digest for ${describeTarget(s.target, rowName)}`}
+          <Select
+            ariaLabel={`Digest for ${describeTarget(s.target, rowName)}`}
             value={s.cadence ?? ""}
-            onChange={(e) => setCadence(s.id, e.target.value === "" ? null : (e.target.value as DigestCadence))}
+            onChange={(v) => setCadence(s.id, v === "" ? null : (v as DigestCadence))}
             style={{
-              background: "var(--bg-panel)",
-              border: "1px solid var(--border)",
-              borderRadius: 3,
               color: s.cadence === null ? "var(--text-dim)" : "var(--text)",
-              font: "inherit",
               fontSize: 10,
               padding: "1px 3px",
             }}
-          >
-            <option value="">inherit ({digestDefault})</option>
-            {DIGEST_CADENCES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: `inherit (${digestDefault})` },
+              ...DIGEST_CADENCES.map((c) => ({ value: c, label: c })),
+            ]}
+          />
           <button type="button" style={{ ...btn, fontSize: 10 }} onClick={() => unsubscribe(s.id)} aria-label="Unfollow">
             ✕
           </button>

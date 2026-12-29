@@ -1995,6 +1995,14 @@ const da: LocaleBundle = {
     "Record delay review queue": "Record-forsinkelsesgennemgang",
     "No Record daily-log delays queued yet.": "Ingen daglige forsinkelser fra Record i kø endnu.",
     "Mark reviewed": "Marker som gennemgået",
+    "Model in TIA": "Modellér i TIA",
+    "Create Fragnet": "Opret fragnet",
+    "Open in Record": "Åbn i Record",
+    "Review delays in Recovery": "Gennemgå forsinkelser i Genopretning",
+    "Preview Milestones": "Forhåndsvis milepæle",
+    "Unmatched cost codes": "Ikke-matchede omkostningskoder",
+    "Unmatched hour rows": "Ikke-matchede timerækker",
+    "No milestones on this schedule yet.": "Ingen milepæle i denne tidsplan endnu.",
   },
 };
 

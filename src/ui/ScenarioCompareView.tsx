@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { isTopModalNow, useModalFocus } from "../common/modalFocus";
+import { Select } from "../common/Select";
 import { scenariosSheet, useSheetStore } from "../store/sheetStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
 import { useCostCodeStore } from "../state/costCodeStore";
@@ -289,20 +290,21 @@ export function ScenarioCompareView() {
                         {Array.from({ length: slots }, (_, i) => (
                           <label key={i} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
                             <span style={{ color: "var(--text-dim)" }}>{i === 0 ? "Measure against" : `Version ${i + 1}`}</span>
-                            <select
-                              aria-label={i === 0 ? "The version the others are measured against" : `Version ${i + 1}`}
+                            <Select
+                              ariaLabel={i === 0 ? "The version the others are measured against" : `Version ${i + 1}`}
                               value={live[i] ?? ""}
-                              onChange={(e) => setSlot(i, e.target.value)}
+                              onChange={(v) => setSlot(i, v)}
                               style={{ ...field, height: 24, fontSize: 11, padding: "0 6px" }}
-                            >
-                              {i >= 2 && <option value="">(none)</option>}
-                              {i >= live.length && i < 2 && <option value="">Choose…</option>}
-                              {options.map((o) => (
-                                <option key={o.id} value={o.id} disabled={live.includes(o.id) && live[i] !== o.id}>
-                                  {o.name}
-                                </option>
-                              ))}
-                            </select>
+                              options={[
+                                ...(i >= 2 ? [{ value: "", label: "(none)" }] : []),
+                                ...(i >= live.length && i < 2 ? [{ value: "", label: "Choose…" }] : []),
+                                ...options.map((o) => ({
+                                  value: o.id,
+                                  label: o.name,
+                                  disabled: live.includes(o.id) && live[i] !== o.id,
+                                })),
+                              ]}
+                            />
                           </label>
                         ))}
                       </div>

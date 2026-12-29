@@ -184,8 +184,11 @@ test("Cloud v0.1.0 hub links, org/project CRUD, billing URLs, and webhook event 
   );
   assert.ok("error" in badPortal);
 
-  // Server v0.2.13–v0.2.17 outbound webhook events
-  assert.equal(SERVER_WEBHOOK_EVENTS.length, 9);
+  // Server v0.2.13–v0.2.19 outbound webhook events
+  assert.equal(SERVER_WEBHOOK_EVENTS.length, 12);
+  assert.equal(isKnownWebhookEvent("record.synced"), true);
+  assert.equal(isKnownWebhookEvent("record.portal.opened"), true);
+  assert.equal(isKnownWebhookEvent("record.portal.revoked"), true);
   assert.equal(isKnownWebhookEvent("mailshare.revoked"), true);
   assert.equal(isKnownWebhookEvent("service.toggled"), true);
   for (const ev of SERVER_WEBHOOK_EVENTS) {
@@ -201,6 +204,9 @@ test("Cloud v0.1.0 hub links, org/project CRUD, billing URLs, and webhook event 
   const stream = new ReadableStream<Uint8Array>({
     start(ctrl) {
       ctrl.enqueue(encoder.encode('event: signrequest.completed\ndata: {"body":"Permit signed"}\n\n'));
+      ctrl.enqueue(encoder.encode('event: record.synced\ndata: {"body":"Job 42 synced"}\n\n'));
+      ctrl.enqueue(encoder.encode('event: record.portal.opened\ndata: {"body":"Portal viewed"}\n\n'));
+      ctrl.enqueue(encoder.encode('event: record.portal.revoked\ndata: {"body":"Portal revoked"}\n\n'));
       ctrl.close();
     },
   });
@@ -213,4 +219,7 @@ test("Cloud v0.1.0 hub links, org/project CRUD, billing URLs, and webhook event 
   await new Promise((r) => setTimeout(r, 30));
   handle.close();
   assert.equal(hookEvents[0]?.title, "Signature request completed");
+  assert.equal(hookEvents[1]?.title, "Record workspace synced");
+  assert.equal(hookEvents[2]?.title, "Record portal link opened");
+  assert.equal(hookEvents[3]?.title, "Record portal link revoked");
 });

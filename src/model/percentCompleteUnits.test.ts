@@ -72,7 +72,7 @@ test("§4.7's % Units is read by ONE thing, and the tooltip says so", () => {
   const DECLARERS = ["column.ts", "factory.ts"];
   /** §18.2.1's headline choice plus §9.4 approved-hours import feed/diff. */
   const CONSUMERS = [
-    join("conductor", "actions", "interopActions.ts"),
+    join("conductor", "impl", "interopHandlers.ts"),
     join("engine", "interopBridge.ts"),
     join("model", "headlinePercent.ts"),
   ];

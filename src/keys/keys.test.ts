@@ -729,8 +729,8 @@ test("⚠⚠ every file that reads the key registry is listed — a count in pro
   ];
   /** Read it to label, format or manage — never to match a keystroke. */
   const READERS = [
-    "conductor/actions/appFileActions.ts",
-    "conductor/actions/tailActions.ts",
+    "conductor/impl/appFileHandlers.ts",
+    "conductor/impl/tailHandlers.ts",
     "state/keybindingsEdit.ts",
     "state/keybindingsStore.ts",
     "ui/AppToolbar.tsx",

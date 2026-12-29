@@ -244,7 +244,7 @@ test("⚠ a locked row refuses a rule's write — and the history says so", asyn
   assert.equal(cell("Excavate", "Status"), null, "the person's own edit is refused by the lock too");
   await call("row.unlock", { rowIds: [row("Excavate").id] });
   store().setCell(row("Excavate").id, col("Status").id, "Delayed");
-  await call("row.lock", { rowIds: [row("Excavate").id] });
+  store().setRowsLocked([row("Excavate").id], true);
   // Fire the rule by hand now the row is locked.
   const id = sheet().automations![0]!.id;
   await call("automation.run", { ruleId: id });

@@ -2037,6 +2037,14 @@ const sv: LocaleBundle = {
     "Record delay review queue": "Record-förseningsgranskning",
     "No Record daily-log delays queued yet.": "Inga dagliga förseningar från Record i kö ännu.",
     "Mark reviewed": "Markera som granskad",
+    "Model in TIA": "Modellera i TIA",
+    "Create Fragnet": "Skapa fragnet",
+    "Open in Record": "Öppna i Record",
+    "Review delays in Recovery": "Granska förseningar i Återhämtning",
+    "Preview Milestones": "Förhandsgranska milstolpar",
+    "Unmatched cost codes": "Omatchade kostnadskoder",
+    "Unmatched hour rows": "Omatchade timrader",
+    "No milestones on this schedule yet.": "Inga milstolpar i detta schema ännu.",
   },
 };
 

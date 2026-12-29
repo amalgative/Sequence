@@ -2038,6 +2038,14 @@ const nl: LocaleBundle = {
     "Record delay review queue": "Record-vertragingscontrole",
     "No Record daily-log delays queued yet.": "Nog geen dagelijkse vertragingen uit Record in de wachtrij.",
     "Mark reviewed": "Markeren als beoordeeld",
+    "Model in TIA": "Modelleren in TIA",
+    "Create Fragnet": "Fragnet maken",
+    "Open in Record": "Openen in Record",
+    "Review delays in Recovery": "Vertragingen bekijken in Herstel",
+    "Preview Milestones": "Mijlpalen bekijken",
+    "Unmatched cost codes": "Niet-gekoppelde kostencodes",
+    "Unmatched hour rows": "Niet-gekoppelde urenrijen",
+    "No milestones on this schedule yet.": "Nog geen mijlpalen in deze planning.",
   },
 };
 

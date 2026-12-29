@@ -78,6 +78,7 @@ const SERVICE_LABELS: Record<string, string> = {
   redline: "Redline",
   draft: "Draft",
   sequence: "Sequence",
+  record: "Record",
   mailDav: "CalDAV & CardDAV",
   mailShares: "Mail Shares",
   mailAutoReply: "Mail Auto-Reply",

@@ -19,6 +19,7 @@
  */
 
 import { useState } from "react";
+import { Select } from "../../common/Select";
 import { useSheetStore } from "../../store/sheetStore";
 import { rateNames, type Resource } from "../../model/resource";
 import { UNIT_KINDS, type Assignment } from "../../model/assignment";
@@ -138,46 +139,39 @@ export function AssignmentRow({
               inputMode="decimal"
               style={{ ...field, flex: 1 }}
             />
-            <select
+            <Select
               value={assignment.unitKind}
-              onChange={(e) =>
+              onChange={(v) =>
                 useSheetStore
                   .getState()
                   .updateAssignment(rowId, assignment.id, {
-                    unitKind: e.target.value as Assignment["unitKind"],
+                    unitKind: v as Assignment["unitKind"],
                   })
               }
-              aria-label="Unit kind"
+              ariaLabel="Unit kind"
               style={{ ...field, flex: 1 }}
-            >
-              {UNIT_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {UNIT_KIND_LABEL[k]}
-                </option>
-              ))}
-            </select>
+              options={UNIT_KINDS.map((k) => ({
+                value: k,
+                label: UNIT_KIND_LABEL[k],
+              }))}
+            />
           </div>
 
           {/* §7.1's named rates, resolved per date by `rateAt`. ⚠ Offered only
               when the resource HAS more than the default — a picker with one
               option is a control that cannot do anything. */}
           {rateChoices.length > 1 && (
-            <select
+            <Select
               value={assignment.rateName}
-              onChange={(e) =>
+              onChange={(v) =>
                 useSheetStore
                   .getState()
-                  .updateAssignment(rowId, assignment.id, { rateName: e.target.value })
+                  .updateAssignment(rowId, assignment.id, { rateName: v })
               }
-              aria-label="Rate"
+              ariaLabel="Rate"
               style={{ ...field, marginBottom: 2 }}
-            >
-              {rateChoices.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              options={rateChoices.map((n) => ({ value: n, label: n }))}
+            />
           )}
 
           <label

@@ -2808,26 +2808,16 @@ export function BoardView() {
             />
           </DialogField>
           <DialogField label={`Lane (${board.groupBy.name})`}>
-            <select
-              aria-label="Card lane"
+            <Select
+              ariaLabel="Card lane"
               value={compLaneKey || board.laneKeys[0] || UNCATEGORIZED}
-              onChange={(e) => setCompLaneKey(e.target.value)}
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                padding: "5px 8px",
-                background: "var(--bg-app)",
-                color: "var(--text)",
-                border: "1px solid var(--border)",
-                borderRadius: 4,
-              }}
-            >
-              {(board.swimlanes[0]?.lanes ?? []).map((ln) => (
-                <option key={ln.key} value={ln.key}>
-                  {ln.label}
-                </option>
-              ))}
-            </select>
+              onChange={setCompLaneKey}
+              style={{ width: "100%", boxSizing: "border-box", padding: "5px 8px" }}
+              options={(board.swimlanes[0]?.lanes ?? []).map((ln) => ({
+                value: ln.key,
+                label: ln.label,
+              }))}
+            />
           </DialogField>
           {tagCol && valuesFor(tagCol).length > 0 && (
             <DialogField label={tagCol.name}>

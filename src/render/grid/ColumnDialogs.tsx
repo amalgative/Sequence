@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Dialog, DialogField } from "../../common/Dialog";
 import { DropdownListEditor } from "../../common/DropdownListEditor";
+import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import type { Column } from "../../model";
 import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
@@ -203,34 +204,24 @@ export function ColumnFormulaDialog({ column, onClose }: { column: Column; onClo
       {otherSheets.length > 0 && targetSheet && (
         <DialogField label="Sibling sheet ref" hint="insert a column range from another sheet">
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-            <select
-              aria-label="Reference sheet"
+            <Select
+              ariaLabel="Reference sheet"
               value={targetSheet.id}
-              onChange={(e) => {
-                const nextSheet = otherSheets.find((s) => s.id === e.target.value);
-                setRefSheetId(e.target.value);
+              onChange={(v) => {
+                const nextSheet = otherSheets.find((s) => s.id === v);
+                setRefSheetId(v);
                 setRefColName(nextSheet?.columns[0]?.name ?? "");
               }}
-              style={{ font: "inherit", fontSize: 12 }}
-            >
-              {otherSheets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Reference column"
+              style={{ fontSize: 12 }}
+              options={otherSheets.map((s) => ({ value: s.id, label: s.name }))}
+            />
+            <Select
+              ariaLabel="Reference column"
               value={activeColName}
-              onChange={(e) => setRefColName(e.target.value)}
-              style={{ font: "inherit", fontSize: 12 }}
-            >
-              {targetSheet.columns.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setRefColName}
+              style={{ fontSize: 12 }}
+              options={targetSheet.columns.map((c) => ({ value: c.name, label: c.name }))}
+            />
             <button type="button" className="tool" onClick={insertCrossSheetRef} disabled={!activeColName}>
               Insert ref
             </button>
@@ -290,12 +281,17 @@ export function HeaderAngleDialog({ column, onClose }: { column: Column; onClose
         />
       </DialogField>
       <DialogField label="Alignment">
-        <select value={align} onChange={(e) => setAlign(e.target.value)}>
-          <option value="">Whichever suits the angle</option>
-          <option value="start">Start of the column</option>
-          <option value="middle">Middle</option>
-          <option value="end">End</option>
-        </select>
+        <Select
+          ariaLabel="Alignment"
+          value={align}
+          onChange={setAlign}
+          options={[
+            { value: "", label: "Whichever suits the angle" },
+            { value: "start", label: "Start of the column" },
+            { value: "middle", label: "Middle" },
+            { value: "end", label: "End" },
+          ]}
+        />
       </DialogField>
     </Dialog>
   );

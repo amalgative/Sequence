@@ -23,6 +23,7 @@
 import { useRef, useState } from "react";
 import { rescueFocusSoon } from "../focusRescue";
 import { useCommentsStore } from "../../state/commentsStore";
+import { Select } from "../../common/Select";
 import { useSettingsStore } from "../../state/settingsStore";
 import { appendMention, isResolved, repliesTo, threadRoots } from "../../model/comment";
 import {
@@ -253,21 +254,18 @@ export function Conversation({
           style={{ width: "100%", fontSize: 11 }}
         />
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          <select
-            data-comments-author
-            aria-label={tr("Filter by author")}
+          <Select
+            ariaLabel={tr("Filter by author")}
+            triggerProps={{ "data-comments-author": true }}
             value={authorFilter}
-            onChange={(e) => setAuthorFilter(e.target.value)}
+            onChange={setAuthorFilter}
             className="rail-input"
             style={{ flex: 1, minWidth: 0, fontSize: 11 }}
-          >
-            <option value="">{tr("All authors")}</option>
-            {authors.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: tr("All authors") },
+              ...authors.map((a) => ({ value: a, label: a })),
+            ]}
+          />
           <button
             type="button"
             data-comments-mentions-only

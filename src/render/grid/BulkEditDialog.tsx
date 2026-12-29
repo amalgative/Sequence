@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isTopModalNow, useModalFocus } from "../../common/modalFocus";
+import { Select } from "../../common/Select";
 import { isDerivedColumn } from "../../model/column";
 import { useSheetStore } from "../../store/sheetStore";
 import { useResourcePoolStore } from "../../state/resourcePoolStore";
@@ -152,22 +153,20 @@ export function BulkEditDialog({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
               <span style={{ color: "var(--text-dim)" }}>{tr("Column to fill")}</span>
-              <select
+              <Select
+                ariaLabel={tr("Column to fill")}
                 value={columnId}
-                onChange={(e) => {
-                  setColumnId(e.target.value);
+                onChange={(v) => {
+                  setColumnId(v);
                   setCellValue("");
                 }}
-                data-bulk-edit-column=""
-                style={{ font: "inherit", padding: "4px 6px" }}
-              >
-                <option value="">{tr("None")}</option>
-                {editableCols.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                triggerProps={{ "data-bulk-edit-column": "" }}
+                style={{ padding: "4px 6px" }}
+                options={[
+                  { value: "", label: tr("None") },
+                  ...editableCols.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
             </label>
             <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
               <span style={{ color: "var(--text-dim)" }}>{tr("Value")}</span>
@@ -186,19 +185,17 @@ export function BulkEditDialog({
           {pool.length > 0 && (
             <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
               <span style={{ color: "var(--text-dim)" }}>{tr("Assign resource")}</span>
-              <select
+              <Select
+                ariaLabel={tr("Assign resource")}
                 value={resourceId}
-                onChange={(e) => setResourceId(e.target.value)}
-                data-bulk-edit-resource=""
-                style={{ font: "inherit", padding: "4px 6px" }}
-              >
-                <option value="">{tr("None")}</option>
-                {pool.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setResourceId}
+                triggerProps={{ "data-bulk-edit-resource": "" }}
+                style={{ padding: "4px 6px" }}
+                options={[
+                  { value: "", label: tr("None") },
+                  ...pool.map((r) => ({ value: r.id, label: r.name })),
+                ]}
+              />
             </label>
           )}
 
