@@ -110,3 +110,35 @@ test("parseTimeCaptureInput unwraps SequenceExportBundle JSON and resolves cost-
   assert.equal(res.payload.entries[0]!.actualCost, 800);
   assert.deepEqual(res.unmatched, ["99-999"]);
 });
+
+test("parseTimeCaptureInput rejects invalid approvedHours, actualCost, short CSV, and missing required CSV headers", () => {
+  const sheet = demoSheet();
+  const target = sheet.rows[0]!;
+  assert.equal(
+    parseTimeCaptureInput(JSON.stringify([{ rowId: target.id, approvedHours: -5, period: "2026-W01" }]), sheet).ok,
+    false,
+  );
+  assert.equal(
+    parseTimeCaptureInput(JSON.stringify([{ rowId: target.id, approvedHours: 4, actualCost: -10, period: "2026-W01" }]), sheet).ok,
+    false,
+  );
+  assert.equal(
+    parseTimeCaptureInput(JSON.stringify({ wrong: true }), sheet).ok,
+    false,
+  );
+  assert.equal(parseTimeCaptureInput("rowId,hours", sheet).ok, false);
+  assert.equal(parseTimeCaptureInput("notes,other\nfoo,bar", sheet).ok, false);
+
+  // Quoted CSV with escaped double quote inside task name
+  const nameCol = sheet.columns[0]!;
+  const quoted = {
+    ...sheet,
+    rows: sheet.rows.map((r, i) => (i === 0 ? { ...r, cells: { ...r.cells, [nameCol.id]: 'Pour "West" Slab' } } : r)),
+  };
+  const csvRes = parseTimeCaptureInput('task,hours,period\n"Pour ""West"" Slab",6,2026-W05', quoted);
+  assert.equal(csvRes.ok, true);
+  if (csvRes.ok) {
+    assert.equal(csvRes.payload.entries[0]!.approvedHours, 6);
+    assert.equal(csvRes.payload.entries[0]!.period, "2026-W05");
+  }
+});

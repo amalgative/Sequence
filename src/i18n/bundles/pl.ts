@@ -2046,6 +2046,9 @@ const pl: LocaleBundle = {
     "Unmatched cost codes": "Niedopasowane kody kosztów",
     "Unmatched hour rows": "Niedopasowane wiersze godzin",
     "No milestones on this schedule yet.": "Brak kamieni milowych w tym harmonogramie.",
+    "Import BCF 3.0…": "Importuj BCF 3.0…",
+    "Pin BCF to Board…": "Przypnij BCF do tablicy…",
+    "QR review link": "Link weryfikacji QR",
   },
 };
 

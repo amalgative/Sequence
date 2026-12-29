@@ -2046,6 +2046,9 @@ const nl: LocaleBundle = {
     "Unmatched cost codes": "Niet-gekoppelde kostencodes",
     "Unmatched hour rows": "Niet-gekoppelde urenrijen",
     "No milestones on this schedule yet.": "Nog geen mijlpalen in deze planning.",
+    "Import BCF 3.0…": "BCF 3.0 importeren…",
+    "Pin BCF to Board…": "BCF aan bord vastzetten…",
+    "QR review link": "QR-beoordelingslink",
   },
 };
 

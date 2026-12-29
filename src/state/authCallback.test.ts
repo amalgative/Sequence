@@ -37,6 +37,15 @@ test("parseConnectUri and extractConnectUriFromSearch validate pairing URIs and 
     parseConnectUri("wss://collab.example.com/ws/"),
     { serverUrl: "wss://collab.example.com/ws" },
   );
+  assert.deepEqual(
+    parseConnectUri("http://127.0.0.1:8080/"),
+    { serverUrl: "http://127.0.0.1:8080" },
+  );
+  assert.deepEqual(
+    parseConnectUri("amalgative://connect?url=ws%3A%2F%2F127.0.0.1%3A8080"),
+    { serverUrl: "ws://127.0.0.1:8080" },
+  );
+  assert.equal(parseConnectUri("amalgative://wrong?url=https%3A%2F%2Fcloud.example.com"), null);
   assert.equal(parseConnectUri("amalgative://connect?url=javascript%3Aalert(1)"), null);
   assert.equal(parseConnectUri("ftp://example.com"), null);
   assert.deepEqual(
@@ -124,6 +133,21 @@ test("parseDeepLinkUri, extractDeepLinkFromSearch, and isSafeExternalLinkUrl val
     { kind: "record_job", id: "job-99" },
   );
   assert.equal(parseDeepLinkUri("amalgative-record://invalid?kind=record_job&id=1"), null);
+  const recWs = buildResourceOpenUrl(
+    "wss://cloud.example.com/ws",
+    { kind: "record_workspace", id: "ws-canal", label: "Canal Workspace" },
+    { openPath: "/open/resource", scheme: "amalgative://open" },
+  );
+  assert.equal(recWs.appUrl, "amalgative-record://open?kind=record_workspace&id=ws-canal&label=Canal+Workspace");
+  assert.equal(recWs.webOpenUrl, "https://cloud.example.com/open/resource?kind=record_workspace&id=ws-canal&label=Canal+Workspace");
+  assert.deepEqual(
+    parseDeepLinkUri("amalgative-record://open?kind=record_workspace&id=ws-canal"),
+    { kind: "record_workspace", id: "ws-canal" },
+  );
+  assert.deepEqual(
+    extractDeepLinkFromSearch("?kind=record_workspace&id=ws-canal"),
+    { kind: "record_workspace", id: "ws-canal" },
+  );
 });
 
 test("davUrlsForServer returns read-only CalDAV/CardDAV URLs for Amalgative Server v0.2.14", () => {

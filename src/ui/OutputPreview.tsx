@@ -19,6 +19,8 @@ import { isTopModalNow, useModalFocus } from "../common/modalFocus";
 import { useOutputStore, exportTemplateJson } from "../state/outputStore";
 import { useSheetStore } from "../store/sheetStore";
 import { useResourcePoolStore } from "../state/resourcePoolStore";
+import { useCollabStore } from "../state/collabStore";
+import { buildResourceOpenUrl } from "../state/authCallback";
 import { costOfFor } from "../engine/cost";
 import { plot } from "../output/plot";
 import { projectCalendarForPlot } from "../output/plotTypes";
@@ -124,10 +126,21 @@ export function OutputPreview() {
   const pool = useResourcePoolStore((s) => s.pool);
   const underlays = useSheetStore((s) => s.view.underlays);
   const activeViewId = useSheetStore((s) => s.view.activeViewId);
+  const serverUrl = useCollabStore((s) => s.serverUrl);
+  const serverInfo = useCollabStore((s) => s.serverInfo);
 
   const template = templates.find((t) => t.id === activeId) ?? templates[0];
   // ⚠ Recomputed each render: the family can finish loading after the first paint (`ensureFamilyLoaded`).
   const fontNote = template ? fallbackNote(template.type.family, hasTauri()) : null;
+
+  const qrReviewUrl = useMemo(() => {
+    if (!sheet.roomId || !serverUrl) return null;
+    return buildResourceOpenUrl(
+      serverUrl,
+      { kind: "sequence_room", id: sheet.roomId, label: sheet.name },
+      serverInfo?.deepLinks,
+    ).webOpenUrl;
+  }, [sheet.roomId, sheet.name, serverUrl, serverInfo?.deepLinks]);
 
   const result = useMemo(() => {
     if (!open || !derived) return null;
@@ -163,8 +176,9 @@ export function OutputPreview() {
       // ⚠ The TEMPLATE'S family: text must be fitted in the face it will be
       // drawn in, or a brand typeface truncates at the shipped face's metrics.
       measure: faceMeasurer(template.type.family) ?? undefined,
+      qrReviewUrl,
     });
-  }, [open, derived, sheet, sheets, template, pool, underlays, activeViewId]);
+  }, [open, derived, sheet, sheets, template, pool, underlays, activeViewId, qrReviewUrl]);
 
   /**
    * The page on screen, and its anchor frame.

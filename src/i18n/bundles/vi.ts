@@ -1963,6 +1963,9 @@ const vi: LocaleBundle = {
     "Unmatched cost codes": "Mã chi phí chưa khớp",
     "Unmatched hour rows": "Dòng giờ chưa khớp",
     "No milestones on this schedule yet.": "Chưa có cột mốc nào trong lịch trình này.",
+    "Import BCF 3.0…": "Nhập BCF 3.0…",
+    "Pin BCF to Board…": "Ghim BCF lên bảng…",
+    "QR review link": "Liên kết xem lại QR",
   },
 };
 

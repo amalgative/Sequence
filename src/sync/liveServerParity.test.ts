@@ -99,6 +99,17 @@ test("live two-peer sync parity against real Server: presence, cells, LWW confli
     assert.equal(recordOpenRes.status, 200);
     assert.match(await recordOpenRes.text(), /amalgative-record:\/\/open/);
 
+    const recordWsOpenRes = await fetch(`${httpBase}/open/resource?kind=record_workspace&id=ws-1`);
+    assert.equal(recordWsOpenRes.status, 200);
+    assert.match(await recordWsOpenRes.text(), /amalgative-record:\/\/open/);
+
+    const portalLinksRes = await fetch(`${httpBase}/admin/record-portal-links`, {
+      headers: { authorization: "Bearer seq-parity-admin" },
+    });
+    assert.equal(portalLinksRes.status, 200);
+    const portalLinksBody = (await portalLinksRes.json()) as unknown;
+    assert.ok(portalLinksBody && typeof portalLinksBody === "object");
+
     const room = "project:live-parity";
     const sheetId = "seq-parity-ws";
     const permRes = await fetch(`${httpBase}/admin/permissions`, {

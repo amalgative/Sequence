@@ -45,6 +45,18 @@ function fixture() {
     views: [ViewSchema.parse({ id: newId("view"), sheetId: base.id, name: "Look-ahead for the crane crew", type: "grid", description: "Lifting only" })],
     formatRules: [FormatRuleSchema.parse({ id: newId("rule"), name: "Stair works in amber", condition: { combinator: "and", conditions: [{ columnId: name.id, op: "contains", value: "stair" }] } })],
     milestoneMaps: [MilestoneMapSchema.parse({ id: newId("milestoneMap"), name: "Executive milestones", description: "Tower key dates", markers: {}, hidden: [], connectors: [], annotations: [], underlays: [] })],
+    moodboard: {
+      background: "dots",
+      snapToGrid: true,
+      cards: {},
+      frames: [],
+      swatches: [],
+      connectors: [],
+      strokes: [],
+      shapes: [
+        { id: "mbShape_fix1" as ReturnType<typeof newId<"mbShape">>, kind: "callout", x: 0, y: 0, w: 180, h: 80, text: "Lobby terrazzo sample", color: "#1f2937", fill: null, fontSize: 13 },
+      ],
+    },
     documentLinks: {
       [pour.id]: [
         { id: "doc_1", title: "D-201 Excavation permit", url: "https://docs.example.com/d201", issuedDate: null, revision: "Rev A" },
@@ -93,12 +105,13 @@ test("⛔⛔ every source the owner listed is found, each under its own kind", (
   assert.deepEqual(found("lifting"), ["view:Look-ahead for the crane crew"], "a view, by its description");
   assert.deepEqual(found("amber"), ["rule:Stair works in amber"], "a formatting rule, by name");
   assert.deepEqual(found("executive milestones"), ["map:Executive milestones"], "a milestone map, by name");
+  assert.deepEqual(found("terrazzo"), ["board:Lobby terrazzo sample"], "a Design Board note, by text");
   assert.deepEqual(found("excavation permit"), ["document:D-201 Excavation permit"], "a linked document, by title");
   assert.deepEqual(found("room-exec-alpha"), ["room:room-exec-alpha"], "a workspace room, by roomId");
   assert.ok(found("autosave").includes("setting:Autosave every"), "a setting, by its label");
   assert.ok(found("zero turns it off").includes("setting:Autosave every"), "a setting, by what it does");
   // ⚠ The control: every kind the owner named has been found above.
-  const kinds = new Set(["rock", "granite", "2026-10-05", "moved", "crane hire", "facade", "#3", "lifting", "amber", "executive milestones", "excavation permit", "room-exec-alpha", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
+  const kinds = new Set(["rock", "granite", "2026-10-05", "moved", "crane hire", "facade", "#3", "lifting", "amber", "executive milestones", "terrazzo", "excavation permit", "room-exec-alpha", "autosave"].flatMap((q) => idx.query(q).hits.map((h) => h.kind)));
   assert.deepEqual([...kinds].sort(), [...SEARCH_KINDS].sort());
 });
 
@@ -418,4 +431,32 @@ test("search indexes milestone maps, linked documents, and workspace rooms", () 
   assert.equal(roomRes.facets.room, 1);
   assert.equal(roomRes.hits[0]!.kind, "room");
   assert.equal(roomRes.hits[0]!.id, "room-structural-north");
+});
+
+test("indexes Design Board cards, shapes, sections, and connectors under the board facet", () => {
+  const f = fixture();
+  const sheet: Sheet = {
+    ...f.sheet,
+    moodboard: {
+      ...(f.sheet.moodboard ?? { background: "dots", snapToGrid: true, cards: {}, frames: [], swatches: [], connectors: [], strokes: [], shapes: [] }),
+      cards: {
+        [f.excavate.id]: { x: 0, y: 0, w: 220, h: 180, z: 1, frame: "card", caption: "Perforated bronze screen sample", specKey: "MAT-09" },
+      },
+      shapes: [
+        { id: "mbShape_note1" as ReturnType<typeof newId<"mbShape">>, kind: "callout", x: 10, y: 10, w: 180, h: 80, text: "Check west sun angle", color: "#1f2937", fill: null, fontSize: 13 },
+      ],
+      frames: [
+        { id: "mbFrame_sec1" as ReturnType<typeof newId<"mbFrame">>, title: "Canal Facade Review", x: 0, y: 0, w: 400, h: 300, color: "#2563eb" },
+      ],
+      connectors: [
+        { id: "mbConn_c1" as ReturnType<typeof newId<"mbConn">>, fromRowId: f.excavate.id, toRowId: f.excavate.id, label: "Mockup depends on louver", color: "#64748b", style: "solid", arrow: "end" },
+      ],
+    },
+  };
+  const idx = new SearchIndex().update({ sheet, settings: false });
+  assert.equal(idx.query("bronze screen").facets.board, 1);
+  assert.equal(idx.query("MAT-09").hits[0]?.kind, "board");
+  assert.equal(idx.query("west sun angle").hits[0]?.id, "shape:mbShape_note1");
+  assert.equal(idx.query("Canal Facade Review").hits[0]?.id, "section:mbFrame_sec1");
+  assert.equal(idx.query("depends on louver").hits[0]?.id, "conn:mbConn_c1");
 });

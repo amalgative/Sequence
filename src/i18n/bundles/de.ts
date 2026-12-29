@@ -1979,6 +1979,9 @@ const de: LocaleBundle = {
     "Unmatched cost codes": "Nicht zugeordnete Kostencodes",
     "Unmatched hour rows": "Nicht zugeordnete Stundenzeilen",
     "No milestones on this schedule yet.": "Noch keine Meilensteine in diesem Terminplan.",
+    "Import BCF 3.0…": "BCF 3.0 importieren…",
+    "Pin BCF to Board…": "BCF an Board anheften…",
+    "QR review link": "QR-Prüflink",
   },
 };
 

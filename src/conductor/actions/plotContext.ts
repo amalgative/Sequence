@@ -43,6 +43,21 @@ export async function readyPlotContext(templateId?: string, overrideSheet?: Shee
   if (!derived) return { error: "This sheet has no schedule enabled." as const };
   const baseline = activeBaseline(sheet) ?? null;
   const plotCalendars = plotCalendarsFor(sheet, derived);
+  let qrReviewUrl: string | null = null;
+  if (template.showQrReviewLink && sheet.roomId) {
+    const [{ useCollabStore }, { buildResourceOpenUrl }] = await Promise.all([
+      import("../../state/collabStore"),
+      import("../../state/authCallback"),
+    ]);
+    const collab = useCollabStore.getState();
+    if (collab.serverUrl) {
+      qrReviewUrl = buildResourceOpenUrl(
+        collab.serverUrl,
+        { kind: "sequence_room", id: sheet.roomId, label: sheet.name },
+        collab.serverInfo?.deepLinks,
+      ).webOpenUrl;
+    }
+  }
   return {
     input: {
       template,
@@ -56,6 +71,7 @@ export async function readyPlotContext(templateId?: string, overrideSheet?: Shee
       measure: faceMeasurer(template.type.family) ?? undefined,
       underlays: store().view.underlays,
       activeViewId: store().view.activeViewId,
+      ...(qrReviewUrl ? { qrReviewUrl } : {}),
     } satisfies PlotInput,
     template,
   };

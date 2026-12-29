@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { conductor } from "../conductor/actions";
 import {
   auditInteropLinks,
+  buildRecordMilestonesPayload,
   buildRecordSovHandoff,
   computeDaysOfCover,
+  exportRecordedTimesheetCsv,
   planRecordTimeFeed,
+  resolveRecordApprovedHours,
 } from "./interopBridge";
 import {
   INTEROP_SCHEMA_VERSION,
@@ -360,4 +363,63 @@ test("planRecordTimeFeed aggregates actualCost, guards work<=0 fallback, and rep
   // previousRemainingDuration populated vs null
   assert.equal(d0.previousRemainingDuration, "4d");
   assert.equal(d1.previousRemainingDuration, null);
+});
+
+test("exportRecordedTimesheetCsv, resolveRecordApprovedHours, and buildRecordMilestonesPayload cover boundaries", () => {
+  const sheet = demoSheet();
+  const nameCol = sheet.columns[0]!;
+  const costCodeCol = createColumn("Cost Code", "text");
+  const unitsCol = findSystemColumn(sheet.columns, "percentCompleteUnits")!;
+  const remCol = findSystemColumn(sheet.columns, "remainingDuration")!;
+  const parentIds = new Set(sheet.rows.map((r) => r.parentId).filter(Boolean));
+  const leaves = sheet.rows.filter((r) => !parentIds.has(r.id));
+  const r0 = leaves[0]!;
+  const r1 = leaves[1]!;
+
+  const augmented: Sheet = {
+    ...sheet,
+    columns: [...sheet.columns, costCodeCol],
+    rows: sheet.rows.map((r) =>
+      r.id === r0.id
+        ? { ...r, cells: { ...r.cells, [nameCol.id]: "Scheduled start", [costCodeCol.id]: "01-100", [unitsCol.id]: 0.5, [remCol.id]: 3 } }
+        : r.id === r1.id
+          ? { ...r, cells: { ...r.cells, [nameCol.id]: "First furnish", [costCodeCol.id]: "01-100" } }
+          : r,
+    ),
+  };
+
+  const csvOut = exportRecordedTimesheetCsv(augmented);
+  assert.ok(csvOut.rowCount >= 2);
+  assert.ok(csvOut.csv.includes("Scheduled start,50,,3,"));
+
+  // Split 10h and $100 across two cost-code-matched rows; verify remainder conservation
+  const resolved = resolveRecordApprovedHours(augmented, {
+    schemaVersion: INTEROP_SCHEMA_VERSION,
+    source: "record",
+    project: "Canal",
+    entries: [{ rowId: "01-100", approvedHours: 10, period: "2026-12", actualCost: 100 }],
+  });
+  assert.deepEqual(resolved.unmatched, []);
+  assert.equal(resolved.payload.entries.length, 2);
+  const sumHours = resolved.payload.entries.reduce((s, e) => s + e.approvedHours, 0);
+  const sumCost = resolved.payload.entries.reduce((s, e) => s + (e.actualCost ?? 0), 0);
+  assert.ok(Math.abs(sumHours - 10) < 1e-6);
+  assert.ok(Math.abs(sumCost - 100) < 1e-6);
+
+  // Milestones payload infers jobDateKey for recognized milestone names and falls back to finish/start cells
+  const finishCol = findSystemColumn(augmented.columns, "finish");
+  const startCol = findSystemColumn(augmented.columns, "start");
+  const msSheet: Sheet = {
+    ...augmented,
+    rows: [
+      { ...r0, cells: { ...r0.cells, [nameCol.id]: "Scheduled start", ...(finishCol ? { [finishCol.id]: "2026-12-01" } : {}) } },
+      { ...r1, cells: { ...r1.cells, [nameCol.id]: "First furnish", ...(finishCol ? { [finishCol.id]: null } : {}), ...(startCol ? { [startCol.id]: "2026-12-15" } : {}) } },
+    ],
+  };
+  const durCol = findSystemColumn(msSheet.columns, "duration")!;
+  msSheet.rows[0]!.cells[durCol.id] = "0d";
+  msSheet.rows[1]!.cells[durCol.id] = "0d";
+  const ms = buildRecordMilestonesPayload(msSheet, null);
+  assert.ok(ms.milestones.some((m) => m.jobDateKey === "scheduled_start" && m.date === "2026-12-01"));
+  assert.ok(ms.milestones.some((m) => m.jobDateKey === "first_furnishing" && m.date === "2026-12-15"));
 });

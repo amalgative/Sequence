@@ -1605,6 +1605,9 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Unmatched cost codes",
   "Unmatched hour rows",
   "No milestones on this schedule yet.",
+  "Import BCF 3.0…",
+  "Pin BCF to Board…",
+  "QR review link",
 ] as const;
 
 export interface LocaleBundle {

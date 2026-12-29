@@ -2045,6 +2045,9 @@ const it: LocaleBundle = {
     "Unmatched cost codes": "Codici di costo non associati",
     "Unmatched hour rows": "Righe ore non associate",
     "No milestones on this schedule yet.": "Nessuna milestone in questo programma.",
+    "Import BCF 3.0…": "Importa BCF 3.0…",
+    "Pin BCF to Board…": "Fissa BCF alla bacheca…",
+    "QR review link": "Link di revisione QR",
   },
 };
 

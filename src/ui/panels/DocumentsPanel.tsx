@@ -94,6 +94,7 @@ export function DocumentsPanel() {
   const draftSubmittalZipInputRef = useRef<HTMLInputElement>(null);
   const amspecInputRef = useRef<HTMLInputElement>(null);
   const recordBundleInputRef = useRef<HTMLInputElement>(null);
+  const bcf3InputRef = useRef<HTMLInputElement>(null);
   const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
@@ -305,6 +306,33 @@ export function DocumentsPanel() {
     }
     setMessage({
       text: `Imported ${res.imported ?? 0} submittal sheets from “${res.projectName || file.name}”.`,
+    });
+  };
+
+  const handleBcf3File = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const importMode = suiteTargetRef.current;
+    suiteTargetRef.current = "default";
+    const text = await file.text();
+    const r = await conductor.dispatch("interop.importBcf3Json", {
+      json: text,
+      target: importMode === "moodboard" ? "moodboard" : "rows",
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      imported?: number;
+      updated?: number;
+      project?: string;
+      target?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    const pinnedNote = res.target === "moodboard" ? " (pinned to Design Board)" : "";
+    setMessage({
+      text: `Imported ${res.imported ?? 0} new / ${res.updated ?? 0} updated BCF 3.0 topics from “${res.project || file.name}”${pinnedNote}.`,
     });
   };
 
@@ -749,6 +777,28 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="import-bcf3-json"
+            onClick={() => {
+              suiteTargetRef.current = "default";
+              bcf3InputRef.current?.click();
+            }}
+          >
+            {tr("Import BCF 3.0…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="pin-bcf3-moodboard"
+            onClick={() => {
+              suiteTargetRef.current = "moodboard";
+              bcf3InputRef.current?.click();
+            }}
+          >
+            {tr("Pin BCF to Board…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             data-testid="preview-record-milestones"
             aria-pressed={showMilestonesPreview}
             onClick={() => setShowMilestonesPreview((v) => !v)}
@@ -948,6 +998,17 @@ export function DocumentsPanel() {
           aria-label="Choose Amalgative Record export bundle JSON file"
           onChange={(e) => {
             void handleRecordBundleFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={bcf3InputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          aria-label="Choose BCF 3.0 JSON file"
+          onChange={(e) => {
+            void handleBcf3File(e.target.files);
             e.target.value = "";
           }}
         />

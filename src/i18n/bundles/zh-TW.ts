@@ -2045,6 +2045,9 @@ const zhTw: LocaleBundle = {
     "Unmatched cost codes": "未比對的成本代碼",
     "Unmatched hour rows": "未比對的工時列",
     "No milestones on this schedule yet.": "此排程目前尚無里程碑。",
+    "Import BCF 3.0…": "匯入 BCF 3.0…",
+    "Pin BCF to Board…": "將 BCF 固定到看板…",
+    "QR review link": "QR 審閱連結",
   },
 };
 

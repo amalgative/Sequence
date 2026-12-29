@@ -86,6 +86,7 @@ export const DEEP_LINK_RESOURCE_KINDS = [
   "sign_request",
   "mail_thread",
   "record_job",
+  "record_workspace",
 ] as const;
 export type DeepLinkResourceKind = (typeof DEEP_LINK_RESOURCE_KINDS)[number];
 
@@ -105,6 +106,7 @@ const APP_SCHEMES_BY_KIND: Record<DeepLinkResourceKind, string> = {
   sign_request: "amalgative-redline://open",
   mail_thread: "amalgative-mail://open",
   record_job: "amalgative-record://open",
+  record_workspace: "amalgative-record://open",
 };
 const ALLOWED_DEEP_LINK_PROTOCOLS = new Set([
   "amalgative:",

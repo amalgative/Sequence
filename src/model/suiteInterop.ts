@@ -964,3 +964,151 @@ export function buildCompanionDeepLinkFromTransmittal(input: {
     desktopUrl: `amalgative-redline://open${suffix}`,
   };
 }
+
+/* ── BCF 3.0 JSON interop (matches Amalgative Draft & Redline BCF 3.0 JSON format) ── */
+
+export interface Bcf3JsonVec3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface Bcf3JsonViewpoint {
+  readonly guid: string;
+  readonly perspective_camera?: {
+    readonly camera_view_point: Bcf3JsonVec3;
+    readonly camera_direction: Bcf3JsonVec3;
+    readonly camera_up_vector?: Bcf3JsonVec3;
+    readonly field_of_view?: number;
+  };
+  readonly components?: {
+    readonly selection?: readonly { readonly ifc_guid: string }[];
+  };
+}
+
+export interface Bcf3JsonTopic {
+  readonly guid: string;
+  readonly topic_type?: "Clash" | "Issue" | string;
+  readonly topic_status?: "Open" | "Resolved" | "Closed" | string;
+  readonly title: string;
+  readonly description?: string;
+  readonly priority?: string;
+  readonly creation_date?: string;
+  readonly viewpoints?: readonly Bcf3JsonViewpoint[];
+}
+
+export interface Bcf3JsonPackage {
+  readonly format: "bcf";
+  readonly version: "3.0";
+  readonly project: string;
+  readonly topics: Bcf3JsonTopic[];
+}
+
+export interface ParsedBcf3Topic {
+  guid: string;
+  title: string;
+  topicType: string;
+  status: "Open" | "Resolved";
+  priority: string;
+  highPriority: boolean;
+  description: string;
+  creationDate: string;
+  ifcGuids: string[];
+}
+
+const Bcf3JsonVec3Schema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+});
+
+const Bcf3JsonViewpointSchema = z.object({
+  guid: z.string().min(1),
+  perspective_camera: z
+    .object({
+      camera_view_point: Bcf3JsonVec3Schema,
+      camera_direction: Bcf3JsonVec3Schema,
+      camera_up_vector: Bcf3JsonVec3Schema.optional(),
+      field_of_view: z.number().finite().optional(),
+    })
+    .passthrough()
+    .optional(),
+  components: z
+    .object({
+      selection: z.array(z.object({ ifc_guid: z.string() }).passthrough()).optional(),
+    })
+    .passthrough()
+    .optional(),
+}).passthrough();
+
+const Bcf3JsonTopicSchema = z.object({
+  guid: z.string().min(1),
+  topic_type: z.string().optional(),
+  topic_status: z.string().optional(),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  priority: z.string().optional(),
+  creation_date: z.string().optional(),
+  viewpoints: z.array(Bcf3JsonViewpointSchema).optional(),
+}).passthrough();
+
+const Bcf3JsonPackageSchema = z.object({
+  format: z.literal("bcf"),
+  version: z.string().refine((v) => v === "3.0" || v.startsWith("3."), {
+    message: "Expected BCF version 3.0",
+  }),
+  project: z.string().optional().default(""),
+  topics: z.array(Bcf3JsonTopicSchema),
+}).passthrough();
+
+export function parseBcf3JsonInput(
+  raw: string,
+):
+  | { ok: true; project: string; topics: ParsedBcf3Topic[] }
+  | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: false, error: "BCF 3.0 JSON input is empty." };
+  let json: unknown;
+  try {
+    json = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, error: "BCF 3.0 input is not valid JSON." };
+  }
+  const parsed = Bcf3JsonPackageSchema.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return {
+      ok: false,
+      error: `Invalid BCF 3.0 JSON: ${issue?.path.join(".") || "root"} — ${issue?.message ?? "schema mismatch"}`,
+    };
+  }
+  const topics: ParsedBcf3Topic[] = parsed.data.topics.map((t) => {
+    const statusRaw = (t.topic_status ?? "Open").trim();
+    const resolved = /closed|resolved/i.test(statusRaw);
+    const priority = (t.priority ?? "Normal").trim() || "Normal";
+    const highPriority = /critical|high|blocker|urgent/i.test(priority);
+    const ifcSet = new Set<string>();
+    for (const vp of t.viewpoints ?? []) {
+      for (const sel of vp.components?.selection ?? []) {
+        const g = sel.ifc_guid.trim();
+        if (g) ifcSet.add(g);
+      }
+    }
+    return {
+      guid: t.guid.trim(),
+      title: t.title.trim(),
+      topicType: (t.topic_type ?? "Issue").trim() || "Issue",
+      status: resolved ? "Resolved" : "Open",
+      priority,
+      highPriority,
+      description: (t.description ?? "").trim(),
+      creationDate: (t.creation_date ?? "").trim(),
+      ifcGuids: [...ifcSet],
+    };
+  });
+  return {
+    ok: true,
+    project: parsed.data.project.trim() || "BCF 3.0 Coordination",
+    topics,
+  };
+}

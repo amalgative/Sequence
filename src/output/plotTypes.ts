@@ -73,6 +73,8 @@ export interface PlotInput {
   producedBy?: string;
   snapshotName?: string;
   templateVersion?: string;
+  /** Optional http(s) URL stamped as a vector QR review badge in the title block when `template.showQrReviewLink` is true. */
+  qrReviewUrl?: string | null;
   /**
    * §6.6's underlays behind the bars — the Gantt VIEW's (`View.underlays`), handed in by whoever
    * plots, because a template owns no data and the underlay is the view's. Absent draws none.

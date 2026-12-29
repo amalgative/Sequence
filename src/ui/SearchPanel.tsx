@@ -40,6 +40,7 @@ const BADGE: Record<SearchKind, string> = {
   view: "View",
   rule: "Rule",
   map: "Map",
+  board: "Design Board",
   document: "Document",
   room: "Room",
   setting: "Setting",

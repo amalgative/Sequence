@@ -116,3 +116,22 @@ test("registerCustomFont validates TrueType bytes and exposes uploaded families 
   assert.deepEqual(customFontNames(), ["BrandSans"]);
   assert.ok(faceLibrary().resolve("BrandSans"), "uploaded custom family should resolve in faceLibrary");
 });
+
+test("showQrReviewLink stamps vector QR review badge in title block for safe http(s) URLs only", () => {
+  const sheet = demoSheet();
+  const result = scheduleSheet(sheet)!;
+
+  const baseTpl = { ...createTemplate("QR Off"), showTitleBlock: true, showQrReviewLink: false };
+  const off = plot({ template: baseTpl, sheet, result, today: "2026-01-12", qrReviewUrl: "https://sequence.amalgative.com/open/resource?kind=sequence_room&id=r1" });
+  assert.equal(off.pages[0]!.ops.some((op) => op.op === "text" && op.text === "Review"), false);
+
+  const onTpl = { ...createTemplate("QR On"), showTitleBlock: true, showQrReviewLink: true };
+  const on = plot({ template: onTpl, sheet, result, today: "2026-01-12", qrReviewUrl: "https://sequence.amalgative.com/open/resource?kind=sequence_room&id=r1" });
+  const reviewLabel = on.pages[0]!.ops.find((op) => op.op === "text" && op.text === "Review");
+  assert.ok(reviewLabel, "expected Review label under vector QR stamp");
+  const darkModules = on.pages[0]!.ops.filter((op) => op.op === "rect" && op.fill === "#111827");
+  assert.ok(darkModules.length > 50, `expected vector QR module rects, got ${darkModules.length}`);
+
+  const unsafe = plot({ template: onTpl, sheet, result, today: "2026-01-12", qrReviewUrl: "javascript:alert(1)" });
+  assert.equal(unsafe.pages[0]!.ops.some((op) => op.op === "text" && op.text === "Review"), false);
+});

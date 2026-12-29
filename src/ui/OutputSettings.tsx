@@ -1133,6 +1133,7 @@ export function OutputSettings({
             ["showMedia", "Task images"],
             ["showLegend", "Legend"],
             ["showTitleBlock", "Title block"],
+            ["showQrReviewLink", "QR review link"],
           ] as const
         ).map(([key, label]) => (
           <div style={row} key={key}>

@@ -11,6 +11,7 @@ import {
   buildDraftPublishList,
   buildSubmittalPackageIndex,
   normalizeMarkupStatusToLane,
+  parseBcf3JsonInput,
   parseDraftPublishList,
   parseDrawingRevisionBadge,
   parseRedlineMarkupsInput,
@@ -1697,3 +1698,156 @@ export const h_interop_exportRecordMilestones: (args: _AT.P_interop_exportRecord
       payload,
     };
   };
+
+export const h_interop_importBcf3Json: (args: _AT.P_interop_importBcf3Json) => unknown = ({
+  json,
+  target = "rows",
+}) => {
+  const parsed = parseBcf3JsonInput(json);
+  if (!parsed.ok) return { error: parsed.error };
+  if (parsed.topics.length === 0) {
+    return {
+      project: parsed.project,
+      imported: 0,
+      updated: 0,
+      target,
+      rowIds: [],
+    };
+  }
+
+  let imported = 0;
+  let updated = 0;
+  const rowIds: string[] = [];
+  const topicByRowId = new Map<string, (typeof parsed.topics)[number]>();
+
+  store().runAsOneStep(() => {
+    const st = store();
+    const primaryCol =
+      st.sheet.columns.find((c) => c.type === "text") ??
+      st.sheet.columns[0];
+    if (!primaryCol) return;
+
+    const guidCol = ensureSheetColumn("BCF GUID", "text");
+    const statusCol = ensureSheetColumn("Status", "dropdown", {
+      values: ["Open", "Resolved"],
+    });
+    const priorityCol = ensureSheetColumn("Priority", "text");
+    const elementCol = ensureSheetColumn("BCF Element", "text");
+    const notesCol = ensureSheetColumn("Notes", "text");
+    if (!guidCol) return;
+
+    const existingByGuid = new Map<string, RowId>();
+    for (const row of store().sheet.rows) {
+      const g = String(row.cells[guidCol] ?? "").trim();
+      if (g) existingByGuid.set(g, row.id);
+    }
+
+    for (const topic of parsed.topics) {
+      let rowId = existingByGuid.get(topic.guid);
+      const docLinkId = `bcf:${topic.guid}`;
+      const existingLinks = rowId ? (store().sheet.documentLinks?.[rowId] ?? []) : [];
+      const existingDoc = existingLinks.find((l) => l.recordDocumentId === docLinkId);
+
+      if (rowId) {
+        updated++;
+      } else {
+        rowId = store().addRow();
+        existingByGuid.set(topic.guid, rowId);
+        imported++;
+      }
+
+      const cells: Record<ColumnId, string | number | null> = {
+        [primaryCol.id]: topic.title,
+        [guidCol]: topic.guid,
+      };
+      if (statusCol) cells[statusCol] = topic.status;
+      if (priorityCol) cells[priorityCol] = topic.priority;
+      if (elementCol) cells[elementCol] = topic.ifcGuids.join(", ");
+      if (notesCol && topic.description) cells[notesCol] = topic.description;
+      for (const [colId, val] of Object.entries(cells)) {
+        store().setCell(rowId, colId as ColumnId, val);
+      }
+
+      const issuedDate = /^\d{4}-\d{2}-\d{2}/.test(topic.creationDate)
+        ? topic.creationDate.slice(0, 10)
+        : null;
+      const linkTitle = `[BCF] ${topic.title}`;
+      const linkPatch = {
+        title: linkTitle,
+        recordDocumentId: docLinkId,
+        revision: topic.topicType,
+        ...(issuedDate ? { issuedDate } : {}),
+      };
+      if (existingDoc) {
+        store().updateDocumentLink(rowId, existingDoc.id, linkPatch);
+      } else {
+        const parsedLink = DocumentLinkSchema.safeParse({
+          id: `doc_${newId("media")}`,
+          title: linkTitle,
+          url: `amalgative-draft://open?bcf=${encodeURIComponent(topic.guid)}`,
+          recordDocumentId: docLinkId,
+          revision: topic.topicType,
+          issuedDate,
+        });
+        if (parsedLink.success) {
+          store().addDocumentLink(rowId, parsedLink.data);
+        }
+      }
+
+      rowIds.push(rowId);
+      topicByRowId.set(rowId, topic);
+    }
+
+    if (target === "moodboard" && rowIds.length > 0) {
+      store().setMoodboardLayout((prev) => {
+        const nextCards = { ...prev.cards };
+        let zCursor = Object.values(nextCards).reduce((m, c) => Math.max(m, c.z ?? 0), 0) + 1;
+        const cols = 3;
+        rowIds.forEach((rid, idx) => {
+          const topic = topicByRowId.get(rid)!;
+          const approval =
+            topic.status === "Resolved"
+              ? "approved"
+              : topic.highPriority
+                ? "revise"
+                : "hold";
+          const existingCard = nextCards[rid];
+          if (existingCard) {
+            nextCards[rid] = {
+              ...existingCard,
+              approval,
+              ...(topic.description ? { caption: topic.description } : {}),
+            };
+          } else {
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            nextCards[rid] = {
+              x: 40 + col * 268,
+              y: 40 + row * 212,
+              w: 244,
+              h: 188,
+              z: zCursor++,
+              frame: topic.topicType.toLowerCase() === "clash" ? "blueprint" : "sticky",
+              approval,
+              ...(topic.description ? { caption: topic.description } : {}),
+            };
+          }
+        });
+        return { ...prev, cards: nextCards };
+      });
+    }
+  });
+
+  if (target === "moodboard") {
+    useBoardViewStore.getState().setMode("moodboard");
+    showBoard();
+  }
+
+  return {
+    project: parsed.project,
+    imported,
+    updated,
+    target,
+    rowIds,
+  };
+};

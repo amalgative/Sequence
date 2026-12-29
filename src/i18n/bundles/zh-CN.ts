@@ -1979,6 +1979,9 @@ const zhCN: LocaleBundle = {
     "Unmatched cost codes": "未匹配的成本代码",
     "Unmatched hour rows": "未匹配的工时行",
     "No milestones on this schedule yet.": "此进度表暂无里程碑。",
+    "Import BCF 3.0…": "导入 BCF 3.0…",
+    "Pin BCF to Board…": "将 BCF 固定到看板…",
+    "QR review link": "QR 评审链接",
   },
 };
 

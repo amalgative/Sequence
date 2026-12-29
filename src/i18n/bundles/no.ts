@@ -2045,6 +2045,9 @@ const no: LocaleBundle = {
     "Unmatched cost codes": "Umatchede kostnadskoder",
     "Unmatched hour rows": "Umatchede timerader",
     "No milestones on this schedule yet.": "Ingen milepæler i denne planen ennå.",
+    "Import BCF 3.0…": "Importer BCF 3.0…",
+    "Pin BCF to Board…": "Fest BCF til tavle…",
+    "QR review link": "QR-gjennomgangslenke",
   },
 };
 

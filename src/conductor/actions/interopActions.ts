@@ -440,3 +440,22 @@ register({
   params: _p_interop_exportRecordMilestones,
   handler: async (args) => (await _impl()).h_interop_exportRecordMilestones(args),
 });
+
+const _p_interop_importBcf3Json = z.object({
+    json: z.string().min(1).describe("BCF 3.0 JSON package exported by Amalgative Draft or Redline"),
+    target: z
+      .enum(["rows", "moodboard"])
+      .default("rows")
+      .describe("Import topics as schedule rows with companion links, or also pin them onto the Design Board"),
+  });
+export type P_interop_importBcf3Json = z.infer<typeof _p_interop_importBcf3Json>;
+register({
+  name: "interop.importBcf3Json",
+  title: "Import BCF 3.0 JSON topics",
+  summary: "Import Draft/Redline BCF 3.0 clash and issue topics as tracked rows or Design Board cards",
+  description:
+    "Parses a BCF 3.0 JSON coordination package (`format: \"bcf\", version: \"3.0\"`). Idempotently creates or updates rows matched by `BCF GUID`, attaches companion document links (`recordDocumentId: \"bcf:<guid>\"`), and optionally pins review cards onto the Design Board.",
+  kind: "mutate",
+  params: _p_interop_importBcf3Json,
+  handler: async (args) => (await _impl()).h_interop_importBcf3Json(args),
+});

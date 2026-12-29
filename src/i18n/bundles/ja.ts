@@ -1979,6 +1979,9 @@ const ja: LocaleBundle = {
     "Unmatched cost codes": "未一致のコストコード",
     "Unmatched hour rows": "未一致の工数行",
     "No milestones on this schedule yet.": "このスケジュールにはまだマイルストーンがありません。",
+    "Import BCF 3.0…": "BCF 3.0を読み込む…",
+    "Pin BCF to Board…": "BCFをボードに固定…",
+    "QR review link": "QRレビューリンク",
   },
 };
 

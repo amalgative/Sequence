@@ -542,6 +542,8 @@ export const OutputTemplateSchema = z
     legendPosition: z.enum(["bottom", "top"]).default("bottom"),
     /** §12.11 — the provenance strip. Off only for a deliberately clean slide. */
     showTitleBlock: z.boolean().default(true),
+    /** Optional safe QR review link stamp on the right side of the title block. */
+    showQrReviewLink: z.boolean().default(false),
     titleBlockPosition: z.enum(["top", "bottom"]).default("top"),
     /**
      * §12.11's layout designer — the legend BAND's height in millimetres, or

@@ -1477,7 +1477,7 @@ export function sweptCleanFiles(rels, parts, survivors, refused) {
  * it without running the tool.
  */
 export function parseArgv(argv) {
-  const usage = "usage: mutation-sweep.mjs <file.ts...>   |   --verify <survivors.json>   |   --recount <survivors.json>";
+  const usage = "usage: mutation-sweep.mjs [--test <spec.ts>...] <file.ts...>   |   --verify <survivors.json>   |   --recount <survivors.json>";
   if (argv.length === 0) return { error: usage };
   if (argv[0] === "--recount") {
     if (!argv[1]) return { error: "usage: mutation-sweep.mjs --recount <survivors.json>" };
@@ -1488,10 +1488,31 @@ export function parseArgv(argv) {
     const i = argv.indexOf("--stamp");
     return { command: "verify", path: argv[1], stamp: i === -1 ? null : argv[i + 1] ?? null };
   }
-  return { command: "sweep", targets: argv };
+  const testSpecs = [];
+  const targets = [];
+  let skipGates = false;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--test") {
+      const next = argv[i + 1];
+      if (!next) return { error: "missing path after --test" };
+      testSpecs.push(next);
+      i++;
+    } else if (argv[i] === "--skip-gates") {
+      skipGates = true;
+    } else {
+      targets.push(argv[i]);
+    }
+  }
+  if (targets.length === 0) return { error: usage };
+  if (skipGates && !testSpecs.length) return { error: "--skip-gates is only valid alongside --test" };
+  return { command: "sweep", targets, ...(testSpecs.length ? { testSpecs } : {}), ...(skipGates ? { skipGates } : {}) };
 }
 
-async function sweep(targets) {
+async function sweep(targets, testSpecs = [], skipGates = false) {
+  if (testSpecs.length) {
+    RUN_ARGS = testSpecs;
+    console.log(`targeted mode: running ${testSpecs.length} spec(s) instead of full suite (${testSpecs.join(", ")})`);
+  }
   await requireGreenBaseline(run);
   const mutants = [];
   for (const rel of targets) {
@@ -1605,7 +1626,7 @@ async function sweep(targets) {
    * cannot exist.
    */
   const typeErrors = [];
-  if (survivors.length) {
+  if (survivors.length && !skipGates) {
     console.log(
       `\nre-running the \`npm test\` gates on ${survivors.length} survivors — a mutant npm test catches is not a gap`,
     );
@@ -1639,12 +1660,14 @@ async function sweep(targets) {
    * Named here per file rather than inferred, because a file only counts as clean if EVERY one of
    * its mutants ran: a `CAP` that skipped some proves nothing about the rest.
    */
-  const cleanFiles = sweptCleanFiles([...byFile.keys()], parts, survivors, typeErrors);
+  const cleanFiles = testSpecs.length ? [] : sweptCleanFiles([...byFile.keys()], parts, survivors, typeErrors);
   writeFileSync(
     `${ROOT}/mutation-survivors.json`,
     JSON.stringify({ survivors, refused: typeErrors, sweptClean: cleanFiles }, null, 2),
   );
-  if (cleanFiles.length) {
+  if (testSpecs.length) {
+    console.log(`\n(targeted --test run: skipped recording sweptClean so partial sweeps never claim full-suite coverage)`);
+  } else if (cleanFiles.length) {
     console.log(
       `\n✅ ${cleanFiles.length} file(s) came back with NO survivors and NO refusals:\n` +
         cleanFiles.map((r) => `   · ${r}`).join("\n") +
@@ -1672,5 +1695,5 @@ if (!isMain) {
   if (plan.error) { console.error(plan.error); process.exit(2); }
   else if (plan.command === "recount") recount(plan.path);
   else if (plan.command === "verify") await verify(plan.path, plan.stamp);
-  else await sweep(plan.targets);
+  else await sweep(plan.targets, plan.testSpecs ?? [], Boolean(plan.skipGates));
 }

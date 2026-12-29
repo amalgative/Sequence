@@ -2003,6 +2003,9 @@ const tr: LocaleBundle = {
     "Unmatched cost codes": "Eşleşmeyen maliyet kodları",
     "Unmatched hour rows": "Eşleşmeyen saat satırları",
     "No milestones on this schedule yet.": "Bu programda henüz kilometre taşı yok.",
+    "Import BCF 3.0…": "BCF 3.0 içe aktar…",
+    "Pin BCF to Board…": "BCF panoya sabitle…",
+    "QR review link": "QR inceleme bağlantısı",
   },
 };
 

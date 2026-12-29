@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.45 — 2026-12-29
+### Added
+- **Dual-Arch macOS CI (Apple Silicon + Intel)**: Switched `.github/workflows/macos.yml` from saturated `macos-latest` arm64 runners to a two-leg `macos-15-intel` cross-compile matrix producing both `aarch64-apple-darwin` and `x86_64-apple-darwin` unsigned bundles, `.dmg` installers, and signed updater feeds (`darwin-aarch64` and `darwin-x86_64`).
+- **BCF 3.0 JSON Coordination Interop**: Added `parseBcf3JsonInput`, `interop.importBcf3Json`, and **Import BCF 3.0…** / **Pin BCF to Board…** controls in **Documents** — importing Amalgative Draft and Redline BCF 3.0 clash and issue topics idempotently by `BCF GUID` with companion `DocumentLink` references (`recordDocumentId: "bcf:<guid>"`) and optional **Design Board** card pinning with status/priority approval mapping (`revise` / `hold` / `approved`), plus a live cross-repo round-trip test against Redline's `exportPinsToBcf3Json`.
+- **Search Everything — Design Board Indexing**: Added the `board` search facet indexing **Design Board** card captions/spec keys, callout/shape notes, section frame titles, and connector labels; clicking a hit switches straight into **Design Board** mode and selects the linked row when present.
+- **QR Review Link Stamp on Plotted Gantt Title Blocks**: Added an opt-in **QR review link** toggle (`showQrReviewLink`) in **Output Settings** that stamps a safe `http(s)` vector QR review badge inside plotted Gantt PDF title blocks (shrinking title/provenance width so text never overlaps and rejecting unsafe URL schemes).
+- **Amalgative Server v0.2.20 Parity**: Added the `record_workspace` deep-link kind (`amalgative-record://open`) to `authCallback.ts` and verified live `/open/resource?kind=record_workspace` and `/admin/record-portal-links` endpoints in `liveServerParity.test.ts`.
+
+### Changed
+- **Fast Targeted Mutation Sweeps**: Added `--test <spec>` and `--skip-gates` flags to `tools/mutation-sweep.mjs` (preventing partial sweeps from writing `sweptClean`) and closed boundary survivors across `interopBridge.ts`, `timeCaptureImport.ts`, `authCallback.ts`, and `suiteInterop.ts`.
+- **20-Locale Parity & E2E Coverage**: Added native translations for `"Import BCF 3.0…"`, `"Pin BCF to Board…"`, and `"QR review link"` across all 20 locales, audited floating popover z-index stacking (all portalled pickers inherit `.uisel-popup` at `10000`), and extended `tools/e2e-smoke.mjs` to exercise BCF 3.0 import, **Design Board** pinning, and Search Everything board jump.
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.44 — 2026-12-29
 ### Added
 - **Amalgative Server v0.2.19 Parity**: Recognized the `record` service toggle (`GET /info.services.record` and `503` disabled-service messaging), `record_job` (`amalgative-record://open`) deep links, and outbound webhook events (`record.synced`, `record.portal.opened`, `record.portal.revoked`), plus **Open in Record** links on Record-linked documents and queued daily-log delays.

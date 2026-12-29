@@ -17,7 +17,8 @@ import { sheetBackedReader } from "../model/sheetBacked";
 import { costOfFor } from "../engine/cost";
 import { scheduleSheet } from "../engine/bridge";
 import type { ScheduleResult } from "../engine/schedule/types";
-import { openPanel } from "../model/viewSurfaces";
+import { openPanel, showBoard } from "../model/viewSurfaces";
+import { useBoardViewStore } from "../state/boardViewStore";
 import { useSheetStore } from "../store/sheetStore";
 import { useCommentsStore } from "../state/commentsStore";
 import { useHistoryStore } from "../state/historyStore";
@@ -163,6 +164,21 @@ export function jumpTo(t: JumpTarget): Record<string, unknown> {
       if (!(sheet.milestoneMaps ?? []).some((m) => m.id === t.id)) return { error: "That milestone map is no longer on this schedule." };
       useMilestoneMapViewStore.getState().showMap(t.id);
       return { opened: "milestoneMap", id: t.id };
+    case "board": {
+      if (t.rowId && sheet.rows.some((r) => r.id === t.rowId)) {
+        const rowId = t.rowId as RowId;
+        const shown = sheet.columns.filter((c) => !c.hidden);
+        s.select(rowId, shown[0]?.id ?? null);
+      }
+      useBoardViewStore.getState().setMode("moodboard");
+      showBoard();
+      return {
+        opened: "board",
+        mode: "moodboard",
+        id: t.id,
+        ...(t.rowId ? { selected: t.rowId } : {}),
+      };
+    }
     case "document": {
       if (t.rowId && sheet.rows.some((r) => r.id === t.rowId)) {
         const rowId = t.rowId as RowId;

@@ -8,6 +8,19 @@ import type { OutputScale } from "./scale";
 import { fitText, estimateTextWidth, type DrawOp } from "./draw";
 import { EAC_FORMULA_NAMES } from "../engine/earnedValue";
 import { extractExecutiveMilestoneGates } from "../engine/milestoneGates";
+import { encodeQr } from "./qrEncode";
+
+function safeHttpQrUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
   const { input, page, palette, m } = ctx;
@@ -18,8 +31,64 @@ export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
   // bleed the sheet is bigger than the finished page, and a title measured from
   // the sheet lands nearer the cut than intended — or past it.
   const x = page.contentX;
-  const width = page.contentWidth;
   const topY = y ?? page.bleedPx + page.marginPx;
+  const fullWidth = page.contentWidth;
+
+  let qrSize = 0;
+  let qrOps: DrawOp[] = [];
+  if (template.showQrReviewLink) {
+    const qrUrl = safeHttpQrUrl(input.qrReviewUrl);
+    if (qrUrl) {
+      try {
+        const qr = encodeQr(qrUrl);
+        const bandH = Math.max(24, m.titleHeight || m.title + m.subtitle * 2.2);
+        const labelH = Math.max(6, Math.min(8, m.subtitle * 0.8));
+        qrSize = Math.max(22, Math.min(bandH - labelH - 4, 52));
+        const qrX = x + fullWidth - qrSize;
+        const qrY = topY + Math.max(0, (bandH - qrSize - labelH) / 2);
+        const cell = qrSize / (qr.size + 2);
+        qrOps.push({
+          op: "rect",
+          x: qrX,
+          y: qrY,
+          w: qrSize,
+          h: qrSize,
+          fill: "#ffffff",
+          stroke: palette.grid,
+          strokeWidth: 0.5,
+        });
+        for (let r = 0; r < qr.size; r++) {
+          for (let c = 0; c < qr.size; c++) {
+            if (!qr.modules[r]?.[c]) continue;
+            qrOps.push({
+              op: "rect",
+              x: qrX + (c + 1) * cell,
+              y: qrY + (r + 1) * cell,
+              w: cell + 0.05,
+              h: cell + 0.05,
+              fill: "#111827",
+            });
+          }
+        }
+        qrOps.push({
+          op: "text",
+          x: qrX + qrSize / 2,
+          y: qrY + qrSize + labelH,
+          text: "Review",
+          size: labelH,
+          family,
+          fill: palette.dim,
+          baseline: "alphabetic",
+          anchor: "middle",
+        });
+      } catch {
+        qrSize = 0;
+        qrOps = [];
+      }
+    }
+  }
+
+  const width = qrSize > 0 ? Math.max(80, fullWidth - qrSize - 10) : fullWidth;
 
   const title = template.title || input.sheet.name || "Schedule";
   const fittedTitle = fitText(title, m.title, width, ctx.measure, true);
@@ -85,6 +154,7 @@ export function titleBlock(ctx: PageContext, y?: number): DrawOp[] {
     baseline: "alphabetic",
     maxWidth: width,
   });
+  if (qrOps.length > 0) ops.push(...qrOps);
   return ops;
 }
 

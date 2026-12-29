@@ -1979,6 +1979,9 @@ const ptBR: LocaleBundle = {
     "Unmatched cost codes": "Códigos de custo não correspondidos",
     "Unmatched hour rows": "Linhas de horas não correspondidas",
     "No milestones on this schedule yet.": "Ainda não há marcos neste cronograma.",
+    "Import BCF 3.0…": "Importar BCF 3.0…",
+    "Pin BCF to Board…": "Fixar BCF no painel…",
+    "QR review link": "Link de revisão QR",
   },
 };
 

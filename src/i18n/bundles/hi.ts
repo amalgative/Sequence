@@ -1963,6 +1963,9 @@ const hi: LocaleBundle = {
     "Unmatched cost codes": "बेमेल लागत कोड",
     "Unmatched hour rows": "बेमेल घंटे की पंक्तियाँ",
     "No milestones on this schedule yet.": "इस शेड्यूल में अभी कोई माइलस्टोन नहीं है।",
+    "Import BCF 3.0…": "BCF 3.0 आयात करें…",
+    "Pin BCF to Board…": "BCF को बोर्ड पर पिन करें…",
+    "QR review link": "QR समीक्षा लिंक",
   },
 };
 

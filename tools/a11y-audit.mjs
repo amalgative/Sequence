@@ -131,6 +131,13 @@ async function main() {
       return false;
     };
 
+    // Dismiss first-run Welcome Tour if present so it does not intercept Start Screen clicks.
+    const skipTour = page.locator("[data-tour-skip]").first();
+    if (await skipTour.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false)) {
+      await skipTour.click();
+      await page.waitForTimeout(250);
+    }
+
     // 1. Start Screen (Dark & Light)
     await setTheme(page, "dark");
     record("Start Screen (dark)", await runAxe(page, "Start Screen (dark)"));
@@ -139,6 +146,10 @@ async function main() {
     await setTheme(page, "dark");
 
     // 2. Open Canal Branch Library preset -> Design Board (Dark & Light)
+    if (await skipTour.isVisible().catch(() => false)) {
+      await skipTour.click();
+      await page.waitForTimeout(300);
+    }
     const canalBtn = page.locator("[data-quickstart-preset='preset-studio-interior']").first();
     if ((await canalBtn.count()) > 0 && (await canalBtn.isVisible().catch(() => false))) {
       await canalBtn.click();

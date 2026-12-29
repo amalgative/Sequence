@@ -1979,6 +1979,9 @@ const he: LocaleBundle = {
     "Unmatched cost codes": "קודי עלות לא מותאמים",
     "Unmatched hour rows": "שורות שעות לא מותאמות",
     "No milestones on this schedule yet.": "אין עדיין אבני דרך בלוח זמנים זה.",
+    "Import BCF 3.0…": "ייבוא BCF 3.0…",
+    "Pin BCF to Board…": "הצמד BCF ללוח…",
+    "QR review link": "קישור סקירת QR",
   },
 };
 

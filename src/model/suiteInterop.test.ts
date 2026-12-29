@@ -202,3 +202,23 @@ test("buildSubmittalPackageIndex aggregates Draft/Redline docs and approvals acr
   assert.ok(csv.includes("A-301"));
   assert.ok(csv.includes("ID-102 Finish Package"));
 });
+
+test("suiteInterop boundary coverage: status lanes, empty CSV headers, and takeoff wrapper", () => {
+  assert.equal(normalizeMarkupStatusToLane("closed"), "Done");
+  assert.equal(normalizeMarkupStatusToLane("accepted"), "Done");
+  assert.equal(normalizeMarkupStatusToLane("resolved"), "Done");
+  assert.equal(normalizeMarkupStatusToLane("pending"), "Review");
+  assert.equal(normalizeMarkupStatusToLane("working"), "In Progress");
+  assert.equal(normalizeMarkupStatusToLane(""), "To Do");
+
+  assert.equal(parseRedlineMarkupsInput("foo,bar\n1,2").ok, false);
+  const takeoff = parseRedlineTakeoffInput(
+    JSON.stringify({ takeoff: [{ subject: "Slab", space: "L1", metric: "area", value: 120, unit: "m2", document: "A-101.pdf" }] }),
+  );
+  assert.equal(takeoff.ok, true);
+  if (takeoff.ok) assert.equal(takeoff.items[0]?.document, "A-101.pdf");
+
+  const withTrailing = parseCsvRows("A,B\n1,2");
+  assert.equal(withTrailing.length, 2);
+  assert.equal(parseDrawingRevisionBadge("notes.txt").sheetNo, null);
+});

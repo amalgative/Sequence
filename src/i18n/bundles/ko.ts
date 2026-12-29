@@ -1979,6 +1979,9 @@ const ko: LocaleBundle = {
     "Unmatched cost codes": "일치하지 않는 비용 코드",
     "Unmatched hour rows": "일치하지 않는 시간 행",
     "No milestones on this schedule yet.": "이 일정에 아직 마일스톤이 없습니다.",
+    "Import BCF 3.0…": "BCF 3.0 가져오기…",
+    "Pin BCF to Board…": "BCF를 보드에 고정…",
+    "QR review link": "QR 검토 링크",
   },
 };
 

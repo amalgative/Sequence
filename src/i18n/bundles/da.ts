@@ -2003,6 +2003,9 @@ const da: LocaleBundle = {
     "Unmatched cost codes": "Ikke-matchede omkostningskoder",
     "Unmatched hour rows": "Ikke-matchede timerækker",
     "No milestones on this schedule yet.": "Ingen milepæle i denne tidsplan endnu.",
+    "Import BCF 3.0…": "Importer BCF 3.0…",
+    "Pin BCF to Board…": "Fastgør BCF til tavle…",
+    "QR review link": "QR-gennemgangslink",
   },
 };
 

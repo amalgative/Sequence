@@ -170,6 +170,7 @@
     "interop.exportSubmittalPackageZip",
     "interop.exportTransmittalPdf",
     "interop.importAmspec",
+    "interop.importBcf3Json",
     "interop.importChangeFragnet",
     "interop.importDraftPublishList",
     "interop.importDraftSubmittalZip",

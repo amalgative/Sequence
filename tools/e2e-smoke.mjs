@@ -616,6 +616,58 @@ async function main() {
     }
     note("Record bundle import, delay queue, TIA seed & sandboxed fragnet");
 
+    // 3c. BCF 3.0 JSON import -> pin to Design Board -> Search Everything jump
+    await openRailById("documents");
+    await page.waitForTimeout(200);
+    if ((await page.locator("[data-testid='pin-bcf3-moodboard']").count()) === 0) {
+      await openRailById("documents");
+      await page.waitForTimeout(200);
+    }
+    const bcfFileInput = page.locator("input[aria-label='Choose BCF 3.0 JSON file']").first();
+    await bcfFileInput.waitFor({ state: "attached", timeout: 5000 });
+    const bcfPayload = {
+      format: "bcf",
+      version: "3.0",
+      project: "Canal E2E BCF",
+      topics: [
+        {
+          guid: "e2e-bcf-1",
+          topic_type: "Clash",
+          topic_status: "Open",
+          title: "E2E Louver clash beam",
+          description: "UniqueBronzeFacadeCheck",
+          priority: "Critical",
+          creation_date: "2026-12-29T10:00:00.000Z",
+          viewpoints: [{ guid: "vp-e2e", components: { selection: [{ ifc_guid: "IFC-E2E-1" }] } }],
+        },
+      ],
+    };
+    await bcfFileInput.setInputFiles({
+      name: "canal-e2e.bcf.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(bcfPayload), "utf8"),
+    });
+    await page.waitForTimeout(400);
+    const pinPromise = page.waitForEvent("filechooser", { timeout: 5000 });
+    await page.locator("[data-testid='pin-bcf3-moodboard']").first().click();
+    const fc = await pinPromise;
+    await fc.setFiles({
+      name: "canal-e2e.bcf.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(bcfPayload), "utf8"),
+    });
+    await page.waitForTimeout(500);
+    await page.keyboard.press("Control+Shift+F");
+    const searchBox = page.locator("[data-search-box] input").first();
+    await searchBox.waitFor({ state: "visible", timeout: 5000 });
+    await searchBox.fill("UniqueBronzeFacadeCheck");
+    await page.waitForTimeout(300);
+    const boardHit = page.locator("[data-search-box]").getByText("Design Board").first();
+    await boardHit.waitFor({ state: "visible", timeout: 5000 });
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    note("BCF 3.0 import, Design Board pin & Search Everything board jump");
+
     // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability + new features
     const calBtn = page.locator("button[aria-label='Calendar']").first();
     if ((await calBtn.count()) > 0 && (await calBtn.isVisible().catch(() => false))) {

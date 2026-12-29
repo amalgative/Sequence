@@ -324,6 +324,60 @@ export function objectDocs(sheet: Sheet): SearchDoc[] {
     });
   }
   const rowsById = new Map(sheet.rows.map((r) => [String(r.id), r]));
+  if (sheet.moodboard) {
+    for (const [rowId, card] of Object.entries(sheet.moodboard.cards ?? {})) {
+      const row = rowsById.get(rowId);
+      const rTitle = row ? rowLabel([row], sheet.columns, rowId) : "";
+      const cardFields = [
+        ...f("Caption", card.caption),
+        ...f("Spec key", card.specKey),
+        ...f("Card", rTitle),
+      ];
+      if (cardFields.length === 0) continue;
+      docs.push({
+        kind: "board",
+        id: `card:${rowId}`,
+        rowId,
+        title: card.caption?.trim() || rTitle || "Design Board card",
+        where: "Design Board · Card",
+        fields: cardFields,
+      });
+    }
+    for (const shape of sheet.moodboard.shapes ?? []) {
+      const text = shape.text?.trim();
+      if (!text) continue;
+      docs.push({
+        kind: "board",
+        id: `shape:${shape.id}`,
+        title: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+        where: `Design Board · ${shape.kind}`,
+        fields: [...f("Text", text)],
+      });
+    }
+    for (const sec of sheet.moodboard.frames ?? []) {
+      const title = sec.title?.trim();
+      if (!title) continue;
+      docs.push({
+        kind: "board",
+        id: `section:${sec.id}`,
+        title,
+        where: "Design Board · Section",
+        fields: [...f("Section", title)],
+      });
+    }
+    for (const conn of sheet.moodboard.connectors ?? []) {
+      const label = conn.label?.trim();
+      if (!label) continue;
+      docs.push({
+        kind: "board",
+        id: `conn:${conn.id}`,
+        rowId: conn.fromRowId,
+        title: label,
+        where: "Design Board · Connector",
+        fields: [...f("Connector", label)],
+      });
+    }
+  }
   for (const [rowId, links] of Object.entries(sheet.documentLinks ?? {})) {
     const row = rowsById.get(rowId);
     const label = row ? rowLabel([row], sheet.columns, rowId) : rowId;
@@ -515,7 +569,7 @@ export class SearchIndex {
       };
     }
 
-    const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.milestoneMaps, sheet.documentLinks, sheet.media, sheet.columns];
+    const objectKey = [sheet.reports, sheet.dashboards, sheet.packs, sheet.snapshots, sheet.views, sheet.formatRules, sheet.milestoneMaps, sheet.moodboard, sheet.documentLinks, sheet.media, sheet.columns];
     if (!same(this.objects.key, objectKey)) this.objects = { key: objectKey, list: objectDocs(sheet).map(prepare) };
 
     const roomsList = src.workspaceRooms ?? [];

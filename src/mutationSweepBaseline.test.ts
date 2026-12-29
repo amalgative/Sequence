@@ -65,10 +65,11 @@ test("⛔⛔ A SWEEP AND A `--verify` BOTH REFUSE A RED BASELINE, before the fir
    */
   assert.match(CODE, /async function requireGreenBaseline\(/, "the check exists");
 
-  const sweepBody = CODE.slice(CODE.indexOf("async function sweep(targets) {"));
+  const sweepAt = CODE.search(/async function sweep\(/);
+  const sweepBody = sweepAt === -1 ? "" : CODE.slice(sweepAt);
   const verifyBody = CODE.slice(CODE.indexOf("async function verify(jsonPath, stamp) {"));
   for (const [name, body] of [["sweep", sweepBody], ["verify", verifyBody]] as const) {
-    const head = body.slice(0, 200);
+    const head = body.slice(0, 320);
     assert.match(head, /await requireGreenBaseline\(run\)/, `${name}() must check the baseline FIRST`);
   }
 

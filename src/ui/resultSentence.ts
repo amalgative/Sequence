@@ -202,6 +202,16 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
       text: `Modeled Record delay in sandboxed scenario “${scenario}”${parts.length ? ` (${parts.join(", ")})` : ""}. Live schedule unchanged.`,
     };
   },
+  "interop.importBcf3Json": (r) => {
+    const imp = num(r.imported) ?? 0;
+    const upd = num(r.updated) ?? 0;
+    const proj = str(r.project) ?? "BCF 3.0";
+    const board = r.target === "moodboard" ? " and pinned to Design Board" : "";
+    return {
+      kind: "message",
+      text: `Imported ${proj}: ${plural(imp, "new topic")}, ${plural(upd, "updated")}${board}.`,
+    };
+  },
   "schedule.publishCalendarFeed": (r) =>
     r.mode === "feed"
       ? {
