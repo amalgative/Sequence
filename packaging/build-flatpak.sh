@@ -66,10 +66,16 @@ else
   exit 2
 fi
 
+USER_ARGS=(--user)
+if ! flatpak info --user org.gnome.Sdk//50 >/dev/null 2>&1 && flatpak info --system org.gnome.Sdk//50 >/dev/null 2>&1; then
+  USER_ARGS=()
+fi
+
 flatpak-builder \
-  --user \
+  "${USER_ARGS[@]}" \
   --force-clean \
   --disable-rofiles-fuse \
+  --state-dir="${WORK}/state" \
   --arch="$ARCH" \
   --repo="${WORK}/repo" \
   "${WORK}/build" \

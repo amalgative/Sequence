@@ -29,6 +29,8 @@ test("packaging manifests and desktop metadata exist and carry Amalgative-only a
   const flatpakYml = readFileSync(join(PKG_DIR, "com.amalgative.sequence.yml"), "utf8");
   assert.match(flatpakYml, /app-id:\s*com\.amalgative\.sequence/);
   assert.match(flatpakYml, /command:\s*amalgative-sequence/);
+  assert.match(flatpakYml, /strip:\s*false/);
+  assert.match(flatpakYml, /no-debuginfo:\s*true/);
 });
 
 test("packaging/build-arch.sh builds valid x86_64 and aarch64 .pkg.tar.zst packages from an AppImage", (t) => {

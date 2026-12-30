@@ -21,6 +21,18 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.48 — 2026-12-30
+### Added
+
+### Changed
+
+### Fixed
+- **Flatpak Build Stripping & GNOME 50 Runtime**: Disabled redundant post-build ELF stripping (`strip: false`, `no-debuginfo: true`) in `packaging/com.amalgative.sequence.yml`, updated to the supported GNOME 50 Flatpak runtime, and installed `elfutils` in Linux CI.
+
+### Removed
+
+---
+
 ## 0.9.47 — 2026-12-30
 ### Added
 

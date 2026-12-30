@@ -6,16 +6,16 @@ export type Channel = "dev" | "beta" | "rc" | "release";
 export const VERSION = {
   product: "Amalgative Sequence",
   /** Numeric only - what the OS installer sees. */
-  version: "0.9.47",
+  version: "0.9.48",
   channel: "release" as Channel,
   counter: null,
   /** Sorts correctly, feeds tooling: "0.5.0-beta.1". */
-  canonical: "0.9.47",
+  canonical: "0.9.48",
   /** What a human quotes: "0.5.0 B1". */
-  display: "0.9.47 R",
+  display: "0.9.48 R",
   /** Bug reports. A trailing + on the commit means the tree was dirty. */
-  full: "Amalgative Sequence 0.9.47 R (ed8c86c7+, 2026-12-30)",
-  commit: "ed8c86c7",
+  full: "Amalgative Sequence 0.9.48 R (3dd6fe90+, 2026-12-30)",
+  commit: "3dd6fe90",
   dirty: true,
   /** The date this binary was BUILT. Always true about the thing in front of you. */
   builtOn: "2026-12-30",
