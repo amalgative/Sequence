@@ -17,8 +17,9 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPIMAGE_ABS="$(readlink -f "$APPIMAGE")"
 OUT_DIR="${OUT_DIR_ARG:-${REPO_ROOT}/src-tauri/target/release/bundle/arch}"
-OUT_PKG="${OUT_DIR}/amalgative-sequence-${VERSION}-1-${ARCH}.pkg.tar.zst"
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+OUT_PKG="${OUT_DIR}/amalgative-sequence-${VERSION}-1-${ARCH}.pkg.tar.zst"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -26,7 +27,7 @@ trap 'rm -rf "$WORK"' EXIT
 chmod +x "$APPIMAGE_ABS"
 (
   cd "$WORK"
-  "$APPIMAGE_ABS" --appimage-extract >/dev/null
+  APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE_ABS" --appimage-extract >/dev/null
 )
 
 STAGE="${WORK}/pkg"

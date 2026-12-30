@@ -21,6 +21,18 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.47 — 2026-12-30
+### Added
+
+### Changed
+
+### Fixed
+- **Linux Arch & Flatpak Packaging and ARM64 Container Build**: Canonicalized relative output directories in `packaging/build-arch.sh` and `packaging/build-flatpak.sh` (with FUSE-free `APPIMAGE_EXTRACT_AND_RUN=1` extraction), and fixed the Linux ARM64 Ubuntu 22.04 build container in `.github/workflows/linux.yml` to pass the exact 3-part Node version via Docker `ARG NODE_VER` while preserving APT metadata for `appimage-licences.mjs`.
+
+### Removed
+
+---
+
 ## 0.9.46 — 2026-12-30
 ### Added
 - **Linux x64 & ARM64 Flatpak, Arch, and ARM64 Native Bundles**: Expanded `.github/workflows/linux.yml` to a dual-arch matrix (`x86_64` on `ubuntu-22.04` and `aarch64` on `ubuntu-24.04-arm` inside a native arm64 `ubuntu:22.04` build container for `glibc <= 2.35` compatibility), producing signed `.AppImage`, `.deb`, `.rpm`, FUSE-free `.flatpak`, and Arch `.pkg.tar.zst` bundles for both architectures plus the `linux-aarch64.json` self-update feed.

@@ -119,24 +119,24 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          NODE_VER="$(tr -d 'v\r\n' < .nvmrc)"
+          NODE_VER="$(node -p 'process.versions.node')"
           DOCKER_DIR="$(mktemp -d)"
           trap 'rm -rf "$DOCKER_DIR"' EXIT
-          cat > "$DOCKER_DIR/Dockerfile" <<EOF
+          cat > "$DOCKER_DIR/Dockerfile" <<'EOF'
           FROM ubuntu:22.04
+          ARG NODE_VER
           ENV DEBIAN_FRONTEND=noninteractive
-          RUN apt-get update && apt-get install -y --no-install-recommends \\
-            ca-certificates curl xz-utils git build-essential pkg-config libssl-dev \\
-            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \\
-            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \\
-            patchelf file desktop-file-utils rpm squashfs-tools xdg-utils \\
-            && rm -rf /var/lib/apt/lists/*
-          RUN curl -fsSL "https://nodejs.org/dist/v\${NODE_VER}/node-v\${NODE_VER}-linux-arm64.tar.xz" \\
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+            ca-certificates curl xz-utils git build-essential pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            patchelf file desktop-file-utils rpm squashfs-tools xdg-utils
+          RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-linux-arm64.tar.xz" \
             | tar -xJ --strip-components=1 -C /usr/local
           RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
-          ENV PATH="/root/.cargo/bin:\${PATH}"
+          ENV PATH="/root/.cargo/bin:${PATH}"
           EOF
-          docker build -t sequence-linux-arm64:22.04 "$DOCKER_DIR"
+          docker build --build-arg NODE_VER="$NODE_VER" -t sequence-linux-arm64:22.04 "$DOCKER_DIR"
           mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
           ENV_ARGS=(
             -e CI=true
@@ -160,7 +160,7 @@ jobs:
             "${ENV_ARGS[@]}" \
             sequence-linux-arm64:22.04 \
             npm run tauri build -- --bundles appimage,deb,rpm
-          sudo chown -R "$(id -u):$(id -g)" src-tauri/target "$HOME/.cargo" 2>/dev/null || true
+          sudo chown -R "$(id -u):$(id -g)" src-tauri/target dist src/version.ts "$HOME/.cargo" 2>/dev/null || true
 
       - name: Build Flatpak and Arch packages
         run: |

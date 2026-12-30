@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,7 +58,8 @@ test("packaging/build-arch.sh builds valid x86_64 and aarch64 .pkg.tar.zst packa
 
     for (const arch of ["x86_64", "aarch64"] as const) {
       const outDir = join(work, `out-${arch}`);
-      const res = spawnSync("bash", [join(PKG_DIR, "build-arch.sh"), fakeAppImage, "0.9.45", arch, outDir], {
+      const outDirArg = arch === "x86_64" ? relative(REPO, outDir) : outDir;
+      const res = spawnSync("bash", [join(PKG_DIR, "build-arch.sh"), fakeAppImage, "0.9.45", arch, outDirArg], {
         cwd: REPO,
         encoding: "utf8",
       });
