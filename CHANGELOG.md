@@ -21,6 +21,18 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.49 — 2026-12-30
+### Added
+
+### Changed
+
+### Fixed
+- **Unified Linux x86_64 & ARM64 Flatpak Build Pipeline**: Moved Linux `x86_64` CI onto `ubuntu-24.04` with a native `ubuntu:22.04` build container (matching `aarch64`) so `flatpak-builder` 1.4+ composes GNOME 50 AppStream metadata cleanly on both architectures while preserving `glibc <= 2.35`.
+
+### Removed
+
+---
+
 ## 0.9.48 — 2026-12-30
 ### Added
 
