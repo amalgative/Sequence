@@ -190,7 +190,7 @@
 <div class="wrap">
 
 <header class="masthead">
-<p class="eyebrow">Amalgative Sequence 0.9.49 R &#183; generated</p>
+<p class="eyebrow">Amalgative Sequence 0.9.51 R &#183; generated</p>
 <h1>Command Register</h1>
 <p class="lede">Every capability the product exposes &#8212; actions, chords, panels and settings &#8212; read
 from the live registries at generation time, and gated so it cannot quietly go out of date.</p>
@@ -210,7 +210,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
 </div>
 
 <div class="rail">
-  <div><span class="n">647</span><span class="l">actions</span></div>
+  <div><span class="n">672</span><span class="l">actions</span></div>
   <div><span class="n">66</span><span class="l">shipped chords</span></div>
   <div><span class="n">24</span><span class="l">panels shipped</span></div>
   <div><span class="n">68</span><span class="l">settings</span></div>
@@ -220,7 +220,7 @@ from the live registries at generation time, and gated so it cannot quietly go o
   <div><span class="n">3</span><span class="l">not buildable</span></div>
 </div>
 
-<p class="meta">Actions split <strong>249 read</strong> / <strong>398 mutate</strong>. Consent guards: 633 none, 12 proposal,
+<p class="meta">Actions split <strong>261 read</strong> / <strong>411 mutate</strong>. Consent guards: 658 none, 12 proposal,
 2 confirm. Wire schema v1.4.0.
 Every action carries a written description &#8212; <strong>0 stubs</strong>.</p>
 
@@ -256,7 +256,7 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tbody>
 <tr><td>Create and delete tasks</td><td class="chord"><span class="tag tag-read">71</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>board.moveCard</code> <code>board.setSwimlanes</code> <code>calendar.exportPdf</code> <span class="none">+65 more</span></td></tr>
 <tr><td>Set durations</td><td class="chord"><span class="tag tag-read">34</span></td><td class="desc"><code>column.setValues</code> <code>cost.earnedValue</code> <code>edit.replace</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <span class="none">+28 more</span></td></tr>
-<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">71</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.cloudProjectLinks</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <span class="none">+65 more</span></td></tr>
+<tr><td>Link tasks (predecessors)</td><td class="chord"><span class="tag tag-read">73</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>collab.cloudProjectLinks</code> <code>collab.emailStart</code> <code>column.insert</code> <code>documents.exportIndexCsv</code> <span class="none">+67 more</span></td></tr>
 <tr><td>Lag and lead on a link</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.save</code> <code>column.setFormula</code> <code>column.setHeaderStyle</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Calculate the schedule (CPM)</td><td class="chord"><span class="tag tag-read">13</span></td><td class="desc"><code>edit.replace</code> <code>report.run</code> <code>schedule.compression</code> <code>schedule.exportCompressionCsv</code> <code>schedule.forensicCollapsedAsBuilt</code> <code>schedule.scenario.compare</code> <span class="none">+7 more</span></td></tr>
 <tr><td>Critical path</td><td class="chord"><span class="tag tag-read">21</span></td><td class="desc"><code>automation.describe</code> <code>board.setHideDates</code> <code>board.setLanes</code> <code>pack.save</code> <code>portfolio.exportCsv</code> <code>project.syncConventions</code> <span class="none">+15 more</span></td></tr>
@@ -266,30 +266,30 @@ must be absent, and a keyword that must match against one that must not.</p>
 <tr><td>Deadlines</td><td class="chord"><span class="tag tag-read">4</span></td><td class="desc"><code>schedule.deadline</code> <code>taskTemplate.insert</code> <code>taskTemplate.save</code> <code>template.save</code></td></tr>
 <tr><td>Milestones</td><td class="chord"><span class="tag tag-read">42</span></td><td class="desc"><code>calendar.exportPdf</code> <code>file.exportIcs</code> <code>format.setRowStyle</code> <code>interop.exportRecordMilestones</code> <code>map.annotate</code> <code>map.connect</code> <span class="none">+36 more</span></td></tr>
 <tr><td>Outline hierarchy / WBS</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>cost.byCode</code> <code>file.exportCsv</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.exportXlsx</code> <code>file.importProjectXlsx</code> <span class="none">+14 more</span></td></tr>
-<tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>baseline.exportVariancePdf</code> <code>panel.baselines</code> <span class="none">+16 more</span></td></tr>
+<tr><td>Baselines: take and compare</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>baseline.exportVarianceCsv</code> <code>baseline.exportVariancePdf</code> <code>bid.analyzeLeveling</code> <span class="none">+17 more</span></td></tr>
 <tr><td>Progress and % complete</td><td class="chord"><span class="tag tag-read">25</span></td><td class="desc"><code>cost.earnedValue</code> <code>file.exportScheduleXml</code> <code>file.exportXer</code> <code>file.importScheduleXml</code> <code>file.importXer</code> <code>format.setRowStyle</code> <span class="none">+19 more</span></td></tr>
 <tr><td>Data date / status date</td><td class="chord"><span class="tag tag-read">20</span></td><td class="desc"><code>cost.earnedValue</code> <code>dashboard.save</code> <code>pack.produce</code> <code>project.addSheet</code> <code>project.syncConventions</code> <code>row.markComplete</code> <span class="none">+14 more</span></td></tr>
 <tr><td>Resources: assign</td><td class="chord"><span class="tag tag-read">56</span></td><td class="desc"><code>automation.describe</code> <code>automation.save</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>column.choices</code> <code>column.insert</code> <span class="none">+50 more</span></td></tr>
-<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">26</span></td><td class="desc"><code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <code>comment.list</code> <code>dashboard.save</code> <code>file.exportScheduleXml</code> <span class="none">+20 more</span></td></tr>
-<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">33</span></td><td class="desc"><code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <code>cost.exportChangeSummaryCsv</code> <span class="none">+27 more</span></td></tr>
+<tr><td>Resource levelling</td><td class="chord"><span class="tag tag-read">31</span></td><td class="desc"><code>bid.analyzeLeveling</code> <code>bid.promoteToSchedule</code> <code>bid.promoteToSov</code> <code>column.setHeaderStyle</code> <code>columnSet.list</code> <code>comment.add</code> <span class="none">+25 more</span></td></tr>
+<tr><td>Costs: budget and actual</td><td class="chord"><span class="tag tag-read">34</span></td><td class="desc"><code>bid.promoteToSchedule</code> <code>cost.allocate</code> <code>cost.byCode</code> <code>cost.changeSummary</code> <code>cost.currencies</code> <code>cost.earnedValue</code> <span class="none">+28 more</span></td></tr>
 <tr><td>Earned value</td><td class="chord"><span class="tag tag-read">5</span></td><td class="desc"><code>cost.earnedValue</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <code>cost.setBaseCurrency</code> <code>dashboard.save</code></td></tr>
-<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">51</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>board.exportCsv</code> <code>board.setHideDates</code> <code>board.setMode</code> <span class="none">+45 more</span></td></tr>
+<tr><td>Filters, sorting, grouping</td><td class="chord"><span class="tag tag-read">53</span></td><td class="desc"><code>automation.describe</code> <code>automation.listRequests</code> <code>automation.save</code> <code>bid.promoteToSchedule</code> <code>bim.analyzeReconciliation</code> <code>board.exportCsv</code> <span class="none">+47 more</span></td></tr>
 <tr><td>Saved views</td><td class="chord"><span class="tag tag-read">91</span></td><td class="desc"><code>board.setHideDates</code> <code>board.setLanes</code> <code>board.setMode</code> <code>board.setSwimlanes</code> <code>calendar.showPerson</code> <code>media.pdfPages</code> <span class="none">+85 more</span></td></tr>
 <tr><td>Gantt / timeline</td><td class="chord"><span class="tag tag-read">43</span></td><td class="desc"><code>dashboard.exportPdf</code> <code>dashboard.save</code> <code>help.tour</code> <code>keys.bind</code> <code>map.setUnderlay</code> <code>media.attach</code> <span class="none">+37 more</span></td></tr>
 <tr><td>Calendar view</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>calendar.showPerson</code> <code>view.calendar</code></td></tr>
 <tr><td>Look-ahead report</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>help.tour</code> <code>pack.save</code> <code>panel.lookahead</code> <code>schedule.exportLookAheadPdf</code> <code>schedule.exportLookAheadXlsx</code> <code>schedule.lookAhead</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Import schedule XML</td><td class="chord"><span class="tag tag-read">2</span></td><td class="desc"><code>file.exportScheduleXml</code> <code>file.importScheduleXml</code></td></tr>
 <tr><td>Export CSV / XLSX / ICS</td><td class="chord"><span class="tag tag-read">40</span></td><td class="desc"><code>baseline.exportVarianceCsv</code> <code>board.exportCsv</code> <code>comment.exportCsv</code> <code>cost.exportChangeSummaryCsv</code> <code>cost.exportSummaryCsv</code> <code>cost.exportSummaryXlsx</code> <span class="none">+34 more</span></td></tr>
-<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">47</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+41 more</span></td></tr>
-<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">107</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+101 more</span></td></tr>
-<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">90</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>board.moveCard</code> <code>board.setLanes</code> <span class="none">+84 more</span></td></tr>
+<tr><td>Export PDF / print / plot</td><td class="chord"><span class="tag tag-read">48</span></td><td class="desc"><code>baseline.exportVariancePdf</code> <code>board.exportPdf</code> <code>board.setMode</code> <code>calendar.exportPdf</code> <code>calendar.exportPng</code> <code>dashboard.data</code> <span class="none">+42 more</span></td></tr>
+<tr><td>Undo and redo</td><td class="chord"><span class="tag tag-read">112</span></td><td class="desc"><code>automation.answer</code> <code>automation.delete</code> <code>automation.enable</code> <code>automation.history</code> <code>automation.reorder</code> <code>automation.respondUpdate</code> <span class="none">+106 more</span></td></tr>
+<tr><td>Custom columns</td><td class="chord"><span class="tag tag-read">95</span></td><td class="desc"><code>automation.createRequest</code> <code>automation.describe</code> <code>automation.respondUpdate</code> <code>automation.save</code> <code>bim.applyReconciliation</code> <code>board.moveCard</code> <span class="none">+89 more</span></td></tr>
 <tr><td>Column validation</td><td class="chord"><span class="tag tag-read">3</span></td><td class="desc"><code>column.setValidation</code> <code>column.setValues</code> <code>edit.replace</code></td></tr>
 <tr><td>Conditional formatting</td><td class="chord"><span class="tag tag-read">19</span></td><td class="desc"><code>automation.describe</code> <code>format.applyStyle</code> <code>format.copy</code> <code>format.deleteStyle</code> <code>format.listStyles</code> <code>format.openStudio</code> <span class="none">+13 more</span></td></tr>
 <tr><td>Comments</td><td class="chord"><span class="tag tag-read">24</span></td><td class="desc"><code>automation.describe</code> <code>automation.history</code> <code>automation.save</code> <code>comment.add</code> <code>comment.exportCsv</code> <code>comment.list</code> <span class="none">+18 more</span></td></tr>
 <tr><td>Real-time collaboration</td><td class="chord"><span class="tag tag-read">41</span></td><td class="desc"><code>collab.applyConnectUri</code> <code>collab.checkSession</code> <code>collab.cloudBillingCheckout</code> <code>collab.cloudBillingPortal</code> <code>collab.cloudCreateProject</code> <code>collab.cloudDeleteProject</code> <span class="none">+35 more</span></td></tr>
 <tr><td>Permissions and sharing</td><td class="chord"><span class="tag tag-read">45</span></td><td class="desc"><code>calendar.saveToLibrary</code> <code>comment.add</code> <code>comment.list</code> <code>cost.allocate</code> <code>file.exportIcs</code> <code>file.exportXer</code> <span class="none">+39 more</span></td></tr>
-<tr><td>Revision history</td><td class="chord"><span class="tag tag-read">22</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+16 more</span></td></tr>
-<tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">27</span></td><td class="desc"><code>comment.add</code> <code>comment.list</code> <code>interop.importChangeFragnet</code> <code>interop.modelRecordDelay</code> <code>notifications.exportCsv</code> <code>panel.scenarios</code> <span class="none">+21 more</span></td></tr>
+<tr><td>Revision history</td><td class="chord"><span class="tag tag-read">23</span></td><td class="desc"><code>automation.answer</code> <code>automation.catchUp</code> <code>automation.delete</code> <code>automation.history</code> <code>automation.run</code> <code>backup.now</code> <span class="none">+17 more</span></td></tr>
+<tr><td>Scenarios / what-if</td><td class="chord"><span class="tag tag-read">32</span></td><td class="desc"><code>comment.add</code> <code>comment.list</code> <code>interop.importChangeFragnet</code> <code>interop.modelRecordDelay</code> <code>notifications.exportCsv</code> <code>panel.scenarios</code> <span class="none">+26 more</span></td></tr>
 <tr><td>Notifications</td><td class="chord"><span class="tag tag-read">8</span></td><td class="desc"><code>notifications.exportCsv</code> <code>notifications.follow</code> <code>notifications.following</code> <code>notifications.list</code> <code>notifications.open</code> <code>notifications.read</code> <span class="none">+2 more</span></td></tr>
 <tr><td>Schedule quality check</td><td class="chord"><span class="tag tag-read">11</span></td><td class="desc"><code>automation.describe</code> <code>automation.run</code> <code>automation.save</code> <code>dashboard.save</code> <code>pack.save</code> <code>panel.quality</code> <span class="none">+5 more</span></td></tr>
 <tr><td>Impact and recovery</td><td class="chord"><span class="tag tag-read">9</span></td><td class="desc"><code>history.recoverRow</code> <code>interop.importChangeFragnet</code> <code>interop.modelRecordDelay</code> <code>panel.recovery</code> <code>schedule.forensicTia</code> <code>schedule.fragnet.insert</code> <span class="none">+3 more</span></td></tr>
@@ -475,9 +475,9 @@ that stops existing turns its cell red rather than going quietly. The promise is
 written commitment; the mapping between promise and action is judgement.</p>
 
 <h2>Actions</h2>
-<p>All 647, grouped by namespace, with the chord that reaches each one where there is
+<p>All 672, grouped by namespace, with the chord that reaches each one where there is
 one. <strong>35 have a chord;
-612 are reached by menu, panel or agent only.</strong></p>
+637 are reached by menu, panel or agent only.</strong></p>
 <h3 id="ns-app"><code>app</code> <span class="count">2</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
@@ -683,6 +683,51 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Computes baseline start/finish variance against the active primary baseline (or `baselineId`) and renders a paginated vector PDF report (base64-encoded).</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-bid"><code>bid</code> <span class="count">3</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>bid.analyzeLeveling</code></td>
+<td>Analyze subcontractor bid leveling</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluates subcontractor bids against Estimator Baseline, auto-plugs scope gaps, flags outliers, and ranks bidders.</td>
+</tr>
+<tr>
+<td><code>bid.promoteToSchedule</code></td>
+<td>Promote leveled bids to schedule</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Creates a scheduled sheet grouped by CSI division with Fixed Cost and Subcontractor populated from winning leveled bids.</td>
+</tr>
+<tr>
+<td><code>bid.promoteToSov</code></td>
+<td>Promote leveled bids to SOV</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Creates an SOV sheet populated with each awarded CSI line item, Scheduled Value, and Winning Bidder in one undo step.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-bim"><code>bim</code> <span class="count">2</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>bim.analyzeReconciliation</code></td>
+<td>Analyze 2D vs 3D quantity reconciliation</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluates 2D takeoff vs 3D BIM quantity deltas grouped by spaceId and CSI code, flags lines exceeding tolerancePct, and computes reconciled quantities.</td>
+</tr>
+<tr>
+<td><code>bim.applyReconciliation</code></td>
+<td>Apply 2D vs 3D reconciled quantities</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Provisions or updates the target reconciled quantity column on the active sheet in one undo step without modifying locked 2D or 3D source columns.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-board"><code>board</code> <span class="count">7</span></h3>
@@ -1691,7 +1736,7 @@ one. <strong>35 have a chord;
 <td class="desc">Put a row's cells back as they stood at a moment in its history. &#9888; It REFUSES when the log does not reach back that far &#8212; restoring to a state that was never real would write a fiction into the schedule and record it as an edit somebody made. &#9888; Only cells are restored: a deleted row is not resurrected and a move is not undone. &#9888; The restore is itself an edit &#8212; it is recorded, it syncs, and one undo takes it back.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-interop"><code>interop</code> <span class="count">26</span></h3>
+<h3 id="ns-interop"><code>interop</code> <span class="count">28</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -1841,6 +1886,20 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span> <span class="tag tag-guard">proposal</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Creates a single-row delay fragnet from a queued Record daily-log delay item, forks a sandboxed scenario without modifying the live schedule, splices the fragnet at the attachment row, marks the delay reviewed, and returns the impact summary.</td>
+</tr>
+<tr>
+<td><code>interop.pullRemoteSheet</code></td>
+<td>Pull sheet snapshot from Amalgative Server (/mcp)</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Calls canonical sheet.readSnapshot over POST /mcp and applies returned columns, rows, typed values/formulas, and summary fields into the matching Sequence sheet.</td>
+</tr>
+<tr>
+<td><code>interop.pushRemoteWorkbook</code></td>
+<td>Push workbook to Amalgative Server (/mcp)</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Serializes columns, locked provenance keys, cell values/formulas, and Sheet Summary scalars and pushes them via canonical sheet.upsertGrid or workbook.upsertTabs.</td>
 </tr>
 <tr>
 <td><code>interop.refreshDocumentRevision</code></td>
@@ -3018,6 +3077,18 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Open the Views and filters panel &#8212; the same as clicking its icon on the activity rail.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-payApp"><code>payApp</code> <span class="count">1</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>payApp.advancePeriod</code></td>
+<td>Close &amp; Advance Pay Period</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Freezes the current G703 Continuation period into a locked Pay App archive tab, rolls Previous Application + This Period into Previous Application, resets This Period to zero while preserving row keys, and increments Application No.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-permission"><code>permission</code> <span class="count">12</span></h3>
@@ -4465,7 +4536,7 @@ one. <strong>35 have a chord;
 <td class="desc">Author a value at WORKSPACE scope, the standard a firm sets once (filed beside output templates and rate tables). &#9888;&#9888; `locked: true` makes it a POLICY rather than a DEFAULT: narrower scopes may not override it, and that difference is visible wherever the setting is shown. &#9888; Only the workspace rung has storage today &#8212; project, sheet and view are on the ladder and have nowhere to live yet.</td>
 </tr>
 </tbody></table></div>
-<h3 id="ns-sheet"><code>sheet</code> <span class="count">3</span></h3>
+<h3 id="ns-sheet"><code>sheet</code> <span class="count">7</span></h3>
 <div class="scroll"><table class="actions">
 <thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
 <tbody>
@@ -4477,11 +4548,39 @@ one. <strong>35 have a chord;
 <td class="desc">Appends a row to the specified (or active) sheet and writes cells matched by column id, case-insensitive header name, or Redline Addendum Autopilot semantic aliases (name, unit, quantity, cost, source).</td>
 </tr>
 <tr>
+<td><code>sheet.deleteSummaryField</code></td>
+<td>Delete sheet summary variable</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Deletes a Sheet Summary field from the active sheet in one undo step.</td>
+</tr>
+<tr>
+<td><code>sheet.listSummaryFields</code></td>
+<td>List sheet summary variables</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Lists all Sheet Summary fields on the active sheet with raw values, computed formula values, and any errors.</td>
+</tr>
+<tr>
 <td><code>sheet.readSnapshot</code></td>
 <td>Read sheet snapshot</td>
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Reads a sheet's columns, rows, and cell values in the canonical snapshot schema consumed by companion apps (such as Amalgative Redline) over desktop/HTTP MCP.</td>
+</tr>
+<tr>
+<td><code>sheet.setSummaryField</code></td>
+<td>Set sheet summary variable</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Upserts a Sheet Summary field (scalar or =formula) on the active sheet in one undo step.</td>
+</tr>
+<tr>
+<td><code>sheet.upsertGrid</code></td>
+<td>Upsert grid rows by key column</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Auto-provisions columns, matches rows by keyColumn (elementId, markupId, spaceId, assemblyId, csiCode, itemKey), accepts scalar or { value, formula } cells, locks companion columns, preserves Sequence columns, and attaches 2D/3D deep links.</td>
 </tr>
 <tr>
 <td><code>sheet.writeCell</code></td>
@@ -4609,6 +4708,95 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-read">read</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Evaluate Schedules of Values across the project (both outgoing Owner Claims Out and incoming Subcontract Claims In), surfacing retention held/released, pending change exposure from Change Control, cost-code disagreements, and physical % complete variance.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-spreadsheet"><code>spreadsheet</code> <span class="count">12</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>spreadsheet.applyScenario</code></td>
+<td>Apply 5D VE scenario snapshot</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Writes a saved VE scenario's scalar summary values onto the active sheet's Sheet Summary block so every downstream formula recalculates immediately.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.audit5d</code></td>
+<td>Audit 5D workbook formulas and variances</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Runs a grounded 5D estimating health check on the active workbook and returns a readiness score and markdown summary.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.compareScenarios</code></td>
+<td>Compare 5D VE scenarios</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluates the live sheet and every saved Sheet Summary VE scenario across the workbook's formula graph, returning inputs, computed KPI totals, and dollar/percent deltas.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.computePivot</code></td>
+<td>Compute 2D pivot matrix</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Aggregates rows by rowField and optional colField using sum, count, average, min, or max over valueField.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.deleteScenario</code></td>
+<td>Delete 5D VE scenario snapshot</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Deletes a saved VE scenario by id or name from the active sheet's scenario list.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.draftPayAppSummary</code></td>
+<td>Draft AIA G702/G703 certification summary</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Builds an executive certification summary from the active 5D AIA G702/G703 Pay Application workbook.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.exportPdf</code></td>
+<td>Export 5D workbook report (PDF)&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Renders a paginated vector PDF for the active 5D workbook (payApp, bidLeveling, or pivot) returning base64 PDF bytes and page count.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.goalSeek</code></td>
+<td>Goal Seek target solver</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Finds the variable value that makes the target formula equal goal; writes it in one undo step when apply is true.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.openMatrix</code></td>
+<td>Open 5D Pivot, Bid Leveling &amp; Goal Seek&#8230;</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Opens the Workbook Matrix modal on the requested tab (pivot, bidLeveling, or goalSeek).</td>
+</tr>
+<tr>
+<td><code>spreadsheet.proposeVePlan</code></td>
+<td>Propose 5D VE savings plan</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Evaluates live summary totals, saved VE scenarios, and Goal-Seek sensitivity on editable markup/contingency variables without mutating the sheet.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.saveScenario</code></td>
+<td>Save 5D VE scenario snapshot</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Captures the active sheet's editable scalar Sheet Summary variables (such as OH&amp;P %, Contingency %, and Add/Deduct Alternate toggles) into a reusable VE scenario without altering live formula KPIs.</td>
+</tr>
+<tr>
+<td><code>spreadsheet.toggleShowFormulas</code></td>
+<td>Toggle Show Formulas</td>
+<td><span class="tag tag-read">read</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Toggles formula display mode across the spreadsheet grid without modifying cell contents.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-standards"><code>standards</code> <span class="count">2</span></h3>
@@ -5223,6 +5411,18 @@ one. <strong>35 have a chord;
 <td><span class="tag tag-mutate">mutate</span></td>
 <td class="chord"><span class="none">&#8212;</span></td>
 <td class="desc">Apply an inline progress, status, or completion update to a task row on either the active sheet or a sibling project sheet.</td>
+</tr>
+</tbody></table></div>
+<h3 id="ns-workbook"><code>workbook</code> <span class="count">1</span></h3>
+<div class="scroll"><table class="actions">
+<thead><tr><th>Action</th><th>Title</th><th>Kind</th><th>Chord</th><th>What it does</th></tr></thead>
+<tbody>
+<tr>
+<td><code>workbook.upsertTabs</code></td>
+<td>Upsert multi-tab workbook</td>
+<td><span class="tag tag-mutate">mutate</span></td>
+<td class="chord"><span class="none">&#8212;</span></td>
+<td class="desc">Pre-provisions missing non-schedule workbook tabs so cross-sheet formulas resolve on first pass, then upserts each tab's columns, keyed rows, formulas, summary fields, and 2D/3D provenance links.</td>
 </tr>
 </tbody></table></div>
 <h3 id="ns-workspace"><code>workspace</code> <span class="count">11</span></h3>

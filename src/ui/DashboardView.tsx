@@ -76,6 +76,12 @@ function widgetDataToCsv(title: string, data: WidgetData): string | null {
         ...data.buckets.map((b) => [dashCsvCell(b.label), dashCsvCell(b.count)].join(",")),
         ["Total", dashCsvCell(data.total)].join(","),
       ].join("\n");
+    case "workbookSummary":
+      return [
+        "Variable,Value",
+        ...data.kpis.map((k) => [dashCsvCell(k.name), dashCsvCell(k.value)].join(",")),
+        ...data.costSplit.map((c) => [dashCsvCell(`Cost Split: ${c.label}`), dashCsvCell(c.amount)].join(",")),
+      ].join("\n");
     default:
       return null;
   }
@@ -1024,6 +1030,8 @@ export function WidgetBody({
       return <DesignApprovalsWidget data={data} />;
     case "submittalReadiness":
       return <SubmittalReadinessWidget data={data} />;
+    case "workbookSummary":
+      return <WorkbookSummaryWidget data={data} />;
   }
 }
 
@@ -1269,6 +1277,80 @@ function DesignApprovalsWidget({ data }: { data: Extract<WidgetData, { kind: "de
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function WorkbookSummaryWidget({ data }: { data: Extract<WidgetData, { kind: "workbookSummary" }> }) {
+  const { tr } = useT();
+  const splitTotal = data.costSplit.reduce((s, x) => s + x.amount, 0);
+  const splitColors = ["#2563eb", "#16a34a", "#d97706", "#7c3aed"];
+  return (
+    <div data-widget-workbook-summary style={{ display: "grid", gap: 8 }}>
+      {data.kpis.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6 }}>
+          {data.kpis.map((k) => (
+            <div
+              key={k.name}
+              style={{
+                padding: "5px 7px",
+                borderRadius: 5,
+                border: `1px solid ${k.computed ? "var(--accent)" : "var(--border)"}`,
+                background: k.computed ? "color-mix(in srgb, var(--accent) 8%, transparent)" : "var(--bg-app)",
+              }}
+            >
+              <div style={{ fontSize: 10, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {k.name}
+              </div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{k.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {data.costSplit.length > 0 && splitTotal > 0 && (
+        <div style={{ display: "grid", gap: 4 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)" }}>{tr("5D Cost Split")}</div>
+          <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "var(--border)" }}>
+            {data.costSplit.map((seg, i) => (
+              <div
+                key={seg.label}
+                title={`${seg.label}: ${seg.amount.toLocaleString()} (${Math.round((seg.amount / splitTotal) * 100)}%)`}
+                style={{ width: `${(seg.amount / splitTotal) * 100}%`, background: splitColors[i % splitColors.length] }}
+              />
+            ))}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 10.5, color: "var(--text-dim)" }}>
+            {data.costSplit.map((seg, i) => (
+              <span key={seg.label} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <span style={{ width: 7, height: 7, borderRadius: 2, background: splitColors[i % splitColors.length] }} />
+                {seg.label} {Math.round((seg.amount / splitTotal) * 100)}%
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {data.scenarios.length > 1 && (
+        <div style={{ display: "grid", gap: 3 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-dim)" }}>
+            {tr("VE Scenarios")} ({data.scenarios[0]?.primaryKpi})
+          </div>
+          {data.scenarios.map((sc) => (
+            <div key={sc.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, gap: 6 }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sc.name}</span>
+              <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                <strong>{sc.value}</strong>
+                {sc.delta !== null && sc.delta !== 0 && (
+                  <span style={{ marginLeft: 5, color: sc.delta < 0 ? "#16a34a" : "#dc2626", fontSize: 10 }}>
+                    {sc.delta > 0 ? "+" : ""}
+                    {sc.delta.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    {sc.deltaPct !== null ? ` (${sc.delta > 0 ? "+" : ""}${sc.deltaPct}%)` : ""}
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

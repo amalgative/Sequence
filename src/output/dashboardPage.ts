@@ -321,6 +321,28 @@ function drawWidget(id: string, d: WidgetData, b: Box, ops: DrawOp[], ctx: Ctx):
       });
       return;
     }
+    case "workbookSummary": {
+      let y = b.y + 14;
+      for (const k of d.kpis.slice(0, 6)) {
+        if (y > b.y + b.h - 10) break;
+        text(b.x, y, fitText(k.name, 9, b.w * 0.55, measure), 9, c.dim);
+        text(b.x + b.w, y, fitText(k.value, 9, b.w * 0.42, measure), 9, c.text, { anchor: "end", weight: k.computed ? 700 : 400 });
+        y += 14;
+      }
+      if (d.scenarios.length > 1 && y + 16 < b.y + b.h) {
+        y += 4;
+        text(b.x, y, "VE Scenarios", 9, c.dim, { weight: 700 });
+        y += 13;
+        for (const sc of d.scenarios.slice(0, 4)) {
+          if (y > b.y + b.h - 6) break;
+          text(b.x, y, fitText(sc.name, 8.5, b.w * 0.55, measure), 8.5, c.text);
+          const deltaStr = sc.delta !== null && sc.delta !== 0 ? ` (${sc.delta > 0 ? "+" : ""}${Math.round(sc.delta)})` : "";
+          text(b.x + b.w, y, fitText(`${sc.value}${deltaStr}`, 8.5, b.w * 0.42, measure), 8.5, sc.delta !== null && sc.delta < 0 ? c.good : c.text, { anchor: "end" });
+          y += 13;
+        }
+      }
+      return;
+    }
   }
 }
 

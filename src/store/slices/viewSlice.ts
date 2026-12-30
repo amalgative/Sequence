@@ -241,10 +241,31 @@ export function createViewSlice(set: SheetSet, get: SheetGet): ViewSlice {
 
     setSort: (sort) => set((s) => ({ view: { ...s.view, sort } })),
 
-    toggleSort: (columnId) =>
+    toggleSort: (columnId, additive = false) =>
       set((s) => {
         // asc → desc → off. Sorting is a VIEW property (§3.4): the sheet's own row
         // order is never touched, so clearing restores it exactly.
+        if (additive && s.view.sort.length > 0) {
+          const idx = s.view.sort.findIndex((entry) => entry.columnId === columnId);
+          if (idx < 0) {
+            return { view: { ...s.view, sort: [...s.view.sort, { columnId, dir: "asc" }] } };
+          }
+          const existing = s.view.sort[idx]!;
+          if (existing.dir === "asc") {
+            return {
+              view: {
+                ...s.view,
+                sort: s.view.sort.map((entry, i) => (i === idx ? { ...entry, dir: "desc" } : entry)),
+              },
+            };
+          }
+          return {
+            view: {
+              ...s.view,
+              sort: s.view.sort.filter((_, i) => i !== idx),
+            },
+          };
+        }
         const current = s.view.sort[0];
         if (!current || current.columnId !== columnId) {
           return { view: { ...s.view, sort: [{ columnId, dir: "asc" }] } };

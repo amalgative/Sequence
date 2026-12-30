@@ -244,6 +244,34 @@ export function AssistantPanel() {
     if (r.ok) setStatusNote("Proposed SD → DD → CD → CA schedule. Click Approve to add sheet.");
   };
 
+  const run5dWorkflow = async (kind: "audit5d" | "vePlan" | "payAppSummary") => {
+    const action =
+      kind === "audit5d"
+        ? "spreadsheet.audit5d"
+        : kind === "vePlan"
+          ? "spreadsheet.proposeVePlan"
+          : "spreadsheet.draftPayAppSummary";
+    const r = await conductor.dispatch(action, {});
+    const out = r.ok ? (r.result as { markdown?: string; score?: number }) : null;
+    setThread((prev) => [
+      ...prev,
+      {
+        id: `w5d_${Date.now()}`,
+        role: r.ok ? "assistant" : "error",
+        text: r.ok ? (out?.markdown ?? "5D workflow complete.") : (r.error ?? "5D workflow failed."),
+      },
+    ]);
+    if (r.ok) {
+      setStatusNote(
+        kind === "audit5d"
+          ? `5D Workbook health score: ${out?.score ?? 100}/100.`
+          : kind === "vePlan"
+            ? "Prepared 5D VE savings & Goal-Seek plan."
+            : "Drafted Pay-App certification summary.",
+      );
+    }
+  };
+
   const askAssistant = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || busy) return;
@@ -459,6 +487,15 @@ export function AssistantPanel() {
         </button>
         <button type="button" className="tool" style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void runStudioWorkflow("schedule")}>
           {tr("Propose SD–CA Schedule")}
+        </button>
+        <button type="button" className="tool" data-workflow-audit-5d style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void run5dWorkflow("audit5d")}>
+          {tr("Audit 5D Workbook")}
+        </button>
+        <button type="button" className="tool" data-workflow-ve-plan style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void run5dWorkflow("vePlan")}>
+          {tr("VE Savings Plan")}
+        </button>
+        <button type="button" className="tool" data-workflow-payapp-summary style={{ fontSize: 10, padding: "2px 7px" }} onClick={() => void run5dWorkflow("payAppSummary")}>
+          {tr("Draft Pay-App Summary")}
         </button>
       </div>
 

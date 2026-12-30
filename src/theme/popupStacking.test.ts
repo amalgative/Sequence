@@ -253,6 +253,10 @@ const Z_REGISTER: Record<string, { values: number[]; why: string }> = {
     values: [10001, 10002],
     why: "backdrop + menu, ROOT context, deliberately above .uisel-popup (10000) so no tie resolves by DOM order",
   },
+  "render/grid/ColumnFilterPopover.tsx": {
+    values: [120],
+    why: "fixed column quick-filter popover in ROOT context, above .menubar (50) and .modal-backdrop (100), below .tooltip (9000) and .uisel-popup (10000) so its own <Select> operator list paints above it",
+  },
   "render/ResourceLoadPane.tsx": {
     values: [2, 1, 1],
     why: "sticky capacity heatmap corner header and period/resource sticky headers inside the pane's own overflow scroller",

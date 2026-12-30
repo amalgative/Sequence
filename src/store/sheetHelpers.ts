@@ -6,7 +6,7 @@ import { childrenOf, descendantsOf, insertionIndexFor, type CellValue, type Colu
 import { liveSheetOf, withScenarioContent, type Scenario } from "../model/scenario";
 import { projectWorkingCalendar, reusingScheduler, scheduleProject } from "../engine/bridge";
 import { fillValues } from "../model/fill";
-import { isDerivedColumn } from "../model/column";
+import { isUserReadOnlyColumn } from "../model/column";
 import { toDayIndex } from "../model/dates";
 import type { WorkingCalendar } from "../engine/calendar/calendar";
 import { evaluateSheet, type EvaluationResult } from "../engine/formula/evaluate";
@@ -270,7 +270,7 @@ export function planFillSeries(
   const out = new Map<ColumnId, CellValue[]>();
   for (const columnId of columnIds) {
     const column = sheet.columns.find((c) => c.id === columnId);
-    if (!column || isDerivedColumn(column)) continue;
+    if (!column || isUserReadOnlyColumn(column)) continue;
     const source = sourceRowIds.map((id) => byId.get(id)?.cells[columnId] ?? null);
     out.set(columnId, fillValues(source, targetRowIds.length, { calendarDays, isWorkingDay }, column));
   }

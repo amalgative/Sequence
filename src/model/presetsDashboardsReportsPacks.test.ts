@@ -9,8 +9,8 @@ import { REPORT_PRESETS } from "./reportPresets";
 import { PACK_PRESETS } from "./packPresets";
 import { newId } from "./ids";
 
-test("all 11 DASHBOARD_STARTERS produce valid DashboardSchema objects for scheduled and Kanban sheets", () => {
-  assert.equal(DASHBOARD_STARTERS.length, 11);
+test("all 12 DASHBOARD_STARTERS produce valid DashboardSchema objects for scheduled and Kanban sheets", () => {
+  assert.equal(DASHBOARD_STARTERS.length, 12);
   const sheets = [demoSheet(), createKanbanSheet("Kanban")];
   for (const sh of sheets) {
     const names: string[] = [];

@@ -16,7 +16,7 @@ import { isDerivedColumn } from "../../model/column";
 import { encodeLink, parsePredecessorCell } from "../../model/predecessorCell";
 import { readSplits } from "../../model/splitCell";
 import { coerce } from "../../model/coerce";
-import { createColumn, createRow, createScheduleSheet } from "../../model/factory";
+import { createColumn, createPlainSheet, createRow, createScheduleSheet } from "../../model/factory";
 import { orderBetween } from "../../model/order";
 import type { Column, ColumnType, Row, ScheduleSystemColumn, Sheet } from "../../model";
 import { ReportBuilder, type FidelityReport } from "../fidelity";
@@ -62,7 +62,9 @@ export function inferType(samples: string[]): ColumnType {
   // Percent before number: "60%" fails a plain number parse, so without its own
   // test it falls through and gets caught by the dropdown heuristic below.
   if (values.some((v) => v.includes("%")) && all("percent")) return "percent";
-  if (all("number")) return "number";
+  // Preserve leading-zero or space-separated identifier codes (e.g. CSI "03 30 00", item "01") as text.
+  const looksLikeCode = (v: string) => /^0\d/.test(v) || /\d\s+\d/.test(v);
+  if (all("number") && !values.some(looksLikeCode)) return "number";
   if (all("date")) return "date";
   // A small set of REPEATED strings is a dropdown, not free text, and getting
   // that right is what makes filtering and conditional formatting work later.
@@ -123,6 +125,11 @@ export interface GridImportOptions extends CsvImportOptions {
    * outside the code that made the decisions is free to drift from it.
    */
   report?: ReportBuilder;
+  /**
+   * When `false`, creates a plain non-schedule table (`scheduleEnabled: false`) using
+   * only the imported columns rather than adding schedule system columns. Defaults to `true`.
+   */
+  scheduleEnabled?: boolean;
 }
 
 /**
@@ -169,30 +176,75 @@ export function commasToTabs(text: string): string {
 export function importGrid(
   raw: string[][],
   options: GridImportOptions,
-): { sheet: Sheet; report: FidelityReport; mapping: Mapping } {
+): {
+  sheet: Sheet;
+  report: FidelityReport;
+  mapping: Mapping;
+  /** Map from 0-based `raw` column index to created/matched Sequence `Column`. */
+  columnByIndex?: Map<number, Column>;
+  /** 0-based index in `body` for each surviving imported row in `sheet.rows`. */
+  bodyRowIndices?: number[];
+} {
   const rb = options.report ?? new ReportBuilder(options.source);
   const hasHeader = options.hasHeader ?? true;
   const header = hasHeader ? raw[0] : raw[0].map((_, i) => `Column ${i + 1}`);
   const body = hasHeader ? raw.slice(1) : raw;
+  const scheduleMode = options.scheduleEnabled ?? true;
   const mapping = options.mapping ?? inferMapping(header, body.slice(0, 20));
 
-  const sheet = createScheduleSheet(options.sheetName ?? "Imported schedule");
-  const nameColId = sheet.columns[0].id;
+  const columnByIndex = new Map<number, Column>();
+  let sheet: Sheet;
+  let nameColId: Column["id"];
+  const extra = new Map<number, Column>();
+
+  if (scheduleMode) {
+    sheet = createScheduleSheet(options.sheetName ?? "Imported schedule");
+    nameColId = sheet.columns[0].id;
+    mapping.forEach((target, i) => {
+      if (target.kind === "name") {
+        columnByIndex.set(i, sheet.columns[0]!);
+      } else if (target.kind === "system") {
+        const sys = sheet.columns.find((c) => c.system === target.system);
+        if (sys) columnByIndex.set(i, sys);
+      } else if (target.kind === "new") {
+        const col = createColumn(target.name, target.type);
+        extra.set(i, col);
+        columnByIndex.set(i, col);
+        rb.carried(`column "${target.name}"`);
+      } else if (target.kind === "skip") {
+        rb.dropped(`column ${i + 1}`, target.reason ?? "not mapped to anything");
+      }
+    });
+  } else {
+    // Plain non-schedule table: keep every header as its own typed column, in sheet order.
+    const plainCols: Column[] = [];
+    const usedNames = new Map<string, number>();
+    const uniqueColName = (rawName: string, idx: number): string => {
+      const base = rawName.trim() || `Column ${idx + 1}`;
+      const lower = base.toLowerCase();
+      const seen = usedNames.get(lower) ?? 0;
+      usedNames.set(lower, seen + 1);
+      return seen === 0 ? base : `${base} (${seen + 1})`;
+    };
+    const samples = body.slice(0, 20);
+    header.forEach((h, i) => {
+      const colName = uniqueColName(h, i);
+      const colType = i === 0 && !samples.every((r) => (r[i] ?? "").trim() !== "" && Number.isFinite(Number(r[i])))
+        ? "text"
+        : inferType(samples.map((r) => r[i] ?? ""));
+      const col = createColumn(colName, colType);
+      plainCols.push(col);
+      extra.set(i, col);
+      columnByIndex.set(i, col);
+      rb.carried(`column "${colName}"`);
+    });
+    sheet = createPlainSheet(options.sheetName ?? "Imported table", plainCols);
+    nameColId = sheet.columns[0].id;
+  }
   const systemId = (s: ScheduleSystemColumn) => sheet.columns.find((c) => c.system === s)?.id;
 
-  // Columns the source has and we do not: created rather than dropped (§17.3).
-  const extra = new Map<number, Column>();
-  mapping.forEach((target, i) => {
-    if (target.kind === "new") {
-      const col = createColumn(target.name, target.type);
-      extra.set(i, col);
-      rb.carried(`column "${target.name}"`);
-    } else if (target.kind === "skip") {
-      rb.dropped(`column ${i + 1}`, target.reason ?? "not mapped to anything");
-    }
-  });
-
   const rows: Row[] = [];
+  const bodyRowIndices: number[] = [];
   const depths: number[] = [];
   /**
    * The running sibling key (`plan.md` D14).
@@ -217,7 +269,20 @@ export function importGrid(
     let depth = 0;
     let sawDepth = false;
 
-    mapping.forEach((target, i) => {
+    if (!scheduleMode) {
+      header.forEach((_, i) => {
+        const col = extra.get(i);
+        const value = line[i] ?? "";
+        if (!col || !value.trim()) return;
+        const r = coerce(value, col);
+        if (r.ok) cells[col.id] = r.value;
+        else {
+          cells[col.id] = value;
+          rb.preserved(col.name, `"${value}" kept as text: ${r.reason}`);
+        }
+      });
+    } else {
+      mapping.forEach((target, i) => {
       const value = line[i] ?? "";
       switch (target.kind) {
         case "name": {
@@ -314,9 +379,11 @@ export function importGrid(
         }
       }
     });
+    }
 
     prevOrder = orderBetween(prevOrder, null);
     rows.push(createRow(cells, null, prevOrder));
+    bodyRowIndices.push(n);
     // ⚠ A depth the FILE stated beats one this function inferred — see
     // `GridImportOptions.depths`. `null` and `undefined` both mean "it said
     // nothing", so `??` is the right operator and `||` would swallow depth 0.
@@ -388,8 +455,10 @@ export function importGrid(
   if (splitRows) rb.carried("split task", splitRows);
   rb.carried("rows", rows.length);
   return {
-    sheet: { ...sheet, columns: [...sheet.columns, ...extra.values()], rows },
+    sheet: { ...sheet, columns: scheduleMode ? [...sheet.columns, ...extra.values()] : sheet.columns, rows },
     report: rb.build(rows.length),
     mapping,
+    columnByIndex,
+    bodyRowIndices,
   };
 }

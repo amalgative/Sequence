@@ -8,6 +8,94 @@ import { z } from "zod";
 
 export type SuiteCompanionApp = "redline" | "draft";
 
+export const COMPANION_SOURCE_APPS = ["draft", "redline", "record"] as const;
+export type CompanionSourceApp = (typeof COMPANION_SOURCE_APPS)[number];
+
+export const COMPANION_KEY_COLUMNS = [
+  "elementId",
+  "markupId",
+  "spaceId",
+  "assemblyId",
+  "csiCode",
+  "itemKey",
+] as const;
+
+export interface RedlineDeepLinkOptions {
+  readonly markupId?: string;
+  /** 1-based page number (0 is normalized to 1; defaults to 1). */
+  readonly page?: number | string;
+  readonly doc?: string;
+  readonly server?: string;
+  readonly code?: string;
+  readonly fileId?: string;
+  readonly pinId?: string;
+  readonly explicitUrl?: string;
+}
+
+/**
+ * Emit Redline's 1-based page URI contract:
+ *   - Plan Room / 3D Pin: `amalgative-redline://planroom?server=<url>&code=<code>&fileId=<id>&page=<1-based>&markupId=<id>&pinId=<3dPinId>`
+ *   - Punch / Markup jump: `amalgative-redline://punch?markupId=<id>&page=<1-based>[&doc=<name>]`
+ */
+export function buildRedlineDeepLink(opts: RedlineDeepLinkOptions): string | null {
+  const explicit = opts.explicitUrl?.trim();
+  if (explicit && /^amalgative-redline:\/\//i.test(explicit)) return explicit;
+
+  const markupId = opts.markupId?.trim() ?? "";
+  const code = opts.code?.trim() ?? "";
+  const server = opts.server?.trim() ?? "";
+  const fileId = opts.fileId?.trim() ?? "";
+  const pinId = opts.pinId?.trim() ?? "";
+  const doc = opts.doc?.trim() ?? "";
+
+  let page1 = 1;
+  if (opts.page !== undefined && opts.page !== "") {
+    const n = Number(opts.page);
+    if (Number.isFinite(n)) page1 = Math.max(1, Math.floor(n));
+  }
+
+  if (code) {
+    const qs = new URLSearchParams();
+    if (server) qs.set("server", server);
+    qs.set("code", code);
+    if (fileId) qs.set("fileId", fileId);
+    qs.set("page", String(page1));
+    if (markupId) qs.set("markupId", markupId);
+    if (pinId) qs.set("pinId", pinId);
+    if (doc) qs.set("doc", doc);
+    return `amalgative-redline://planroom?${qs.toString()}`;
+  }
+
+  if (!markupId) return null;
+  const qs = new URLSearchParams();
+  qs.set("markupId", markupId);
+  qs.set("page", String(page1));
+  if (doc) qs.set("doc", doc);
+  return `amalgative-redline://punch?${qs.toString()}`;
+}
+
+export interface DraftDeepLinkOptions {
+  readonly elementId?: string;
+  readonly spaceId?: string;
+  readonly doc?: string;
+  readonly explicitUrl?: string;
+}
+
+/** Emit Draft's 3D element / space provenance deep link (`amalgative-draft://open?...`). */
+export function buildDraftDeepLink(opts: DraftDeepLinkOptions): string | null {
+  const explicit = opts.explicitUrl?.trim();
+  if (explicit && /^amalgative-draft:\/\//i.test(explicit)) return explicit;
+  const elementId = opts.elementId?.trim() ?? "";
+  const spaceId = opts.spaceId?.trim() ?? "";
+  const doc = opts.doc?.trim() ?? "";
+  if (!elementId && !spaceId) return null;
+  const qs = new URLSearchParams();
+  if (elementId) qs.set("elementId", elementId);
+  if (spaceId) qs.set("spaceId", spaceId);
+  if (doc) qs.set("doc", doc);
+  return `amalgative-draft://open?${qs.toString()}`;
+}
+
 export interface CompanionAppLink {
   app: SuiteCompanionApp | "record";
   label: string;

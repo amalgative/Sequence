@@ -49,6 +49,9 @@ export default defineConfig(async () => ({
           // `undefined` so Rollup emits them as on-demand lazy chunks.
           if (
             id.includes("/src/conductor/impl/") ||
+            id.endsWith("/src/conductor/automation.ts") ||
+            id.endsWith("/src/conductor/findReplace.ts") ||
+            id.endsWith("/src/conductor/dashboardInputs.ts") ||
             id.endsWith("/src/conductor/pack.ts") ||
             id.endsWith("/src/conductor/milestoneMap.ts") ||
             id.endsWith("/src/conductor/lookAheadPrint.ts") ||
@@ -65,7 +68,10 @@ export default defineConfig(async () => ({
           if (id.includes("/src/engine/")) {
             return "engine-core";
           }
-          if (id.endsWith("/src/model/projectPresets.ts")) {
+          if (
+            id.endsWith("/src/model/projectPresets.ts") ||
+            id.endsWith("/src/model/aecWorkbookPresets.ts")
+          ) {
             return "model-presets";
           }
           if (id.includes("/src/model/")) {

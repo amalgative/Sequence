@@ -74,9 +74,13 @@ import {
 import { openPanel, showBoard } from "../../model/viewSurfaces";
 import { resolveRowStudioLinks, type RowStudioLinks } from "../../model/studioLinks";
 import { useBoardViewStore } from "../../state/boardViewStore";
+import { useWorkbookMatrixModalStore } from "../../state/workbookMatrixModalStore";
 import { CellPicker, choiceDomId } from "./CellPicker";
+import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { DateCellPicker } from "./DateCellPicker";
 import { FormulaAutocomplete } from "./FormulaAutocomplete";
+import { FormulaBar } from "./FormulaBar";
+import { SheetSummaryStrip } from "./SheetSummaryStrip";
 import { isEditableScheduleDateCell, planGridScheduleDateEdit } from "./dateCellEdit";
 import { rowNameOf } from "../scheduleMove";
 import { Tooltip } from "../../common/Tooltip";
@@ -215,6 +219,8 @@ export function Grid({
   const rowBanding = useSettingsStore((s) => s.settings.grid.rowBanding);
   const indentGuides = useSettingsStore((s) => s.settings.grid.indentGuides);
   const setCollapsed = useSheetStore((s) => s.setCollapsed);
+  const [summaryStripOverride, setSummaryStripOverride] = useState<boolean | null>(null);
+  const summaryStripOpen = summaryStripOverride ?? (sheet.summaryFields?.length ?? 0) > 0;
   /** §3.1's row context menu — anchor point and the row it was opened on. */
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; rowId: RowId } | null>(null);
   /**
@@ -270,6 +276,7 @@ export function Grid({
    * from even though `validate()` was already wired into the commit path below.
    */
   const [colMenu, setColMenu] = useState<{ x: number; y: number; columnId: ColumnId } | null>(null);
+  const [filterPopover, setFilterPopover] = useState<{ x: number; y: number; columnId: ColumnId } | null>(null);
   /**
    * §2.2's typed validation rules and §12.7's free header angle — the two things
    * a `ContextMenu` could not author, now that there is a dialog to put them in.
@@ -377,6 +384,9 @@ export function Grid({
     return map;
   }, [sheet, sheets]);
 
+  const showFormulas = useWorkbookMatrixModalStore((s) => s.showFormulas);
+  const showDataBars = useWorkbookMatrixModalStore((s) => s.showDataBars);
+
   const virtualizer = useVirtualizer({
     // ⚠ LINES, not rows. Grouped, the two differ by the number of group headers,
     // and every pixel offset below is a line offset. Row indices stay the space
@@ -439,6 +449,25 @@ export function Grid({
   }, [anchorRow, anchorCol, rowIndex, colIndex, rows, columns]);
 
   const formulas = useSheetStore((s) => s.formulas);
+
+  const varianceColMaxAbs = useMemo(() => {
+    const map = new Map<ColumnId, number>();
+    if (!showDataBars) return map;
+    for (const col of columns) {
+      if (col.type !== "number" && col.type !== "currency" && col.type !== "formula") continue;
+      if (!/\b(delta|variance|var\s*%|spread)\b/i.test(col.name)) continue;
+      let maxAbs = 0;
+      for (const r of rows) {
+        const raw = r.cells[col.id];
+        const src = formulaSource(col.formula, raw);
+        const v = src !== null && formulas ? formulaValue(formulas, r.id, col.id) : raw;
+        const n = typeof v === "number" ? v : Number(v);
+        if (Number.isFinite(n) && Math.abs(n) > maxAbs) maxAbs = Math.abs(n);
+      }
+      if (maxAbs > 0) map.set(col.id, maxAbs);
+    }
+    return map;
+  }, [showDataBars, columns, rows, formulas]);
 
   /**
    * §16.2's Build quantities, by `rowId|columnId`.
@@ -605,9 +634,22 @@ export function Grid({
       // §4.8 — a summary's Duration is derived too. Typing into it would write a cell
       // the display then ignores: A5's shape, where a write appears to work.
       if (summaryDurationText(col, derived?.tasks.get(row.id)) !== null) return;
-      // §2.2 / §11.6 — read-only reference columns synced from Record (or locked columns) refuse inline edits.
+      // §2.2 / §11.6 — read-only companion or locked columns refuse inline edits.
       if (col.locked || col.options?.readOnlyReference === true) {
-        setCellError("This column is a read-only reference synced from Record.");
+        const owner = typeof col.options?.ownerApp === "string" ? col.options.ownerApp : "";
+        const ownerLabel =
+          owner === "draft"
+            ? "Amalgative Draft"
+            : owner === "redline"
+              ? "Amalgative Redline"
+              : owner === "record"
+                ? "Amalgative Record"
+                : "";
+        setCellError(
+          ownerLabel
+            ? `Column "${col.name}" is locked (synced from ${ownerLabel}).`
+            : `Column "${col.name}" is locked — unlock it in Column Rules to edit.`,
+        );
         return;
       }
       // §2.2 — said BEFORE the editor opens, rather than letting the typing be refused afterwards.
@@ -870,6 +912,28 @@ export function Grid({
 
   const summaryTargetRows = selectedSummaryRows ?? rows;
   const summaryHoursPerDay = hoursPerDayOf(sheet.schedule);
+  const readSummaryValue = useMemo(() => {
+    const colById = new Map(sheet.columns.map((c) => [c.id as string, c]));
+    const rowById = new Map(sheet.rows.map((r) => [r.id as string, r]));
+    return (rowId: string, columnId: string) => {
+      if (formulas) {
+        const col = colById.get(columnId);
+        const row = rowById.get(rowId);
+        if (col && row) {
+          const raw = row.cells[col.id];
+          const hasF =
+            isFormula(raw) ||
+            ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+          if (hasF) {
+            const v = formulaValue(formulas, row.id, col.id);
+            if (v !== undefined) return v;
+          }
+        }
+      }
+      return readFormatValue(rowId, columnId);
+    };
+  }, [sheet.columns, sheet.rows, formulas, readFormatValue]);
+
   const columnSummaries = useMemo(
     () =>
       columns.map((col, ci) => {
@@ -877,7 +941,7 @@ export function Grid({
         const value = computeColumnSummary({
           col,
           rows: summaryTargetRows,
-          read: readFormatValue,
+          read: readSummaryValue,
           agg,
           summaryParentIds: summaryParentSet,
           hoursPerDay: summaryHoursPerDay,
@@ -886,7 +950,7 @@ export function Grid({
         });
         return { col, agg, value };
       }),
-    [columns, summaryAggs, summaryTargetRows, readFormatValue, summaryParentSet, summaryHoursPerDay, displayFormat.dateFormat, bcp47],
+    [columns, summaryAggs, summaryTargetRows, readSummaryValue, summaryParentSet, summaryHoursPerDay, displayFormat.dateFormat, bcp47],
   );
 
   /**
@@ -1281,6 +1345,12 @@ export function Grid({
       const col = columns[colIndex];
       const mod = e.metaKey || e.ctrlKey;
 
+      if (!editing && mod && (e.code === "Backquote" || e.key === "`")) {
+        e.preventDefault();
+        useWorkbookMatrixModalStore.getState().toggleShowFormulas();
+        return;
+      }
+
       if (editing) {
         /**
          * ⚠⚠ **`keymap.md` line 107 specifies `Alt`+`Enter` as "newline within a
@@ -1467,7 +1537,7 @@ export function Grid({
             store.extendSelection(rows[rows.length - 1].id, col.id);
             return;
           }
-          if (!mod && !e.shiftKey && col?.type === "checkbox" && !isDerivedColumn(col)) {
+          if (!mod && !e.shiftKey && col?.type === "checkbox" && !isDerivedColumn(col) && !col.locked) {
             e.preventDefault();
             // ⚠ `true`/`false`, not "✓": `formatCell` renders the tick and
             // `coerce` parses the text, but the STORED value is a boolean —
@@ -1921,6 +1991,7 @@ export function Grid({
           draft={draft}
           columns={sheet.columns}
           otherSheets={sheets.filter((s) => s.id !== sheet.id)}
+          summaryFields={sheet.summaryFields}
           onInsert={(next) => {
             typeDraft(next);
             requestAnimationFrame(() => inputRef.current?.focus());
@@ -1932,6 +2003,16 @@ export function Grid({
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
+    <FormulaBar
+      sheet={sheet}
+      sheets={sheets}
+      row={rows[rowIndex] ?? null}
+      rowNumber={rowIndex >= 0 && rows[rowIndex] ? rowIndex + 1 : null}
+      column={columns[colIndex] ?? null}
+      summaryOpen={summaryStripOpen}
+      onToggleSummary={() => setSummaryStripOverride((prev) => !(prev ?? (sheet.summaryFields?.length ?? 0) > 0))}
+    />
+    {summaryStripOpen && <SheetSummaryStrip sheet={sheet} formulas={formulas} />}
     <div
       ref={rootRef}
       className="grid-root"
@@ -2002,7 +2083,8 @@ export function Grid({
         const text = e.clipboardData.getData("text/plain");
         if (!row || !col || !text) return;
         e.preventDefault();
-        store.pasteAt(text, row.id, col.id);
+        const { rowIds, columnIds } = rangeIds();
+        store.pasteAt(text, rowIds[0] ?? row.id, columnIds[0] ?? col.id, { rowIds, columnIds });
       }}
       style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", outline: "none" }}
     >
@@ -2205,7 +2287,7 @@ export function Grid({
               role="columnheader"
               aria-colindex={ci + 2}
               aria-sort={sorted ? (sorted.dir === "asc" ? "ascending" : "descending") : undefined}
-              onClick={() => store.toggleSort(c.id)}
+              onClick={(e) => store.toggleSort(c.id, e.shiftKey)}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
                 beginColumnDrag(ci, e.clientX);
@@ -2312,14 +2394,54 @@ export function Grid({
                     pointerEvents: "none",
                   }}
                 >
+                  {c.locked ? "🔒 " : ""}
                   {label}
                   {sorted && <span> {sorted.dir === "asc" ? "▲" : "▼"}</span>}
                 </span>
               ) : (
-                <>
-                  {label}
-                  {sorted && <span> {sorted.dir === "asc" ? "▲" : "▼"}</span>}
-                </>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, width: "100%" }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {c.locked ? "🔒 " : ""}
+                    {label}
+                    {sorted && (
+                      <span>
+                        {" "}
+                        {sorted.dir === "asc" ? "▲" : "▼"}
+                        {view.sort.length > 1 ? view.sort.findIndex((s) => s.columnId === c.id) + 1 : ""}
+                      </span>
+                    )}
+                  </span>
+                  {(() => {
+                    const hasColFilter = (view.filter?.conditions ?? []).some((cond) => cond.columnId === c.id);
+                    return (
+                      <button
+                        type="button"
+                        data-column-filter-trigger={c.id}
+                        aria-label={tr(`Filter ${c.name}`)}
+                        title={hasColFilter ? tr("Active column filter — click to edit") : tr("Filter column")}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setFilterPopover({ x: rect.left, y: rect.bottom + 4, columnId: c.id });
+                        }}
+                        style={{
+                          flex: "0 0 auto",
+                          border: "none",
+                          background: "transparent",
+                          padding: "0 2px",
+                          fontSize: 10,
+                          lineHeight: 1,
+                          cursor: "pointer",
+                          color: hasColFilter ? "var(--accent)" : "var(--text-dim)",
+                          opacity: hasColFilter ? 1 : 0.55,
+                        }}
+                      >
+                        ⧩
+                      </button>
+                    );
+                  })()}
+                </div>
               )}
               <span
                 onMouseDown={(e) => {
@@ -2542,7 +2664,7 @@ export function Grid({
               const summarySpan = summaryDurationText(col, result, displayFormat.durationDisplay);
               const manualDate = isManualEditableDateCell(sheet.columns, row, col, result?.role);
               const editableDate = isEditableScheduleDateCell(col, result?.role);
-              const engine = (isDerivedColumn(col) && !editableDate) || summarySpan !== null;
+              const engine = (isDerivedColumn(col) && !editableDate) || summarySpan !== null || col.locked === true;
               /**
                * §2.1's symbol, DRAWN from the stored name — the same mark the
                * palette shows, so what was picked is what the cell shows.
@@ -2562,13 +2684,47 @@ export function Grid({
                * ⚠ Zero renders BLANK, not "0". A grid of noughts reads as data;
                * an empty cell reads as "nothing to see", which is the truth.
                */
-              const text = summarySpan !== null
-                ? summarySpan
-                : isDerivedColumn(col)
-                ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id), displayFormat.dateFormat) ?? (manualDate ? cellText(row, col) : ""))
-                : col.type === "commentCount"
-                  ? (commentCount(comments, threadOf(row.id)) || "")
-                  : cellText(row, col);
+              const rawCellVal = row.cells[col.id];
+              const fSrc = formulaSource(col.formula, rawCellVal);
+              const rawFormulaText =
+                fSrc === "cell" && typeof rawCellVal === "string"
+                  ? rawCellVal
+                  : fSrc === "column" && col.formula
+                    ? col.formula
+                    : null;
+
+              const text =
+                showFormulas && rawFormulaText
+                  ? rawFormulaText
+                  : summarySpan !== null
+                    ? summarySpan
+                    : isDerivedColumn(col)
+                      ? (derivedValue(col, result, row.id, primaryBaseline, costOf(row.id), displayFormat.dateFormat) ?? (manualDate ? cellText(row, col) : ""))
+                      : col.type === "commentCount"
+                        ? (commentCount(comments, threadOf(row.id)) || "")
+                        : cellText(row, col);
+
+              let dataBarRatio: number | null = null;
+              let dataBarTone: "progress" | "positive" | "negative" | null = null;
+              if (showDataBars && !showFormulas && !isDerivedColumn(col)) {
+                const effVal = fSrc !== null && formulas ? formulaValue(formulas, row.id, col.id) : rawCellVal;
+                const numVal = typeof effVal === "number" ? effVal : typeof effVal === "string" && effVal.trim() !== "" ? Number(effVal) : NaN;
+                if (Number.isFinite(numVal)) {
+                  if (col.type === "percent" || /^%\s*complete$/i.test(col.name)) {
+                    const normPct = col.type === "percent" && Math.abs(numVal) <= 1 ? numVal : numVal / 100;
+                    if (normPct > 0) {
+                      dataBarRatio = Math.max(0, Math.min(1, normPct));
+                      dataBarTone = "progress";
+                    }
+                  } else if (varianceColMaxAbs.has(col.id)) {
+                    const maxAbs = varianceColMaxAbs.get(col.id)!;
+                    if (maxAbs > 0 && numVal !== 0) {
+                      dataBarRatio = Math.max(0, Math.min(1, Math.abs(numVal) / maxAbs));
+                      dataBarTone = numVal < 0 ? "negative" : "positive";
+                    }
+                  }
+                }
+              }
               /**
                * §16.2's *"the row is FLAGGED out of date and shows old versus new"*.
                *
@@ -2664,6 +2820,29 @@ export function Grid({
                   (isMultiSelectDropdown(col) || Object.keys(dropdownColorsOf(col)).length > 0)
                     ? `${isMultiSelectDropdown(col) ? "1" : "0"}:${JSON.stringify(col.options?.colors ?? null)}`
                     : null,
+                dataBarRatio,
+                dataBarTone,
+                jumpUrl: (() => {
+                  const colLower = col.name.trim().toLowerCase();
+                  if (colLower !== "markupid" && colLower !== "elementid") return null;
+                  const links = sheet.documentLinks?.[row.id] ?? [];
+                  const hit =
+                    colLower === "markupid"
+                      ? links.find((l) => l.url.startsWith("amalgative-redline://"))
+                      : links.find((l) => l.url.startsWith("amalgative-draft://"));
+                  return hit?.url ?? null;
+                })(),
+                jumpLabel: (() => {
+                  const colLower = col.name.trim().toLowerCase();
+                  if (colLower !== "markupid" && colLower !== "elementid") return null;
+                  const links = sheet.documentLinks?.[row.id] ?? [];
+                  const hit =
+                    colLower === "markupid"
+                      ? links.find((l) => l.url.startsWith("amalgative-redline://"))
+                      : links.find((l) => l.url.startsWith("amalgative-draft://"));
+                  if (!hit?.url) return null;
+                  return colLower === "markupid" ? "2D↗" : "3D↗";
+                })(),
               };
             });
             const view: GridRowView = {
@@ -2995,6 +3174,39 @@ export function Grid({
           ]}
         />
       )}
+      {filterPopover &&
+        (() => {
+          const col = sheet.columns.find((c) => c.id === filterPopover.columnId);
+          if (!col) return null;
+          const existing = (view.filter?.conditions ?? []).find((cond) => cond.columnId === col.id);
+          return (
+            <ColumnFilterPopover
+              column={col}
+              rows={sheet.rows}
+              formulas={formulas}
+              x={filterPopover.x}
+              y={filterPopover.y}
+              initialOp={existing?.op}
+              initialValue={existing?.value}
+              onApply={(op, val) => {
+                const others = (view.filter?.conditions ?? []).filter((cond) => cond.columnId !== col.id);
+                store.setFilter({
+                  combinator: view.filter?.combinator ?? "and",
+                  conditions: [...others, { columnId: col.id, op, ...(val !== undefined ? { value: val } : {}) }],
+                });
+              }}
+              onClear={() => {
+                const remaining = (view.filter?.conditions ?? []).filter((cond) => cond.columnId !== col.id);
+                store.setFilter(
+                  remaining.length > 0
+                    ? { combinator: view.filter?.combinator ?? "and", conditions: remaining }
+                    : undefined,
+                );
+              }}
+              onClose={() => setFilterPopover(null)}
+            />
+          );
+        })()}
       {colMenu && (
         <ContextMenu
           x={colMenu.x}
@@ -3045,23 +3257,7 @@ export function Grid({
               {
                 label: tr("Filter this column…"),
                 onClick: () => {
-                  const existing = view.filter?.conditions.find((c) => c.columnId === columnId)?.value;
-                  const q = window.prompt(
-                    `Filter “${col?.name ?? "column"}” contains (leave blank to clear):`,
-                    typeof existing === "string" ? existing : "",
-                  );
-                  if (q === null) return;
-                  const trimmed = q.trim();
-                  if (!trimmed) {
-                    const remaining = (view.filter?.conditions ?? []).filter((c) => c.columnId !== columnId);
-                    store.setFilter(remaining.length > 0 ? { combinator: view.filter?.combinator ?? "and", conditions: remaining } : undefined);
-                  } else {
-                    const others = (view.filter?.conditions ?? []).filter((c) => c.columnId !== columnId);
-                    store.setFilter({
-                      combinator: "and",
-                      conditions: [...others, { columnId, op: "contains", value: trimmed }],
-                    });
-                  }
+                  setFilterPopover({ x: colMenu.x, y: colMenu.y, columnId });
                 },
               },
             ];

@@ -6,7 +6,12 @@
 
 import type { Row } from "./row";
 import type { Sheet } from "./sheet";
-import { companionAppFor, parseDrawingRevisionBadge } from "./suiteInterop";
+import {
+  buildDraftDeepLink,
+  buildRedlineDeepLink,
+  companionAppFor,
+  parseDrawingRevisionBadge,
+} from "./suiteInterop";
 
 export interface RowBoardLink {
   readonly sheetId: string;
@@ -17,11 +22,19 @@ export interface RowBoardLink {
   readonly label: string;
 }
 
+export interface RowCompanionLink {
+  readonly app: "draft" | "redline";
+  readonly id: string;
+  readonly url: string;
+}
+
 export interface RowSubmittalLink {
   readonly count: number;
   readonly primaryApp: "draft" | "redline" | "pdf" | "doc";
   readonly label: string;
   readonly firstUrl?: string;
+  /** Simultaneous 2D Redline and 3D Draft provenance jump links on this row. */
+  readonly companionLinks?: readonly RowCompanionLink[];
 }
 
 export interface RowStudioLinks {
@@ -224,6 +237,64 @@ function resolveSubmittalLink(row: Row, activeSheet: Sheet): RowSubmittalLink | 
     });
   }
 
+  const cellByHeader = (names: readonly string[]): string => {
+    const set = new Set(names);
+    const col = activeSheet.columns.find((c) => set.has(c.name.trim().toLowerCase().replace(/[^a-z0-9]/g, "")));
+    return col ? String(row.cells[col.id] ?? "").trim() : "";
+  };
+
+  const hasDraftUrl = items.some((i) => i.app === "draft" && i.url?.startsWith("amalgative-draft://"));
+  const hasRedlineUrl = items.some((i) => i.app === "redline" && i.url?.startsWith("amalgative-redline://"));
+
+  // Synthesize simultaneous 3D Draft (`elementId`/`spaceId`) and 2D Redline (`markupId`/Plan Room) jump links.
+  const elId = cellByHeader(["elementid"]);
+  const spaceId = cellByHeader(["spaceid"]);
+  const draftExplicit = cellByHeader(["drafturl", "draftlink"]);
+  const draftDoc = cellByHeader(["draftdoc", "bimdoc", "model"]);
+  if (!hasDraftUrl) {
+    const draftUrl = buildDraftDeepLink({
+      elementId: elId,
+      spaceId,
+      doc: draftDoc,
+      explicitUrl: draftExplicit,
+    });
+    if (draftUrl) {
+      items.push({
+        app: "draft",
+        sheetNo: elId || spaceId,
+        url: draftUrl,
+      });
+    }
+  }
+
+  const mkId = cellByHeader(["markupid"]);
+  const redlineExplicit = cellByHeader(["redlineurl", "redlinelink"]);
+  const pageVal = cellByHeader(["page", "pageno", "sheetpage"]);
+  const docVal = cellByHeader(["doc", "document", "drawing", "sourcedoc"]);
+  const serverVal = cellByHeader(["planroomserver", "server"]);
+  const codeVal = cellByHeader(["planroomcode", "roomcode"]);
+  const fileIdVal = cellByHeader(["fileid"]);
+  const pinIdVal = cellByHeader(["pinid", "3dpinid"]);
+  if (!hasRedlineUrl) {
+    const redlineUrl = buildRedlineDeepLink({
+      markupId: mkId,
+      page: pageVal || undefined,
+      doc: docVal || undefined,
+      server: serverVal || undefined,
+      code: codeVal || undefined,
+      fileId: fileIdVal || undefined,
+      pinId: pinIdVal || undefined,
+      explicitUrl: redlineExplicit || undefined,
+    });
+    if (redlineUrl) {
+      items.push({
+        app: "redline",
+        sheetNo: mkId || pinIdVal || codeVal || null,
+        url: redlineUrl,
+      });
+    }
+  }
+
   if (items.length === 0) return null;
 
   const priority: Record<RowSubmittalLink["primaryApp"], number> = {
@@ -234,19 +305,35 @@ function resolveSubmittalLink(row: Row, activeSheet: Sheet): RowSubmittalLink | 
   };
   items.sort((a, b) => priority[a.app] - priority[b.app]);
 
+  const companionLinks: RowCompanionLink[] = [];
+  const seenCompanion = new Set<string>();
+  for (const item of items) {
+    if ((item.app === "draft" || item.app === "redline") && item.url) {
+      const k = `${item.app}::${item.url}`;
+      if (!seenCompanion.has(k)) {
+        seenCompanion.add(k);
+        companionLinks.push({ app: item.app, id: item.sheetNo ?? item.app, url: item.url });
+      }
+    }
+  }
+
   const primary = items[0]!;
   const prefix = appBadgePrefix(primary.app);
   const sheetNo = items.find((i) => i.sheetNo)?.sheetNo ?? null;
   const count = items.length;
-  const label = sheetNo
-    ? `${prefix} ${sheetNo}${count > 1 ? ` +${count - 1}` : ""}`
-    : `${prefix} (${count})`;
+  const hasDualProvenanceCols = Boolean((elId || spaceId) && mkId);
+  const label = hasDualProvenanceCols
+    ? `2D+3D (${count})`
+    : sheetNo
+      ? `${prefix} ${sheetNo}${count > 1 ? ` +${count - 1}` : ""}`
+      : `${prefix} (${count})`;
 
   return {
     count,
     primaryApp: primary.app,
     label,
     firstUrl: primary.url,
+    ...(companionLinks.length > 0 ? { companionLinks } : {}),
   };
 }
 

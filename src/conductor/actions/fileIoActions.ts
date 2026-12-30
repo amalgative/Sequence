@@ -259,6 +259,7 @@ register({
 const _p_file_importXlsx = z.object({
     base64: z.string().min(1).describe("The .xlsx file, base64-encoded"),
     sheetName: z.string().optional(),
+    allSheets: z.boolean().optional().describe("Import all tabs when workbook has multiple sheets (default true)"),
   });
 export type P_file_importXlsx = z.infer<typeof _p_file_importXlsx>;
 register({

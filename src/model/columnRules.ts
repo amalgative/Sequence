@@ -23,6 +23,51 @@
 
 import type { ColumnValidation } from "./column";
 
+export interface AecValidationPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly patch: Partial<ColumnRulesForm>;
+}
+
+/** Ready-made AEC data validation rules for BIM & 5D estimating columns. */
+export const AEC_VALIDATION_PRESETS: readonly AecValidationPreset[] = [
+  { id: "none", label: "— Choose AEC preset —", patch: {} },
+  {
+    id: "nonNegativeQty",
+    label: "Non-negative quantity (>= 0)",
+    patch: { min: "0", max: "", pattern: "" },
+  },
+  {
+    id: "percent0to100",
+    label: "Percentage (0 to 100)",
+    patch: { min: "0", max: "100", pattern: "" },
+  },
+  {
+    id: "fireRating",
+    label: "Fire rating (20M / 45M / 60M / 90M / 1HR–4HR)",
+    patch: {
+      min: "",
+      max: "",
+      pattern: "^(0|20|30|45|60|90|120|180|240)\\s*(M|MIN)?$|^[1-4](\\.5)?\\s*H(R|OUR)?$",
+    },
+  },
+  {
+    id: "csiCode",
+    label: "CSI MasterFormat code (XX XX XX)",
+    patch: { min: "", max: "", pattern: "^\\d{2}\\s?\\d{2}\\s?\\d{2}(\\.\\d{2})?$" },
+  },
+  {
+    id: "uniformat",
+    label: "UNIFORMAT II assembly code",
+    patch: { min: "", max: "", pattern: "^[A-G]\\d{2}(\\d{2})?$" },
+  },
+  {
+    id: "finishTag",
+    label: "Finish / hardware tag (e.g. PT-1, ACT-2, HW-04)",
+    patch: { min: "", max: "", pattern: "^[A-Z]{2,5}-\\d{1,3}[A-Z]?$" },
+  },
+];
+
 /**
  * The dialog's fields, as strings — which is what an `<input>` holds.
  *

@@ -445,7 +445,7 @@ export interface SheetState {
    */
   setSelection: (selection: Selection) => void;
   setSearch: (search: string) => void;
-  toggleSort: (columnId: ColumnId) => void;
+  toggleSort: (columnId: ColumnId, additive?: boolean) => void;
   /**
    * §3.4's sort, set outright rather than cycled.
    *
@@ -894,6 +894,7 @@ export interface SheetState {
   applyRemoteResourceCalendar: (resourceId: string, value: unknown) => boolean;
   /** Apply the room's Mood Board layout carried via `resourceId: "__moodboard__"`. */
   applyRemoteMoodboard: (value: unknown) => boolean;
+  applyRemoteSummarySync: (value: unknown) => boolean;
   /** Apply a recurring task pattern that arrived from the room. */
   applyRemoteRecurrence: (summaryId: string, value: unknown) => boolean;
   /** Apply a column schema change or deletion that arrived from the room (wire 1.3.0). */
@@ -1055,6 +1056,23 @@ export interface SheetState {
   ) => void;
   /** §13.2 — general file attachments bound to rows, one undo step each. */
   attachRowFile: (attachment: RowAttachment) => void;
+  /** Create or update a sheet-level named summary variable (`[Name]#`). Returns its id. */
+  upsertSummaryField: (input: {
+    id?: string;
+    name: string;
+    type?: "number" | "currency" | "percent" | "text" | "checkbox" | "date";
+    value?: string | number | boolean | null;
+    description?: string;
+    locked?: boolean;
+  }) => string;
+  /** Delete a sheet-level named summary variable by id or case-insensitive name. */
+  deleteSummaryField: (idOrName: string) => void;
+  /** Snapshot the current sheet's editable scalar `summaryFields` as a named VE scenario. Returns its id. */
+  saveSummaryScenario: (input: { id?: string; name: string; note?: string }) => string;
+  /** Apply a saved VE scenario by id or name onto the sheet's editable scalar `summaryFields`. */
+  applySummaryScenario: (idOrName: string) => boolean;
+  /** Delete a saved VE scenario by id or name. */
+  deleteSummaryScenario: (idOrName: string) => boolean;
   removeRowAttachment: (attachmentId: string) => void;
   renameRowAttachment: (attachmentId: string, name: string) => void;
   /**
@@ -1158,7 +1176,12 @@ export interface SheetState {
   deleteBaseline: (baselineId: string) => void;
 
   /** §3.2 — expands the sheet to fit, coerces per column, reports everything. */
-  pasteAt: (text: string, rowId: RowId, columnId: ColumnId) => PasteReport;
+  pasteAt: (
+    text: string,
+    rowId: RowId,
+    columnId: ColumnId,
+    targetRange?: { rowIds: RowId[]; columnIds: ColumnId[] },
+  ) => PasteReport;
   /** §3.1 — Ctrl+D. Copies the anchor cell down `count` rows. */
   fillDown: (rowId: RowId, columnId: ColumnId, count: number) => void;
   /**
@@ -1272,6 +1295,8 @@ export interface SheetState {
 
   /** Multi-sheet project operations (spec.md §1.1, §4.4, plan.md D20). */
   addSheet: (name?: string, scheduleEnabled?: boolean, switchTo?: boolean) => SheetId;
+  /** Insert a pre-built Sheet (e.g. plain non-schedule workbook tab or locked Pay App archive). */
+  insertProjectSheet: (incoming: Sheet, switchTo?: boolean, afterSheetId?: SheetId) => SheetId;
   addKanbanSheet: (name?: string, switchTo?: boolean) => SheetId;
   addChangeSheet: (name?: string, switchTo?: boolean) => SheetId;
   addSovSheet: (opts?: {

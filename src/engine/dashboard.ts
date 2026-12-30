@@ -15,6 +15,9 @@ import { scheduleSheet } from "./bridge";
 import { qualityScore } from "./schedule/quality";
 import { qualityChecksFor } from "./schedule/qualityFor";
 import { evaluateBudgetRevision, type ChangeControlSummary } from "./changeControl";
+import { evaluateSheet, formulaValue, summaryFormulaValue } from "./formula/evaluate";
+import { isFormula } from "./formula/parse";
+import { evaluateSummaryScenarios } from "./summaryScenarios";
 import { runProjectReport } from "./projectReport";
 import { bucketLabel, type LoadUnit, type ResourceLoadResult } from "./resourceLoad";
 
@@ -220,6 +223,13 @@ export type WidgetData =
       buckets: { label: string; count: number; tone: "good" | "warn" | "bad" | "neutral" }[];
       byKind: { kind: string; count: number }[];
       notes: string[];
+    }
+  | {
+      kind: "workbookSummary";
+      kpis: { name: string; value: string; raw: number | string | boolean | null; type: string; computed: boolean }[];
+      scenarios: { name: string; primaryKpi: string; value: string; delta: number | null; deltaPct: number | null }[];
+      costSplit: { label: string; amount: number }[];
+      notes: string[];
     };
 
 export interface DashboardData {
@@ -279,6 +289,8 @@ function defaultTitle(w: Widget): string {
       return "Design Approvals";
     case "submittalReadiness":
       return "Submittal Readiness";
+    case "workbookSummary":
+      return "5D Workbook & VE Summary";
   }
 }
 
@@ -538,7 +550,99 @@ export function widgetData(w: Widget, inputs: DashboardInputs): WidgetData {
       return designApprovalsData(inputs);
     case "submittalReadiness":
       return submittalReadinessData(inputs);
+    case "workbookSummary":
+      return workbookSummaryData(inputs);
   }
+}
+
+function workbookSummaryData(inputs: DashboardInputs): WidgetData {
+  const sheet = inputs.sheet;
+  const projectSheets = inputs.sheets && inputs.sheets.length > 0 ? inputs.sheets : [sheet];
+  const evalRes = evaluateSheet(sheet, projectSheets);
+  const fields = sheet.summaryFields ?? [];
+
+  const fmtVal = (v: string | number | boolean | null, type: string): string => {
+    if (v === null || v === undefined || v === "") return "—";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "number") {
+      if (type === "percent") return `${Math.round(v * 1000) / 10}%`;
+      if (type === "currency") {
+        const sym = currencySymbol(sheet.cost?.baseCurrency ?? "USD");
+        return `${sym}${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+      return String(Math.round(v * 10000) / 10000);
+    }
+    return String(v);
+  };
+
+  const kpis = fields.map((f) => {
+    const computed = isFormula(f.value);
+    const raw = computed ? (summaryFormulaValue(evalRes, f.id) ?? null) : f.value;
+    return {
+      name: f.name,
+      value: fmtVal(raw, f.type),
+      raw,
+      type: f.type,
+      computed,
+    };
+  });
+
+  const comparison = evaluateSummaryScenarios(sheet, projectSheets);
+  const primaryOut = comparison.outputRows[comparison.outputRows.length - 1] ?? null;
+  const scenarios =
+    primaryOut && comparison.columns.length > 1
+      ? comparison.columns.map((col, idx) => ({
+          name: col.name,
+          primaryKpi: primaryOut.name,
+          value: fmtVal(primaryOut.values[idx] ?? null, primaryOut.type),
+          delta: primaryOut.deltas[idx] ?? null,
+          deltaPct: primaryOut.deltaPcts[idx] ?? null,
+        }))
+      : [];
+
+  // Extract 5D Cost Split (Labor / Material / Equipment / Subcontractor) from a sibling `5D Cost Split` tab or active columns.
+  const costSplit: { label: string; amount: number }[] = [];
+  const splitSheet = projectSheets.find((s) => /cost split/i.test(s.name));
+  if (splitSheet && splitSheet.columns.length >= 2) {
+    const sEval = evaluateSheet(splitSheet, projectSheets);
+    const lblCol = splitSheet.columns[0]!;
+    const amtCol = splitSheet.columns.find((c) => /amount|cost|value/i.test(c.name)) ?? splitSheet.columns[1]!;
+    for (const r of splitSheet.rows) {
+      const label = String(r.cells[lblCol.id] ?? "").trim();
+      const raw = r.cells[amtCol.id];
+      const hasF = isFormula(raw) || ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(amtCol.formula));
+      const v = hasF ? formulaValue(sEval, r.id, amtCol.id) : raw;
+      const num = typeof v === "number" ? v : Number(v);
+      if (label && Number.isFinite(num) && num > 0) costSplit.push({ label, amount: Math.round(num * 100) / 100 });
+    }
+  } else {
+    const splitNames = ["Labor", "Material", "Equipment", "Subcontractor"] as const;
+    for (const nm of splitNames) {
+      const col = sheet.columns.find((c) => c.name.trim().toLowerCase() === nm.toLowerCase());
+      if (!col) continue;
+      let sum = 0;
+      for (const r of sheet.rows) {
+        const raw = r.cells[col.id];
+        const hasF = isFormula(raw) || ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+        const v = hasF ? formulaValue(evalRes, r.id, col.id) : raw;
+        const num = typeof v === "number" ? v : Number(v);
+        if (Number.isFinite(num)) sum += num;
+      }
+      if (sum > 0) costSplit.push({ label: nm, amount: Math.round(sum * 100) / 100 });
+    }
+  }
+
+  const notes: string[] = [];
+  if (kpis.length === 0 && costSplit.length === 0) {
+    notes.push("Add Sheet Summary variables ([OH&P %]#, [Grand Total Bid]#) or 5D cost columns to populate this card.");
+  }
+  return {
+    kind: "workbookSummary",
+    kpis,
+    scenarios,
+    costSplit,
+    notes,
+  };
 }
 
 function designApprovalsData(inputs: DashboardInputs): WidgetData {

@@ -30,12 +30,13 @@ const heading = {
   margin: "8px 0 3px",
 } as const;
 
-type FilterTab = "all" | "system" | "design" | "schedule" | "board" | "network" | "saved";
+type FilterTab = "all" | "system" | "design" | "workbook" | "schedule" | "board" | "network" | "saved";
 
 const FILTER_TABS: readonly { id: FilterTab; label: string }[] = [
   { id: "all", label: "All" },
   { id: "system", label: "Project Systems" },
   { id: "design", label: "Design Phase" },
+  { id: "workbook", label: "5D Workbooks" },
   { id: "schedule", label: "Schedules" },
   { id: "board", label: "Boards" },
   { id: "network", label: "Network & Flow" },
@@ -173,9 +174,11 @@ export function NewScheduleDialog({ onClose }: { onClose: () => void }) {
           ? "system"
           : p.category === "design"
             ? "design"
-            : p.category === "board"
-              ? "board"
-              : "network";
+            : p.category === "workbook"
+              ? "workbook"
+              : p.category === "board"
+                ? "board"
+                : "network";
       items.push({
         id: p.id,
         name: p.name,

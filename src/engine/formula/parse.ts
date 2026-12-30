@@ -29,6 +29,8 @@ export type Node =
   | { kind: "boolean"; value: boolean }
   | { kind: "column"; name: string; atRow: boolean }
   | { kind: "sheetColumn"; sheet: string; name: string }
+  | { kind: "summaryField"; name: string }
+  | { kind: "sheetSummaryField"; sheet: string; name: string }
   | { kind: "call"; name: string; args: Node[] }
   | { kind: "unary"; op: "-"; operand: Node }
   | { kind: "binary"; op: BinaryOp; left: Node; right: Node };
@@ -38,12 +40,23 @@ export type BinaryOp = "+" | "-" | "*" | "/" | "^" | "=" | "<>" | "<" | ">" | "<
 export class FormulaError extends Error {}
 
 interface Token {
-  type: "number" | "string" | "name" | "column" | "sheetColumn" | "op" | "paren" | "comma";
+  type:
+    | "number"
+    | "string"
+    | "name"
+    | "column"
+    | "columnRange"
+    | "sheetColumn"
+    | "summaryField"
+    | "sheetSummaryField"
+    | "op"
+    | "paren"
+    | "comma";
   value: string;
   pos: number;
   /** Column tokens only: whether `@row` followed. */
   atRow?: boolean;
-  /** Cross-sheet column tokens only: the referenced sheet name. */
+  /** Cross-sheet column or summary tokens only: the referenced sheet name. */
   sheet?: string;
 }
 
@@ -59,10 +72,30 @@ export function tokenize(src: string): Token[] {
       continue;
     }
     if (c === "[") {
+      const startPos = i;
       const end = src.indexOf("]", i);
       if (end < 0) throw new FormulaError(`Unclosed [ at position ${i}`);
       const name = src.slice(i + 1, end).trim();
       i = end + 1;
+      // `[Field]#` — sheet-level named summary variable.
+      if (src[i] === "#") {
+        if (!name) throw new FormulaError(`Empty summary field name at position ${startPos}`);
+        out.push({ type: "summaryField", value: name, pos: startPos });
+        i += 1;
+        continue;
+      }
+      // `[Col]:[Col]` — whole-column same-sheet range shorthand.
+      if (src[i] === ":" && src[i + 1] === "[") {
+        const end2 = src.indexOf("]", i + 2);
+        if (end2 < 0) throw new FormulaError(`Unclosed [ at position ${i + 1}`);
+        const name2 = src.slice(i + 2, end2).trim();
+        if (name2.toLowerCase() !== name.toLowerCase()) {
+          throw new FormulaError(`Column range [${name}]:[${name2}] must name the same column`);
+        }
+        out.push({ type: "columnRange", value: name, pos: startPos });
+        i = end2 + 1;
+        continue;
+      }
       // Whether `@row` follows is recorded, not enforced — the LEXER cannot know
       // whether this reference sits inside CHILDREN(), where a bare [Column] is
       // exactly right. That rule belongs to the parser (see `requireScope`).
@@ -81,6 +114,11 @@ export function tokenize(src: string): Token[] {
         const col = src.slice(end + 3, close).trim();
         if (!sheet) throw new FormulaError(`Empty sheet name before ! at position ${i}`);
         if (!col) throw new FormulaError(`Empty column name after ![ at position ${end + 2}`);
+        if (src[close + 1] === "#") {
+          out.push({ type: "sheetSummaryField", sheet, value: col, pos: i });
+          i = close + 2;
+          continue;
+        }
         out.push({ type: "sheetColumn", sheet, value: col, pos: i });
         i = close + 1;
         continue;
@@ -103,6 +141,11 @@ export function tokenize(src: string): Token[] {
         if (close < 0) throw new FormulaError(`Unclosed [ at position ${bracketAt}`);
         const col = src.slice(bracketAt + 1, close).trim();
         if (!col) throw new FormulaError(`Empty column name after ![ at position ${bracketAt}`);
+        if (src[close + 1] === "#") {
+          out.push({ type: "sheetSummaryField", sheet: m[0], value: col, pos: i });
+          i = close + 2;
+          continue;
+        }
         out.push({ type: "sheetColumn", sheet: m[0], value: col, pos: i });
         i = close + 1;
         continue;
@@ -132,11 +175,12 @@ export function tokenize(src: string): Token[] {
   return out;
 }
 
-const SCOPES: Record<string, "row" | "children" | "parent" | "ancestors" | "descendants"> = {
+const SCOPES: Record<string, "row" | "children" | "parent" | "ancestors" | "descendants" | "all"> = {
   CHILDREN: "children",
   PARENT: "parent",
   ANCESTORS: "ancestors",
   DESCENDANTS: "descendants",
+  ALL: "all",
 };
 
 export function parse(source: string): Node {
@@ -173,9 +217,21 @@ export function parse(source: string): Node {
       const tok = eat();
       return { kind: "column", name: tok.value, atRow: tok.atRow === true };
     }
+    if (t.type === "columnRange") {
+      const tok = eat();
+      return { kind: "call", name: "ALL", args: [{ kind: "column", name: tok.value, atRow: false }] };
+    }
     if (t.type === "sheetColumn") {
       const tok = eat();
       return { kind: "sheetColumn", sheet: tok.sheet!, name: tok.value };
+    }
+    if (t.type === "summaryField") {
+      const tok = eat();
+      return { kind: "summaryField", name: tok.value };
+    }
+    if (t.type === "sheetSummaryField") {
+      const tok = eat();
+      return { kind: "sheetSummaryField", sheet: tok.sheet!, name: tok.value };
     }
     if (t.type === "paren" && t.value === "(") {
       eat("(");
@@ -288,9 +344,21 @@ export function formatCrossSheetFormulaRef(sheetName: string, columnName: string
 /** Column names this formula reads, and through which scope. Drives the graph. */
 export interface Dependency {
   column: string;
-  scope: "row" | "children" | "parent" | "ancestors" | "descendants" | "sheet";
-  /** Target sheet name when `scope === "sheet"`. */
+  scope:
+    | "row"
+    | "children"
+    | "parent"
+    | "ancestors"
+    | "descendants"
+    | "all"
+    | "sheet"
+    | "summary"
+    | "sheetSummary";
+  /** Target sheet name when `scope === "sheet"` or `scope === "sheetSummary"`. */
   sheet?: string;
+  /** Optional 1-based inclusive row bounds when statically narrowed via `SLICE()` or `INDEX()`. */
+  rowStart?: number;
+  rowEnd?: number;
 }
 
 export function dependencies(node: Node, scope: Dependency["scope"] = "row"): Dependency[] {
@@ -299,11 +367,36 @@ export function dependencies(node: Node, scope: Dependency["scope"] = "row"): De
       return [{ column: node.name, scope }];
     case "sheetColumn":
       return [{ column: node.name, sheet: node.sheet, scope: "sheet" }];
+    case "summaryField":
+      return [{ column: node.name, scope: "summary" }];
+    case "sheetSummaryField":
+      return [{ column: node.name, sheet: node.sheet, scope: "sheetSummary" }];
     case "unary":
       return dependencies(node.operand, scope);
     case "binary":
       return [...dependencies(node.left, scope), ...dependencies(node.right, scope)];
     case "call": {
+      if (node.name === "INDEX" && node.args[0] && node.args[1]?.kind === "number") {
+        const k = Math.floor(node.args[1].value);
+        const firstDeps = dependencies(node.args[0], scope).map((d) =>
+          (d.scope === "all" || d.scope === "sheet") && k >= 1
+            ? { ...d, rowStart: k, rowEnd: k }
+            : d,
+        );
+        const restDeps = node.args.slice(1).flatMap((a) => dependencies(a, scope));
+        return [...firstDeps, ...restDeps];
+      }
+      if (node.name === "SLICE" && node.args[0] && node.args[1]?.kind === "number") {
+        const start1 = Math.floor(node.args[1].value);
+        const end1 = node.args[2]?.kind === "number" ? Math.floor(node.args[2].value) : undefined;
+        const firstDeps = dependencies(node.args[0], scope).map((d) =>
+          (d.scope === "all" || d.scope === "sheet") && start1 >= 1
+            ? { ...d, rowStart: start1, ...(end1 !== undefined && end1 >= start1 ? { rowEnd: end1 } : {}) }
+            : d,
+        );
+        const restDeps = node.args.slice(1).flatMap((a) => dependencies(a, scope));
+        return [...firstDeps, ...restDeps];
+      }
       const inner = SCOPES[node.name] ?? scope;
       return node.args.flatMap((a) => dependencies(a, inner));
     }

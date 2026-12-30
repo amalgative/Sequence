@@ -252,6 +252,14 @@ export function SovSection({
         >
           {tr("Import Redline 5D SOV…")}
         </button>
+        <button
+          type="button"
+          data-testid="open-bid-leveling-matrix"
+          onClick={() => void conductor.dispatch("spreadsheet.openMatrix", { tab: "bidLeveling" })}
+          style={{ ...fieldStyle, cursor: "pointer" }}
+        >
+          {tr("Bid Leveling")} / {tr("Pivot Matrix")}…
+        </button>
         <input
           ref={redline5dInputRef}
           type="file"

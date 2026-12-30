@@ -100,7 +100,8 @@ export const h_file_exportCsv: (args: _AT.P_file_exportCsv) => unknown = async (
   };
 export const h_file_exportXlsx: (args: _AT.P_file_exportXlsx) => unknown = async ({ columnIds, allSheets }) => {
     const { exportProjectXlsx, toScheduleXlsx } = await import("../../io/export/xlsx");
-    const { sheet, sheets, derived, view } = store();
+    const { evaluateSheet } = await import("../../engine/formula/evaluate");
+    const { sheet, sheets, derived, formulas, view } = store();
     const pool = useResourcePoolStore.getState().pool;
     const report = new ReportBuilder("XLSX", "export");
     const now = Date.now();
@@ -113,10 +114,13 @@ export const h_file_exportXlsx: (args: _AT.P_file_exportXlsx) => unknown = async
       const projectSheets = rawList.map((s) => (s.id === sheet.id ? sheet : s));
       const inputs = projectSheets.map((s) => {
         const res = s.id === sheet.id ? (derived ?? null) : (scheduleSheet(s) ?? null);
+        const fRes = s.id === sheet.id ? (formulas ?? evaluateSheet(s, projectSheets)) : evaluateSheet(s, projectSheets);
         return {
           sheet: s,
           compareBaselineId: s.id === sheet.id ? view.compareBaselineId : null,
           result: res,
+          formulas: fRes,
+          projectSheets,
           columnIds,
           costOf: (rowId: string) => costOfFor(s, res, pool)(rowId),
           now,
@@ -129,12 +133,10 @@ export const h_file_exportXlsx: (args: _AT.P_file_exportXlsx) => unknown = async
     } else {
       bytes = toScheduleXlsx({
         sheet,
-        // §5.1's on-demand comparison reaches the EXPORTS (ruled 2026-08-22), so
-        // the artefact carries the baseline the reader is actually looking at —
-        // and the fidelity report names it, because an export read against a
-        // non-primary baseline that does not say so misrepresents itself.
         compareBaselineId: view.compareBaselineId,
         result: derived ?? null,
+        formulas: formulas ?? null,
+        projectSheets: sheets,
         columnIds,
         costOf: (rowId) => costOfFor(sheet, derived, pool)(rowId),
         now,
@@ -333,17 +335,23 @@ export const h_file_importXer: (args: _AT.P_file_importXer) => unknown = async (
     store().replaceSheet(adopted.sheet);
     return { summary: summarize(report), report, ...peopleNote(adopted) };
   };
-export const h_file_importXlsx: (args: _AT.P_file_importXlsx) => unknown = async ({ base64, sheetName }) => {
-    // \u26a0 `atob` gives one character per byte; anything that treats the result
-    // as text corrupts the archive before it is ever parsed.
+export const h_file_importXlsx: (args: _AT.P_file_importXlsx) => unknown = async ({ base64, sheetName, allSheets }) => {
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
 
-    const { importXlsx } = await import("../../io/import/xlsx");
+    const { importProjectXlsx, importXlsx, xlsxSheetCount } = await import("../../io/import/xlsx");
+    if (allSheets !== false && (await xlsxSheetCount(bytes)) > 1) {
+      const imported = await importProjectXlsx(bytes, { sheetName });
+      store().openProject(imported.sheets, imported.sheets[0]?.id ?? null, {}, null);
+      return {
+        summary: summarize(imported.report),
+        report: imported.report,
+        importedSheets: imported.sheets.length,
+        sheetNames: imported.sheetNames,
+      };
+    }
     const { sheet, report } = await importXlsx(bytes, { sheetName });
-    // \u26a0 See `file.importDelimited` \u2014 an import is a new DOCUMENT, and
-    // `setSheet` would carry the outgoing project's dates into it.
     store().replaceSheet(sheet);
     return { summary: summarize(report), report };
   };

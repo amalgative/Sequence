@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { NO_ARGS, register } from "./context";
-import { RECORD_DELAY_REVIEW_STATUSES, RECORD_TIME_FEED_MODES } from "../../model/interop";
+import {
+  RECORD_DELAY_REVIEW_STATUSES,
+  RECORD_SOV_HANDOFF_STATUSES,
+  RECORD_TIME_FEED_MODES,
+} from "../../model/interop";
 import { SOV_DIRECTIONS } from "../../model/sov";
+import { COMPANION_SOURCE_APPS } from "../../model/suiteInterop";
+import { SHEET_SUMMARY_FIELD_TYPES } from "../../model/sheetSummary";
 
 let _implPromise: Promise<typeof import("../impl/interopHandlers")> | null = null;
 const _impl = () => (_implPromise ??= import("../impl/interopHandlers"));
@@ -67,8 +73,9 @@ register({
 });
 
 const _p_interop_exportSovHandoff = z.object({
-    sheetId: z.string().optional().describe("Target SOV sheet id; defaults to the active sheet if it is an SOV sheet or the first SOV sheet in the project"),
+    sheetId: z.string().optional().describe("Target SOV or AIA G703 Continuation sheet id; defaults to the active sheet or matching project tab"),
     applicationId: z.string().optional().describe("Specific payment application id; defaults to the latest application"),
+    status: z.enum(RECORD_SOV_HANDOFF_STATUSES).optional().describe("Optional handoff status override for 5D Pay App workbooks (defaults to draft)"),
   });
 export type P_interop_exportSovHandoff = z.infer<typeof _p_interop_exportSovHandoff>;
 register({
@@ -536,6 +543,79 @@ register({
   handler: async (args) => (await _impl()).h_sheet_addRow(args),
 });
 
+const _scalarVal = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const _upsertCell = z.union([
+  _scalarVal,
+  z.object({ value: _scalarVal.optional(), formula: z.string().optional() }),
+]);
+const _upsertColSpec = z.object({
+  id: z.string().optional(),
+  name: z.string().min(1),
+  type: z.string().optional(),
+  locked: z.boolean().optional(),
+  formula: z.string().optional(),
+});
+const _upsertSummaryVal = z.union([
+  _scalarVal,
+  z.object({
+    value: _scalarVal.optional(),
+    formula: z.string().optional(),
+    type: z.enum(SHEET_SUMMARY_FIELD_TYPES).optional(),
+    locked: z.boolean().optional(),
+  }),
+]);
+const _upsertPlanroom = z
+  .object({ server: z.string().optional(), code: z.string().optional(), fileId: z.string().optional() })
+  .optional();
+
+const _p_sheet_upsertGrid = z.object({
+    roomId: z.string().optional(),
+    sheetId: z.string().optional(),
+    sheetName: z.string().optional(),
+    createSheetIfMissing: z.boolean().default(true),
+    scheduleEnabled: z.boolean().optional(),
+    headers: z.array(z.string().min(1)).optional(),
+    columns: z.array(_upsertColSpec).optional(),
+    rows: z.array(z.union([z.array(_upsertCell), z.record(z.string(), _upsertCell)])),
+    keyColumn: z.string().optional(),
+    lockColumns: z.array(z.string()).optional(),
+    readOnlyColumns: z.array(z.string()).optional(),
+    summary: z.record(z.string(), _upsertSummaryVal).optional(),
+    sourceApp: z.enum(COMPANION_SOURCE_APPS).optional(),
+    sourceDoc: z.string().optional(),
+    planroom: _upsertPlanroom,
+  });
+export type P_sheet_upsertGrid = z.infer<typeof _p_sheet_upsertGrid>;
+register({
+  name: "sheet.upsertGrid",
+  title: "Upsert grid rows by key column",
+  summary: "Batch upsert columns, rows, formulas, and summary fields in one undo step",
+  description:
+    "Auto-provisions columns, matches rows by keyColumn (elementId, markupId, spaceId, assemblyId, csiCode, itemKey), accepts scalar or { value, formula } cells, locks companion columns, preserves Sequence columns, and attaches 2D/3D deep links.",
+  kind: "mutate",
+  params: _p_sheet_upsertGrid,
+  handler: async (args) => (await _impl()).h_sheet_upsertGrid(args),
+});
+
+const _p_workbook_upsertTabs = z.object({
+    roomId: z.string().optional(),
+    tabs: z.array(_p_sheet_upsertGrid).min(1),
+    sourceApp: z.enum(COMPANION_SOURCE_APPS).optional(),
+    sourceDoc: z.string().optional(),
+    planroom: _upsertPlanroom,
+  });
+export type P_workbook_upsertTabs = z.infer<typeof _p_workbook_upsertTabs>;
+register({
+  name: "workbook.upsertTabs",
+  title: "Upsert multi-tab workbook",
+  summary: "Provision and batch upsert multiple linked workbook tabs in one operation",
+  description:
+    "Pre-provisions missing non-schedule workbook tabs so cross-sheet formulas resolve on first pass, then upserts each tab's columns, keyed rows, formulas, summary fields, and 2D/3D provenance links.",
+  kind: "mutate",
+  params: _p_workbook_upsertTabs,
+  handler: async (args) => (await _impl()).h_workbook_upsertTabs(args),
+});
+
 const _p_interop_importRecordJobPacketZip = z.object({
     base64: z.string().min(1).describe("Base64-encoded Amalgative Record 1-click Job Packet .zip archive"),
     fileName: z.string().optional().describe("Original ZIP filename"),
@@ -552,4 +632,42 @@ register({
   kind: "mutate",
   params: _p_interop_importRecordJobPacketZip,
   handler: async (args) => (await _impl()).h_interop_importRecordJobPacketZip(args),
+});
+
+const _p_interop_pushRemoteWorkbook = z.object({
+    serverUrl: z.string().min(1).describe("Amalgative Server base URL or /mcp URL"),
+    roomId: z.string().min(1).describe("Target collaboration room id"),
+    token: z.string().optional().describe("Optional Bearer token (kept in memory only)"),
+    allTabs: z.boolean().default(false).describe("When true, pushes every project sheet tab via workbook.upsertTabs; otherwise pushes the active sheet via sheet.upsertGrid"),
+    keyColumn: z.string().optional().describe("Optional key column override; defaults to elementId/markupId/spaceId/csiCode/itemKey or first column"),
+  });
+export type P_interop_pushRemoteWorkbook = z.infer<typeof _p_interop_pushRemoteWorkbook>;
+register({
+  name: "interop.pushRemoteWorkbook",
+  title: "Push workbook to Amalgative Server (/mcp)",
+  summary: "Push the active 5D sheet or all project tabs to a live Amalgative Server room via Remote MCP",
+  description:
+    "Serializes columns, locked provenance keys, cell values/formulas, and Sheet Summary scalars and pushes them via canonical sheet.upsertGrid or workbook.upsertTabs.",
+  kind: "read",
+  params: _p_interop_pushRemoteWorkbook,
+  handler: async (args) => (await _impl()).h_interop_pushRemoteWorkbook(args),
+});
+
+const _p_interop_pullRemoteSheet = z.object({
+    serverUrl: z.string().min(1).describe("Amalgative Server base URL or /mcp URL"),
+    roomId: z.string().min(1).describe("Source collaboration room id"),
+    sheetId: z.string().optional().describe("Optional sheet id in the room; defaults to active sheet name/id"),
+    token: z.string().optional().describe("Optional Bearer token (kept in memory only)"),
+    keyColumn: z.string().optional().describe("Optional key column for merging pulled rows into the active sheet"),
+  });
+export type P_interop_pullRemoteSheet = z.infer<typeof _p_interop_pullRemoteSheet>;
+register({
+  name: "interop.pullRemoteSheet",
+  title: "Pull sheet snapshot from Amalgative Server (/mcp)",
+  summary: "Read a typed sheet snapshot from Amalgative Server and upsert it into Sequence in one undo step",
+  description:
+    "Calls canonical sheet.readSnapshot over POST /mcp and applies returned columns, rows, typed values/formulas, and summary fields into the matching Sequence sheet.",
+  kind: "mutate",
+  params: _p_interop_pullRemoteSheet,
+  handler: async (args) => (await _impl()).h_interop_pullRemoteSheet(args),
 });

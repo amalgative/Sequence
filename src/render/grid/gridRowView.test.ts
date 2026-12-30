@@ -59,6 +59,10 @@ const cell = (over: Partial<GridCellView> = {}): GridCellView => ({
   fillOrigin: false,
   findMatch: null,
   pillSig: null,
+  dataBarRatio: null,
+  dataBarTone: null,
+  jumpUrl: null,
+  jumpLabel: null,
   ...over,
 });
 const row = (over: Partial<GridRowView> = {}): GridRowView => ({

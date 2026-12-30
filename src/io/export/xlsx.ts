@@ -24,11 +24,17 @@
 import { activeBaseline } from "../../model/baseline";
 import type { Sheet } from "../../model/sheet";
 import type { ScheduleResult } from "../../engine/schedule/types";
+import type { EvaluationResult } from "../../engine/formula/evaluate";
 import { rowDetailFields } from "../../model/rowDetail";
 import { sheetBackedReader } from "../../model/sheetBacked";
 import type { Resource } from "../../model/resource";
 import { depthIndex, wbsCodes } from "../../model/row";
 import { recurringTaskIds } from "../../model/recurrence";
+import {
+  buildSequenceToA1SheetInfo,
+  translateSequenceFormulaToA1,
+  type SequenceToA1SheetInfo,
+} from "../../model/xlsxFormulaTranslate";
 import { zip } from "./zip";
 
 export interface ScheduleXlsxInput {
@@ -57,6 +63,10 @@ export interface ScheduleXlsxInput {
   pool?: Resource[];
   /** §17.3's fidelity report — see `csv.ts` for why it is filled here. */
   report?: ReportBuilder;
+  /** Optional evaluated formula results so authored formula cells export `<f>` + cached `<v>`. */
+  formulas?: EvaluationResult | null;
+  /** Optional sibling project sheets for cross-sheet `<f>` formula translation. */
+  projectSheets?: readonly Sheet[];
 }
 
 import type { ReportBuilder } from "../fidelity";
@@ -221,31 +231,117 @@ export function buildScheduleWorkbookSheet(input: ScheduleXlsxInput): WorkbookSh
     if (used) report.carried(`Variance against "${used.name}"`, 1);
   }
 
-  // ⚠ The guard was `sheet.schedule.primaryBaselineId ? … : undefined`, which was
-  // equivalent until §5.1's comparison existed and then wrong: a comparison on a
-  // sheet with NO primary would have resolved to nothing. `activeBaseline`
-  // already answers "none".
   const baseline = activeBaseline(sheet, input.compareBaselineId);
-  // ⚠ Over EVERY row, not the exported subset: WBS codes are positional, so
-  // numbering a filtered set yields codes that match nothing on the sheet.
   const codes = wbsCodes(sheet.rows);
-  // §1.4's row numbers — what a predecessor is written as.
   const rowIds = sheet.rows.map((r) => String(r.id));
 
-  const head = ["WBS", ...columns.map((c) => c.name)];
+  const includeWbs = sheet.scheduleEnabled || sheet.rows.some((r) => r.parentId !== null);
+  const colOffset = includeWbs ? 1 : 0;
+  const head = includeWbs ? ["WBS", ...columns.map((c) => c.name)] : columns.map((c) => c.name);
   const rowsXml: string[] = [];
+
+  const isFormulaStr = (v: unknown): v is string =>
+    typeof v === "string" && v.trimStart().startsWith("=");
+  const authoredFormulaFor = (col: Column, raw: unknown): string | null => {
+    if (isDerivedColumn(col)) return null;
+    if (isFormulaStr(raw)) return raw;
+    const empty = raw === undefined || raw === null || raw === "";
+    if (empty && isFormulaStr(col.formula)) return col.formula;
+    return null;
+  };
+  const summaryFields = sheet.summaryFields ?? [];
+  const emitSummaryPreamble = summaryFields.length > 0;
+  const headerRow = emitSummaryPreamble ? summaryFields.length + 2 : 1;
+
+  const hasAuthoredFormulas =
+    columns.some((c) => isFormulaStr(c.formula)) ||
+    sheet.rows.some((r) => columns.some((c) => !isDerivedColumn(c) && isFormulaStr(r.cells[c.id]))) ||
+    summaryFields.some((f) => isFormulaStr(f.value));
+
+  let currentA1Info: SequenceToA1SheetInfo | null = null;
+  const sheetsByLowerName = new Map<string, SequenceToA1SheetInfo>();
+  if (hasAuthoredFormulas || emitSummaryPreamble) {
+    currentA1Info = buildSequenceToA1SheetInfo(
+      sheet,
+      sheet.name,
+      columns,
+      colOffset,
+      input.formulas?.summaryValues,
+      emitSummaryPreamble,
+    );
+    sheetsByLowerName.set(sheet.name.trim().toLowerCase(), currentA1Info);
+    for (const sib of input.projectSheets ?? []) {
+      if (sib.id === sheet.id) continue;
+      const sibCols = defaultExportColumns(sib);
+      const sibWbs = sib.scheduleEnabled || sib.rows.some((r) => r.parentId !== null);
+      sheetsByLowerName.set(
+        sib.name.trim().toLowerCase(),
+        buildSequenceToA1SheetInfo(sib, sib.name, sibCols, sibWbs ? 1 : 0, undefined, (sib.summaryFields?.length ?? 0) > 0),
+      );
+    }
+  }
+
+  let exportedFormulas = 0;
+  const definedNames: WorkbookDefinedName[] = [];
+
+  if (emitSummaryPreamble && currentA1Info) {
+    summaryFields.forEach((f, idx) => {
+      const r = idx + 1;
+      const labelCell = `<c r="A${r}" t="inlineStr" s="1"><is><t>${xmlSafe(f.name)}</t></is></c>`;
+      let valCell = "";
+      if (isFormulaStr(f.value)) {
+        const tr = translateSequenceFormulaToA1(f.value, {
+          excelRow: r,
+          current: currentA1Info!,
+          sheetsByLowerName,
+        });
+        const cached = input.formulas?.summaryValues?.get(f.id);
+        const st = f.type === "currency" ? ` s="2"` : "";
+        if (tr.ok) {
+          exportedFormulas++;
+          if (typeof cached === "number" && Number.isFinite(cached)) {
+            valCell = `<c r="B${r}"${st}><f>${xmlSafe(tr.a1)}</f><v>${cached}</v></c>`;
+          } else if (typeof cached === "boolean") {
+            valCell = `<c r="B${r}" t="b"${st}><f>${xmlSafe(tr.a1)}</f><v>${cached ? 1 : 0}</v></c>`;
+          } else if (typeof cached === "string" && cached !== "") {
+            valCell = `<c r="B${r}" t="str"${st}><f>${xmlSafe(tr.a1)}</f><v>${xmlSafe(cached)}</v></c>`;
+          } else {
+            valCell = `<c r="B${r}"${st}><f>${xmlSafe(tr.a1)}</f></c>`;
+          }
+        } else if (typeof cached === "number" && Number.isFinite(cached)) {
+          valCell = `<c r="B${r}"${st}><v>${cached}</v></c>`;
+        } else if (typeof cached === "boolean") {
+          valCell = `<c r="B${r}" t="b"><v>${cached ? 1 : 0}</v></c>`;
+        } else if (cached !== null && cached !== undefined && cached !== "") {
+          valCell = `<c r="B${r}" t="inlineStr"><is><t>${xmlSafe(String(cached))}</t></is></c>`;
+        }
+      } else if (typeof f.value === "boolean") {
+        valCell = `<c r="B${r}" t="b"><v>${f.value ? 1 : 0}</v></c>`;
+      } else if (typeof f.value === "number" && Number.isFinite(f.value)) {
+        const st = f.type === "currency" ? ` s="2"` : "";
+        valCell = `<c r="B${r}"${st}><v>${f.value}</v></c>`;
+      } else if (f.value !== null && f.value !== undefined && String(f.value) !== "") {
+        valCell = `<c r="B${r}" t="inlineStr"><is><t>${xmlSafe(String(f.value))}</t></is></c>`;
+      }
+      rowsXml.push(`<row r="${r}">${labelCell}${valCell}</row>`);
+      definedNames.push({
+        name: sanitizeDefinedName(f.name),
+        coord: `$B$${r}`,
+      });
+    });
+    if (report) report.carried("Sheet summary fields", summaryFields.length);
+  }
 
   // Header row in style 1 (bold) — §12.11's "formatting where it translates".
   rowsXml.push(
-    `<row r="1">${head
-      .map((h, i) => `<c r="${cellRef(i, 1)}" t="inlineStr" s="1"><is><t>${xmlSafe(h)}</t></is></c>`)
+    `<row r="${headerRow}">${head
+      .map((h, i) => `<c r="${cellRef(i, headerRow)}" t="inlineStr" s="1"><is><t>${xmlSafe(h)}</t></is></c>`)
       .join("")}</row>`,
   );
 
   const backed = sheetBackedReader(sheet, input.pool);
-  // ⚠ Every row's depth in ONE pass — `depthOf` per row maps the whole sheet each time (6 s of a
-  // 7 s export at 5,000 rows, 2026-10-02). Same numbers.
   const depths = depthIndex(sheet.rows);
+
   sheet.rows.forEach((row, i) => {
     const fields = rowDetailFields(
       columns,
@@ -256,32 +352,44 @@ export function buildScheduleWorkbookSheet(input: ScheduleXlsxInput): WorkbookSh
       rowIds,
       backed,
     );
-    const values = [codes.get(row.id) ?? "", ...fields.map((f) => f.text)];
-    /**
-     * ⚠⚠ **§12.11's "formatting where it translates", finally translating.**
-     * A cell with a machine value goes out as a NUMBER, so `=SUM()` over a cost
-     * column answers. The WBS code leads with `undefined` because it is a
-     * label — `1.10` is not the number 1.1.
-     *
-     * ⚠ The value comes from `rowDetailFields`, the same call that produced the
-     * text beside it, so the workbook cannot disagree with the screen.
-     */
-    const nums: (number | undefined)[] = [undefined, ...fields.map((f) => f.value)];
-    const currency = [false, ...fields.map((f) => columns.find((c) => c.id === f.columnId)?.type === "currency")];
-    const n = i + 2;
-    /**
-     * ⚠ XLSX's `outlineLevel` is 0 at the top and caps at 7. A deeper schedule
-     * is CLAMPED rather than rejected: losing the grouping of level 8 is a
-     * cosmetic loss, and a file that will not open is not.
-     */
+    const values = includeWbs ? [codes.get(row.id) ?? "", ...fields.map((f) => f.text)] : fields.map((f) => f.text);
+    const nums: (number | undefined)[] = includeWbs
+      ? [undefined, ...fields.map((f) => f.value)]
+      : fields.map((f) => f.value);
+    const currency = includeWbs
+      ? [false, ...fields.map((f) => columns.find((c) => c.id === f.columnId)?.type === "currency")]
+      : fields.map((f) => columns.find((c) => c.id === f.columnId)?.type === "currency");
+    const n = i + headerRow + 1;
     const level = Math.min(7, depths.get(row.id) ?? 0);
     const cells = values
       .map((v, c) => {
+        const col = c >= colOffset ? columns[c - colOffset] : undefined;
+        const seqFormula = col && currentA1Info ? authoredFormulaFor(col, row.cells[col.id]) : null;
+        if (seqFormula && col && currentA1Info) {
+          const tr = translateSequenceFormulaToA1(seqFormula, {
+            excelRow: n,
+            current: currentA1Info,
+            sheetsByLowerName,
+          });
+          if (tr.ok) {
+            exportedFormulas++;
+            const cached = input.formulas?.values.get(`${row.id}\u0000${col.id}`);
+            const st = currency[c] ? ` s="2"` : "";
+            if (typeof cached === "number" && Number.isFinite(cached)) {
+              return `<c r="${cellRef(c, n)}"${st}><f>${xmlSafe(tr.a1)}</f><v>${cached}</v></c>`;
+            }
+            if (typeof cached === "boolean") {
+              return `<c r="${cellRef(c, n)}" t="b"${st}><f>${xmlSafe(tr.a1)}</f><v>${cached ? 1 : 0}</v></c>`;
+            }
+            if (typeof cached === "string" && cached !== "") {
+              return `<c r="${cellRef(c, n)}" t="str"${st}><f>${xmlSafe(tr.a1)}</f><v>${xmlSafe(cached)}</v></c>`;
+            }
+            return `<c r="${cellRef(c, n)}"${st}><f>${xmlSafe(tr.a1)}</f></c>`;
+          }
+        }
         if (v === "") return "";
         const num = nums[c];
         if (num !== undefined) {
-          // ⚠ No `t` attribute: `n` is the default cell type, and writing it is
-          // legal but noisier. A style only where there is a format to apply.
           const st = currency[c] ? ` s="2"` : "";
           return `<c r="${cellRef(c, n)}"${st}><v>${num}</v></c>`;
         }
@@ -291,14 +399,34 @@ export function buildScheduleWorkbookSheet(input: ScheduleXlsxInput): WorkbookSh
     rowsXml.push(`<row r="${n}"${level > 0 ? ` outlineLevel="${level}"` : ""}>${cells}</row>`);
   });
 
+  if (report && exportedFormulas > 0) {
+    report.carried("Formulas", exportedFormulas);
+  }
+
   return {
     tabName: sheet.name,
     fallbackName: "Schedule",
     rowsXml,
-    lastRef: cellRef(head.length - 1, sheet.rows.length + 1),
-    frozenRows: 1,
-    outlined: true,
+    lastRef: cellRef(Math.max(head.length - 1, emitSummaryPreamble ? 1 : 0), headerRow + sheet.rows.length),
+    frozenRows: headerRow,
+    outlined: includeWbs,
+    ...(definedNames.length > 0 ? { definedNames } : {}),
   };
+}
+
+function sanitizeDefinedName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/%/g, "_Pct")
+    .replace(/[^A-Za-z0-9_.]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const prefixed = !cleaned || /^[0-9]/.test(cleaned) || /^[A-Za-z]{1,3}\d+$/.test(cleaned) ? `_${cleaned || "Var"}` : cleaned;
+  return prefixed.slice(0, 64);
+}
+
+export interface WorkbookDefinedName {
+  readonly name: string;
+  readonly coord: string;
 }
 
 export function toScheduleXlsx(input: ScheduleXlsxInput): Uint8Array {
@@ -326,6 +454,8 @@ export interface WorkbookSheet {
   outlined?: boolean;
   /** Column widths in characters, left to right. Omitted means the reading spreadsheet's default. */
   widths?: number[];
+  /** Optional sheet-scoped OOXML `<definedNames>` for Sheet Summary variables. */
+  definedNames?: WorkbookDefinedName[];
 }
 
 /** A text cell. ⚠ Empty text is no cell at all — an empty `<t>` is a cell a desktop spreadsheet counts. */
@@ -427,6 +557,23 @@ export function writeMultiWorkbook(sheets: readonly WorkbookSheet[], now: number
       data: utf8(
         `${DECL}<workbook xmlns="${NS}" xmlns:r="${REL}">` +
           `<sheets>${workbookSheets}</sheets>` +
+          (() => {
+            const dnXml: string[] = [];
+            resolved.forEach((entry, idx) => {
+              const seen = new Set<string>();
+              const tabPrefix = `'${entry.tabName.replace(/'/g, "''")}'`;
+              for (const dn of entry.ws.definedNames ?? []) {
+                let nm = dn.name;
+                let suffix = 2;
+                while (seen.has(nm.toLowerCase())) nm = `${dn.name}_${suffix++}`;
+                seen.add(nm.toLowerCase());
+                dnXml.push(
+                  `<definedName name="${xmlSafe(nm)}" localSheetId="${idx}">${xmlSafe(`${tabPrefix}!${dn.coord}`)}</definedName>`,
+                );
+              }
+            });
+            return dnXml.length > 0 ? `<definedNames>${dnXml.join("")}</definedNames>` : "";
+          })() +
           `</workbook>`,
       ),
     },

@@ -2,8 +2,9 @@ import { type PasteReport, type SheetState } from "../sheetTypes";
 import { UNDO_LIMIT, workingDayPredicate, gated, syncProjectSheets, recomputeFormulas, planFillSeries, notifyCommitted, unlockedOnly } from "../sheetHelpers";
 import { newId, orderAtEnd, orderBetween, reconcileOrders, type RowId } from "../../model";
 import { fillValues } from "../../model/fill";
-import { isDerivedColumn } from "../../model/column";
-import { coerce, editText } from "../../model/coerce";
+import { isDerivedColumn, isUserReadOnlyColumn } from "../../model/column";
+import { coerce, editText, validate } from "../../model/coerce";
+import { isFormula, parse } from "../../engine/formula/parse";
 import { detectIndent, parseTsv, stripIndent, toTsv, type Block } from "../tsv";
 import type { SheetCommit, SheetGet, SheetSet } from "./artifactsSlice";
 
@@ -33,6 +34,8 @@ export function createClipboardFillSlice(
 
     fillDown: (rowId, columnId, count) =>
       commit((sheet) => {
+        const col = sheet.columns.find((c) => c.id === columnId);
+        if (!col || isUserReadOnlyColumn(col)) return sheet;
         const at = sheet.rows.findIndex((r) => r.id === rowId);
         if (at < 0) return sheet;
         const value = sheet.rows[at].cells[columnId] ?? null;
@@ -83,7 +86,7 @@ export function createClipboardFillSlice(
             const cells = { ...r.cells };
             for (const columnId of columnIds) {
               const column = colById.get(columnId);
-              if (!column || isDerivedColumn(column)) continue;
+              if (!column || isUserReadOnlyColumn(column)) continue;
               // ⚠ `""`, matching what the `Delete` key writes. `null` would be a
               // second way to say "empty" in a store that already has one, and
               // the two would eventually be compared.
@@ -111,11 +114,15 @@ export function createClipboardFillSlice(
           const value = byId.get(rowId)?.cells[sourceColumnId] ?? null;
           for (const columnId of targetColumnIds) {
             const column = colById.get(columnId);
-            if (!column || isDerivedColumn(column)) continue;
+            if (!column || isUserReadOnlyColumn(column)) continue;
             // An empty source clears the target — the same answer `fillDown`
             // gives, and the one that lets a fill undo a fill.
             if (value === null || value === undefined) {
               rows[at].cells[columnId] = null;
+              continue;
+            }
+            if (isFormula(value)) {
+              rows[at].cells[columnId] = value;
               continue;
             }
             const result = coerce(String(value), column);
@@ -152,17 +159,16 @@ export function createClipboardFillSlice(
           );
           targetColumnIds.forEach((columnId, i) => {
             const column = colById.get(columnId);
-            if (!column || isDerivedColumn(column)) return;
+            if (!column || isUserReadOnlyColumn(column)) return;
             const raw = values[i];
             if (raw === null || raw === undefined) {
               rows[at].cells[columnId] = null;
               return;
             }
-            // ⚠ Coerced per target, and DROPPED rather than forced when it will
-            // not fit. Writing "Zone 3" into a number column as NaN, or a date
-            // column as a string, corrupts the column's type quietly — §3.2's
-            // paste rule is "nothing is silently dropped", and the honest
-            // equivalent here is to leave the cell alone.
+            if (isFormula(raw)) {
+              rows[at].cells[columnId] = raw;
+              return;
+            }
             const result = coerce(String(raw), column);
             if (result.ok) rows[at].cells[columnId] = result.value;
           });
@@ -171,10 +177,9 @@ export function createClipboardFillSlice(
       });
     },
 
-    pasteAt: (text, rowId, columnId) => {
+    pasteAt: (text, rowId, columnId, targetRange) => {
       const sheet = get().sheet;
-      const block = parseTsv(text);
-      const indents = detectIndent(block);
+      const rawBlock = parseTsv(text);
       const startRow = sheet.rows.findIndex((r) => r.id === rowId);
       const startCol = sheet.columns.findIndex((c) => c.id === columnId);
       const report: PasteReport = {
@@ -186,18 +191,30 @@ export function createClipboardFillSlice(
       };
       if (startRow < 0 || startCol < 0) return report;
 
+      // Rectangular range tile-paste: when a single cell, single row, or single column
+      // is pasted onto a larger multi-cell selection, tile it cleanly across the selection.
+      let block: Block = rawBlock;
+      if (
+        targetRange &&
+        (targetRange.rowIds.length > 1 || targetRange.columnIds.length > 1) &&
+        rawBlock.length > 0
+      ) {
+        const srcRows = rawBlock.length;
+        const srcCols = Math.max(...rawBlock.map((r) => r.length));
+        const dstRows = targetRange.rowIds.length;
+        const dstCols = targetRange.columnIds.length;
+        const canTileRows = srcRows === 1 || dstRows % srcRows === 0;
+        const canTileCols = srcCols === 1 || dstCols % srcCols === 0;
+        if (canTileRows && canTileCols && (dstRows > srcRows || dstCols > srcCols)) {
+          block = Array.from({ length: dstRows }, (_, r) =>
+            Array.from({ length: dstCols }, (_, c) => rawBlock[r % srcRows]?.[c % srcCols] ?? ""),
+          );
+        }
+      }
+      const indents = detectIndent(block);
+
       const rows = [...sheet.rows];
-      // Expand to fit rather than truncating (§3.2). A paste that quietly stops
-      // at the last existing row is the worst possible outcome.
       const needed = startRow + block.length - rows.length;
-      // D14. ⚠ Chained from the previous key rather than recomputed per row: the
-      // rows being added are consecutive siblings, so each one's key is the last
-      // one's successor, and asking the array again each time would be quadratic in
-      // the size of a paste for an answer that is already known.
-      //
-      // ⚠ These are PROVISIONAL. The indent pass below can re-parent any of them,
-      // which puts them in a sibling set these keys were not computed against —
-      // `reconcileOrders` at the end is what settles it.
       let prevOrder: string | null = null;
       for (let i = 0; i < needed; i++) {
         const parentId = rows[rows.length - 1]?.parentId ?? null;
@@ -210,7 +227,6 @@ export function createClipboardFillSlice(
       block.forEach((line, r) => {
         const target = rows[startRow + r];
         if (!target) return;
-        // §2.2 — a locked row refuses the paste, and the paste REPORTS it rather than dropping it.
         if (locked.has(target.id)) {
           line.forEach((raw, c) => {
             const col = sheet.columns[startCol + c];
@@ -228,9 +244,57 @@ export function createClipboardFillSlice(
             );
             return;
           }
-          const text = c === 0 ? stripIndent(raw) : raw;
-          const result = coerce(text, col);
+          const cellText = c === 0 ? stripIndent(raw) : raw;
+          if (col.locked === true) {
+            report.failures.push({
+              rowId: target.id,
+              columnId: col.id,
+              raw: cellText,
+              reason: `Column "${col.name}" is locked — unlock it to edit.`,
+            });
+            return;
+          }
+          if (isFormula(cellText)) {
+            if (isDerivedColumn(col)) {
+              report.failures.push({
+                rowId: target.id,
+                columnId: col.id,
+                raw: cellText,
+                reason: `Column "${col.name}" is computed by the engine and cannot hold a formula.`,
+              });
+              return;
+            }
+            try {
+              parse(cellText.trim());
+              cells[col.id] = cellText.trim();
+              report.cellsPasted++;
+            } catch (err) {
+              report.failures.push({
+                rowId: target.id,
+                columnId: col.id,
+                raw: cellText,
+                reason: err instanceof Error ? err.message : "Invalid formula.",
+              });
+            }
+            return;
+          }
+          const result = coerce(cellText, col);
           if (result.ok) {
+            if (col.validation) {
+              const others = rows
+                .filter((other) => other.id !== target.id)
+                .map((other) => other.cells[col.id] ?? null);
+              const problem = validate(result.value, col, { others });
+              if (problem) {
+                report.failures.push({
+                  rowId: target.id,
+                  columnId: col.id,
+                  raw: cellText,
+                  reason: problem,
+                });
+                return;
+              }
+            }
             cells[col.id] = result.value;
             report.cellsPasted++;
             if (result.note) report.notes.push({ rowId: target.id, columnId: col.id, note: result.note });
@@ -238,7 +302,7 @@ export function createClipboardFillSlice(
             report.failures.push({
               rowId: target.id,
               columnId: col.id,
-              raw: text,
+              raw: cellText,
               reason: result.reason,
             });
           }

@@ -518,6 +518,25 @@ export const GridRow = memo(function GridRow({
               ⚠ `aria-hidden` — the `title` above carries the same fact in words, and a
               screen reader announcing a decorative triangle per cell is noise.
             */}
+            {cell.dataBarRatio !== null && cell.dataBarRatio > 0 && col.id !== view.editingColumnId && (
+              <div
+                aria-hidden
+                data-grid-databar={cell.dataBarTone ?? "progress"}
+                style={{
+                  position: "absolute",
+                  left: 2,
+                  top: 3,
+                  bottom: 3,
+                  width: `calc(${Math.max(4, Math.round(cell.dataBarRatio * 100))}% - 4px)`,
+                  borderRadius: 3,
+                  background:
+                    cell.dataBarTone === "negative"
+                      ? "color-mix(in srgb, var(--danger) 16%, transparent)"
+                      : "color-mix(in srgb, var(--accent) 14%, transparent)",
+                  pointerEvents: "none",
+                }}
+              />
+            )}
             {cell.overridesFormula && (
               <span
                 aria-hidden
@@ -747,6 +766,30 @@ export const GridRow = memo(function GridRow({
                       >
                         ↗
                       </button>
+                    )}
+                    {cell.jumpUrl && cell.jumpLabel && (
+                      <a
+                        href={cell.jumpUrl}
+                        data-cell-jump-pill
+                        title={cell.jumpUrl}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          marginLeft: 4,
+                          padding: "0 4px",
+                          borderRadius: 3,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg-panel)",
+                          color: "var(--accent)",
+                          fontSize: 9.5,
+                          fontWeight: 600,
+                          lineHeight: "14px",
+                          textDecoration: "none",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {cell.jumpLabel}
+                      </a>
                     )}
                   </span>
                 )}

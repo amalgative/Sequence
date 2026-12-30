@@ -1,6 +1,8 @@
 import type { Sheet } from "../model";
 import { activeBaseline } from "../model/baseline";
 import { makeValueReader } from "../model/formatting";
+import { evaluateSheet, formulaValue } from "../engine/formula/evaluate";
+import { isFormula } from "../engine/formula/parse";
 import type { ScheduleResult } from "../engine/schedule/types";
 import { qualityScore } from "../engine/schedule/quality";
 import { qualityChecksFor } from "../engine/schedule/qualityFor";
@@ -37,9 +39,32 @@ export function dashboardInputsFor(
     sheet.cost?.exchangeRates ?? [],
     sheet.schedule.dataDate ?? sheet.schedule.projectStart ?? "1970-01-01",
   );
+  const baseRead = makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet));
+  const hasFormulas =
+    sheet.columns.some((c) => isFormula(c.formula)) ||
+    sheet.rows.some((r) => Object.values(r.cells).some((v) => isFormula(v)));
+  const evalResult = hasFormulas ? evaluateSheet(sheet, projectSheets) : null;
+  const colById = new Map(sheet.columns.map((c) => [c.id as string, c]));
+  const rowById = new Map(sheet.rows.map((r) => [r.id as string, r]));
+  const read: typeof baseRead = (rowId, columnId) => {
+    if (evalResult) {
+      const col = colById.get(columnId as string);
+      const row = rowById.get(rowId as string);
+      if (col && row) {
+        const raw = row.cells[col.id];
+        const cellHasFormula =
+          isFormula(raw) || ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+        if (cellHasFormula) {
+          const v = formulaValue(evalResult, row.id, col.id);
+          if (v !== undefined) return v;
+        }
+      }
+    }
+    return baseRead(rowId, columnId);
+  };
   return {
     sheet,
-    read: makeValueReader(sheet.columns, sheet.rows, derived, activeBaseline(sheet)),
+    read,
     quality:
       checks && score
         ? {

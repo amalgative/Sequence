@@ -10,6 +10,7 @@ import {
   studioExecutiveStarterDraft,
   trackerBoardStarterDraft,
   weeklyLookaheadStarterDraft,
+  workbook5dStarterDraft,
   type DashboardDraftSpec,
   type StarterSheetHint,
 } from "../model/dashboard";
@@ -34,6 +35,7 @@ export const WIDGET_KIND_CATALOG: readonly WidgetKindMeta[] = [
   { kind: "text", label: "Notes / Image", summary: "Rich project note, status narrative, or site photo." },
   { kind: "designApprovals", label: "Design Approvals", summary: "Live rollup of Approved, Revise, Hold, and Pending cards across Design Boards." },
   { kind: "submittalReadiness", label: "Submittal Readiness", summary: "Readiness breakdown across linked Draft, Redline, and PDF project submittals." },
+  { kind: "workbookSummary", label: "5D Workbook & VE Summary", summary: "Live Sheet Summary variables, 5D Labor/Material/Equipment/Sub split, and VE Scenario deltas." },
 ];
 
 export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Record<string, unknown> {
@@ -60,6 +62,7 @@ export function defaultWidgetForKind(kind: string, sheet: StarterSheetHint): Rec
     case "text":
       return { kind, title: "", span: 1, text: "", image: null };
     case "submittalReadiness":
+    case "workbookSummary":
       return { kind, title: "", span: 2 };
     default:
       return { kind, title: "", span: 1 };
@@ -78,13 +81,20 @@ export interface StarterOption {
     | "lookahead"
     | "riskFloat"
     | "kanbanWip"
-    | "studioExecutive";
+    | "studioExecutive"
+    | "workbook5d";
   title: string;
   description: string;
   build: (sheet: StarterSheetHint, existingNames: readonly string[]) => DashboardDraftSpec;
 }
 
 export const DASHBOARD_STARTERS: readonly StarterOption[] = [
+  {
+    id: "workbook5d",
+    title: "5D Estimating & VE Scenarios",
+    description: "Live Sheet Summary KPIs, 5D Cost Split, VE Scenario deltas, and CSI/category cost charts.",
+    build: (sheet, names) => workbook5dStarterDraft(sheet, names),
+  },
   {
     id: "studioExecutive",
     title: "Design Studio & Submittals",

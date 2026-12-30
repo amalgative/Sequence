@@ -21,6 +21,42 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.51 — 2026-12-30
+### Added
+- **5D Executive Dashboards & Formula-Aware Widgets**: Dashboard KPI metrics, charts, and the new **5D Workbook & VE Summary** widget (`workbookSummary`) now evaluate live 5D formula columns, 5D Labor/Material/Equipment/Subcontractor cost splits, and VE Scenario deltas on screen and in vector PDF/SVG exports; the `5D Takeoff & CSI Unit-Rate Book` and `5D AIA G702/G703 Pay Application` templates now ship pre-seeded with a 1-click **Dashboard** button on the Formula Bar.
+- **Live Suite Sync (`/mcp`) UI & Actions**: Added a **Suite Sync** tab in the 5D Workbook Analysis modal (and `interop.pushRemoteWorkbook` / `interop.pullRemoteSheet` actions) to probe Amalgative Server `/mcp`, push the active tab or all workbook tabs (`workbook.upsertTabs`), and pull typed snapshots (`sheet.readSnapshot`).
+- **Real-Time Collab Sync for Sheet Summary & VE Scenarios**: Sheet Summary variables (`[OH&P %]#`, `[Retainage %]#`, `[Include Alt 1]#`) and saved VE Scenarios now replicate live across collaborators over wire `1.4.0` rooms.
+- **Inline `2D↗` / `3D↗` Provenance Jump Pills & 5D Estimating AI Workflows**: Locked `markupId` and `elementId` cells now display inline clickable `2D↗` (Redline) and `3D↗` (Draft) deep-link pills; added **Audit 5D Workbook**, **VE Savings Plan**, and **Draft Pay-App Summary** one-click workflows in the AI Assistant panel.
+
+### Changed
+- **Formula-Aware Grid Totals Footer**: The sticky bottom column summary footer now evaluates live 5D formula columns (`Bid Price`, `Included Bid`, `Work Completed`, `Retainage`) accurately instead of reading raw formula strings.
+
+### Fixed
+
+### Removed
+
+---
+
+## 0.9.50 — 2026-12-30
+### Added
+- **5D Workbook & Spreadsheet Engine**: Expanded the formula library with `XLOOKUP`, `INDEX`, `MATCH`, `SUMIFS`, `COUNTIFS`, `AVERAGEIFS`, `ROUNDUP`, `ROUNDDOWN`, `CEILING`, `FLOOR`, `MOD`, `CLAMP`, and `RANK` for live cross-sheet CSI/UNIFORMAT rate-book lookups and estimating rollups.
+- **Sheet Summary Variables, VE Scenarios & Goal Seek**: Added sheet-level named scalar/formula variables (`[OH&P %]#`, `[Retainage %]#`, `[Contingency %]#`, boolean `[Include Alt 1]#` toggles), persistent Formula Bar with `Ctrl+\`` Show Formulas and inline data-bars, Goal Seek solver, and named **VE Scenarios** side-by-side comparison with vector PDF export.
+- **Pivot Matrix, Bid Leveling & 2D vs 3D BIM Reconciliation**: Added a multi-tab **5D Workbook Analysis** studio supporting 2D Cross-Tab Pivot tables, Subcontractor Bid Leveling (baseline comparison, scope-gap auto-plugs, >15% outlier flags, division award promotion to SOV/Schedule), and 2D Redline vs 3D Draft BIM quantity reconciliation with deep links (`amalgative-redline://`, `amalgative-draft://`).
+- **6 AEC Non-Schedule Workbook Presets & Pay-App Roll-Forward**: Added starter workbooks for BIM Element Parameter Schedule (`DATALINK`/`SEQBIM`), BIM Model QA Punchlist (`MODELQA`), UNIFORMAT II Cost & Carbon (`ENERGYAUDIT`), Subcontractor Bid Leveling, 5D AIA G702/G703 Pay Application (with 1-click **Close & Advance Pay Period** archiving, vector PDF export, and **Record SOV…** certification handoff), and 5D Takeoff & CSI Unit-Rate Book.
+- **Lossless Multi-Tab `.xlsx` Round-Trip & Grid Power Controls**: Full multi-tab `.xlsx` import and export preserving live cross-sheet `<f>` formulas, Sheet Summary preamble variables, and `<definedNames>`; added an accessible **Column Quick-Filter Popover** (distinct value picks & numeric/text operators), `Shift+Click` multi-column sort priority badges, and 1-click **Freeze** / **Clear Filter** controls in the Formula Bar.
+- **Live Companion & Remote MCP Parity**: Added canonical `sheet.upsertGrid`, `workbook.upsertTabs`, and typed `sheet.readSnapshot` parity verified with cross-repo drift tests against Amalgative Draft, Redline, Record, and Server.
+
+### Changed
+- **Zero-Backcompat Canonical Remote MCP Client**: Simplified Sequence's Remote MCP client to target the canonical 5-tool `POST /mcp` contract directly without legacy cell-by-cell fallback loops.
+- **Bundle Headroom**: Split `automation`, `findReplace`, and `dashboardInputs` out of `conductor-core` so all main chunks stay comfortably below the 500 kB ceiling.
+
+### Fixed
+- **CSI Code Import Preservation**: Prevented leading-zero and space-separated AEC codes (such as `"03 30 00"`) from being coerced into plain numbers during CSV/XLSX import.
+
+### Removed
+
+---
+
 ## 0.9.49 — 2026-12-30
 ### Added
 

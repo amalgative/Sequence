@@ -373,6 +373,11 @@ export function isDerivedColumn(column: { system?: string | null }): boolean {
   );
 }
 
+/** True when interactive user edits (grid, formula bar, fill, paste, delete) must be refused. */
+export function isUserReadOnlyColumn(column: { system?: string | null; locked?: boolean }): boolean {
+  return isDerivedColumn(column) || column.locked === true;
+}
+
 /** Per-column validation — `spec.md` §2.2. */
 export const ColumnValidationSchema = z
   .object({

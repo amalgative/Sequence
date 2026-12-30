@@ -89,11 +89,11 @@ export const WORKSPACE_ROOT = ROOT;
  * are the two states this whole family of gates exists to keep apart.
  */
 export const SIBLING_REPOS: readonly { repo: string; gates: string }[] = [
-  { repo: "Redline", gates: "common/chooserDrift, publishDrift, sharedUiIndex" },
-  { repo: "Draft", gates: "publishDrift, common/chooserDrift (fileDialogTyped.ts), model/quantityLink.drift, model/scheduleStatus.drift" },
+  { repo: "Redline", gates: "common/chooserDrift, publishDrift, sharedUiIndex, draftSequenceDrift" },
+  { repo: "Draft", gates: "publishDrift, common/chooserDrift (fileDialogTyped.ts), model/quantityLink.drift, model/scheduleStatus.drift, draftSequenceDrift" },
   { repo: "Record", gates: "recordBridgeDrift" },
   { repo: "amalgative-support", gates: "licensingVendorDrift (resolved from each file's own banner)" },
-  { repo: "Server", gates: "sync/protocol.drift" },
+  { repo: "Server", gates: "sync/protocol.drift, serverRemoteMcpDrift" },
 ];
 
 const DECLARED = new Set(SIBLING_REPOS.map((s) => normalise(s.repo)));

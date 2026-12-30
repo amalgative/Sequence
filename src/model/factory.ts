@@ -382,6 +382,22 @@ export function appendRow(
 }
 
 /**
+ * A plain non-schedule table sheet (`spec.md` §1.2: "a sheet is not a schedule until you say so").
+ */
+export function createPlainSheet(
+  name = "Untitled table",
+  columns: Column[] = [createColumn("Name", "text", { width: 220 })],
+): Sheet {
+  return SheetSchema.parse({
+    id: newId("sheet"),
+    name,
+    scheduleEnabled: false,
+    columns: columns.length > 0 ? columns : [createColumn("Name", "text", { width: 220 })],
+    rows: [],
+  });
+}
+
+/**
  * A sheet with the schedule enabled and its system columns in place. The Task
  * Name column is an ordinary text column — nothing about a row's *name* is
  * engine-owned.

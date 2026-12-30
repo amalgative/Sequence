@@ -57,6 +57,12 @@ export interface GridCellView {
   readonly findMatch: "match" | "current" | null;
   /** Dropdown pill styling signature (colours / multi-select) so row memoization tracks option changes. */
   readonly pillSig: string | null;
+  /** Optional inline progress / variance data-bar fill ratio (0..1) and tone. */
+  readonly dataBarRatio: number | null;
+  readonly dataBarTone: "progress" | "positive" | "negative" | null;
+  /** Optional inline 2D Redline / 3D Draft deep-link jump pill inside locked provenance cells. */
+  readonly jumpUrl: string | null;
+  readonly jumpLabel: string | null;
 }
 
 /** What one row shows, its cells included. */

@@ -49,6 +49,7 @@ import { useCostCodeStore } from "../state/costCodeStore";
 import { useStudioBrandStore } from "../state/studioBrandStore";
 import { usePortfolioModalStore } from "../state/portfolioModalStore";
 import { useSheetComposerModalStore } from "../state/sheetComposerModalStore";
+import { useWorkbookMatrixModalStore } from "../state/workbookMatrixModalStore";
 import { useMaterialLibraryStore } from "../state/materialLibraryStore";
 import { startMcpBridge, stopMcpBridge } from "../conductor/mcpBridge";
 import { conductor } from "../conductor/actions";
@@ -122,6 +123,7 @@ const ScenarioCompareView = lazy(() => import("./ScenarioCompareView").then((m) 
 const LevellingReview = lazy(() => import("./LevellingReview").then((m) => ({ default: m.LevellingReview })));
 const StudioPortfolioModal = lazy(() => import("./StudioPortfolioModal").then((m) => ({ default: m.StudioPortfolioModal })));
 const SheetComposerModal = lazy(() => import("./SheetComposerModal").then((m) => ({ default: m.SheetComposerModal })));
+const WorkbookMatrixModal = lazy(() => import("./WorkbookMatrixModal").then((m) => ({ default: m.WorkbookMatrixModal })));
 const ShortcutsTable = lazy(() => import("./ShortcutsTable").then((m) => ({ default: m.ShortcutsTable })));
 const ActionResult = lazy(() => import("./ActionResult").then((m) => ({ default: m.ActionResult })));
 const WhyPanel = lazy(() => import("./panels/WhyPanel").then((m) => ({ default: m.WhyPanel })));
@@ -354,6 +356,7 @@ export default function App() {
   const touchMode = useStudioModeStore((s) => s.touchMode);
   const portfolioOpen = usePortfolioModalStore((s) => s.open);
   const sheetComposerOpen = useSheetComposerModalStore((s) => s.open);
+  const workbookMatrixOpen = useWorkbookMatrixModalStore((s) => s.isOpen || s.pendingPdfKind !== null);
   const deckActive = usePresentationDeckStore((s) => s.active);
   /*
    * ⚠ The row is SHORTER when the system bar carries the menus, because then it holds only the
@@ -2107,6 +2110,7 @@ export default function App() {
         <LevellingReview />
         {portfolioOpen && <StudioPortfolioModal />}
         {sheetComposerOpen && <SheetComposerModal />}
+        {workbookMatrixOpen && <WorkbookMatrixModal />}
         <ImportWizardDialog />
       </Suspense>
 

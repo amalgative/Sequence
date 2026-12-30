@@ -29,9 +29,10 @@
  */
 
 import { readZip, partText, type ZipRead } from "./zipRead";
-import { importGrid, type Mapping } from "./csv";
+import { importGrid, inferMapping, type Mapping } from "./csv";
 import { ReportBuilder } from "../fidelity";
-import type { Sheet } from "../../model";
+import { newId, SheetSummaryFieldSchema, type Sheet, type SheetSummaryField } from "../../model";
+import { translateA1FormulaToSequence, type A1SheetMap } from "../../model/xlsxFormulaTranslate";
 import type { FidelityReport } from "../fidelity";
 
 export type XmlParser = (source: string) => Document;
@@ -126,27 +127,49 @@ export interface XlsxImportOptions {
   sheetName?: string;
   mapping?: Mapping;
   hasHeader?: boolean;
+  /** Preserve & translate OOXML `<f>` formulas into live Sequence formulas (default `true`). */
+  preserveFormulas?: boolean;
+  /** `"auto"` keeps non-schedule spreadsheets as plain tables (`scheduleEnabled: false`); `true`/`false` forces. */
+  scheduleEnabled?: "auto" | boolean;
+}
+
+interface ParsedWorksheet {
+  grid: string[][];
+  formulaGrid: (string | null)[][];
+  rowNumbers: number[];
+  depths: (number | null)[];
+  formulas: number;
 }
 
 function parseSheetXml(
   xml: string,
   strings: string[],
   parse: XmlParser,
-): { grid: string[][]; depths: (number | null)[]; formulas: number } {
+): ParsedWorksheet {
   const doc = parse(xml);
   const grid: string[][] = [];
+  const formulaGrid: (string | null)[][] = [];
+  const rowNumbers: number[] = [];
   const depths: (number | null)[] = [];
   let formulas = 0;
 
+  let fallbackRowNum = 1;
   for (const rowEl of tags(doc, "row")) {
+    const rAttr = rowEl.getAttribute("r");
+    const rowNum = rAttr && Number.isFinite(Number(rAttr)) ? Number(rAttr) : fallbackRowNum;
+    fallbackRowNum = rowNum + 1;
     const cells: string[] = [];
+    const fCells: (string | null)[] = [];
     for (const c of tags(rowEl, "c")) {
       const ref = c.getAttribute("r") ?? "";
       const type = c.getAttribute("t");
-      if (tags(c, "f").length) formulas++;
+      const fNode = tags(c, "f")[0];
+      const fText = fNode?.textContent?.trim() || null;
+      if (fNode) formulas++;
       let text = "";
-      if (type === "inlineStr") {
-        text = tags(c, "t")
+      const isEl = tags(c, "is")[0];
+      if (type === "inlineStr" || isEl) {
+        text = tags(isEl ?? c, "t")
           .map((t) => t.textContent ?? "")
           .join("");
       } else {
@@ -165,15 +188,168 @@ function parseSheetXml(
         }
       }
       const at = ref ? colIndex(ref) : cells.length;
-      while (cells.length < at) cells.push("");
+      while (cells.length < at) {
+        cells.push("");
+        fCells.push(null);
+      }
       cells[at] = text;
+      fCells[at] = fText;
     }
     grid.push(cells);
+    formulaGrid.push(fCells);
+    rowNumbers.push(rowNum);
     const level = rowEl.getAttribute("outlineLevel");
     depths.push(level === null ? null : Math.max(0, Number(level)));
   }
 
-  return { grid, depths, formulas };
+  return { grid, formulaGrid, rowNumbers, depths, formulas };
+}
+
+const SCHEDULE_SIGNAL_SYSTEMS = new Set([
+  "duration",
+  "start",
+  "finish",
+  "predecessors",
+  "actualStart",
+  "actualFinish",
+  "constraint",
+  "constraintDate",
+  "splits",
+]);
+
+function looksLikeScheduleSheet(
+  grid: string[][],
+  depths: (number | null)[],
+  hasHeader: boolean,
+  explicitMapping?: Mapping,
+): boolean {
+  if (depths.some((d) => d !== null && d > 0)) return true;
+  if (!hasHeader || grid.length === 0) return false;
+  const mapping = explicitMapping ?? inferMapping(grid[0]!, grid.slice(1, 21));
+  return mapping.some(
+    (t) =>
+      t.kind === "outline" ||
+      (t.kind === "system" && SCHEDULE_SIGNAL_SYSTEMS.has(t.system)),
+  );
+}
+
+/**
+ * Detect a 2-cell scalar preamble row sitting above a wider multi-column table header
+ * (e.g. Redline's `Bidder Summary` row 1 `["Estimator Baseline", "125000"]` above row 2's
+ * 8-column header). Promotes the scalar into `summaryFields` and records its A1 coordinate.
+ */
+function extractPreambleScalar(parsed: ParsedWorksheet, hasHeader: boolean): {
+  grid: string[][];
+  formulaGrid: (string | null)[][];
+  rowNumbers: number[];
+  depths: (number | null)[];
+  summaryFields: SheetSummaryField[];
+  preambleScalars: Map<string, string>;
+  preambleFormulas: { fieldIndex: number; excelRow: number; formula: string }[];
+} {
+  const empty = {
+    grid: parsed.grid,
+    formulaGrid: parsed.formulaGrid,
+    rowNumbers: parsed.rowNumbers,
+    depths: parsed.depths,
+    summaryFields: [] as SheetSummaryField[],
+    preambleScalars: new Map<string, string>(),
+    preambleFormulas: [] as { fieldIndex: number; excelRow: number; formula: string }[],
+  };
+  if (!hasHeader || parsed.grid.length < 2) return empty;
+
+  // Scan leading 0..K rows that have <= 2 non-empty cells before either:
+  //   (a) an explicit blank separator row (`rowNumbers[i] > rowNumbers[i - 1] + 1`) followed by a >= 2-col header, or
+  //   (b) a contiguous wider (>= 4-column) table header (e.g. Redline's Bidder Summary).
+  let headerIdx = -1;
+  const maxScan = Math.min(parsed.grid.length - 1, 24);
+  for (let i = 0; i < maxScan; i++) {
+    const nonEmpty = (parsed.grid[i] ?? []).filter((v) => v.trim() !== "");
+    const hasRowGapBefore =
+      i > 0 &&
+      (parsed.rowNumbers[i] ?? i + 1) > (parsed.rowNumbers[i - 1] ?? i) + 1;
+    if (hasRowGapBefore && nonEmpty.length >= 2) {
+      headerIdx = i;
+      break;
+    }
+    if (nonEmpty.length >= 4) {
+      headerIdx = i;
+      break;
+    }
+    if (nonEmpty.length > 2) break;
+  }
+  if (headerIdx <= 0) return empty;
+
+  const summaryFields: SheetSummaryField[] = [];
+  const preambleScalars = new Map<string, string>();
+  const preambleFormulas: { fieldIndex: number; excelRow: number; formula: string }[] = [];
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < headerIdx; i++) {
+    const row = parsed.grid[i] ?? [];
+    const fRow = parsed.formulaGrid[i] ?? [];
+    const label = (row[0] ?? "").trim();
+    const rawVal = (row[1] ?? "").trim();
+    const rawFormula = fRow[1] ?? null;
+    if (!label || (rawVal === "" && !rawFormula)) continue;
+    const keyLower = label.toLowerCase();
+    if (usedNames.has(keyLower)) continue;
+    usedNames.add(keyLower);
+
+    const rNum = parsed.rowNumbers[i] ?? i + 1;
+    const fieldIndex = summaryFields.length;
+    const numVal = rawVal !== "" ? Number(rawVal) : NaN;
+    if (/^(true|false)$/i.test(rawVal)) {
+      summaryFields.push(
+        SheetSummaryFieldSchema.parse({
+          id: newId("summaryField"),
+          name: label,
+          type: "checkbox",
+          value: /^true$/i.test(rawVal),
+        }),
+      );
+      preambleScalars.set(`B${rNum}`, `[${label}]#`);
+    } else if (Number.isFinite(numVal)) {
+      const fieldType = /%|pct/i.test(label)
+        ? "percent"
+        : /rate|factor|count|qty|no\b|number/i.test(label)
+          ? "number"
+          : "currency";
+      summaryFields.push(
+        SheetSummaryFieldSchema.parse({
+          id: newId("summaryField"),
+          name: label,
+          type: fieldType,
+          value: numVal,
+        }),
+      );
+      preambleScalars.set(`B${rNum}`, `[${label}]#`);
+    } else {
+      summaryFields.push(
+        SheetSummaryFieldSchema.parse({
+          id: newId("summaryField"),
+          name: label,
+          type: rawFormula ? "currency" : "text",
+          value: rawVal,
+        }),
+      );
+      preambleScalars.set(`B${rNum}`, `[${label}]#`);
+    }
+    if (rawFormula) {
+      preambleFormulas.push({ fieldIndex, excelRow: rNum, formula: rawFormula });
+    }
+  }
+
+  if (summaryFields.length === 0) return empty;
+  return {
+    grid: parsed.grid.slice(headerIdx),
+    formulaGrid: parsed.formulaGrid.slice(headerIdx),
+    rowNumbers: parsed.rowNumbers.slice(headerIdx),
+    depths: parsed.depths.slice(headerIdx),
+    summaryFields,
+    preambleScalars,
+    preambleFormulas,
+  };
 }
 
 /**
@@ -186,10 +362,12 @@ export async function xlsxGrid(
   options: XlsxImportOptions = {},
 ): Promise<{
   grid: string[][];
+  formulaGrid: (string | null)[][];
+  rowNumbers: number[];
   depths: (number | null)[];
   /** Every part name in the package, so the caller can report what it left. */
   zipNames: string[];
-  /** How many cells carried a formula — reported, never evaluated. */
+  /** How many cells carried a formula — reported or translated. */
   formulas: number;
 }> {
   const parse = options.parser ?? defaultParser;
@@ -204,24 +382,30 @@ export async function xlsxGrid(
   return { ...parsed, zipNames: [...zip.files.keys()] };
 }
 
+/** Count non-empty worksheet parts in an `.xlsx` workbook archive. */
+export async function xlsxSheetCount(bytes: Uint8Array, parser?: XmlParser): Promise<number> {
+  const parse = parser ?? defaultParser;
+  const zip = await readZip(bytes);
+  return listWorkbookSheets(zip, parse).length;
+}
+
 export async function importXlsx(
   bytes: Uint8Array,
   options: XlsxImportOptions = {},
 ): Promise<{ sheet: Sheet; report: FidelityReport; mapping: Mapping }> {
-  const { grid, depths, zipNames, formulas } = await xlsxGrid(bytes, options);
-  if (grid.length === 0) throw new Error("That spreadsheet's first sheet is empty.");
+  const rawParsed = await xlsxGrid(bytes, options);
+  const { zipNames, formulas } = rawParsed;
+  if (rawParsed.grid.length === 0) throw new Error("That spreadsheet's first sheet is empty.");
 
   const hasHeader = options.hasHeader ?? true;
+  const extracted = extractPreambleScalar(rawParsed, hasHeader);
+  const { grid, formulaGrid, rowNumbers, depths } = extracted;
+  const preserveFormulas = options.preserveFormulas ?? true;
+  const scheduleMode =
+    options.scheduleEnabled === "auto"
+      ? looksLikeScheduleSheet(grid, depths, hasHeader, options.mapping)
+      : (options.scheduleEnabled ?? true);
 
-  /**
-   * §17.3 — facts about the CONTAINER, recorded where the container is
-   * understood.
-   *
-   * ⚠⚠ **`importGrid` reports what the COLUMNS did; only this file knows what
-   * the WORKBOOK dropped.** A grid of strings cannot see a formula, a second
-   * sheet or a chart, so an import that said nothing about them would produce a
-   * sheet that looks complete — which is precisely what §17.3 exists to prevent.
-   */
   const rb = new ReportBuilder("XLSX");
 
   const sheets = [...zipNames].filter((n) => n.startsWith("xl/worksheets/") && n.endsWith(".xml"));
@@ -232,36 +416,112 @@ export async function importXlsx(
       sheets.length - 1,
     );
   }
-  if (formulas > 0) {
-    /**
-     * ⚠ APPROXIMATED, not dropped, and the distinction is real: the VALUE the
-     * formula last produced is what lands, so nothing is missing from the sheet
-     * — it simply stops recalculating. `export/xlsx.ts` refuses to WRITE
-     * formulas for the mirror-image reason, and says so in its own header.
-     */
-    rb.approximated(
-      "formula",
-      "Formulas arrive as the value they last produced. Nothing recalculates them here, and the schedule computes its own dates from logic.",
-      formulas,
-    );
-  }
 
-  return importGrid(grid, {
+  const imported = importGrid(grid, {
     source: "XLSX",
     sheetName: options.sheetName,
     mapping: options.mapping,
     hasHeader,
+    scheduleEnabled: scheduleMode,
     report: rb,
-    /**
-     * ⚠ Aligned to the BODY rows, so the header's own depth is dropped — see
-     * `GridImportOptions.depths`. Off by one here would parent every row under
-     * the one above it, which reads as a plausible programme.
-     */
     depths: hasHeader ? depths.slice(1) : depths,
   });
+  if (extracted.summaryFields.length > 0) {
+    imported.sheet = { ...imported.sheet, summaryFields: extracted.summaryFields };
+  }
+
+  let translated = 0;
+  let untranslated = 0;
+  if (formulas > 0) {
+    const colMap = new Map<number, string>();
+    const colByIdx = imported.columnByIndex ?? new Map();
+    for (const [idx, col] of colByIdx) colMap.set(idx, col.name);
+
+    const bodyStart = hasHeader ? 1 : 0;
+    const rowMap = new Map<number, number>();
+    const bodyIndices = imported.bodyRowIndices ?? imported.sheet.rows.map((_, i) => i);
+    bodyIndices.forEach((bodyIdx, seqIdx) => {
+      const exRow = rowNumbers[bodyStart + bodyIdx] ?? bodyStart + bodyIdx + 1;
+      rowMap.set(exRow, seqIdx + 1);
+    });
+
+    const sheetMap: A1SheetMap = {
+      canonicalSheetName: imported.sheet.name,
+      colMap,
+      rowMap,
+      rowCount: imported.sheet.rows.length,
+      ...(extracted.preambleScalars.size > 0 ? { preambleScalars: extracted.preambleScalars } : {}),
+    };
+    const sheetsByLowerName = new Map([[imported.sheet.name.trim().toLowerCase(), sheetMap]]);
+
+    const nextRows = imported.sheet.rows.map((row, seqIdx) => {
+      const bodyIdx = bodyIndices[seqIdx]!;
+      const fRow = formulaGrid[bodyStart + bodyIdx] ?? [];
+      const exRow = rowNumbers[bodyStart + bodyIdx] ?? bodyStart + bodyIdx + 1;
+      let cells: Record<string, unknown> | null = null;
+      for (let ci = 0; ci < fRow.length; ci++) {
+        const rawF = fRow[ci];
+        if (!rawF) continue;
+        const col = colByIdx.get(ci);
+        if (!preserveFormulas || !col || col.system) {
+          untranslated++;
+          continue;
+        }
+        const tr = translateA1FormulaToSequence(rawF, {
+          excelRow: exRow,
+          current: sheetMap,
+          sheetsByLowerName,
+        });
+        if (tr.ok) {
+          if (!cells) cells = { ...row.cells };
+          cells[col.id] = tr.formula;
+          translated++;
+        } else {
+          untranslated++;
+        }
+      }
+      return cells ? { ...row, cells: cells as typeof row.cells } : row;
+    });
+
+    if (preserveFormulas && extracted.preambleFormulas.length > 0 && imported.sheet.summaryFields) {
+      const nextSummary = [...imported.sheet.summaryFields];
+      for (const pf of extracted.preambleFormulas) {
+        const tr = translateA1FormulaToSequence(pf.formula, {
+          excelRow: pf.excelRow,
+          current: sheetMap,
+          sheetsByLowerName,
+        });
+        if (tr.ok && nextSummary[pf.fieldIndex]) {
+          nextSummary[pf.fieldIndex] = { ...nextSummary[pf.fieldIndex]!, value: tr.formula };
+          translated++;
+        } else {
+          untranslated++;
+        }
+      }
+      imported.sheet = { ...imported.sheet, summaryFields: nextSummary };
+    }
+
+    if (translated > 0) {
+      imported.sheet = { ...imported.sheet, rows: nextRows };
+      rb.carried("Formulas", translated);
+    }
+    if (untranslated > 0) {
+      rb.approximated(
+        "formula",
+        "Formulas arrive as the value they last produced. Nothing recalculates them here, and the schedule computes its own dates from logic.",
+        untranslated,
+      );
+    }
+  }
+
+  return {
+    sheet: imported.sheet,
+    report: rb.build(imported.sheet.rows.length),
+    mapping: imported.mapping,
+  };
 }
 
-/** Import every worksheet tab in an `.xlsx` workbook as project sheets. */
+/** Import every worksheet tab in an `.xlsx` workbook as project sheets, preserving live formulas. */
 export async function importProjectXlsx(
   bytes: Uint8Array,
   options: XlsxImportOptions = {},
@@ -273,35 +533,92 @@ export async function importProjectXlsx(
 
   const strings = sharedStrings(zip, parse);
   const hasHeader = options.hasHeader ?? true;
+  const preserveFormulas = options.preserveFormulas ?? true;
   const rb = new ReportBuilder("XLSX");
   const sheets: Sheet[] = [];
   const mappings: Mapping[] = [];
   let totalRows = 0;
-  let totalFormulas = 0;
+
+  interface StagedTab {
+    sheetIndex: number;
+    formulaGrid: (string | null)[][];
+    rowNumbers: number[];
+    bodyRowIndices: number[];
+    columnByIndex: Map<number, Sheet["columns"][number]>;
+    sheetMap: A1SheetMap;
+    preambleFormulas: { fieldIndex: number; excelRow: number; formula: string }[];
+  }
+  const staged: StagedTab[] = [];
+  const sheetsByLowerName = new Map<string, A1SheetMap>();
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
     const xml = partText(zip, entry.part);
     if (!xml) continue;
-    const { grid, depths, formulas } = parseSheetXml(xml, strings, parse);
-    if (grid.length === 0) continue;
-    totalFormulas += formulas;
+    const rawParsed = parseSheetXml(xml, strings, parse);
+    if (rawParsed.grid.length === 0) continue;
+
+    const extracted = extractPreambleScalar(rawParsed, hasHeader);
+    const scheduleMode =
+      options.scheduleEnabled === undefined || options.scheduleEnabled === "auto"
+        ? looksLikeScheduleSheet(extracted.grid, extracted.depths, hasHeader, options.mapping)
+        : options.scheduleEnabled;
+
     const sheetLabel = entry.name ?? (i === 0 ? options.sheetName : undefined) ?? `Sheet ${sheets.length + 1}`;
     const sheetRb = new ReportBuilder("XLSX");
-    const imported = importGrid(grid, {
+    const imported = importGrid(extracted.grid, {
       source: "XLSX",
       sheetName: sheetLabel,
       mapping: options.mapping,
       hasHeader,
+      scheduleEnabled: scheduleMode,
       report: sheetRb,
-      depths: hasHeader ? depths.slice(1) : depths,
+      depths: hasHeader ? extracted.depths.slice(1) : extracted.depths,
     });
-    sheets.push(imported.sheet);
+
+    const sheetWithSummary: Sheet =
+      extracted.summaryFields.length > 0
+        ? { ...imported.sheet, summaryFields: extracted.summaryFields }
+        : imported.sheet;
+
+    const colMap = new Map<number, string>();
+    const colByIdx = imported.columnByIndex ?? new Map();
+    for (const [idx, col] of colByIdx) colMap.set(idx, col.name);
+
+    const bodyStart = hasHeader ? 1 : 0;
+    const bodyIndices = imported.bodyRowIndices ?? sheetWithSummary.rows.map((_, idx) => idx);
+    const rowMap = new Map<number, number>();
+    bodyIndices.forEach((bodyIdx, seqIdx) => {
+      const exRow = extracted.rowNumbers[bodyStart + bodyIdx] ?? bodyStart + bodyIdx + 1;
+      rowMap.set(exRow, seqIdx + 1);
+    });
+
+    const sheetMap: A1SheetMap = {
+      canonicalSheetName: sheetWithSummary.name,
+      colMap,
+      rowMap,
+      rowCount: sheetWithSummary.rows.length,
+      ...(extracted.preambleScalars.size > 0 ? { preambleScalars: extracted.preambleScalars } : {}),
+    };
+    sheetsByLowerName.set(sheetWithSummary.name.trim().toLowerCase(), sheetMap);
+
+    const sheetIndex = sheets.length;
+    sheets.push(sheetWithSummary);
     mappings.push(imported.mapping);
-    totalRows += imported.sheet.rows.length;
-    const rep = sheetRb.build(imported.sheet.rows.length);
+    staged.push({
+      sheetIndex,
+      formulaGrid: extracted.formulaGrid,
+      rowNumbers: extracted.rowNumbers,
+      bodyRowIndices: bodyIndices,
+      columnByIndex: colByIdx,
+      sheetMap,
+      preambleFormulas: extracted.preambleFormulas,
+    });
+
+    totalRows += sheetWithSummary.rows.length;
+    const rep = sheetRb.build(sheetWithSummary.rows.length);
     for (const item of rep.entries) {
-      const label = entries.length > 1 ? `[${imported.sheet.name}] ${item.what}` : item.what;
+      const label = entries.length > 1 ? `[${sheetWithSummary.name}] ${item.what}` : item.what;
       if (item.level === "carried") rb.carried(label, item.count);
       else if (item.level === "approximated") rb.approximated(label, item.detail ?? item.what, item.count);
       else if (item.level === "preserved") rb.preserved(label, item.detail ?? item.what, item.count);
@@ -311,11 +628,78 @@ export async function importProjectXlsx(
 
   if (sheets.length === 0) throw new Error("That spreadsheet's worksheets are empty.");
 
-  if (totalFormulas > 0) {
+  // Pass 2: translate `<f>` formulas across all tabs now that every tab's column/row maps exist.
+  let translatedFormulas = 0;
+  let untranslatedFormulas = 0;
+  const bodyStart = hasHeader ? 1 : 0;
+  for (const tab of staged) {
+    const sh = sheets[tab.sheetIndex]!;
+    let changed = false;
+    const nextRows = sh.rows.map((row, seqIdx) => {
+      const bodyIdx = tab.bodyRowIndices[seqIdx]!;
+      const fRow = tab.formulaGrid[bodyStart + bodyIdx] ?? [];
+      const exRow = tab.rowNumbers[bodyStart + bodyIdx] ?? bodyStart + bodyIdx + 1;
+      let cells: Record<string, unknown> | null = null;
+      for (let ci = 0; ci < fRow.length; ci++) {
+        const rawF = fRow[ci];
+        if (!rawF) continue;
+        const col = tab.columnByIndex.get(ci);
+        if (!preserveFormulas || !col || col.system) {
+          untranslatedFormulas++;
+          continue;
+        }
+        const tr = translateA1FormulaToSequence(rawF, {
+          excelRow: exRow,
+          current: tab.sheetMap,
+          sheetsByLowerName,
+        });
+        if (tr.ok) {
+          if (!cells) cells = { ...row.cells };
+          cells[col.id] = tr.formula;
+          translatedFormulas++;
+          changed = true;
+        } else {
+          untranslatedFormulas++;
+        }
+      }
+      return cells ? { ...row, cells: cells as typeof row.cells } : row;
+    });
+    let nextSummary = sh.summaryFields;
+    if (preserveFormulas && tab.preambleFormulas.length > 0 && sh.summaryFields) {
+      const updatedSummary = [...sh.summaryFields];
+      let sumChanged = false;
+      for (const pf of tab.preambleFormulas) {
+        const tr = translateA1FormulaToSequence(pf.formula, {
+          excelRow: pf.excelRow,
+          current: tab.sheetMap,
+          sheetsByLowerName,
+        });
+        if (tr.ok && updatedSummary[pf.fieldIndex]) {
+          updatedSummary[pf.fieldIndex] = { ...updatedSummary[pf.fieldIndex]!, value: tr.formula };
+          translatedFormulas++;
+          sumChanged = true;
+        } else {
+          untranslatedFormulas++;
+        }
+      }
+      if (sumChanged) {
+        nextSummary = updatedSummary;
+        changed = true;
+      }
+    }
+    if (changed) {
+      sheets[tab.sheetIndex] = { ...sh, rows: nextRows, ...(nextSummary ? { summaryFields: nextSummary } : {}) };
+    }
+  }
+
+  if (translatedFormulas > 0) {
+    rb.carried("Formulas", translatedFormulas);
+  }
+  if (untranslatedFormulas > 0) {
     rb.approximated(
       "formula",
-      "Formulas arrive as the value they last produced. Nothing recalculates them here, and the schedule computes its own dates from logic.",
-      totalFormulas,
+      "Some formulas arrived as the value they last produced because they target schedule-computed fields or unsupported cell ranges.",
+      untranslatedFormulas,
     );
   }
   rb.carried("Worksheets", sheets.length);

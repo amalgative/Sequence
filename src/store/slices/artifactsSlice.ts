@@ -1,7 +1,8 @@
 import { type SheetState } from "../sheetTypes";
 import { UNDO_LIMIT, gated } from "../sheetHelpers";
 import { trimRuns } from "../../model/automation";
-import { newId, type Sheet } from "../../model";
+import { newId, SheetSummaryFieldSchema, SheetSummaryScenarioSchema, type Sheet } from "../../model";
+import { applySummaryScenarioToSheet, captureSummaryScenarioValues } from "../../engine/summaryScenarios";
 import { hiddenByView } from "../../model/columnPlacement";
 import { captureBaseline, type Baseline, type BaselineRowInput } from "../../model/baseline";
 import { costOfFor } from "../../engine/cost";
@@ -63,6 +64,11 @@ type ArtifactsSlice = Pick<
   | "updateMediaPlacement"
   | "attachRowFile"
   | "removeRowAttachment"
+  | "upsertSummaryField"
+  | "deleteSummaryField"
+  | "saveSummaryScenario"
+  | "applySummaryScenario"
+  | "deleteSummaryScenario"
   | "renameRowAttachment"
   | "deleteReport"
   | "setDefaultView"
@@ -840,5 +846,128 @@ export function createArtifactsSlice(set: SheetSet, get: SheetGet, commit: Sheet
             sheet.schedule.primaryBaselineId === baselineId ? null : sheet.schedule.primaryBaselineId,
         },
       })),
+
+    upsertSummaryField: (input) => {
+      const trimmed = input.name.trim();
+      const lower = trimmed.toLowerCase();
+      let resolvedId = input.id ?? "";
+      commit((sheet) => {
+        const list = [...(sheet.summaryFields ?? [])];
+        const idx = list.findIndex(
+          (f) => (input.id && f.id === input.id) || f.name.trim().toLowerCase() === lower,
+        );
+        if (idx >= 0) {
+          const prev = list[idx]!;
+          resolvedId = prev.id;
+          list[idx] = SheetSummaryFieldSchema.parse({
+            ...prev,
+            name: trimmed || prev.name,
+            ...(input.type !== undefined ? { type: input.type } : {}),
+            ...(input.value !== undefined ? { value: input.value } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.locked !== undefined ? { locked: input.locked } : {}),
+          });
+        } else {
+          const created = SheetSummaryFieldSchema.parse({
+            id: newId("summaryField"),
+            name: trimmed || "Variable",
+            type: input.type ?? "number",
+            value: input.value ?? null,
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.locked !== undefined ? { locked: input.locked } : {}),
+          });
+          resolvedId = created.id;
+          list.push(created);
+        }
+        return { ...sheet, summaryFields: list };
+      });
+      return resolvedId;
+    },
+
+    deleteSummaryField: (idOrName) => {
+      const needle = idOrName.trim().toLowerCase();
+      if (!needle) return;
+      commit((sheet) => {
+        const prev = sheet.summaryFields ?? [];
+        const next = prev.filter(
+          (f) => f.id !== idOrName && f.name.trim().toLowerCase() !== needle,
+        );
+        if (next.length === prev.length) return sheet;
+        const copy = { ...sheet };
+        if (next.length === 0) delete copy.summaryFields;
+        else copy.summaryFields = next;
+        return copy;
+      });
+    },
+
+    saveSummaryScenario: (input) => {
+      const trimmed = input.name.trim() || "Scenario";
+      const lower = trimmed.toLowerCase();
+      let resolvedId = input.id ?? "";
+      commit((sheet) => {
+        const list = [...(sheet.summaryScenarios ?? [])];
+        const values = captureSummaryScenarioValues(sheet);
+        const idx = list.findIndex(
+          (sc) => (input.id && sc.id === input.id) || sc.name.trim().toLowerCase() === lower,
+        );
+        if (idx >= 0) {
+          const prev = list[idx]!;
+          resolvedId = prev.id;
+          list[idx] = SheetSummaryScenarioSchema.parse({
+            ...prev,
+            name: trimmed,
+            ...(input.note !== undefined ? { note: input.note } : {}),
+            createdAt: Date.now(),
+            values,
+          });
+        } else {
+          const created = SheetSummaryScenarioSchema.parse({
+            id: newId("summaryScenario"),
+            name: trimmed,
+            ...(input.note ? { note: input.note } : {}),
+            createdAt: Date.now(),
+            values,
+          });
+          resolvedId = created.id;
+          list.push(created);
+        }
+        return { ...sheet, summaryScenarios: list };
+      });
+      return resolvedId;
+    },
+
+    applySummaryScenario: (idOrName) => {
+      const needle = idOrName.trim().toLowerCase();
+      if (!needle) return false;
+      let applied = false;
+      commit((sheet) => {
+        const sc = (sheet.summaryScenarios ?? []).find(
+          (s) => s.id === idOrName || s.name.trim().toLowerCase() === needle,
+        );
+        if (!sc) return sheet;
+        applied = true;
+        return applySummaryScenarioToSheet(sheet, sc);
+      });
+      return applied;
+    },
+
+    deleteSummaryScenario: (idOrName) => {
+      const needle = idOrName.trim().toLowerCase();
+      if (!needle) return false;
+      let removed = false;
+      commit((sheet) => {
+        const prev = sheet.summaryScenarios ?? [];
+        const next = prev.filter(
+          (s) => s.id !== idOrName && s.name.trim().toLowerCase() !== needle,
+        );
+        if (next.length === prev.length) return sheet;
+        removed = true;
+        const copy = { ...sheet };
+        if (next.length === 0) delete copy.summaryScenarios;
+        else copy.summaryScenarios = next;
+        return copy;
+      });
+      return removed;
+    },
   };
 }

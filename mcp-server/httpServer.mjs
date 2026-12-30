@@ -110,6 +110,12 @@ export async function startMcpHttpServer({ host = "127.0.0.1", port, token = "",
         writeJson(res, err?.status || 400, { error: err instanceof Error ? err.message : String(err) });
         return;
       }
+      // Accept plain `Content-Type: application/json` clients (e.g. Redline/Draft/Remote MCP)
+      // alongside Streamable HTTP clients so `enableJsonResponse: true` never returns HTTP 406.
+      const acceptHdr = String(req.headers.accept || "");
+      if (!acceptHdr.includes("application/json") || !acceptHdr.includes("text/event-stream")) {
+        req.headers.accept = "application/json, text/event-stream";
+      }
       const mcp = createMcpServer();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

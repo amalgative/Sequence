@@ -28,6 +28,7 @@ import "./actions/sovActions";
 import "./actions/resourceAutomationActions";
 import "./actions/myWorkActions";
 import "./actions/interopActions";
+import "./actions/spreadsheetActions";
 import "./actions/columnSetActions";
 import "./actions/taskEditActions";
 import "./actions/viewFilterGroupActions";

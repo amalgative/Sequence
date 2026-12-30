@@ -23,18 +23,19 @@
 import type { CellValue, ColumnId, RowId, Sheet } from "../model";
 import type { CellOp, RowOp, ScenarioOp, SheetOp, WireValue } from "../model/wire";
 import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
+import { SUMMARY_SYNC_RESOURCE_ID, type SheetSummarySyncPayload } from "../model/sheetSummary";
 import {
   decodePresentationSync,
   encodePresentationSync,
   PRESENTATION_SYNC_RESOURCE_ID,
   type PresentationPresenceState,
 } from "./presentationSync";
-import { diffColumns, diffMoodboard, diffRecurrences, diffResourceCalendars, diffSheet } from "./diff";
+import { diffColumns, diffMoodboard, diffRecurrences, diffResourceCalendars, diffSheet, diffSummarySync } from "./diff";
 import { liveSheetOf, type Scenario, type ScenarioContent } from "../model/scenario";
 import { assembleSharedScenario, encodeSharedScenario, headerRevOf, type SharedScenario } from "../model/scenarioShare";
 import type { SheetTransport } from "./transport";
 
-export { MOODBOARD_SYNC_RESOURCE_ID, PRESENTATION_SYNC_RESOURCE_ID };
+export { MOODBOARD_SYNC_RESOURCE_ID, PRESENTATION_SYNC_RESOURCE_ID, SUMMARY_SYNC_RESOURCE_ID };
 
 /** The slice of the sheet store this bridge needs. Kept small so a fake is honest. */
 export interface StoreLike {
@@ -58,6 +59,8 @@ export interface StoreLike {
      * ⚠ Returns false when the value does not parse; optional for stores without Mood Board support.
      */
     applyRemoteMoodboard?: (value: unknown) => boolean;
+    /** Sheet Summary variables & VE scenarios carried in `resourceCalendar` with `SUMMARY_SYNC_RESOURCE_ID`. */
+    applyRemoteSummarySync?: (value: unknown) => boolean;
     /** A recurring task's pattern from the room, or `null`. ⚠ False when it does not parse. */
     applyRemoteRecurrence: (summaryId: string, value: unknown) => boolean;
     /**
@@ -257,6 +260,29 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
     moodboardPending = true;
     defer(() => {
       if (moodboardPending) sendMoodboard();
+    });
+  };
+  let summaryPending = false;
+  let latestSummary: SheetSummarySyncPayload | null | undefined = undefined;
+  const sendSummary = (): void => {
+    summaryPending = false;
+    const nextVal = latestSummary;
+    latestSummary = undefined;
+    const t = target;
+    if (!t || !holdsOurSheet() || nextVal === undefined) return;
+    asOne(t, () => {
+      t.client.localResourceCalendar(
+        sheetId,
+        SUMMARY_SYNC_RESOURCE_ID,
+        nextVal as unknown as Record<string, unknown> | null,
+      );
+    });
+  };
+  const scheduleSummary = (): void => {
+    if (summaryPending) return;
+    summaryPending = true;
+    defer(() => {
+      if (summaryPending) sendSummary();
     });
   };
   /** Remote cell writes waiting to be written together, while inside `batch` — `null` outside one. */
@@ -524,6 +550,12 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
               }
               break;
             }
+            if (op.resourceId === SUMMARY_SYNC_RESOURCE_ID) {
+              if (state.applyRemoteSummarySync && !state.applyRemoteSummarySync(op.value)) {
+                console.warn("A colleague's Sheet Summary update could not be read, so it was not applied.");
+              }
+              break;
+            }
             if (op.resourceId === PRESENTATION_SYNC_RESOURCE_ID) {
               const decoded =
                 op.value === null
@@ -707,6 +739,12 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
             latestMoodboard = mb.value;
             scheduleMoodboard();
           }
+          // Sheet Summary variables & VE Scenarios (coalesced over wire 1.4.0).
+          const sumDiff = diffSummarySync(before, after);
+          if (sumDiff.changed) {
+            latestSummary = sumDiff.value;
+            scheduleSummary();
+          }
         });
       });
       return () => {
@@ -715,6 +753,7 @@ export function createSheetBridge(store: StoreLike, sheetId: string, options: Br
         // outbox, rather than with the session: the last edit before leaving is the one most likely
         // to matter.
         if (moodboardPending) sendMoodboard();
+        if (summaryPending) sendSummary();
         if (sharePending) sendShares();
         target = null;
       };

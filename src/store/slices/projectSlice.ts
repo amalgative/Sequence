@@ -21,6 +21,7 @@ import { type SheetGet, type SheetSet } from "./artifactsSlice";
 type ProjectSlice = Pick<
   SheetState,
   | "addSheet"
+  | "insertProjectSheet"
   | "addKanbanSheet"
   | "addChangeSheet"
   | "addSovSheet"
@@ -96,6 +97,47 @@ export function createProjectSlice(
         set({
           sheets: nextSheets,
           ...gated(sheet, get().derived, nextSheets),
+          dirty: true,
+        });
+      }
+      return created.id;
+    },
+
+    insertProjectSheet: (incoming, switchTo = false, afterSheetId) => {
+      if (switchTo) get().stopEditingScenario();
+      const { sheet, sheets } = get();
+      const synced = syncProjectSheets(sheets, sheet);
+      const created: Sheet = {
+        ...incoming,
+        schedule: {
+          ...incoming.schedule,
+          projectStart: incoming.schedule.projectStart || sheet.schedule.projectStart,
+          dataDate: incoming.schedule.dataDate || sheet.schedule.dataDate,
+          projectCalendar: incoming.schedule.projectCalendar ?? sheet.schedule.projectCalendar,
+        },
+      };
+      const afterIdx = afterSheetId ? synced.findIndex((s) => s.id === afterSheetId) : -1;
+      const nextSheets =
+        afterIdx >= 0
+          ? [...synced.slice(0, afterIdx + 1), created, ...synced.slice(afterIdx + 1)]
+          : [...synced, created];
+      if (switchTo) {
+        replacingDocument(created);
+        set({
+          sheet: created,
+          sheets: nextSheets,
+          documentOpen: true,
+          ...gated(created, null, nextSheets),
+          formulas: recomputeFormulas(created, nextSheets),
+          past: [],
+          future: [],
+          dirty: true,
+        });
+      } else {
+        set({
+          sheets: nextSheets,
+          ...gated(sheet, get().derived, nextSheets),
+          formulas: recomputeFormulas(sheet, nextSheets),
           dirty: true,
         });
       }

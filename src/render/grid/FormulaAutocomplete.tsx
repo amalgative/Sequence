@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Column } from "../../model/column";
+import type { SheetSummaryField } from "../../model/sheetSummary";
 import { FORMULA_FUNCTIONS, type FormulaFnSpec } from "../../engine/formula/catalog";
 import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
 
@@ -11,19 +12,21 @@ export interface AutocompleteSheet {
 }
 
 export type FormulaAssist =
-  | { mode: "col"; prefix: string; items: Column[]; sheetName?: string }
+  | { mode: "col"; prefix: string; items: Column[]; summaryItems?: SheetSummaryField[]; sheetName?: string }
   | { mode: "sheet"; prefix: string; items: AutocompleteSheet[] }
   | { mode: "fn"; prefix: string; items: FormulaFnSpec[]; activeFn?: FormulaFnSpec }
   | { mode: "hint"; activeFn: FormulaFnSpec };
 
 /**
  * Inspect the tail of a formula draft to suggest `[Column]` references (on this sheet or after
- * `Sheet![` / `'Sheet Name'![`), sibling sheet names, `FUNCTION(` names, or active signature hints.
+ * `Sheet![` / `'Sheet Name'![`), `[SummaryVar]#` fields, sibling sheet names, `FUNCTION(` names,
+ * or active signature hints.
  */
 export function analyzeFormulaDraft(
   draft: string,
   columns: readonly Column[],
   otherSheets: readonly AutocompleteSheet[] = [],
+  summaryFields: readonly SheetSummaryField[] = [],
 ): FormulaAssist | null {
   if (!draft.startsWith("=")) return null;
 
@@ -44,7 +47,12 @@ export function analyzeFormulaDraft(
     const items = columns
       .filter((c) => c.name.toLowerCase().includes(needle))
       .slice(0, 10);
-    return items.length > 0 ? { mode: "col", prefix, items } : null;
+    const summaryItems = summaryFields
+      .filter((f) => f.name.toLowerCase().includes(needle))
+      .slice(0, 8);
+    return items.length > 0 || summaryItems.length > 0
+      ? { mode: "col", prefix, items, ...(summaryItems.length > 0 ? { summaryItems } : {}) }
+      : null;
   }
 
   // Quoted cross-sheet start: e.g. `=SUM('Cha`
@@ -99,13 +107,14 @@ export function analyzeFormulaDraft(
 
 export function applyFormulaCompletion(
   draft: string,
-  kind: "fn" | "col" | "sheet",
+  kind: "fn" | "col" | "sheet" | "summary",
   prefix: string,
   completion: string,
 ): string {
   const cut = draft.length - prefix.length;
   const base = cut >= 0 ? draft.slice(0, cut) : draft;
   if (kind === "col") return `${base}${completion}]`;
+  if (kind === "summary") return `${base}${completion}]#`;
   if (kind === "sheet") return `${base}${formatCrossSheetFormulaRef(completion, "").replace(/\]$/, "")}`;
   return `${base}${completion}(`;
 }
@@ -115,15 +124,17 @@ export function FormulaAutocomplete({
   draft,
   columns,
   otherSheets = [],
+  summaryFields = [],
   onInsert,
 }: {
   anchor: HTMLElement | null;
   draft: string;
   columns: readonly Column[];
   otherSheets?: readonly AutocompleteSheet[];
+  summaryFields?: readonly SheetSummaryField[];
   onInsert: (nextDraft: string) => void;
 }) {
-  const assist = analyzeFormulaDraft(draft, columns, otherSheets);
+  const assist = analyzeFormulaDraft(draft, columns, otherSheets, summaryFields);
   const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -205,31 +216,64 @@ export function FormulaAutocomplete({
       )}
       {assist.mode === "col" && (
         <>
-          <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>
-            {assist.sheetName ? `${assist.sheetName} · Columns` : "Columns"}
-          </div>
-          {assist.items.map((col) => (
-            <button
-              key={col.id}
-              type="button"
-              onClick={() => onInsert(applyFormulaCompletion(draft, "col", assist.prefix, col.name))}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                width: "100%",
-                textAlign: "left",
-                background: "transparent",
-                border: "none",
-                borderRadius: 4,
-                padding: "4px 6px",
-                cursor: "pointer",
-                color: "var(--text)",
-              }}
-            >
-              <span>[{col.name}]</span>
-              <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{col.type}</span>
-            </button>
-          ))}
+          {assist.summaryItems && assist.summaryItems.length > 0 && (
+            <>
+              <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>
+                Sheet Summary Variables (#)
+              </div>
+              {assist.summaryItems.map((field) => (
+                <button
+                  key={field.id}
+                  type="button"
+                  onClick={() => onInsert(applyFormulaCompletion(draft, "summary", assist.prefix, field.name))}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    width: "100%",
+                    textAlign: "left",
+                    background: "transparent",
+                    border: "none",
+                    borderRadius: 4,
+                    padding: "4px 6px",
+                    cursor: "pointer",
+                    color: "var(--text)",
+                  }}
+                >
+                  <span>[{field.name}]#</span>
+                  <span style={{ fontSize: 10, color: "var(--accent)" }}>summary · {field.type}</span>
+                </button>
+              ))}
+            </>
+          )}
+          {assist.items.length > 0 && (
+            <>
+              <div style={{ padding: "2px 6px", fontSize: 10, color: "var(--text-dim)" }}>
+                {assist.sheetName ? `${assist.sheetName} · Columns` : "Columns"}
+              </div>
+              {assist.items.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => onInsert(applyFormulaCompletion(draft, "col", assist.prefix, col.name))}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    width: "100%",
+                    textAlign: "left",
+                    background: "transparent",
+                    border: "none",
+                    borderRadius: 4,
+                    padding: "4px 6px",
+                    cursor: "pointer",
+                    color: "var(--text)",
+                  }}
+                >
+                  <span>[{col.name}]</span>
+                  <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{col.type}</span>
+                </button>
+              ))}
+            </>
+          )}
         </>
       )}
       {assist.mode === "sheet" && (

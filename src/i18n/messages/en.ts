@@ -1219,6 +1219,7 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Ready / Issued",
   "In Review",
   "Needs Action",
+  "5D Estimating & VE Scenarios",
   "Design Studio & Submittals",
   "Design Approvals",
   "Submittal Readiness",
@@ -1610,6 +1611,16 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "QR review link",
   "Import Redline 5D SOV…",
   "Import Record Job Packet (.zip)…",
+  "BIM Element Parameter Schedule",
+  "BIM Model QA Punchlist",
+  "UNIFORMAT II Cost & Carbon Workbook",
+  "Subcontractor Bid Leveling Matrix",
+  "5D AIA G702/G703 Pay Application",
+  "5D Takeoff & CSI Unit-Rate Book",
+  "5D Workbooks",
+  "Pivot / Bids…",
+  "Goal Seek…",
+  "Sheet Summary",
 ] as const;
 
 export interface LocaleBundle {

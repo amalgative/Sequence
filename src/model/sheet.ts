@@ -36,6 +36,7 @@ import { RowAttachmentSchema } from "./attachment";
 import { ChecklistItemSchema } from "./checklist";
 import { NetworkCanvasSchema } from "./networkCanvas";
 import { MoodboardLayoutSchema } from "./moodboard";
+import { SheetSummaryFieldSchema, SheetSummaryScenarioSchema } from "./sheetSummary";
 import { idSchema } from "./ids";
 import { LookaheadSettingsSchema } from "./lookAheadSettings";
 
@@ -349,6 +350,10 @@ export const SheetSchema = z
     networkLayout: NetworkCanvasSchema.optional(),
     /** Freeform Mood Board / Design Board cards, section frames, and color swatches. */
     moodboard: MoodboardLayoutSchema.optional(),
+    /** Sheet-level named scalar/formula variables (`[Field Name]#`). Omitted when empty. */
+    summaryFields: z.array(SheetSummaryFieldSchema).optional(),
+    /** Saved VE / What-If snapshots of editable `summaryFields` scalars. Omitted when empty. */
+    summaryScenarios: z.array(SheetSummaryScenarioSchema).optional(),
   })
   .strict();
 

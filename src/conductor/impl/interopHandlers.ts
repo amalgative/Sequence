@@ -1,5 +1,7 @@
 import { store } from "./handlerHelpers";
-import { findSystemColumn, newId, type ColumnId, type RowId } from "../../model";
+import { findSystemColumn, newId, type ColumnId, type ColumnType, type RowId, type Sheet, type SheetSummaryFieldType } from "../../model";
+import { createColumn, createPlainSheet } from "../../model/factory";
+import { formatCell } from "../../model/coerce";
 import { isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import {
   ChangeFragnetPayloadSchema,
@@ -8,7 +10,9 @@ import {
   SequenceExportBundleSchema,
 } from "../../model/interop";
 import {
+  buildDraftDeepLink,
   buildDraftPublishList,
+  buildRedlineDeepLink,
   buildSubmittalPackageIndex,
   normalizeMarkupStatusToLane,
   parseBcf3JsonInput,
@@ -18,13 +22,17 @@ import {
   parseRedlineTakeoffInput,
   submittalPackageIndexToCsv,
 } from "../../model/suiteInterop";
+import { evaluateSheet, formulaError, formulaValue, summaryFormulaError, summaryFormulaValue } from "../../engine/formula/evaluate";
+import { formulaSource, isFormula, parse as parseFormula } from "../../engine/formula/parse";
 import { showBoard } from "../../model/viewSurfaces";
 import { useBoardViewStore } from "../../state/boardViewStore";
 import {
   auditInteropLinks,
+  buildPayAppWorkbookRecordHandoff,
   buildRecordMilestonesPayload,
   buildRecordSovHandoff,
   computeDaysOfCover,
+  findPayAppSheetInWorkbook,
   exportRecordedTimesheetCsv,
   planRecordTimeFeed,
   resolveRecordApprovedHours,
@@ -188,34 +196,58 @@ export const h_interop_importChangeFragnet: (args: _AT.P_interop_importChangeFra
       impact: impactRecord,
     };
   };
-export const h_interop_exportSovHandoff: (args: _AT.P_interop_exportSovHandoff) => unknown = ({ sheetId, applicationId }) => {
+export const h_interop_exportSovHandoff: (args: _AT.P_interop_exportSovHandoff) => unknown = ({ sheetId, applicationId, status }) => {
     const { sheet, sheets } = store();
     const target = sheetId
       ? sheets.find((s) => s.id === sheetId)
       : isSovSheet(sheet)
         ? sheet
         : sheets.find(isSovSheet);
-    if (!target || !isSovSheet(target)) {
-      return { error: "No Schedule of Values sheet found in this project." };
+    if (target && isSovSheet(target)) {
+      const baseCurrency = target.cost?.baseCurrency ?? sheet.cost?.baseCurrency ?? "USD";
+      const asOf = target.schedule.dataDate ?? sheet.schedule.dataDate ?? todayDate();
+      const handoff = buildRecordSovHandoff(
+        target,
+        sheets,
+        useCostCodeStore.getState().codes,
+        baseCurrency,
+        target.cost.exchangeRates ?? [],
+        asOf,
+        applicationId,
+      );
+      if ("error" in handoff) return handoff;
+      return {
+        sheetId: target.id,
+        sheetName: target.name,
+        applicationNumber: handoff.applicationNumber,
+        period: handoff.period,
+        status: handoff.status,
+        sourceKind: "sov" as const,
+        lineCount: handoff.lines.length,
+        filename: `${target.name || "sov"}-app-${handoff.applicationNumber}-record-sov.json`,
+        text: JSON.stringify(handoff, null, 2),
+      };
     }
-    const baseCurrency = target.cost?.baseCurrency ?? sheet.cost?.baseCurrency ?? "USD";
-    const asOf = target.schedule.dataDate ?? sheet.schedule.dataDate ?? todayDate();
-    const handoff = buildRecordSovHandoff(
-      target,
-      sheets,
-      useCostCodeStore.getState().codes,
-      baseCurrency,
-      target.cost.exchangeRates ?? [],
-      asOf,
-      applicationId,
-    );
+
+    const payAppSheet = findPayAppSheetInWorkbook(sheets, sheet, sheetId);
+    if (!payAppSheet) {
+      return { error: "No Schedule of Values or AIA G703 Continuation sheet found in this project." };
+    }
+    const handoff = buildPayAppWorkbookRecordHandoff(sheets, sheet, {
+      sheetId: payAppSheet.id,
+      status,
+      asOf: todayDate(),
+    });
     if ("error" in handoff) return handoff;
     return {
-      sheetId: target.id,
-      sheetName: target.name,
+      sheetId: payAppSheet.id,
+      sheetName: payAppSheet.name,
       applicationNumber: handoff.applicationNumber,
+      period: handoff.period,
       status: handoff.status,
+      sourceKind: "payApp5d" as const,
       lineCount: handoff.lines.length,
+      filename: `${(handoff.projectName || "pay-app").replace(/[^a-z0-9._-]+/gi, "-")}-app-${handoff.applicationNumber}-record-sov.json`,
       text: JSON.stringify(handoff, null, 2),
     };
   };
@@ -2011,21 +2043,127 @@ function resolveSheetForMcp(sheetId?: string) {
 }
 
 export const h_sheet_readSnapshot: (args: _AT.P_sheet_readSnapshot) => unknown = ({ roomId, sheetId }) => {
+  const s = store();
   const target = resolveSheetForMcp(sheetId);
+  const evalRes = evaluateSheet(target, s.sheets);
+
+  const flatCells: {
+    rowId: string;
+    columnId: string;
+    rawValue: string | number | boolean | null;
+    value: string | number | boolean | null;
+    display: string;
+    formula?: string;
+    error?: string;
+  }[] = [];
+  const cellMeta: Record<
+    string,
+    {
+      rawValue: string | number | boolean | null;
+      value: string;
+      display: string;
+      formula?: string;
+      error?: string;
+    }
+  > = {};
+
+  const rows = target.rows.map((r, rIdx) => {
+    for (const col of target.columns) {
+      const rawCell = r.cells[col.id];
+      const src = formulaSource(col.formula, rawCell);
+      const expr =
+        src === "cell" && typeof rawCell === "string"
+          ? rawCell
+          : src === "column" && col.formula
+            ? col.formula
+            : undefined;
+      const err = expr ? formulaError(evalRes, r.id, col.id) : undefined;
+      const rawValue: string | number | boolean | null = expr
+        ? err
+          ? null
+          : (formulaValue(evalRes, r.id, col.id) ?? null)
+        : Array.isArray(rawCell)
+          ? rawCell.join(", ")
+          : (rawCell ?? null);
+      const display = err
+        ? "⚠ Error"
+        : col.type === "number" && typeof rawValue === "number" && Number.isFinite(rawValue)
+          ? String(rawValue)
+          : formatCell(rawValue, col);
+      flatCells.push({
+        rowId: String(r.id),
+        columnId: String(col.id),
+        rawValue,
+        value: rawValue,
+        display,
+        ...(expr ? { formula: expr } : {}),
+        ...(err ? { error: err } : {}),
+      });
+      cellMeta[`${String(r.id)}::${String(col.id)}`] = {
+        rawValue,
+        value: display,
+        display,
+        ...(expr ? { formula: expr } : {}),
+        ...(err ? { error: err } : {}),
+      };
+    }
+    return {
+      id: String(r.id),
+      index: rIdx,
+      parentId: r.parentId ?? null,
+    };
+  });
+
+  const summary: Record<string, string | number | boolean | null> = {};
+  const summaryFields = (target.summaryFields ?? []).map((f) => {
+    const expr = isFormula(f.value) ? f.value : undefined;
+    const err = expr ? summaryFormulaError(evalRes, f.id) : undefined;
+    const rawValue: string | number | boolean | null = expr
+      ? err
+        ? null
+        : (summaryFormulaValue(evalRes, f.id) ?? null)
+      : (f.value ?? null);
+    summary[f.name] = rawValue;
+    const display =
+      err
+        ? "⚠ Error"
+        : rawValue === null || rawValue === undefined
+          ? ""
+          : typeof rawValue === "number" && f.type === "percent"
+            ? `${Math.round(rawValue * 1000) / 10}%`
+            : typeof rawValue === "number" && f.type === "currency"
+              ? rawValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+              : String(rawValue);
+    return {
+      id: String(f.id),
+      name: f.name,
+      type: f.type,
+      rawValue,
+      display,
+      ...(expr ? { formula: expr } : {}),
+      ...(err ? { error: err } : {}),
+      ...(f.locked ? { locked: true } : {}),
+    };
+  });
+
   return {
     roomId: roomId ?? "",
     sheetId: String(target.id),
     title: target.name,
-    columns: target.columns.map((c) => ({
+    scheduleEnabled: target.scheduleEnabled !== false,
+    columns: target.columns.map((c, index) => ({
       id: String(c.id),
       name: c.name,
+      type: c.type,
+      index,
       ...(c.system ? { system: c.system } : {}),
+      ...(c.locked ? { locked: true } : {}),
+      ...(c.formula ? { formula: c.formula } : {}),
     })),
-    rows: target.rows.map((r) => ({
-      id: String(r.id),
-      parentId: r.parentId ?? null,
-      cells: r.cells,
-    })),
+    rows,
+    cells: flatCells,
+    cellMeta,
+    ...(summaryFields.length > 0 ? { summary, summaryFields } : {}),
   };
 };
 
@@ -2134,6 +2272,603 @@ export const h_sheet_addRow: (args: _AT.P_sheet_addRow) => unknown = ({ sheetId,
   } finally {
     if (switched) store().switchSheet(prevSheetId);
   }
+};
+
+const DEFAULT_COMPANION_LOCK_HEADERS = new Set([
+  "elementid",
+  "markupid",
+  "spaceid",
+  "assemblyid",
+  "csicode",
+  "itemkey",
+  "redlineurl",
+  "redlinelink",
+  "drafturl",
+  "draftlink",
+  "pinid",
+  "3dpinid",
+  "category",
+  "typename",
+  "level",
+  "measuredqty",
+  "bimqty",
+  "takeoffqty",
+  "ruleid",
+  "severity",
+]);
+
+const REDLINE_OWNED_HEADERS = new Set(["markupid", "redlineurl", "redlinelink", "takeoffqty", "measuredqty", "pinid", "3dpinid"]);
+const DRAFT_OWNED_HEADERS = new Set(["elementid", "drafturl", "draftlink", "bimqty", "category", "typename", "level", "ruleid", "severity"]);
+
+const KNOWN_CURRENCY_HEADERS = new Set([
+  "unitcostusd",
+  "totalcostusd",
+  "scheduledvalue",
+  "unitrate",
+  "unitprice",
+  "unitcost",
+  "laborcost",
+  "materialcost",
+  "equipmentcost",
+  "subcost",
+  "workcompleted",
+  "previousapplication",
+  "thisperiod",
+  "storedmaterials",
+  "balancetofinish",
+  "retainage",
+  "cost",
+  "amount",
+  "baseline",
+  "baselineamount",
+  "estimatorbaseline",
+]);
+
+const KNOWN_PERCENT_HEADERS = new Set(["percentcomplete", "wastepct", "retainagepct", "markup", "ohp"]);
+
+const KNOWN_NUMBER_HEADERS = new Set([
+  "quantity",
+  "qty",
+  "measuredqty",
+  "bimqty",
+  "takeoffqty",
+  "embodiedcarbonkg",
+  "area",
+  "length",
+  "volume",
+  "count",
+  "width",
+  "height",
+  "page",
+]);
+
+const normHeaderKey = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+
+type UpsertScalar = string | number | boolean | null;
+type UpsertCellInput = UpsertScalar | { value?: UpsertScalar; formula?: string };
+
+function unwrapUpsertCell(raw: UpsertCellInput | undefined): {
+  value: UpsertScalar;
+  formulaInvalid?: boolean;
+} {
+  if (raw === undefined || raw === null) return { value: null };
+  if (typeof raw === "object") {
+    const fRaw = typeof raw.formula === "string" ? raw.formula.trim() : "";
+    if (fRaw) {
+      const expr = fRaw.startsWith("=") ? fRaw : `=${fRaw}`;
+      try {
+        parseFormula(expr);
+        return { value: expr };
+      } catch {
+        return { value: raw.value ?? null, formulaInvalid: true };
+      }
+    }
+    return { value: raw.value ?? null };
+  }
+  return { value: raw };
+}
+
+function mapUpsertColumnType(rawType?: string): { type: ColumnType; semanticUrl?: boolean } | null {
+  if (!rawType) return null;
+  const t = rawType.trim().toLowerCase();
+  if (t === "url") return { type: "text", semanticUrl: true };
+  if (
+    t === "text" ||
+    t === "number" ||
+    t === "currency" ||
+    t === "percent" ||
+    t === "date" ||
+    t === "checkbox" ||
+    t === "dropdown" ||
+    t === "duration"
+  ) {
+    return { type: t };
+  }
+  return null;
+}
+
+function inferUpsertColumnType(
+  header: string,
+  samples: readonly UpsertScalar[],
+): ColumnType {
+  const norm = normHeaderKey(header);
+  if (KNOWN_CURRENCY_HEADERS.has(norm)) return "currency";
+  if (KNOWN_PERCENT_HEADERS.has(norm)) return "percent";
+  if (KNOWN_NUMBER_HEADERS.has(norm)) return "number";
+  const nonEmpty = samples.filter((v) => v !== null && v !== undefined && v !== "");
+  if (nonEmpty.length > 0 && nonEmpty.every((v) => typeof v === "boolean")) return "checkbox";
+  if (nonEmpty.length > 0 && nonEmpty.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return "number";
+  }
+  return "text";
+}
+
+function inferSummaryFieldType(name: string, val: UpsertScalar): SheetSummaryFieldType {
+  if (typeof val === "boolean") return "checkbox";
+  if (typeof val === "number") {
+    if (/%|pct|rate|margin|oh&?p|retainage/i.test(name)) return "percent";
+    if (/total|value|amount|baseline|cost|price|bid|balance|completed|stored/i.test(name)) return "currency";
+    return "number";
+  }
+  return "text";
+}
+
+function findOrCreateUpsertSheet(args: {
+  sheetId?: string;
+  sheetName?: string;
+  createSheetIfMissing?: boolean;
+  scheduleEnabled?: boolean;
+  initialColumnName?: string;
+  initialColumnType?: ColumnType;
+}): { sheet: ReturnType<typeof store>["sheet"] | null; createdSheet: boolean } {
+  const s0 = store();
+  const ref = (args.sheetId ?? args.sheetName ?? "").trim();
+  const findByRef = (needle: string) => {
+    if (!needle) return s0.sheet;
+    const byId = s0.sheets.find((sh) => String(sh.id) === needle);
+    if (byId) return byId;
+    const lower = needle.toLowerCase();
+    return s0.sheets.find((sh) => sh.name.trim().toLowerCase() === lower) ?? null;
+  };
+  let target = findByRef(ref);
+  if (!target && args.sheetName && args.sheetId && args.sheetName.trim() !== args.sheetId.trim()) {
+    target = findByRef(args.sheetName.trim());
+  }
+  if (target) return { sheet: target, createdSheet: false };
+  if (args.createSheetIfMissing === false) return { sheet: null, createdSheet: false };
+
+  const label = (args.sheetName ?? args.sheetId ?? "Companion Grid").trim() || "Companion Grid";
+  if (args.scheduleEnabled === true) {
+    const newIdSheet = s0.addSheet(label, true, false);
+    return {
+      sheet: store().sheets.find((sh) => sh.id === newIdSheet) ?? store().sheet,
+      createdSheet: true,
+    };
+  }
+  const seedCols = args.initialColumnName
+    ? [createColumn(args.initialColumnName, args.initialColumnType ?? "text")]
+    : [];
+  const plain = createPlainSheet(label, seedCols);
+  const newIdSheet = s0.insertProjectSheet(plain, false);
+  return {
+    sheet: store().sheets.find((sh) => sh.id === newIdSheet) ?? store().sheet,
+    createdSheet: true,
+  };
+}
+
+export const h_sheet_upsertGrid: (args: _AT.P_sheet_upsertGrid) => unknown = ({
+  sheetId,
+  sheetName,
+  createSheetIfMissing = true,
+  scheduleEnabled,
+  headers,
+  columns,
+  rows,
+  keyColumn,
+  lockColumns,
+  readOnlyColumns,
+  summary,
+  sourceApp,
+  sourceDoc,
+  planroom,
+}) => {
+  const s0 = store();
+  const prevSheetId = s0.sheet.id;
+
+  const firstSeedName =
+    columns?.[0]?.name?.trim() ||
+    headers?.[0]?.trim() ||
+    (rows[0] && !Array.isArray(rows[0]) ? Object.keys(rows[0])[0]?.trim() : undefined);
+  const firstSeedType = mapUpsertColumnType(columns?.[0]?.type)?.type;
+  const { sheet: target, createdSheet } = findOrCreateUpsertSheet({
+    sheetId,
+    sheetName,
+    createSheetIfMissing,
+    scheduleEnabled,
+    initialColumnName: firstSeedName,
+    initialColumnType: firstSeedType,
+  });
+  if (!target) {
+    return { error: `Sheet "${sheetId ?? sheetName ?? ""}" was not found.` };
+  }
+
+  interface NormalizedColSpec {
+    id?: string;
+    name: string;
+    type?: string;
+    locked?: boolean;
+    formula?: string;
+  }
+
+  const colSpecs: NormalizedColSpec[] = [];
+  if (columns && columns.length > 0) {
+    for (const c of columns) {
+      if (c.name.trim()) colSpecs.push({ ...c, name: c.name.trim() });
+    }
+  } else if (headers && headers.length > 0) {
+    for (const h of headers) {
+      if (h.trim()) colSpecs.push({ name: h.trim() });
+    }
+  } else {
+    // Derive headers from record-shaped rows when neither `columns` nor `headers` was passed.
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (!Array.isArray(r)) {
+        for (const k of Object.keys(r)) {
+          if (k.trim() && !seen.has(k.trim())) {
+            seen.add(k.trim());
+            colSpecs.push({ name: k.trim() });
+          }
+        }
+      }
+    }
+  }
+  if (colSpecs.length === 0) {
+    return { error: "Provide at least one column in columns or headers." };
+  }
+
+  const switched = target.id !== prevSheetId;
+  if (switched) store().switchSheet(target.id);
+
+  try {
+    const preferredKeys = [
+      "itemkey",
+      "elementid",
+      "markupid",
+      "spaceid",
+      "assemblyid",
+      "csicode",
+      "bcfguid",
+      "itemno",
+      "code",
+    ];
+    const matchSpec = (needle: string): number => {
+      const targetNorm = normHeaderKey(needle);
+      return colSpecs.findIndex(
+        (c) => (c.id && normHeaderKey(c.id) === targetNorm) || normHeaderKey(c.name) === targetNorm,
+      );
+    };
+
+    let keyIdx = keyColumn ? matchSpec(keyColumn) : -1;
+    if (keyIdx < 0) {
+      for (const pk of preferredKeys) {
+        const hit = matchSpec(pk);
+        if (hit >= 0) {
+          keyIdx = hit;
+          break;
+        }
+      }
+    }
+    if (keyIdx < 0) keyIdx = 0;
+    const resolvedKeySpec = colSpecs[keyIdx]!;
+    const resolvedKeyHeader = resolvedKeySpec.id ?? resolvedKeySpec.name;
+
+    const mergedLocks = [...(lockColumns ?? []), ...(readOnlyColumns ?? [])];
+    const explicitLockNorms = mergedLocks.length > 0 ? new Set(mergedLocks.map(normHeaderKey)) : null;
+
+    // Normalize each incoming row to positional values aligned with `colSpecs`.
+    const normalizedRows: UpsertScalar[][] = rows.map((rowInput) => {
+      if (Array.isArray(rowInput)) {
+        return colSpecs.map((_, ci) => unwrapUpsertCell(rowInput[ci]).value);
+      }
+      const byNorm = new Map<string, UpsertCellInput>();
+      for (const [k, v] of Object.entries(rowInput)) {
+        byNorm.set(normHeaderKey(k), v);
+      }
+      return colSpecs.map((spec) => {
+        const raw =
+          (spec.id !== undefined ? rowInput[spec.id] : undefined) ??
+          rowInput[spec.name] ??
+          (spec.id ? byNorm.get(normHeaderKey(spec.id)) : undefined) ??
+          byNorm.get(normHeaderKey(spec.name));
+        return unwrapUpsertCell(raw).value;
+      });
+    });
+
+    let insertedRows = 0;
+    let updatedRows = 0;
+    let cellsWritten = 0;
+    let summaryUpdated = 0;
+    const provisionedColumns: string[] = [];
+    const lockedColumns: string[] = [];
+
+    store().runAsOneStep(() => {
+      const colIds: ColumnId[] = [];
+      for (let ci = 0; ci < colSpecs.length; ci++) {
+        const spec = colSpecs[ci]!;
+        const normName = normHeaderKey(spec.name);
+        const normId = spec.id ? normHeaderKey(spec.id) : "";
+        const cur = store();
+        let col = cur.sheet.columns.find(
+          (c) =>
+            (spec.id && String(c.id) === spec.id) ||
+            normHeaderKey(c.name) === normName ||
+            (normId && normHeaderKey(c.name) === normId),
+        );
+        if (!col) {
+          const explicitType = mapUpsertColumnType(spec.type);
+          const samples = normalizedRows.slice(0, 25).map((r) => r[ci] ?? null);
+          const colType: ColumnType = explicitType?.type ?? inferUpsertColumnType(spec.name, samples);
+          const createdId = cur.addColumn(spec.name, colType, null);
+          if (createdId) {
+            provisionedColumns.push(spec.name);
+            col = store().sheet.columns.find((c) => c.id === createdId);
+          }
+        }
+        if (!col) continue;
+        colIds[ci] = col.id;
+
+        if (spec.formula && spec.formula.trim()) {
+          const expr = spec.formula.trim().startsWith("=") ? spec.formula.trim() : `=${spec.formula.trim()}`;
+          try {
+            parseFormula(expr);
+            store().setColumnFormula(col.id, expr);
+          } catch {
+            /* ignore invalid column formula */
+          }
+        }
+
+        const shouldLock =
+          spec.locked === true ||
+          (explicitLockNorms
+            ? explicitLockNorms.has(normName) || (Boolean(normId) && explicitLockNorms.has(normId))
+            : DEFAULT_COMPANION_LOCK_HEADERS.has(normName) ||
+              (Boolean(normId) && DEFAULT_COMPANION_LOCK_HEADERS.has(normId)));
+
+        if (shouldLock) {
+          lockedColumns.push(col.name);
+          const ownerApp =
+            REDLINE_OWNED_HEADERS.has(normName) || (normId && REDLINE_OWNED_HEADERS.has(normId))
+              ? "redline"
+              : DRAFT_OWNED_HEADERS.has(normName) || (normId && DRAFT_OWNED_HEADERS.has(normId))
+                ? "draft"
+                : sourceApp;
+          if (!col.locked || (ownerApp && col.options?.ownerApp !== ownerApp)) {
+            store().setColumnMeta(col.id, {
+              locked: true,
+              ...(ownerApp ? { options: { ownerApp } } : {}),
+            });
+          }
+        }
+      }
+
+      const stAfterCols = store();
+      const keyColId = colIds[keyIdx];
+      const existingByKey = new Map<string, RowId>();
+      if (keyColId) {
+        for (const r of stAfterCols.sheet.rows) {
+          const kVal = String(r.cells[keyColId] ?? "").trim();
+          if (kVal) existingByKey.set(kVal, r.id);
+        }
+      }
+
+      const colIndexByNorm = (candidates: readonly string[]): number => {
+        const set = new Set(candidates);
+        return colSpecs.findIndex(
+          (c) => set.has(normHeaderKey(c.name)) || (c.id !== undefined && set.has(normHeaderKey(c.id))),
+        );
+      };
+
+      const elementIdx = colIndexByNorm(["elementid"]);
+      const spaceIdx = colIndexByNorm(["spaceid"]);
+      const markupIdx = colIndexByNorm(["markupid"]);
+      const redlineUrlIdx = colIndexByNorm(["redlineurl", "redlinelink"]);
+      const draftUrlIdx = colIndexByNorm(["drafturl", "draftlink"]);
+      const pageIdx = colIndexByNorm(["page", "pageno", "sheetpage"]);
+      const docIdx = colIndexByNorm(["doc", "document", "drawing", "sourcedoc"]);
+      const serverIdx = colIndexByNorm(["planroomserver", "server"]);
+      const codeIdx = colIndexByNorm(["planroomcode", "roomcode"]);
+      const fileIdIdx = colIndexByNorm(["fileid"]);
+      const pinIdIdx = colIndexByNorm(["pinid", "3dpinid"]);
+
+      let lastRowId: RowId | undefined = stAfterCols.sheet.rows[stAfterCols.sheet.rows.length - 1]?.id;
+      const writes: { rowId: RowId; columnId: ColumnId; value: UpsertScalar }[] = [];
+      const linkPlans: { rowId: RowId; recDocId: string; title: string; url: string; revision: string }[] = [];
+
+      for (const incomingRow of normalizedRows) {
+        const keyRaw = incomingRow[keyIdx];
+        const keyStr = keyRaw === null || keyRaw === undefined ? "" : String(keyRaw).trim();
+        let rowId = keyStr ? existingByKey.get(keyStr) : undefined;
+        if (rowId) {
+          updatedRows++;
+        } else {
+          rowId = store().addRow(lastRowId, "below");
+          lastRowId = rowId;
+          if (keyStr) existingByKey.set(keyStr, rowId);
+          insertedRows++;
+        }
+
+        for (let ci = 0; ci < colSpecs.length; ci++) {
+          const colId = colIds[ci];
+          if (!colId || ci >= incomingRow.length) continue;
+          const val = incomingRow[ci] ?? null;
+          writes.push({ rowId, columnId: colId, value: val });
+        }
+
+        const strAt = (idx: number) => (idx >= 0 ? String(incomingRow[idx] ?? "").trim() : "");
+        const elVal = strAt(elementIdx);
+        const spaceVal = strAt(spaceIdx);
+        const mkVal = strAt(markupIdx);
+        const rowDoc = strAt(docIdx) || sourceDoc || "";
+
+        // Simultaneous 3D Draft provenance (`elementId` / `spaceId`) AND 2D Redline provenance (`markupId` / Plan Room / 3D Pin).
+        const draftUrl = buildDraftDeepLink({
+          elementId: elVal || undefined,
+          spaceId: spaceVal || undefined,
+          doc: rowDoc || undefined,
+          explicitUrl: strAt(draftUrlIdx) || undefined,
+        });
+        if (draftUrl) {
+          linkPlans.push({
+            rowId,
+            recDocId: elVal ? `draft-el:${elVal}` : `draft-sp:${spaceVal}`,
+            title: elVal ? `BIM Element ${elVal}` : `BIM Space ${spaceVal}`,
+            url: draftUrl,
+            revision: rowDoc || "Draft",
+          });
+        }
+
+        const redlineUrl = buildRedlineDeepLink({
+          markupId: mkVal || undefined,
+          page: strAt(pageIdx) || undefined,
+          doc: rowDoc || undefined,
+          server: strAt(serverIdx) || planroom?.server || undefined,
+          code: strAt(codeIdx) || planroom?.code || undefined,
+          fileId: strAt(fileIdIdx) || planroom?.fileId || undefined,
+          pinId: strAt(pinIdIdx) || undefined,
+          explicitUrl: strAt(redlineUrlIdx) || undefined,
+        });
+        if (redlineUrl) {
+          const mkTag = mkVal || strAt(pinIdIdx) || strAt(codeIdx) || "Markup";
+          linkPlans.push({
+            rowId,
+            recDocId: `redline-mk:${mkTag}`,
+            title: `Redline ${mkTag}`,
+            url: redlineUrl,
+            revision: rowDoc || "Redline",
+          });
+        }
+      }
+
+      if (writes.length > 0) {
+        cellsWritten = writes.length;
+        store().setCells(writes as never);
+      }
+
+      for (const lp of linkPlans) {
+        const stNow = store();
+        const existingLinks = stNow.sheet.documentLinks?.[lp.rowId] ?? [];
+        const hit = existingLinks.find((l) => l.recordDocumentId === lp.recDocId);
+        if (hit) {
+          if (hit.url !== lp.url || hit.title !== lp.title) {
+            stNow.updateDocumentLink(lp.rowId, hit.id, { title: lp.title, url: lp.url });
+          }
+        } else {
+          const link = DocumentLinkSchema.parse({
+            id: `doc_${newId("media")}`,
+            title: lp.title,
+            url: lp.url,
+            recordDocumentId: lp.recDocId,
+            issuedDate: null,
+            revision: lp.revision,
+          });
+          stNow.addDocumentLink(lp.rowId, link);
+        }
+      }
+
+      if (summary && typeof summary === "object") {
+        for (const [k, rawVal] of Object.entries(summary)) {
+          const fieldName = k.trim();
+          if (!fieldName) continue;
+          const isObj = rawVal !== null && typeof rawVal === "object" && !Array.isArray(rawVal);
+          const { value } = unwrapUpsertCell(rawVal as UpsertCellInput);
+          const fieldType =
+            (isObj && rawVal.type) || inferSummaryFieldType(fieldName, value);
+          store().upsertSummaryField({
+            name: fieldName,
+            type: fieldType,
+            value,
+            ...(isObj && rawVal.locked !== undefined ? { locked: rawVal.locked } : {}),
+          });
+          summaryUpdated++;
+        }
+      }
+    });
+
+    const finalSheet = store().sheet;
+    return {
+      sheetId: String(finalSheet.id),
+      sheetName: finalSheet.name,
+      createdSheet,
+      keyColumn: resolvedKeyHeader,
+      upserted: insertedRows + updatedRows,
+      rowsUpserted: insertedRows + updatedRows,
+      cellsWritten,
+      written: cellsWritten,
+      created: insertedRows,
+      updated: updatedRows,
+      insertedRows,
+      updatedRows,
+      provisionedColumns,
+      lockedColumns,
+      summaryUpdated,
+      totalRows: finalSheet.rows.length,
+    };
+  } finally {
+    if (switched && !createdSheet) store().switchSheet(prevSheetId);
+  }
+};
+
+export const h_workbook_upsertTabs: (args: _AT.P_workbook_upsertTabs) => unknown = ({
+  roomId,
+  tabs,
+  sourceApp,
+  sourceDoc,
+  planroom,
+}) => {
+  // Pass 1: pre-provision any missing tabs so cross-sheet formulas resolve on first pass.
+  for (const tab of tabs) {
+    const firstSeedName =
+      tab.columns?.[0]?.name?.trim() ||
+      tab.headers?.[0]?.trim() ||
+      (tab.rows[0] && !Array.isArray(tab.rows[0]) ? Object.keys(tab.rows[0])[0]?.trim() : undefined);
+    const firstSeedType = mapUpsertColumnType(tab.columns?.[0]?.type)?.type;
+    findOrCreateUpsertSheet({
+      sheetId: tab.sheetId,
+      sheetName: tab.sheetName,
+      createSheetIfMissing: tab.createSheetIfMissing ?? true,
+      scheduleEnabled: tab.scheduleEnabled,
+      initialColumnName: firstSeedName,
+      initialColumnType: firstSeedType,
+    });
+  }
+
+  // Pass 2: upsert each tab's columns, keyed rows, formulas, summary fields, and provenance links.
+  let totalUpserted = 0;
+  let totalCreated = 0;
+  let totalUpdated = 0;
+  const results: Record<string, unknown>[] = [];
+  for (const tab of tabs) {
+    const res = h_sheet_upsertGrid({
+      ...tab,
+      roomId: tab.roomId ?? roomId,
+      sourceApp: tab.sourceApp ?? sourceApp,
+      sourceDoc: tab.sourceDoc ?? sourceDoc,
+      planroom: tab.planroom ?? planroom,
+    }) as Record<string, unknown>;
+    results.push(res);
+    if (typeof res.upserted === "number") totalUpserted += res.upserted;
+    if (typeof res.created === "number") totalCreated += res.created;
+    if (typeof res.updated === "number") totalUpdated += res.updated;
+  }
+
+  return {
+    tabCount: results.length,
+    upserted: totalUpserted,
+    created: totalCreated,
+    updated: totalUpdated,
+    tabs: results,
+  };
 };
 
 function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
@@ -2253,5 +2988,168 @@ export const h_interop_importRecordJobPacketZip: (
     updated,
     attachmentsAdded,
     skipped: packet.skipped,
+  };
+};
+
+function detectPreferredKeyColumn(sheet: Sheet, override?: string): string {
+  if (override && override.trim()) return override.trim();
+  const preferred = ["elementid", "markupid", "spaceid", "assemblyid", "itemkey", "csi code", "csicode", "code", "item no."];
+  for (const p of preferred) {
+    const hit = sheet.columns.find((c) => c.name.trim().toLowerCase() === p);
+    if (hit) return hit.name;
+  }
+  return sheet.columns[0]?.name ?? "Name";
+}
+
+function buildRemoteTabPayload(sheet: Sheet, allSheets: readonly Sheet[], keyOverride?: string): Record<string, unknown> {
+  const evalRes = evaluateSheet(sheet, allSheets);
+  const keyColumn = detectPreferredKeyColumn(sheet, keyOverride);
+  const lockColumns = sheet.columns.filter((c) => c.locked === true).map((c) => c.name);
+  const columns = sheet.columns
+    .filter((c) => !c.system)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      ...(c.locked ? { locked: true } : {}),
+      ...(c.hidden ? { hidden: true } : {}),
+    }));
+  const rows = sheet.rows.map((r) => {
+    const obj: Record<string, unknown> = {};
+    for (const c of sheet.columns) {
+      if (c.system) continue;
+      const raw = r.cells[c.id];
+      const hasF =
+        isFormula(raw) ||
+        ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(c.formula));
+      if (hasF) {
+        const expr = isFormula(raw) ? String(raw) : String(c.formula ?? "");
+        const val = formulaValue(evalRes, r.id, c.id);
+        obj[c.name] = { value: val ?? null, formula: expr };
+      } else {
+        obj[c.name] = raw ?? null;
+      }
+    }
+    return obj;
+  });
+  const summary: Record<string, string | number | boolean | null> = {};
+  for (const f of sheet.summaryFields ?? []) {
+    if (isFormula(f.value)) {
+      const v = summaryFormulaValue(evalRes, f.id);
+      summary[f.name] = v === undefined ? null : v;
+    } else {
+      summary[f.name] = f.value;
+    }
+  }
+  return {
+    sheetId: sheet.name,
+    sheetName: sheet.name,
+    keyColumn,
+    columns,
+    rows,
+    ...(lockColumns.length > 0 ? { lockColumns } : {}),
+    ...(Object.keys(summary).length > 0 ? { summary } : {}),
+  };
+}
+
+export const h_interop_pushRemoteWorkbook: (args: _AT.P_interop_pushRemoteWorkbook) => Promise<unknown> = async ({
+  serverUrl,
+  roomId,
+  token,
+  allTabs,
+  keyColumn,
+}) => {
+  const { upsertRemoteSheetGrid, upsertRemoteWorkbookTabs } = await import("../../engine/remoteMcpClient");
+  const { sheet, sheets } = store();
+  const projectSheets = sheets.length > 0 ? sheets : [sheet];
+
+  if (allTabs && projectSheets.length > 1) {
+    const tabs = projectSheets.map((s) => buildRemoteTabPayload(s, projectSheets, keyColumn));
+    const res = await upsertRemoteWorkbookTabs({ url: serverUrl, token, roomId, tabs });
+    if (!res.ok) return { error: res.error ?? `Remote MCP push failed (HTTP ${res.status}).` };
+    return {
+      ok: true,
+      mode: "allTabs" as const,
+      roomId,
+      tabCount: tabs.length,
+      ...(res.result ?? {}),
+    };
+  }
+
+  const tab = buildRemoteTabPayload(sheet, projectSheets, keyColumn);
+  const res = await upsertRemoteSheetGrid({
+    url: serverUrl,
+    token,
+    args: { roomId, ...tab },
+  });
+  if (!res.ok) return { error: res.error ?? `Remote MCP push failed (HTTP ${res.status}).` };
+  return {
+    ok: true,
+    mode: "activeSheet" as const,
+    roomId,
+    sheetName: sheet.name,
+    ...(res.result ?? {}),
+  };
+};
+
+export const h_interop_pullRemoteSheet: (args: _AT.P_interop_pullRemoteSheet) => Promise<unknown> = async ({
+  serverUrl,
+  roomId,
+  sheetId,
+  token,
+  keyColumn,
+}) => {
+  const { readRemoteSheetSnapshot } = await import("../../engine/remoteMcpClient");
+  const active = store().sheet;
+  const targetSheetId = sheetId?.trim() || active.name;
+  const snap = await readRemoteSheetSnapshot({
+    url: serverUrl,
+    token,
+    roomId,
+    sheetId: targetSheetId,
+  });
+  if (!snap.ok || !snap.result) {
+    return { error: snap.error ?? `Remote MCP pull failed (HTTP ${snap.status}).` };
+  }
+  const s = snap.result;
+  const colNameById = new Map(s.columns.map((c) => [c.id, c.name]));
+  const rowMap = new Map<string, Record<string, unknown>>();
+  for (const r of s.rows) rowMap.set(r.id, {});
+  for (const c of s.cells) {
+    const colName = colNameById.get(c.columnId);
+    if (!colName) continue;
+    let bucket = rowMap.get(c.rowId);
+    if (!bucket) {
+      bucket = {};
+      rowMap.set(c.rowId, bucket);
+    }
+    bucket[colName] = c.formula ? { value: c.rawValue, formula: c.formula } : c.rawValue;
+  }
+  const rows = [...rowMap.values()].filter((r) => Object.keys(r).length > 0);
+  const resolvedKey =
+    keyColumn?.trim() ||
+    s.columns.find((c) => /^(elementid|markupid|spaceid|assemblyid|itemkey|csi code|csicode|code)$/i.test(c.name.trim()))?.name ||
+    s.columns[0]?.name ||
+    "Name";
+
+  const up = h_sheet_upsertGrid({
+    sheetName: s.title || s.sheetId || active.name,
+    keyColumn: resolvedKey,
+    columns: s.columns.map((c) => ({
+      name: c.name,
+      ...(c.type ? { type: c.type as "text" | "number" | "currency" | "percent" | "date" | "checkbox" } : {}),
+      ...(c.locked ? { locked: true } : {}),
+    })),
+    rows: rows as Record<string, string | number | boolean | null | { value?: string | number | boolean | null; formula?: string }>[],
+    ...(Object.keys(s.summary).length > 0 ? { summary: s.summary } : {}),
+  } as _AT.P_sheet_upsertGrid);
+
+  return {
+    ok: true,
+    roomId,
+    sheetId: s.sheetId || targetSheetId,
+    pulledRows: rows.length,
+    pulledColumns: s.columns.length,
+    ...(typeof up === "object" && up !== null ? up : {}),
   };
 };

@@ -85,10 +85,13 @@ export const COMMANDS: Record<string, (a: CommandArgs) => void> = {
     void navigator.clipboard?.writeText(store.copyBlock(rowIds, columnIds));
     store.clearBlock(rowIds, columnIds);
   },
-  "grid.paste": ({ store, row, col }) => {
+  "grid.paste": ({ store, row, col, rangeIds }) => {
     if (!row || !col) return;
+    const { rowIds, columnIds } = rangeIds();
+    const targetRow = rowIds[0] ?? row.id;
+    const targetCol = columnIds[0] ?? col.id;
     void navigator.clipboard?.readText().then((text) => {
-      if (text) store.pasteAt(text, row.id, col.id);
+      if (text) store.pasteAt(text, targetRow, targetCol, { rowIds, columnIds });
     });
   },
   "row.insert": ({ store, row, columns, args }) => {

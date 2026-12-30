@@ -20,8 +20,9 @@ import type { ProjectCalendar } from "./scheduleSettings";
 import { SheetSchema, type Sheet } from "./sheet";
 import { STARTER_ANCHOR } from "./starterTemplates";
 import { applyStudioThemeToSheet } from "./studioThemes";
+import { AEC_WORKBOOK_PRESETS } from "./aecWorkbookPresets";
 
-export type PresetCategory = "system" | "design" | "board" | "network" | "dashboard";
+export type PresetCategory = "system" | "design" | "workbook" | "board" | "network" | "dashboard";
 export type PresetInitialView = "grid" | "board" | "network" | "calendar" | "dashboard";
 
 export interface ProjectPresetMeta {
@@ -1422,6 +1423,7 @@ export const PROJECT_PRESETS: readonly ProjectPreset[] = [
       return { sheets: [styledSched, linenBoard], activeIndex: 0 };
     },
   },
+  ...AEC_WORKBOOK_PRESETS,
 ];
 
 export function listProjectPresets(): ProjectPresetMeta[] {

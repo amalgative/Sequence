@@ -140,6 +140,7 @@ export const WidgetSchema = z.discriminatedUnion("kind", [
     .strict(),
   z.object({ ...base, kind: z.literal("designApprovals") }).strict(),
   z.object({ ...base, kind: z.literal("submittalReadiness") }).strict(),
+  z.object({ ...base, kind: z.literal("workbookSummary") }).strict(),
 ]);
 export type Widget = z.infer<typeof WidgetSchema>;
 export type WidgetKind = Widget["kind"];
@@ -258,6 +259,36 @@ export function scheduleHealthStarterDraft(
       { kind: "chart", title: `Work by ${critCol}`, span: 1, chart: "donut", category: critCol, value: titleCol, fn: "count", source: { reportId: null }, series: null },
       { kind: "resourceLoad", title: "Resource workload", span: 3, unit: "week", resourceId: null },
       { kind: "gantt", title: "Timeline snapshot", span: 3, templateId: null },
+    ],
+  };
+}
+
+/** Build a 5D Estimating, Pay-App & Value-Engineering starter dashboard for non-schedule workbooks. */
+export function workbook5dStarterDraft(
+  sheet: StarterSheetHint,
+  existingNames: readonly string[],
+): DashboardDraftSpec {
+  const titleCol = sheet.columns[0]?.name ?? "Item";
+  const catCol =
+    sheet.columns.find((c) => /^(csi code|cost code|bidalternate|category|description|takeoff item|cost component)$/i.test(c.name.trim()))?.name ??
+    pickCategoryCol(sheet);
+  const altCol =
+    sheet.columns.find((c) => /^(bidalternate|status|level|category)$/i.test(c.name.trim()) && c.name !== catCol)?.name ??
+    catCol;
+  const moneyCol =
+    sheet.columns.find((c) => /^(included bid|bid price|scheduled value|total completed & stored|direct cost|amount)$/i.test(c.name.trim()))?.name ??
+    sheet.columns.find((c) => c.type === "currency")?.name ??
+    sheet.columns.find((c) => c.type === "number")?.name ??
+    titleCol;
+
+  return {
+    name: uniqueDashboardName("5D Estimating & VE Summary", existingNames),
+    columns: 3,
+    widgets: [
+      { kind: "workbookSummary", title: "5D Summary KPIs & VE Scenarios", span: 2 },
+      { kind: "metric", title: `Total ${moneyCol}`, span: 1, column: moneyCol, fn: "sum", source: { reportId: null }, good: null, bad: null },
+      { kind: "chart", title: `${moneyCol} by ${catCol}`, span: 2, chart: "column", category: catCol, value: moneyCol, fn: "sum", source: { reportId: null }, series: null },
+      { kind: "chart", title: `Split by ${altCol}`, span: 1, chart: "donut", category: altCol, value: moneyCol, fn: "sum", source: { reportId: null }, series: null },
     ],
   };
 }

@@ -38,6 +38,7 @@ import type { CellValue, Column, Row, Sheet } from "../model";
 import type { ResourceCalendar } from "../model/resourceCalendar";
 import type { Recurrence } from "../model/recurrence";
 import { MOODBOARD_SYNC_RESOURCE_ID, type MoodboardLayout } from "../model/moodboard";
+import { SUMMARY_SYNC_RESOURCE_ID, type SheetSummarySyncPayload } from "../model/sheetSummary";
 import { PRESENTATION_SYNC_RESOURCE_ID } from "./presentationSync";
 import { canonical, toWireColumn, type WireColumn } from "../model/columnSync";
 
@@ -189,7 +190,7 @@ export function diffResourceCalendars(
   if (a === b) return [];
   const out: { resourceId: string; value: ResourceCalendar | null }[] = [];
   for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-    if (id === MOODBOARD_SYNC_RESOURCE_ID || id === PRESENTATION_SYNC_RESOURCE_ID) continue;
+    if (id === MOODBOARD_SYNC_RESOURCE_ID || id === PRESENTATION_SYNC_RESOURCE_ID || id === SUMMARY_SYNC_RESOURCE_ID) continue;
     const before = a[id];
     const after = b[id];
     if (JSON.stringify(before ?? null) === JSON.stringify(after ?? null)) continue;
@@ -211,6 +212,41 @@ export function diffMoodboard(
   if (before === after) return { changed: false, value: after };
   if (JSON.stringify(before) === JSON.stringify(after)) return { changed: false, value: after };
   return { changed: true, value: after };
+}
+
+/**
+ * Whether the sheet's `summaryFields` or `summaryScenarios` changed between two committed states.
+ * Synced over wire 1.4.0 via `resourceCalendar` with reserved `SUMMARY_SYNC_RESOURCE_ID`.
+ */
+export function diffSummarySync(
+  prev: Pick<Sheet, "summaryFields" | "summaryScenarios">,
+  next: Pick<Sheet, "summaryFields" | "summaryScenarios">,
+): { changed: boolean; value: SheetSummarySyncPayload | null } {
+  const beforeFields = prev.summaryFields ?? [];
+  const afterFields = next.summaryFields ?? [];
+  const beforeScenarios = prev.summaryScenarios ?? [];
+  const afterScenarios = next.summaryScenarios ?? [];
+  if (beforeFields === afterFields && beforeScenarios === afterScenarios) {
+    return { changed: false, value: null };
+  }
+  const beforePayload: SheetSummarySyncPayload | null =
+    beforeFields.length === 0 && beforeScenarios.length === 0
+      ? null
+      : {
+          ...(beforeFields.length > 0 ? { summaryFields: beforeFields } : {}),
+          ...(beforeScenarios.length > 0 ? { summaryScenarios: beforeScenarios } : {}),
+        };
+  const afterPayload: SheetSummarySyncPayload | null =
+    afterFields.length === 0 && afterScenarios.length === 0
+      ? null
+      : {
+          ...(afterFields.length > 0 ? { summaryFields: afterFields } : {}),
+          ...(afterScenarios.length > 0 ? { summaryScenarios: afterScenarios } : {}),
+        };
+  if (JSON.stringify(beforePayload) === JSON.stringify(afterPayload)) {
+    return { changed: false, value: afterPayload };
+  }
+  return { changed: true, value: afterPayload };
 }
 
 /**

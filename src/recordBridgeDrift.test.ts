@@ -342,4 +342,49 @@ describe("Cross-repo schema drift & live round-trip vs Amalgative Record", () =>
     const updated = (store().sheet.recordDelays ?? []).find((d) => d.recordId === "log_delay_3d");
     assert.equal(updated?.status, "reviewed");
   });
+
+  it("exports a 5D AIA G702/G703 Pay Application workbook to Record SOV handoff with zero schema drift", async (t) => {
+    if (!existsSync(RECORD_BRIDGE_PATH)) {
+      t.skip(`Amalgative Record bridge not present at ${RECORD_BRIDGE_PATH}`);
+      return;
+    }
+    const rec = await import(pathToFileURL(RECORD_BRIDGE_PATH).href);
+    const { AEC_WORKBOOK_PRESETS } = await import("./model/aecWorkbookPresets");
+    const payAppPreset = AEC_WORKBOOK_PRESETS.find((p) => p.id === "preset-redline-g702-5d")!;
+    assert.ok(payAppPreset);
+    const built = payAppPreset.build({ start: "2026-12-30" });
+    store().openProject(built.sheets, built.sheets[built.activeIndex]!.id);
+
+    const out = await call("interop.exportSovHandoff", { status: "submitted" });
+    assert.equal(out.error, undefined);
+    assert.equal(out.sourceKind, "payApp5d");
+    assert.equal(out.applicationNumber, 1);
+    assert.equal(out.status, "submitted");
+
+    const parsed = rec.parseSequenceSovHandoff(String(out.text ?? ""));
+    assert.equal(parsed.error, null);
+    assert.ok(parsed.handoff);
+    assert.ok(parsed.handoff.lines.length >= 3);
+    assert.equal(parsed.handoff.lines[0].retainagePercent, 10);
+
+    const firstLine = parsed.handoff.lines[0];
+    const proposalReport = rec.proposeSovClaimsFromSequence(
+      parsed.handoff,
+      {
+        lines: {
+          sov_line_1: {
+            id: "sov_line_1",
+            job: "job_5d",
+            description: firstLine.description,
+            costCode: firstLine.costCode,
+            activity: null,
+            scheduledValue: firstLine.scheduledValue,
+          },
+        },
+      },
+      "job_5d",
+    );
+    assert.equal(proposalReport.proposals.length, 1);
+    assert.equal(proposalReport.proposals[0].proposedThisPeriod, firstLine.completedThisPeriod);
+  });
 });

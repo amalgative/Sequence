@@ -2,6 +2,7 @@ import { descendantsOf, newId, type RowId, type Sheet } from "../../model";
 import { applyColumnChange, fromWireColumn } from "../../model/columnSync";
 import { snapshotBrokenHammocks } from "../../model/hammockCell";
 import { MoodboardLayoutSchema } from "../../model/moodboard";
+import { SheetSummarySyncPayloadSchema } from "../../model/sheetSummary";
 import { RecurrenceSchema } from "../../model/recurrence";
 import { ResourceCalendarSchema } from "../../model/resourceCalendar";
 import {
@@ -54,6 +55,7 @@ type ScenarioCollabSlice = Pick<
   | "applyRemoteRowDelete"
   | "applyRemoteResourceCalendar"
   | "applyRemoteMoodboard"
+  | "applyRemoteSummarySync"
   | "applyRemoteRecurrence"
   | "applyRemoteColumn"
 >;
@@ -355,6 +357,39 @@ export function createScenarioCollabSlice(
           return sheet;
         }
         return { ...sheet, moodboard: parsed.data };
+      });
+      return parsedOk;
+    },
+
+    applyRemoteSummarySync: (value) => {
+      let parsedOk = true;
+      applyRemote((sheet) => {
+        if (value === null || value === undefined) {
+          if (sheet.summaryFields === undefined && sheet.summaryScenarios === undefined) return sheet;
+          const nextSheet = { ...sheet };
+          delete nextSheet.summaryFields;
+          delete nextSheet.summaryScenarios;
+          return nextSheet;
+        }
+        const parsed = SheetSummarySyncPayloadSchema.safeParse(value);
+        if (!parsed.success) {
+          parsedOk = false;
+          return sheet;
+        }
+        const nextFields = parsed.data.summaryFields;
+        const nextScenarios = parsed.data.summaryScenarios;
+        if (
+          JSON.stringify(sheet.summaryFields ?? null) === JSON.stringify(nextFields ?? null) &&
+          JSON.stringify(sheet.summaryScenarios ?? null) === JSON.stringify(nextScenarios ?? null)
+        ) {
+          return sheet;
+        }
+        const nextSheet = { ...sheet };
+        if (nextFields && nextFields.length > 0) nextSheet.summaryFields = nextFields;
+        else delete nextSheet.summaryFields;
+        if (nextScenarios && nextScenarios.length > 0) nextSheet.summaryScenarios = nextScenarios;
+        else delete nextSheet.summaryScenarios;
+        return nextSheet;
       });
       return parsedOk;
     },

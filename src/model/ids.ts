@@ -35,6 +35,8 @@ export type RetentionStepId = Id<"retentionStep">;
 export type WorkflowRequestId = Id<"workflowRequest">;
 export type ColumnSetId = Id<"columnSet">;
 export type AttachmentId = Id<"attachment">;
+export type SummaryFieldId = Id<"summaryField">;
+export type SummaryScenarioId = Id<"summaryScenario">;
 
 const PREFIX = {
   workspace: "wsp",
@@ -144,6 +146,8 @@ const PREFIX = {
   mbGroup: "mbg",
   mbRevision: "mbr",
   materialEntry: "mat",
+  summaryField: "sum",
+  summaryScenario: "ssc",
 } as const;
 
 export type IdKind = keyof typeof PREFIX;

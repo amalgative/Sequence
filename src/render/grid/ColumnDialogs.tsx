@@ -4,7 +4,7 @@ import { DropdownListEditor } from "../../common/DropdownListEditor";
 import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import type { Column } from "../../model";
-import { formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
+import { AEC_VALIDATION_PRESETS, formFromValidation, parseValues, rulesParams, type ColumnRulesForm } from "../../model/columnRules";
 import { cleanDropdownColors, cleanDropdownValues, dropdownColorsOf, DROPDOWN_PILL_PALETTE, isMultiSelectDropdown, valuesFor } from "../../model/dropdownValues";
 import { formatCrossSheetFormulaRef } from "../../engine/formula/parse";
 import { useSheetStore } from "../../store/sheetStore";
@@ -20,6 +20,9 @@ import { useSheetStore } from "../../store/sheetStore";
  */
 export function ColumnRulesDialog({ column, onClose }: { column: Column; onClose: () => void }) {
   const [form, setForm] = useState(() => formFromValidation(column.validation, column.options.values));
+  const [locked, setLocked] = useState(column.locked === true);
+  const [presetId, setPresetId] = useState("none");
+  const setColumnMeta = useSheetStore((s) => s.setColumnMeta);
   /**
    * ⚠ A SYSTEM dropdown already offers a vocabulary, so the box shows what it
    * would be overriding rather than an empty field that reads as "no list". An
@@ -52,6 +55,9 @@ export function ColumnRulesDialog({ column, onClose }: { column: Column; onClose
         }
       }
     }
+    if (locked !== (column.locked === true)) {
+      setColumnMeta(column.id, { locked });
+    }
     const res = await conductor.dispatch("column.setValidation", {
       columnId: column.id,
       ...parsed.params,
@@ -76,6 +82,29 @@ export function ColumnRulesDialog({ column, onClose }: { column: Column; onClose
       onCancel={onClose}
       error={error ?? (parsed.ok ? null : parsed.error)}
     >
+      <DialogField label="Lock column" hint="read-only for grid edits, paste, and fill">
+        <input
+          type="checkbox"
+          aria-label="Lock column"
+          checked={locked}
+          onChange={(e) => setLocked(e.target.checked)}
+        />
+      </DialogField>
+      <DialogField label="AEC preset" hint="auto-fill common BIM / 5D validation rules">
+        <Select
+          ariaLabel="AEC validation preset"
+          value={presetId}
+          onChange={(val) => {
+            setPresetId(val);
+            const hit = AEC_VALIDATION_PRESETS.find((p) => p.id === val);
+            if (hit && hit.id !== "none") {
+              setForm((prev) => ({ ...prev, ...hit.patch }));
+            }
+          }}
+          options={AEC_VALIDATION_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+          style={{ width: 240 }}
+        />
+      </DialogField>
       {tick("required", "Required")}
       {tick("unique", "Must be unique")}
       {/* ⚠ Only meaningful on a dropdown — `validate()` reads it against the

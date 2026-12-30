@@ -861,6 +861,113 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
   "publish.link": (r) =>
     str(r.url) ? { kind: "message", text: `Published: ${str(r.url)}`, lines: str(r.note) ? [str(r.note)!] : undefined } : null,
   "publish.revoke": () => ({ kind: "message", text: "Link revoked. Anyone holding it can no longer open it." }),
+
+  "sheet.upsertGrid": (r) => ({
+    kind: "message",
+    text: `Upserted ${num(r.insertedRows) ?? 0} new and ${num(r.updatedRows) ?? 0} existing rows in "${str(r.sheetName) ?? "sheet"}" (key: ${str(r.keyColumn) ?? "id"}).`,
+  }),
+  "workbook.upsertTabs": (r) => ({
+    kind: "message",
+    text: `Upserted ${num(r.upserted) ?? 0} rows across ${plural(num(r.tabCount) ?? 0, "workbook tab")}.`,
+  }),
+  "payApp.advancePeriod": (r) => ({
+    kind: "message",
+    text: `Archived "${str(r.snapshotSheetName) ?? "Pay App"}" and rolled ${plural(num(r.rolledRowCount) ?? 0, "line item")} into Period #${num(r.nextPeriod) ?? 2}.`,
+  }),
+  "bim.analyzeReconciliation": (r) => ({
+    kind: "message",
+    text: `Reconciled 2D vs 3D quantities (${num(r.flaggedCount) ?? 0} flagged above tolerance).`,
+  }),
+  "bim.applyReconciliation": (r) => ({
+    kind: "message",
+    text: `Wrote ${plural(num(r.updatedRows) ?? 0, "reconciled quantity")} into "${str(r.columnName) ?? "Reconciled Qty"}".`,
+  }),
+  "spreadsheet.exportPdf": (r) => ({
+    kind: "message",
+    text: `Prepared ${str(r.filename) ?? "workbook.pdf"} (${plural(num(r.pages) ?? 1, "page")}).`,
+  }),
+  "spreadsheet.toggleShowFormulas": (r) => ({
+    kind: "message",
+    text: r.showFormulas ? "Showing raw formulas in grid cells." : "Showing evaluated values in grid cells.",
+  }),
+  "spreadsheet.saveScenario": (r) => ({
+    kind: "message",
+    text: `Saved VE scenario "${str(r.name) ?? "Scenario"}" (${plural(num(r.fieldCount) ?? 0, "variable")}).`,
+  }),
+  "spreadsheet.applyScenario": (r) => ({
+    kind: "message",
+    text: `Applied VE scenario "${str(r.name) ?? "Scenario"}".`,
+  }),
+  "spreadsheet.deleteScenario": (r) => ({
+    kind: "message",
+    text: r.deleted ? "Removed VE scenario." : "VE scenario not found.",
+  }),
+  "spreadsheet.compareScenarios": (r) => ({
+    kind: "message",
+    text: `Compared ${Array.isArray(r.columns) ? r.columns.length : 1} VE scenarios.`,
+  }),
+  "spreadsheet.audit5d": (r) => ({
+    kind: "message",
+    text: `5D workbook audit score: ${num(r.score) ?? 100}/100 (${num(r.formulaErrors) ?? 0} formula errors).`,
+  }),
+  "spreadsheet.proposeVePlan": (r) => ({
+    kind: "message",
+    text: r.solvedVariable
+      ? `VE plan ready (adjust [${str(r.solvedVariable)}] to ${num(r.solvedValue) ?? 0}).`
+      : "Prepared 5D VE savings plan.",
+  }),
+  "spreadsheet.draftPayAppSummary": (r) => ({
+    kind: "message",
+    text: r.ok
+      ? `Drafted Pay Application #${num(r.applicationNumber) ?? 1} certification summary.`
+      : "No AIA G702/G703 Pay Application found in this workbook.",
+  }),
+  "interop.pushRemoteWorkbook": (r) => ({
+    kind: "message",
+    text:
+      r.mode === "allTabs"
+        ? `Pushed ${plural(num(r.tabCount) ?? 1, "workbook tab")} to room "${str(r.roomId) ?? ""}".`
+        : `Pushed "${str(r.sheetName) ?? "sheet"}" to room "${str(r.roomId) ?? ""}".`,
+  }),
+  "interop.pullRemoteSheet": (r) => ({
+    kind: "message",
+    text: `Pulled ${plural(num(r.pulledRows) ?? 0, "row")} from room "${str(r.roomId) ?? ""}".`,
+  }),
+  "sheet.setSummaryField": (r) => ({
+    kind: "message",
+    text: `Set summary variable [${str(r.name) ?? "Variable"}]# = ${r.evaluated ?? r.value ?? "—"}.`,
+  }),
+  "sheet.deleteSummaryField": (r) => ({
+    kind: "message",
+    text: r.deleted ? "Removed sheet summary variable." : "Summary variable not found.",
+  }),
+  "sheet.listSummaryFields": (r) => ({
+    kind: "message",
+    text: `${plural(num(r.count) ?? 0, "sheet summary variable")}.`,
+  }),
+  "spreadsheet.openMatrix": () => ({ kind: "quiet" }),
+  "spreadsheet.computePivot": (r) => ({
+    kind: "message",
+    text: `Computed ${str(r.agg) ?? "sum"} pivot over ${num(r.sourceRowsEvaluated) ?? 0} rows (grand total ${num(r.grandTotal) ?? 0}).`,
+  }),
+  "spreadsheet.goalSeek": (r) => ({
+    kind: "message",
+    text: r.converged
+      ? `Goal Seek converged to ${num(r.solvedValue) ?? 0} (achieved ${num(r.achievedValue) ?? 0}${r.applied ? ", applied" : ""}).`
+      : `Goal Seek best approximation: ${num(r.solvedValue) ?? 0} (achieved ${num(r.achievedValue) ?? 0}).`,
+  }),
+  "bid.analyzeLeveling": (r) => ({
+    kind: "message",
+    text: `Leveled ${Array.isArray(r.bidders) ? r.bidders.length : 0} bidders against baseline ${num(r.baselineTotal) ?? 0} (split award ${num(r.combinedAwardTotal) ?? 0}).`,
+  }),
+  "bid.promoteToSov": (r) => ({
+    kind: "message",
+    text: `Promoted ${plural(num(r.lineCount) ?? 0, "awarded scope item")} into SOV sheet "${str(r.sheetName) ?? "SOV"}".`,
+  }),
+  "bid.promoteToSchedule": (r) => ({
+    kind: "message",
+    text: `Promoted ${plural(num(r.lineCount) ?? 0, "awarded scope item")} into schedule "${str(r.sheetName) ?? "Schedule"}".`,
+  }),
 };
 
 /**

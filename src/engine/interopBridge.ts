@@ -25,6 +25,8 @@ import {
 import { isOutOfDate } from "../model/quantityBinding";
 import { buildScheduleStatusDocument } from "../model/scheduleStatusExport";
 import { rowLabel } from "../model/rowLabel";
+import { evaluateSheet, formulaValue, summaryFormulaValue } from "./formula/evaluate";
+import { isFormula } from "./formula/parse";
 import type { ScheduleResult } from "./schedule/types";
 import { evaluateSovSheet } from "./scheduleOfValues";
 
@@ -302,6 +304,247 @@ export function buildRecordSovHandoff(
       retainageHeld: totals.netRetentionHeld,
       totalEarnedLessRetainage,
       currentPaymentDue: totals.currentPaymentDue,
+    },
+  });
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function colByNames(sheet: Sheet, names: readonly string[]) {
+  const lowered = new Set(names.map((n) => n.toLowerCase()));
+  return sheet.columns.find((c) => lowered.has(c.name.trim().toLowerCase()));
+}
+
+/** True when a plain 5D worksheet carries AIA G703 Continuation pay-application columns. */
+export function isPayAppContinuationSheet(sheet: Sheet): boolean {
+  const names = new Set(sheet.columns.map((c) => c.name.trim().toLowerCase()));
+  const hasScheduled = names.has("scheduled value");
+  const hasProgress =
+    (names.has("previous application") && names.has("this period")) ||
+    names.has("work completed");
+  return hasScheduled && hasProgress;
+}
+
+/** Locate the active or sibling AIA G703 Continuation sheet in a 5D Pay App workbook. */
+export function findPayAppSheetInWorkbook(
+  sheets: readonly Sheet[],
+  active: Sheet,
+  sheetId?: string,
+): Sheet | null {
+  if (sheetId) {
+    const byId = sheets.find((s) => s.id === sheetId);
+    if (byId && isPayAppContinuationSheet(byId)) return byId;
+  }
+  if (isPayAppContinuationSheet(active)) return active;
+  return (
+    sheets.find((s) => /g703|continuation/i.test(s.name) && isPayAppContinuationSheet(s)) ??
+    sheets.find(isPayAppContinuationSheet) ??
+    null
+  );
+}
+
+/**
+ * Build a validated `RecordSovHandoff` proposal directly from a 5D AIA G702/G703
+ * Pay Application workbook (`5D AIA G702/G703 Pay Application` preset or imported
+ * Redline 3-tab G702/G703 `.xlsx`). Proposed only — never auto-applied in Record.
+ */
+export function buildPayAppWorkbookRecordHandoff(
+  sheets: readonly Sheet[],
+  active: Sheet,
+  opts?: {
+    readonly sheetId?: string;
+    readonly status?: RecordSovHandoffStatus;
+    readonly asOf?: string;
+  },
+): RecordSovHandoff | { error: string } {
+  const g703 = findPayAppSheetInWorkbook(sheets, active, opts?.sheetId);
+  if (!g703) {
+    return { error: "No Schedule of Values or AIA G703 Continuation sheet found in this project." };
+  }
+
+  const evalG703 = evaluateSheet(g703, sheets);
+  const g702 = sheets.find((s) => s.id !== g703.id && /g702/i.test(s.name)) ?? null;
+  const evalG702 = g702 ? evaluateSheet(g702, sheets) : null;
+
+  const readNum = (
+    sheet: Sheet,
+    evalRes: ReturnType<typeof evaluateSheet>,
+    rowId: string,
+    colId: string | undefined,
+  ): number => {
+    if (!colId) return 0;
+    const col = sheet.columns.find((c) => c.id === colId);
+    const row = sheet.rows.find((r) => r.id === rowId);
+    if (!col || !row) return 0;
+    const raw = row.cells[colId];
+    const hasFormula = isFormula(raw) || ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+    const eff = hasFormula ? formulaValue(evalRes, rowId, colId) : raw;
+    if (typeof eff === "number" && Number.isFinite(eff)) return eff;
+    if (typeof eff === "string") {
+      const n = Number(eff.replace(/[$,%\s]/g, ""));
+      if (Number.isFinite(n)) return n;
+    }
+    return 0;
+  };
+
+  const readStr = (
+    sheet: Sheet,
+    evalRes: ReturnType<typeof evaluateSheet>,
+    rowId: string,
+    colId: string | undefined,
+  ): string => {
+    if (!colId) return "";
+    const col = sheet.columns.find((c) => c.id === colId);
+    const row = sheet.rows.find((r) => r.id === rowId);
+    if (!col || !row) return "";
+    const raw = row.cells[colId];
+    const hasFormula = isFormula(raw) || ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+    const eff = hasFormula ? formulaValue(evalRes, rowId, colId) : raw;
+    return eff === null || eff === undefined ? "" : String(eff).trim();
+  };
+
+  const readSummaryVal = (nameLower: string): string | number | boolean | null => {
+    for (const [sh, ev] of [
+      [g703, evalG703] as const,
+      ...(g702 && evalG702 ? [[g702, evalG702] as const] : []),
+    ]) {
+      const f = (sh.summaryFields ?? []).find((x) => x.name.trim().toLowerCase() === nameLower);
+      if (!f) continue;
+      if (isFormula(f.value)) {
+        const v = summaryFormulaValue(ev, f.id);
+        return v === undefined ? null : v;
+      }
+      return f.value;
+    }
+    return null;
+  };
+
+  const closedCount = sheets.filter((s) => /^pay app #\d+/i.test(s.name.trim())).length;
+  const rawAppNo = Number(readSummaryVal("application no"));
+  const applicationNumber =
+    Number.isFinite(rawAppNo) && rawAppNo >= 1 ? Math.floor(rawAppNo) : Math.max(1, closedCount + 1);
+  const rawPeriod = readSummaryVal("period to");
+  const period =
+    typeof rawPeriod === "string" && rawPeriod.trim()
+      ? rawPeriod.trim()
+      : (opts?.asOf ?? new Date().toISOString().slice(0, 10));
+
+  const rawRet = Number(readSummaryVal("retainage %"));
+  const sheetRetainagePct =
+    Number.isFinite(rawRet) && rawRet >= 0
+      ? round2(rawRet <= 1 ? rawRet * 100 : rawRet)
+      : null;
+
+  const cItemKey = colByNames(g703, ["itemkey", "item key"]);
+  const cItemNo = colByNames(g703, ["item no.", "item no", "item"]);
+  const cCsi = colByNames(g703, ["csi code", "cost code", "csicode", "code"]);
+  const cMarkup = colByNames(g703, ["markupid", "markup id", "elementid", "element id"]);
+  const cDesc = colByNames(g703, ["description of work", "description", "name", "scope"]);
+  const cSched = colByNames(g703, ["scheduled value"]);
+  const cPrev = colByNames(g703, ["previous application", "previous", "from previous application"]);
+  const cThis = colByNames(g703, ["this period", "work completed this period"]);
+  const cWork = colByNames(g703, ["work completed", "total work completed"]);
+  const cStored = colByNames(g703, ["stored materials", "materials presently stored"]);
+  const cTotal = colByNames(g703, ["total completed & stored", "completed & stored", "total completed and stored"]);
+  const cBalance = colByNames(g703, ["balance to finish"]);
+  const cRet = colByNames(g703, ["retainage"]);
+
+  let scheduledTotal = 0;
+  let completedAndStoredTotal = 0;
+  let retainageHeldTotal = 0;
+  let previousTotal = 0;
+
+  const lines = g703.rows.map((row) => {
+    const itemKey = readStr(g703, evalG703, row.id, cItemKey?.id);
+    const itemNo = readStr(g703, evalG703, row.id, cItemNo?.id);
+    const costCode = readStr(g703, evalG703, row.id, cCsi?.id) || null;
+    const markupOrEl = readStr(g703, evalG703, row.id, cMarkup?.id);
+    const description = readStr(g703, evalG703, row.id, cDesc?.id) || itemNo || String(row.id);
+
+    const scheduledValue = round2(readNum(g703, evalG703, row.id, cSched?.id));
+    const completedBefore = round2(readNum(g703, evalG703, row.id, cPrev?.id));
+    const workCompleted = cWork ? round2(readNum(g703, evalG703, row.id, cWork.id)) : null;
+    const completedThisPeriod = cThis
+      ? round2(readNum(g703, evalG703, row.id, cThis.id))
+      : round2(Math.max(0, (workCompleted ?? 0) - completedBefore));
+    const storedNow = round2(readNum(g703, evalG703, row.id, cStored?.id));
+    const completedAndStored = cTotal
+      ? round2(readNum(g703, evalG703, row.id, cTotal.id))
+      : round2(completedBefore + completedThisPeriod + storedNow);
+    const balanceToFinish = cBalance
+      ? round2(readNum(g703, evalG703, row.id, cBalance.id))
+      : round2(Math.max(0, scheduledValue - completedAndStored));
+    const rowRetainage = cRet
+      ? round2(readNum(g703, evalG703, row.id, cRet.id))
+      : sheetRetainagePct !== null
+        ? round2(completedAndStored * (sheetRetainagePct / 100))
+        : 0;
+    const retainagePercent =
+      sheetRetainagePct !== null
+        ? sheetRetainagePct
+        : completedAndStored > 0
+          ? round2((rowRetainage / completedAndStored) * 100)
+          : null;
+
+    scheduledTotal += scheduledValue;
+    completedAndStoredTotal += completedAndStored;
+    retainageHeldTotal += rowRetainage;
+    previousTotal += completedBefore;
+
+    return {
+      id: itemKey || itemNo || String(row.id),
+      description,
+      scheduledValue,
+      costCode,
+      activity: itemKey || markupOrEl || null,
+      retainagePercent,
+      completedBefore,
+      completedThisPeriod,
+      storedNow,
+      completedAndStored,
+      balanceToFinish,
+    };
+  });
+
+  scheduledTotal = round2(scheduledTotal);
+  completedAndStoredTotal = round2(completedAndStoredTotal);
+  retainageHeldTotal = round2(retainageHeldTotal);
+  let totalEarnedLessRetainage = round2(completedAndStoredTotal - retainageHeldTotal);
+  const prevNetFactor = sheetRetainagePct !== null ? 1 - sheetRetainagePct / 100 : 1;
+  let currentPaymentDue = round2(Math.max(0, totalEarnedLessRetainage - round2(previousTotal * prevNetFactor)));
+
+  // If a sibling G702 Summary tab exists, reflect its evaluated Contract Sum to Date & Current Payment Due
+  // (which incorporate any active `[Include Alt 1]#` / `[Include Deduct Alt 2]#` toggles).
+  if (g702 && evalG702) {
+    const labelCol = g702.columns[0];
+    const amtCol = colByNames(g702, ["amount", "value"]) ?? g702.columns[1];
+    if (labelCol && amtCol) {
+      for (const r of g702.rows) {
+        const lbl = readStr(g702, evalG702, r.id, labelCol.id).toLowerCase();
+        const amt = round2(readNum(g702, evalG702, r.id, amtCol.id));
+        if (lbl.includes("contract sum to date")) scheduledTotal = amt;
+        else if (lbl.includes("total earned less retainage")) totalEarnedLessRetainage = amt;
+        else if (lbl.includes("current payment due")) currentPaymentDue = amt;
+      }
+    }
+  }
+
+  return RecordSovHandoffSchema.parse({
+    schemaVersion: INTEROP_SCHEMA_VERSION,
+    source: "sequence",
+    projectName: g702?.name || g703.name,
+    applicationNumber,
+    period,
+    status: opts?.status ?? "draft",
+    lines,
+    totals: {
+      scheduledTotal,
+      completedAndStored: completedAndStoredTotal,
+      retainageHeld: retainageHeldTotal,
+      totalEarnedLessRetainage,
+      currentPaymentDue,
     },
   });
 }

@@ -893,6 +893,55 @@ async function main() {
       await verifyRibbonStability(page, "Milestone Map", "[data-board-ribbon='true']:has([aria-label='Milestone map ribbon'])", note);
     }
 
+    // 4d. Spreadsheet Formula Bar, Sheet Summary Strip & Workbook Matrix Modal (Pivot / Bid Leveling / Goal Seek)
+    await page.keyboard.press("Control+1");
+    await page.waitForTimeout(300);
+    const formulaBar = page.locator("[data-formula-bar]").first();
+    if ((await formulaBar.count()) > 0 && (await formulaBar.isVisible().catch(() => false))) {
+      const showFxBtn = page.locator("[data-toggle-show-formulas]").first();
+      if ((await showFxBtn.count()) > 0) {
+        await showFxBtn.click();
+        await page.waitForTimeout(100);
+        await showFxBtn.click();
+      }
+      const summaryBtn = page.locator("[data-toggle-sheet-summary]").first();
+      await summaryBtn.click();
+      const summaryStrip = page.locator("[data-sheet-summary-strip]").first();
+      await summaryStrip.waitFor({ state: "visible", timeout: 3000 });
+      const seedBtn = summaryStrip.locator("[data-summary-seed-defaults]").first();
+      if ((await seedBtn.count()) > 0 && (await seedBtn.isVisible().catch(() => false))) {
+        await seedBtn.click();
+        await page.waitForTimeout(200);
+      }
+      const stripText = await summaryStrip.innerText();
+      if (!stripText.includes("Retainage")) {
+        throw new Error(`Expected 5D summary defaults in SheetSummaryStrip, got: ${stripText.slice(0, 120)}`);
+      }
+      await summaryBtn.click();
+      await page.waitForTimeout(150);
+
+      const matrixBtn = page.locator("[data-open-workbook-matrix]").first();
+      await matrixBtn.click();
+      const matrixModal = page.locator("[data-workbook-matrix-modal]").first();
+      await matrixModal.waitFor({ state: "visible", timeout: 4000 });
+      for (const tab of ["bidLeveling", "reconcile", "scenarios", "goalSeek", "suiteSync", "pivot"]) {
+        await matrixModal.locator(`[data-matrix-tab='${tab}']`).first().click();
+        await page.waitForTimeout(120);
+      }
+      await page.keyboard.press("Escape");
+      await matrixModal.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+
+      const filterTrigger = page.locator("[data-column-filter-trigger]").first();
+      if ((await filterTrigger.count()) > 0 && (await filterTrigger.isVisible().catch(() => false))) {
+        await filterTrigger.click();
+        const filterPop = page.locator("[data-column-filter-popover]").first();
+        await filterPop.waitFor({ state: "visible", timeout: 3000 });
+        await page.keyboard.press("Escape");
+        await filterPop.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+      }
+      note("Formula Bar, Show Formulas, Column Filter Popover, Sheet Summary Strip & Workbook Matrix modal (incl. 2D vs 3D Reconcile & VE Scenarios)");
+    }
+
     // 5. Verify theme.scale CSS variable path works cleanly
     await page.evaluate(() => document.documentElement.style.setProperty("--chrome-zoom", "1.15"));
     const zoomVal = await page.evaluate(() =>
