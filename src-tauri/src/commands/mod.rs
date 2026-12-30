@@ -35,6 +35,84 @@ pub fn open_new_window(app: tauri::AppHandle) -> Result<String, String> {
     Ok(label)
 }
 
+/// Promote Flatpak installs (`/app/...` or `FLATPAK_ID` set) from `"dev"` to `"package"`
+/// without modifying the vendored `updater.rs`.
+pub(crate) fn normalize_install_source(base: String, flatpak_id_set: bool, exe: Option<&str>) -> String {
+    if base == "dev" && (flatpak_id_set || exe.is_some_and(|p| p.starts_with("/app/"))) {
+        return "package".to_string();
+    }
+    base
+}
+
+#[tauri::command]
+pub fn sequence_install_source() -> String {
+    let exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+    normalize_install_source(
+        crate::updater::install_source(),
+        std::env::var_os("FLATPAK_ID").is_some(),
+        exe.as_deref(),
+    )
+}
+
+#[cfg(test)]
+mod install_source_flatpak_tests {
+    use super::normalize_install_source;
+
+    #[test]
+    fn flatpak_env_or_app_prefix_reports_package_install() {
+        assert_eq!(
+            normalize_install_source(
+                "dev".to_string(),
+                true,
+                Some("/app/opt/amalgative-sequence/usr/bin/amalgative-sequence"),
+            ),
+            "package"
+        );
+        assert_eq!(
+            normalize_install_source(
+                "dev".to_string(),
+                false,
+                Some("/app/opt/amalgative-sequence/usr/bin/amalgative-sequence"),
+            ),
+            "package"
+        );
+        assert_eq!(
+            normalize_install_source("dev".to_string(), true, None),
+            "package"
+        );
+    }
+
+    #[test]
+    fn non_flatpak_sources_pass_through_unchanged() {
+        assert_eq!(
+            normalize_install_source(
+                "dev".to_string(),
+                false,
+                Some("/home/user/target/debug/amalgative-sequence"),
+            ),
+            "dev"
+        );
+        assert_eq!(
+            normalize_install_source(
+                "appimage".to_string(),
+                true,
+                Some("/tmp/.mount_seq/usr/bin/amalgative-sequence"),
+            ),
+            "appimage"
+        );
+        assert_eq!(
+            normalize_install_source(
+                "package".to_string(),
+                false,
+                Some("/usr/bin/amalgative-sequence"),
+            ),
+            "package"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

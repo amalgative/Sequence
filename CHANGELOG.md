@@ -21,6 +21,24 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.46 — 2026-12-30
+### Added
+- **Linux x64 & ARM64 Flatpak, Arch, and ARM64 Native Bundles**: Expanded `.github/workflows/linux.yml` to a dual-arch matrix (`x86_64` on `ubuntu-22.04` and `aarch64` on `ubuntu-24.04-arm` inside a native arm64 `ubuntu:22.04` build container for `glibc <= 2.35` compatibility), producing signed `.AppImage`, `.deb`, `.rpm`, FUSE-free `.flatpak`, and Arch `.pkg.tar.zst` bundles for both architectures plus the `linux-aarch64.json` self-update feed.
+- **Windows ARM64 Installer & Updater Feed**: Expanded `.github/workflows/windows.yml` to build and sign native Windows ARM64 (`aarch64-pc-windows-msvc` on `windows-11-arm`) NSIS `_arm64-setup.exe` installers alongside x64 `.exe`/`.msi`, publishing `windows-aarch64.json`.
+- **Redline 5D AIA G702/G703 SOV & Addendum MCP Interop**: Added `interop.importRedline5dSov` (JSON, RFC-4180 CSV, and 3-tab `.xlsx` Bid Workbook import into Schedule of Values with CSI cost splits and automatic cost-code registration), **Import Redline 5D SOV…** buttons in **Cost ▸ SOV** and **Documents**, and desktop/HTTP MCP actions `sheet.readSnapshot`, `sheet.writeCell`, and `sheet.addRow` (supporting Redline Addendum Autopilot semantic delta columns).
+- **Record 1-Click Job Packet (`.zip`) Import**: Added `interop.importRecordJobPacketZip` and **Import Record Job Packet (.zip)…** in **Documents** to import Amalgative Record job packets (`MANIFEST.txt` + rendered `.docx`/`.pdf` forms) idempotently with `recordDocumentId` provenance, `amalgative-record://open` deep links, days-of-cover tracking, and row attachments.
+- **Large-Schedule Scale Benchmark (`tools/scale-bench.mjs`)**: Added a deterministic 1k / 5k / 10k-row benchmark and regression test covering CPM scheduling, Earned Value, 250-line SOV evaluation, Search Everything incremental indexing, and Record time-feed planning.
+
+### Changed
+- **Packaging & Install-Source Hardening**: Added `/lib/aarch64-linux-gnu` and FUSE-free `APPIMAGE_EXTRACT_AND_RUN=1` extraction to `tools/appimage-licences.mjs`, added a headless `hdiutil create` `.dmg` fallback in `.github/workflows/macos.yml`, and normalized Flatpak `/app/` / `FLATPAK_ID` installs to report `"package"` via `sequence_install_source` without modifying the vendored `updater.rs`.
+- **Linear-Time Engine Performance**: Eliminated $O(N^2)$ row scans in `projectEarnedValue`, `evaluateSovSheet` / `resolveLinePhysicalPercent`, `planRecordTimeFeed` / `computeDaysOfCover`, and Record bundle cost-summary matching (10,000-row EV in ~8 ms, 250×10,000 SOV in ~18 ms).
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.45 — 2026-12-29
 ### Added
 - **Dual-Arch macOS CI (Apple Silicon + Intel)**: Switched `.github/workflows/macos.yml` from saturated `macos-latest` arm64 runners to a two-leg `macos-15-intel` cross-compile matrix producing both `aarch64-apple-darwin` and `x86_64-apple-darwin` unsigned bundles, `.dmg` installers, and signed updater feeds (`darwin-aarch64` and `darwin-x86_64`).

@@ -94,7 +94,9 @@ export function DocumentsPanel() {
   const draftSubmittalZipInputRef = useRef<HTMLInputElement>(null);
   const amspecInputRef = useRef<HTMLInputElement>(null);
   const recordBundleInputRef = useRef<HTMLInputElement>(null);
+  const recordPacketZipInputRef = useRef<HTMLInputElement>(null);
   const bcf3InputRef = useRef<HTMLInputElement>(null);
+  const redline5dSovInputRef = useRef<HTMLInputElement>(null);
   const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
@@ -309,6 +311,38 @@ export function DocumentsPanel() {
     });
   };
 
+  const handleRedline5dSovFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const isXlsx = /\.xlsx$/i.test(file.name);
+    let params: Record<string, unknown> = { fileName: file.name };
+    if (isXlsx) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      const CHUNK = 0x8000;
+      for (let i = 0; i < buf.length; i += CHUNK) {
+        bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+      }
+      params = { ...params, base64: btoa(bin) };
+    } else {
+      params = { ...params, payload: await file.text() };
+    }
+    const r = await conductor.dispatch("interop.importRedline5dSov", params);
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      imported?: number;
+      updated?: number;
+      sheetName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported ${res.imported ?? 0} new / ${res.updated ?? 0} updated Redline 5D SOV lines into “${res.sheetName ?? "Schedule of Values"}”.`,
+    });
+  };
+
   const handleBcf3File = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
@@ -357,6 +391,37 @@ export function DocumentsPanel() {
     }
     setMessage({
       text: `Imported ${res.submittalsImported ?? 0} spec submittal(s) and ${res.materialsAdded ?? 0} material(s) from “${res.projectName || file.name}”.`,
+    });
+  };
+
+  const handleRecordPacketZipFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < buf.length; i += CHUNK) {
+      bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+    }
+    const r = await conductor.dispatch("interop.importRecordJobPacketZip", {
+      base64: btoa(bin),
+      fileName: file.name,
+      storeAttachments: true,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      jobLabel?: string;
+      imported?: number;
+      updated?: number;
+      skipped?: { code: string; reason: string }[];
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    const skippedNote = res.skipped && res.skipped.length > 0 ? ` (${res.skipped.length} skipped)` : "";
+    setMessage({
+      text: `Imported ${res.imported ?? 0} new / ${res.updated ?? 0} updated form(s) from Record job packet “${res.jobLabel || file.name}”${skippedNote}.`,
     });
   };
 
@@ -777,6 +842,22 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="import-record-job-packet-zip"
+            onClick={() => recordPacketZipInputRef.current?.click()}
+          >
+            {tr("Import Record Job Packet (.zip)…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="docs-import-redline-5d-sov"
+            onClick={() => redline5dSovInputRef.current?.click()}
+          >
+            {tr("Import Redline 5D SOV…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             data-testid="import-bcf3-json"
             onClick={() => {
               suiteTargetRef.current = "default";
@@ -998,6 +1079,28 @@ export function DocumentsPanel() {
           aria-label="Choose Amalgative Record export bundle JSON file"
           onChange={(e) => {
             void handleRecordBundleFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={recordPacketZipInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          aria-label="Choose Amalgative Record Job Packet ZIP archive"
+          onChange={(e) => {
+            void handleRecordPacketZipFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={redline5dSovInputRef}
+          type="file"
+          accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          aria-label="Choose Redline 5D SOV JSON, CSV, or XLSX file"
+          onChange={(e) => {
+            void handleRedline5dSovFile(e.target.files);
             e.target.value = "";
           }}
         />

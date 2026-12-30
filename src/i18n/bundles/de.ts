@@ -1982,6 +1982,8 @@ const de: LocaleBundle = {
     "Import BCF 3.0…": "BCF 3.0 importieren…",
     "Pin BCF to Board…": "BCF an Board anheften…",
     "QR review link": "QR-Prüflink",
+    "Import Redline 5D SOV…": "Redline 5D-LV importieren…",
+    "Import Record Job Packet (.zip)…": "Record-Jobpaket (.zip) importieren…",
   },
 };
 

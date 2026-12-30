@@ -31,7 +31,7 @@ import {
 } from "../../engine/interopBridge";
 import { formatAttachmentBytes, isImageAttachment } from "../../model/attachment";
 import { rowLabel } from "../../model/rowLabel";
-import { isSovSheet } from "../../engine/scheduleOfValues";
+import { findSovColumns, isSovSheet } from "../../engine/scheduleOfValues";
 import { useCostCodeStore } from "../../state/costCodeStore";
 
 function formatSheetBadgeTag(fileName: string): string | null {
@@ -53,7 +53,7 @@ function classifyFileKind(name: string, mime = ""): "image" | "pdf" | "drawing" 
 const todayDate = () => new Date().toISOString().slice(0, 10);
 function ensureSheetColumn(
   name: string,
-  type: "text" | "number" | "dropdown",
+  type: "text" | "number" | "dropdown" | "currency",
   extra?: Parameters<ReturnType<typeof store>["addColumn"]>[3],
 ): ColumnId | null {
   const st = store();
@@ -1536,23 +1536,46 @@ export const h_interop_importRecordBundle: (args: _AT.P_interop_importRecordBund
         const primaryCol =
           stNow.sheet.columns.find((c) => c.type === "text") ?? stNow.sheet.columns[0] ?? null;
         const parentIds = new Set(stNow.sheet.rows.map((r) => r.parentId).filter(Boolean));
+        const byCode = new Map<string, typeof stNow.sheet.rows>();
+        const byLabel = new Map<string, typeof stNow.sheet.rows>();
+        for (const r of stNow.sheet.rows) {
+          if (parentIds.has(r.id)) continue;
+          if (costCodeCol) {
+            const cellCode = String(r.cells[costCodeCol.id] ?? "").trim().toLowerCase();
+            if (cellCode) {
+              const arr = byCode.get(cellCode) ?? [];
+              arr.push(r);
+              byCode.set(cellCode, arr);
+            }
+          }
+          if (primaryCol) {
+            const label = String(r.cells[primaryCol.id] ?? "").trim().toLowerCase();
+            if (label) {
+              const arr = byLabel.get(label) ?? [];
+              arr.push(r);
+              byLabel.set(label, arr);
+            }
+          }
+        }
         const writes: { rowId: RowId; columnId: ColumnId; value: number }[] = [];
 
         for (const costRow of bundle.costSummary) {
           const codeKey = costRow.code.trim().toLowerCase();
           const nameKey = costRow.name.trim().toLowerCase();
-          const matchedRows = stNow.sheet.rows.filter((r) => {
-            if (parentIds.has(r.id)) return false;
-            if (costCodeCol) {
-              const cellCode = String(r.cells[costCodeCol.id] ?? "").trim().toLowerCase();
-              if (cellCode && cellCode === codeKey) return true;
+          const seen = new Set<string>();
+          const matchedRows: typeof stNow.sheet.rows = [];
+          const collectMatches = (list: typeof stNow.sheet.rows | undefined) => {
+            if (!list) return;
+            for (const r of list) {
+              const id = String(r.id);
+              if (seen.has(id)) continue;
+              seen.add(id);
+              matchedRows.push(r);
             }
-            if (primaryCol) {
-              const label = String(r.cells[primaryCol.id] ?? "").trim().toLowerCase();
-              if (label && (label === codeKey || (nameKey && label === nameKey))) return true;
-            }
-            return false;
-          });
+          };
+          collectMatches(byCode.get(codeKey));
+          collectMatches(byLabel.get(codeKey));
+          if (nameKey) collectMatches(byLabel.get(nameKey));
 
           if (matchedRows.length === 0) {
             costCodesUnmatched.push(costRow.code);
@@ -1849,5 +1872,386 @@ export const h_interop_importBcf3Json: (args: _AT.P_interop_importBcf3Json) => u
     updated,
     target,
     rowIds,
+  };
+};
+
+export const h_interop_importRedline5dSov: (args: _AT.P_interop_importRedline5dSov) => unknown = async ({
+  payload,
+  base64,
+  fileName,
+  sheetId,
+  direction = "outgoing",
+  counterparty,
+}) => {
+  const { parseRedline5dSovPayload } = await import("../../io/import/redline5dSov");
+  const parsed = await parseRedline5dSovPayload({ payload, base64, fileName });
+  if (!parsed.ok) return { error: parsed.error };
+  const { schedule, format } = parsed;
+
+  const s0 = store();
+  let targetId: string | null = null;
+  if (sheetId) {
+    const found = s0.sheets.find((sh) => String(sh.id) === sheetId);
+    if (!found || !isSovSheet(found)) {
+      return { error: `Sheet "${sheetId}" is not a Schedule of Values sheet.` };
+    }
+    targetId = String(found.id);
+    if (String(s0.sheet.id) !== targetId) s0.switchSheet(found.id);
+  } else if (isSovSheet(s0.sheet)) {
+    targetId = String(s0.sheet.id);
+  } else {
+    targetId = String(
+      s0.addSovSheet({
+        name: schedule.projectTitle || "Schedule of Values",
+        direction,
+        counterparty: counterparty?.trim() || undefined,
+        defaultRetentionPercent: schedule.retainagePct,
+        switchTo: true,
+      }),
+    );
+  }
+
+  // Register any missing CSI cost codes into the workspace chart of accounts so SOV evaluation reconciles cleanly.
+  const ccStore = useCostCodeStore.getState();
+  const existingCodes = new Set(ccStore.codes.map((c) => c.code.trim().toLowerCase()));
+  for (const row of schedule.rows) {
+    const code = row.csiCode.trim();
+    if (!code || code === "00 00 00") continue;
+    const key = code.toLowerCase();
+    if (!existingCodes.has(key)) {
+      const label = row.description.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      ccStore.add(code, label);
+      existingCodes.add(key);
+    }
+  }
+
+  let imported = 0;
+  let updated = 0;
+  store().runAsOneStep(() => {
+    const st = store();
+    if (st.sheet.sov && st.sheet.sov.defaultRetentionPercent !== schedule.retainagePct) {
+      st.updateSovConfig(st.sheet.id, (prev) => ({
+        ...prev,
+        defaultRetentionPercent: schedule.retainagePct,
+      }));
+    }
+
+    const laborCol = ensureSheetColumn("Labor", "currency");
+    const materialCol = ensureSheetColumn("Material", "currency");
+    const equipmentCol = ensureSheetColumn("Equipment", "currency");
+    const subCol = ensureSheetColumn("Subcontractor", "currency");
+
+    const cur = store();
+    const cols = findSovColumns(cur.sheet);
+    const existingByItem = new Map<string, RowId>();
+    const existingByDesc = new Map<string, RowId>();
+    for (const r of cur.sheet.rows) {
+      const itemVal = cols.item ? String(r.cells[cols.item.id] ?? "").trim().toLowerCase() : "";
+      const codeVal = cols.costCode ? String(r.cells[cols.costCode.id] ?? "").trim().toLowerCase() : "";
+      const descVal = cols.description ? String(r.cells[cols.description.id] ?? "").trim().toLowerCase() : "";
+      if (itemVal) existingByItem.set(`${itemVal}::${codeVal}`, r.id);
+      if (descVal) existingByDesc.set(descVal, r.id);
+    }
+
+    let lastRowId: RowId | undefined = cur.sheet.rows[cur.sheet.rows.length - 1]?.id;
+    const writes: { rowId: RowId; columnId: ColumnId; value: string | number }[] = [];
+
+    for (const item of schedule.rows) {
+      const itemKey = `${item.itemNo.trim().toLowerCase()}::${item.csiCode.trim().toLowerCase()}`;
+      const descKey = item.description.trim().toLowerCase();
+      let rowId = existingByItem.get(itemKey) ?? existingByDesc.get(descKey);
+      if (rowId) {
+        updated++;
+      } else {
+        rowId = store().addRow(lastRowId, "below");
+        lastRowId = rowId;
+        existingByItem.set(itemKey, rowId);
+        existingByDesc.set(descKey, rowId);
+        imported++;
+      }
+
+      if (cols.item) writes.push({ rowId, columnId: cols.item.id, value: item.itemNo });
+      if (cols.description) writes.push({ rowId, columnId: cols.description.id, value: item.description });
+      if (cols.costCode) writes.push({ rowId, columnId: cols.costCode.id, value: item.csiCode });
+      if (cols.scheduledValue) writes.push({ rowId, columnId: cols.scheduledValue.id, value: item.scheduledValue });
+      if (cols.thisPeriod && item.workCompleted > 0) {
+        writes.push({ rowId, columnId: cols.thisPeriod.id, value: item.workCompleted });
+      }
+      if (laborCol) writes.push({ rowId, columnId: laborCol, value: item.laborCost });
+      if (materialCol) writes.push({ rowId, columnId: materialCol, value: item.materialCost });
+      if (equipmentCol) writes.push({ rowId, columnId: equipmentCol, value: item.equipmentCost });
+      if (subCol) writes.push({ rowId, columnId: subCol, value: item.subCost });
+    }
+
+    if (writes.length > 0) store().setCells(writes);
+  });
+
+  const finalSheet = store().sheets.find((sh) => String(sh.id) === targetId) ?? store().sheet;
+  return {
+    projectTitle: schedule.projectTitle,
+    sheetId: String(finalSheet.id),
+    sheetName: finalSheet.name,
+    imported,
+    updated,
+    totalScheduledValue: schedule.totalScheduledValue,
+    retainagePct: schedule.retainagePct,
+    format,
+  };
+};
+
+function resolveSheetForMcp(sheetId?: string) {
+  const s = store();
+  if (!sheetId || !sheetId.trim()) return s.sheet;
+  const needle = sheetId.trim();
+  const byId = s.sheets.find((sh) => String(sh.id) === needle);
+  if (byId) return byId;
+  const lower = needle.toLowerCase();
+  const byName = s.sheets.find((sh) => sh.name.trim().toLowerCase() === lower);
+  return byName ?? s.sheet;
+}
+
+export const h_sheet_readSnapshot: (args: _AT.P_sheet_readSnapshot) => unknown = ({ roomId, sheetId }) => {
+  const target = resolveSheetForMcp(sheetId);
+  return {
+    roomId: roomId ?? "",
+    sheetId: String(target.id),
+    title: target.name,
+    columns: target.columns.map((c) => ({
+      id: String(c.id),
+      name: c.name,
+      ...(c.system ? { system: c.system } : {}),
+    })),
+    rows: target.rows.map((r) => ({
+      id: String(r.id),
+      parentId: r.parentId ?? null,
+      cells: r.cells,
+    })),
+  };
+};
+
+export const h_sheet_writeCell: (args: _AT.P_sheet_writeCell) => unknown = ({
+  sheetId,
+  rowId,
+  columnId,
+  value,
+}) => {
+  const s = store();
+  const prevSheetId = s.sheet.id;
+  const target = resolveSheetForMcp(sheetId);
+  const switched = target.id !== prevSheetId;
+  if (switched) s.switchSheet(target.id);
+  try {
+    const cur = store();
+    if (!cur.sheet.rows.some((r) => String(r.id) === rowId)) {
+      return { error: `No row "${rowId}" on sheet "${cur.sheet.name}".` };
+    }
+    if (!cur.sheet.columns.some((c) => String(c.id) === columnId)) {
+      return { error: `No column "${columnId}" on sheet "${cur.sheet.name}".` };
+    }
+    cur.setCell(rowId as RowId, columnId as ColumnId, value as never);
+    return { sheetId: String(cur.sheet.id), rowId, columnId, written: true };
+  } finally {
+    if (switched) store().switchSheet(prevSheetId);
+  }
+};
+
+export const h_sheet_addRow: (args: _AT.P_sheet_addRow) => unknown = ({ sheetId, cells }) => {
+  const s = store();
+  const prevSheetId = s.sheet.id;
+  const target = resolveSheetForMcp(sheetId);
+  const switched = target.id !== prevSheetId;
+  if (switched) s.switchSheet(target.id);
+
+  try {
+    let createdRowId = "";
+    let mapped = 0;
+    const entries = Object.entries(cells ?? {});
+    const isAddendum =
+      typeof cells?.source === "string" && /addendum/i.test(cells.source);
+
+    store().runAsOneStep(() => {
+      const cur = store();
+      const lastRowId = cur.sheet.rows[cur.sheet.rows.length - 1]?.id;
+      const newRowId = cur.addRow(lastRowId, "below");
+      createdRowId = String(newRowId);
+
+      const writes: { rowId: RowId; columnId: ColumnId; value: string | number | boolean | null }[] = [];
+      const resolveColumnForKey = (rawKey: string): ColumnId | null => {
+        const st = store();
+        const exactId = st.sheet.columns.find((c) => String(c.id) === rawKey);
+        if (exactId) return exactId.id;
+        const lower = rawKey.trim().toLowerCase();
+        const byName = st.sheet.columns.find((c) => c.name.trim().toLowerCase() === lower);
+        if (byName) return byName.id;
+
+        if (lower === "name" || lower === "title" || lower === "description") {
+          if (isSovSheet(st.sheet)) {
+            const sovCols = findSovColumns(st.sheet);
+            if (sovCols.description) return sovCols.description.id;
+          }
+          const primary = st.sheet.columns.find((c) => c.type === "text") ?? st.sheet.columns[0];
+          return primary?.id ?? null;
+        }
+        if (lower === "cost") {
+          if (isSovSheet(st.sheet)) {
+            const sovCols = findSovColumns(st.sheet);
+            if (isAddendum && sovCols.approvedChanges) return sovCols.approvedChanges.id;
+            if (sovCols.scheduledValue) return sovCols.scheduledValue.id;
+          }
+          const fixedCost = findSystemColumn(st.sheet.columns, "fixedCost");
+          if (fixedCost) return fixedCost.id;
+          return ensureSheetColumn("Cost", "currency");
+        }
+        if (lower === "quantity" || lower === "qty") {
+          return ensureSheetColumn("Quantity", "number");
+        }
+        if (lower === "unit" || lower === "uom") {
+          return ensureSheetColumn("Unit", "text");
+        }
+        if (lower === "source") {
+          const notes = st.sheet.columns.find((c) => c.name.trim().toLowerCase() === "notes");
+          return notes?.id ?? ensureSheetColumn("Source", "text");
+        }
+        return null;
+      };
+
+      for (const [k, v] of entries) {
+        const colId = resolveColumnForKey(k);
+        if (!colId) continue;
+        writes.push({ rowId: newRowId, columnId: colId, value: v });
+        mapped++;
+      }
+      if (writes.length > 0) {
+        store().setCells(writes as never);
+      }
+    });
+
+    return {
+      sheetId: String(store().sheet.id),
+      rowId: createdRowId,
+      mapped,
+    };
+  } finally {
+    if (switched) store().switchSheet(prevSheetId);
+  }
+};
+
+function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
+export const h_interop_importRecordJobPacketZip: (
+  args: _AT.P_interop_importRecordJobPacketZip,
+) => unknown = async ({ base64, targetRowId, storeAttachments = true }) => {
+  const { parseRecordJobPacketZip } = await import("../../io/import/recordJobPacket");
+  const parsed = await parseRecordJobPacketZip(base64);
+  if (!parsed.ok) return { error: parsed.error };
+  const { packet } = parsed;
+
+  const MAX_ATTACH_BYTES = 2 * 1024 * 1024;
+  let imported = 0;
+  let updated = 0;
+  let attachmentsAdded = 0;
+
+  store().runAsOneStep(() => {
+    const st0 = store();
+    const explicitRow = targetRowId
+      ? st0.sheet.rows.find((r) => String(r.id) === targetRowId)
+      : undefined;
+    const selectedRow = st0.selection.rowId
+      ? st0.sheet.rows.find((r) => String(r.id) === String(st0.selection.rowId))
+      : undefined;
+    const fallbackRow = explicitRow ?? selectedRow ?? st0.sheet.rows[0] ?? null;
+    const ensuredFallbackId: RowId = fallbackRow ? fallbackRow.id : st0.addRow();
+
+    const pickRowForForm = (code: string): RowId => {
+      if (explicitRow) return explicitRow.id;
+      const cur = store();
+      const lowerCode = code.toLowerCase();
+      const wantPayment = /707|702|703|pay|sov/i.test(lowerCode);
+      const wantContract = /101|303|404|contract|notice/i.test(lowerCode);
+      if (wantPayment || wantContract) {
+        const rx = wantPayment ? /\b(pay|payment|billing|sov|application|certif)/i : /\b(contract|notice|ntp|mobiliz|award|permit)/i;
+        for (const r of cur.sheet.rows) {
+          const label = rowLabel([r], cur.sheet.columns, String(r.id));
+          if (rx.test(label)) return r.id;
+        }
+      }
+      return ensuredFallbackId;
+    };
+
+    for (const doc of packet.documents) {
+      const stNow = store();
+      const recDocId = `record-packet:${packet.jobId}:${doc.code}`;
+      const deepLinkUrl = `amalgative-record://open?job=${encodeURIComponent(packet.jobId)}&form=${encodeURIComponent(doc.code)}`;
+      const revision = doc.slotsSummary || (packet.issuedDate ? `Issued ${packet.issuedDate}` : "Packet");
+
+      let existingHit: { rowId: RowId; linkId: string } | null = null;
+      for (const [rId, links] of Object.entries(stNow.sheet.documentLinks ?? {})) {
+        const hit = links.find((l) => l.recordDocumentId === recDocId);
+        if (hit) {
+          existingHit = { rowId: rId as RowId, linkId: hit.id };
+          break;
+        }
+      }
+
+      const destRowId = existingHit ? existingHit.rowId : pickRowForForm(doc.code);
+      if (existingHit) {
+        stNow.updateDocumentLink(existingHit.rowId, existingHit.linkId, {
+          title: doc.title,
+          url: deepLinkUrl,
+          recordDocumentId: recDocId,
+          revision,
+          issuedDate: packet.issuedDate,
+        });
+        updated++;
+      } else {
+        const link = DocumentLinkSchema.parse({
+          id: `doc_${newId("media")}`,
+          title: doc.title,
+          url: deepLinkUrl,
+          recordDocumentId: recDocId,
+          revision,
+          issuedDate: packet.issuedDate,
+        });
+        stNow.addDocumentLink(destRowId, link);
+        imported++;
+      }
+
+      if (storeAttachments && doc.bytes.byteLength > 0 && doc.bytes.byteLength <= MAX_ATTACH_BYTES) {
+        const existingAtts = store().sheet.attachments ?? [];
+        const dup = existingAtts.some(
+          (a) => String(a.rowId) === String(destRowId) && a.name === doc.fileName,
+        );
+        if (!dup) {
+          store().attachRowFile({
+            id: newId("attachment"),
+            rowId: destRowId,
+            name: doc.fileName,
+            mime: doc.mime,
+            size: doc.bytes.byteLength,
+            dataUrl: bytesToDataUrl(doc.bytes, doc.mime),
+            caption: `Record Job Packet: ${packet.jobLabel} (${doc.code})`,
+            addedAt: packet.generatedAt || new Date().toISOString(),
+          } as never);
+          attachmentsAdded++;
+        }
+      }
+    }
+  });
+
+  return {
+    jobId: packet.jobId,
+    jobLabel: packet.jobLabel,
+    generatedAt: packet.generatedAt,
+    imported,
+    updated,
+    attachmentsAdded,
+    skipped: packet.skipped,
   };
 };

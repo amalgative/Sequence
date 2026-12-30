@@ -272,3 +272,137 @@ test("scale: calendarGrid and buildNetworkLayout handle 1,000-task schedules cle
   }
   assert.ok(netMs < 2000, `buildNetworkLayout(1000) took ${netMs.toFixed(1)}ms`);
 });
+
+test("scale: 10,000-row EV, SOV (250 lines), SearchIndex (+1 incremental), and TimeFeed run in linear time with exact EV equivalence", async () => {
+  const { BaselineSchema } = await import("../model/baseline");
+  const { CostCodeSchema } = await import("../model/costCode");
+  const { earnedValueFor, projectEarnedValue } = await import("./earnedValue");
+  const { createSovSheet, evaluateSovSheet, findSovColumns } = await import("./scheduleOfValues");
+  const { SearchIndex } = await import("./search");
+  const { planRecordTimeFeed } = await import("./interopBridge");
+
+  const N = 10000;
+  const SOV_LINES = 250;
+  const base = createScheduleSheet("Scale 10k Linear");
+  const sheet = {
+    ...base,
+    costingEnabled: true,
+    schedule: { ...base.schedule, projectStart: "2026-03-02", dataDate: "2026-06-01" },
+  };
+  const costCodeCol =
+    sheet.columns.find((c) => c.name.trim().toLowerCase() === "cost code") ??
+    (() => {
+      const c = createColumn("Cost code", "text");
+      sheet.columns.push(c);
+      return c;
+    })();
+  const physCol =
+    findSystemColumn(sheet.columns, "percentCompletePhysical") ??
+    (() => {
+      const c = createColumn("% Complete (Physical)", "number", { system: "percentCompletePhysical" });
+      sheet.columns.push(c);
+      return c;
+    })();
+  const actualCol =
+    findSystemColumn(sheet.columns, "actualCost") ??
+    (() => {
+      const c = createColumn("Actual cost", "currency", { system: "actualCost" });
+      sheet.columns.push(c);
+      return c;
+    })();
+  const nameCol = sheet.columns[0]!;
+  const durCol = findSystemColumn(sheet.columns, "duration")!;
+
+  const costCodes = Array.from({ length: SOV_LINES }, (_, i) =>
+    CostCodeSchema.parse({
+      id: newId("costCode"),
+      code: `CSI-${String(i + 1).padStart(3, "0")}`,
+      name: `Trade ${i + 1}`,
+      parentId: null,
+    }),
+  );
+
+  const rows = [];
+  const baselineRows: Record<string, { start: string; finish: string; durationDays: number; cost: number | null }> = {};
+  const hourEntries = [];
+  for (let i = 0; i < N; i++) {
+    const r = createRow({
+      [nameCol.id]: `Activity ${i + 1}${i % 50 === 0 ? " Curtainwall" : ""}`,
+      [durCol.id]: "3d",
+      [costCodeCol.id]: costCodes[i % SOV_LINES]!.code,
+      [physCol.id]: 0.5,
+      [actualCol.id]: 480,
+    });
+    rows.push(r);
+    baselineRows[String(r.id)] = { start: "2026-03-02", finish: "2026-05-01", durationDays: 3, cost: 1000 };
+    hourEntries.push({ rowId: String(r.id), approvedHours: 12, period: "2026-06", actualCost: 480 });
+  }
+  const bl = BaselineSchema.parse({
+    id: "bl_scale_1",
+    name: "Baseline 1",
+    takenAt: "2026-03-02T00:00:00.000Z",
+    rows: baselineRows,
+  });
+  const populated = {
+    ...sheet,
+    rows,
+    baselines: [bl],
+    schedule: { ...sheet.schedule, primaryBaselineId: bl.id },
+  };
+
+  // 1. projectEarnedValue(10k) linear time + exact equivalence against earnedValueFor on sample rows
+  const tEv = performance.now();
+  const ev = projectEarnedValue(populated, "cpi");
+  const evMs = performance.now() - tEv;
+  assert.equal(ev.rows.length, N);
+  assert.equal(ev.project.ev, N * 500);
+  for (const idx of [0, 4999, N - 1]) {
+    assert.deepEqual(ev.rows[idx], earnedValueFor(populated, String(rows[idx]!.id), "cpi"));
+  }
+  assert.ok(evMs < 1500, `projectEarnedValue(10000) took ${evMs.toFixed(1)}ms`);
+
+  // 2. evaluateSovSheet(250 SOV lines x 10k schedule rows)
+  const sovSheet = createSovSheet({ name: "Scale 10k SOV", direction: "outgoing" });
+  const sovCols = findSovColumns(sovSheet);
+  const sovRows = costCodes.map((cc, i) =>
+    createRow({
+      [sovCols.item!.id]: String(i + 1).padStart(3, "0"),
+      [sovCols.description!.id]: cc.name,
+      [sovCols.costCode!.id]: cc.code,
+      [sovCols.scheduledValue!.id]: 50000,
+      [sovCols.thisPeriod!.id]: 25000,
+    }),
+  );
+  const tSov = performance.now();
+  const sovEval = evaluateSovSheet({ ...sovSheet, rows: sovRows }, [populated, { ...sovSheet, rows: sovRows }], costCodes, "USD", [], "2026-06-01");
+  const sovMs = performance.now() - tSov;
+  assert.equal(sovEval.lines.length, SOV_LINES);
+  assert.ok(sovEval.lines.every((l) => l.physicalPercent === 50));
+  assert.ok(sovMs < 2000, `evaluateSovSheet(250x10000) took ${sovMs.toFixed(1)}ms`);
+
+  // 3. SearchIndex full build + 1-row incremental update
+  const idx = new SearchIndex();
+  const tSearch = performance.now();
+  idx.update({ sheet: populated, settings: false });
+  const searchMs = performance.now() - tSearch;
+  assert.ok(searchMs < 3500, `SearchIndex.update(10000) took ${searchMs.toFixed(1)}ms`);
+  const editedRows = rows.slice();
+  editedRows[0] = { ...rows[0]!, cells: { ...rows[0]!.cells, [nameCol.id]: "Updated Curtainwall" } };
+  const tInc = performance.now();
+  idx.update({ sheet: { ...populated, rows: editedRows }, settings: false });
+  const incMs = performance.now() - tInc;
+  assert.equal(idx.lastRowBuilds, 1);
+  assert.ok(incMs < 500, `SearchIndex incremental(10000) took ${incMs.toFixed(1)}ms`);
+  assert.ok(idx.query("Curtainwall").total >= 200);
+
+  // 4. planRecordTimeFeed(10k)
+  const tFeed = performance.now();
+  const feed = planRecordTimeFeed(
+    populated,
+    { schemaVersion: 1, source: "record", project: "Scale 10k Linear", entries: hourEntries },
+    "suggest",
+  );
+  const feedMs = performance.now() - tFeed;
+  assert.equal(feed.diffs.length, N);
+  assert.ok(feedMs < 1500, `planRecordTimeFeed(10000) took ${feedMs.toFixed(1)}ms`);
+});

@@ -1608,6 +1608,8 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Import BCF 3.0…",
   "Pin BCF to Board…",
   "QR review link",
+  "Import Redline 5D SOV…",
+  "Import Record Job Packet (.zip)…",
 ] as const;
 
 export interface LocaleBundle {

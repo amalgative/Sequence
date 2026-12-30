@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NO_ARGS, register } from "./context";
 import { RECORD_DELAY_REVIEW_STATUSES, RECORD_TIME_FEED_MODES } from "../../model/interop";
+import { SOV_DIRECTIONS } from "../../model/sov";
 
 let _implPromise: Promise<typeof import("../impl/interopHandlers")> | null = null;
 const _impl = () => (_implPromise ??= import("../impl/interopHandlers"));
@@ -458,4 +459,97 @@ register({
   kind: "mutate",
   params: _p_interop_importBcf3Json,
   handler: async (args) => (await _impl()).h_interop_importBcf3Json(args),
+});
+
+const _p_interop_importRedline5dSov = z.object({
+    payload: z.string().optional().describe("Redline 5D AIA G702/G703 Schedule of Values JSON or CSV string"),
+    base64: z.string().optional().describe("Base64-encoded Redline 5D AIA G702/G703 .xlsx workbook"),
+    fileName: z.string().optional().describe("Original filename for display"),
+    sheetId: z.string().optional().describe("Target SOV sheet id; defaults to active SOV sheet or creates one"),
+    direction: z.enum(SOV_DIRECTIONS).default("outgoing").describe("SOV direction when creating a new SOV sheet"),
+    counterparty: z.string().optional().describe("Subcontractor or counterparty name for incoming SOV sheets"),
+  });
+export type P_interop_importRedline5dSov = z.infer<typeof _p_interop_importRedline5dSov>;
+register({
+  name: "interop.importRedline5dSov",
+  title: "Import Redline 5D SOV",
+  summary: "Import Amalgative Redline 5D AIA G702/G703 Bid Workbook (JSON, CSV, or XLSX) into a Schedule of Values sheet",
+  description:
+    "Parses an Amalgative Redline 5D AIA G702/G703 Bid Workbook (JSON, CSV, or 3-tab XLSX) and idempotently populates an SOV sheet with Scheduled value, CSI cost codes, retainage %, and Labor / Material / Equipment / Subcontractor split columns.",
+  kind: "mutate",
+  params: _p_interop_importRedline5dSov,
+  handler: async (args) => (await _impl()).h_interop_importRedline5dSov(args),
+});
+
+const _p_sheet_readSnapshot = z.object({
+    roomId: z.string().optional().describe("Optional collaboration room identifier"),
+    sheetId: z.string().optional().describe("Target sheet id or name; defaults to the active sheet"),
+  });
+export type P_sheet_readSnapshot = z.infer<typeof _p_sheet_readSnapshot>;
+register({
+  name: "sheet.readSnapshot",
+  title: "Read sheet snapshot",
+  summary: "Return columns, rows, and cell values for a sheet (MCP interop)",
+  description:
+    "Reads a sheet's columns, rows, and cell values in the canonical snapshot schema consumed by companion apps (such as Amalgative Redline) over desktop/HTTP MCP.",
+  kind: "read",
+  params: _p_sheet_readSnapshot,
+  handler: async (args) => (await _impl()).h_sheet_readSnapshot(args),
+});
+
+const _p_sheet_writeCell = z.object({
+    roomId: z.string().optional().describe("Optional collaboration room identifier"),
+    sheetId: z.string().optional().describe("Target sheet id or name; defaults to the active sheet"),
+    rowId: z.string().min(1).describe("Target row id"),
+    columnId: z.string().min(1).describe("Target column id"),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).describe("Cell value to write"),
+  });
+export type P_sheet_writeCell = z.infer<typeof _p_sheet_writeCell>;
+register({
+  name: "sheet.writeCell",
+  title: "Write sheet cell",
+  summary: "Write a single cell on the active or specified sheet (MCP interop)",
+  description:
+    "Writes a value into a cell on the specified (or active) sheet over desktop/HTTP MCP.",
+  kind: "mutate",
+  params: _p_sheet_writeCell,
+  handler: async (args) => (await _impl()).h_sheet_writeCell(args),
+});
+
+const _p_sheet_addRow = z.object({
+    roomId: z.string().optional().describe("Optional collaboration room identifier"),
+    sheetId: z.string().optional().describe("Target sheet id or name; defaults to the active sheet"),
+    cells: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+      .optional()
+      .describe("Map of column id, column name, or semantic field (name, unit, quantity, cost, source) to cell value"),
+  });
+export type P_sheet_addRow = z.infer<typeof _p_sheet_addRow>;
+register({
+  name: "sheet.addRow",
+  title: "Append sheet row",
+  summary: "Append a row and map cell values by column id, header name, or Addendum delta fields (MCP interop)",
+  description:
+    "Appends a row to the specified (or active) sheet and writes cells matched by column id, case-insensitive header name, or Redline Addendum Autopilot semantic aliases (name, unit, quantity, cost, source).",
+  kind: "mutate",
+  params: _p_sheet_addRow,
+  handler: async (args) => (await _impl()).h_sheet_addRow(args),
+});
+
+const _p_interop_importRecordJobPacketZip = z.object({
+    base64: z.string().min(1).describe("Base64-encoded Amalgative Record 1-click Job Packet .zip archive"),
+    fileName: z.string().optional().describe("Original ZIP filename"),
+    targetRowId: z.string().optional().describe("Optional target row id; defaults to matched milestone/selected/first row"),
+    storeAttachments: z.boolean().default(true).describe("When true, also attach packet .docx/.pdf files (<= 2 MB each) to the linked row"),
+  });
+export type P_interop_importRecordJobPacketZip = z.infer<typeof _p_interop_importRecordJobPacketZip>;
+register({
+  name: "interop.importRecordJobPacketZip",
+  title: "Import Record Job Packet (.zip)",
+  summary: "Import an Amalgative Record 1-click Job Packet .zip into companion DocumentLinks and attachments",
+  description:
+    "Parses an Amalgative Record Job Packet .zip (`MANIFEST.txt` + rendered .docx/.pdf forms), idempotently attaches DocumentLinks with `recordDocumentId` provenance and `amalgative-record://open` deep links for days-of-cover tracking, and optionally stores the rendered files as row attachments.",
+  kind: "mutate",
+  params: _p_interop_importRecordJobPacketZip,
+  handler: async (args) => (await _impl()).h_interop_importRecordJobPacketZip(args),
 });

@@ -2048,6 +2048,8 @@ const zhTw: LocaleBundle = {
     "Import BCF 3.0…": "匯入 BCF 3.0…",
     "Pin BCF to Board…": "將 BCF 固定到看板…",
     "QR review link": "QR 審閱連結",
+    "Import Redline 5D SOV…": "匯入 Redline 5D 價值清單…",
+    "Import Record Job Packet (.zip)…": "匯入 Record 工作包 (.zip)…",
   },
 };
 

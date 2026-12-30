@@ -196,7 +196,7 @@ function feedTargetsOfPublish(): string[] {
 test("⛔⛔ every update feed publish.mjs writes matches FEED_FILE_PATTERN", () => {
   const targets = feedTargetsOfPublish();
   assert.ok(targets.length >= 3, `only ${targets.length} feed targets read from publish.mjs: ${targets}`);
-  for (const t of ["linux-x86_64", "windows-x86_64", "darwin-aarch64"]) assert.ok(targets.includes(t), `${t} not found in UPDATABLE`);
+  for (const t of ["linux-x86_64", "linux-aarch64", "windows-x86_64", "windows-aarch64", "darwin-x86_64", "darwin-aarch64"]) assert.ok(targets.includes(t), `${t} not found in UPDATABLE`);
 
   const feed = new RegExp(FEED_FILE_PATTERN);
   for (const t of targets) assert.ok(feed.test(`${t}.json`), `${t}.json is a feed and the pattern does not match it`);

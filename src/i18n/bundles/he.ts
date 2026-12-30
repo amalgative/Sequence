@@ -1982,6 +1982,8 @@ const he: LocaleBundle = {
     "Import BCF 3.0…": "ייבוא BCF 3.0…",
     "Pin BCF to Board…": "הצמד BCF ללוח…",
     "QR review link": "קישור סקירת QR",
+    "Import Redline 5D SOV…": "ייבוא SOV 5D מ-Redline…",
+    "Import Record Job Packet (.zip)…": "ייבוא חבילת עבודה מ-Record (.zip)…",
   },
 };
 

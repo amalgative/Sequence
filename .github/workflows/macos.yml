@@ -100,7 +100,28 @@ jobs:
           fi
           unset APPLE_SIGNING_IDENTITY
           rustup target add "${{ matrix.target }}"
-          npm run tauri build -- --target "${{ matrix.target }}" --bundles app,dmg
+          if ! npm run tauri build -- --ci --target "${{ matrix.target }}" --bundles app,dmg; then
+            APP_BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Amalgative Sequence.app"
+            if [ ! -d "$APP_BUNDLE" ]; then
+              echo "::error::macOS build failed before producing Amalgative Sequence.app"
+              exit 1
+            fi
+            echo "::warning::tauri build exited non-zero after producing .app (likely headless bundle_dmg.sh); falling back to tauri bundle --bundles app + hdiutil"
+            if ! ls "src-tauri/target/${{ matrix.target }}/release/bundle/macos/"*.app.tar.gz >/dev/null 2>&1; then
+              npm run tauri bundle -- --ci --target "${{ matrix.target }}" --bundles app
+            fi
+            if ! ls "src-tauri/target/${{ matrix.target }}/release/bundle/dmg/"*.dmg >/dev/null 2>&1; then
+              VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+              DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+              DMG_OUT="${DMG_DIR}/Amalgative Sequence_${VER}_${{ matrix.arch }}.dmg"
+              STAGE="$(mktemp -d)"
+              trap 'rm -rf "$STAGE"' EXIT
+              cp -R "$APP_BUNDLE" "$STAGE/"
+              ln -s /Applications "$STAGE/Applications"
+              mkdir -p "$DMG_DIR"
+              hdiutil create -volname "Amalgative Sequence" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+            fi
+          fi
           shopt -s nullglob
           for f in "src-tauri/target/${{ matrix.target }}/release/bundle/macos/"*.app.tar.gz; do
             stem="${f%.app.tar.gz}"

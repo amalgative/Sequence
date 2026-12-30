@@ -23,6 +23,7 @@ pub fn run() {
             commands::amsq_read,
             commands::settings_load,
             updater::install_source,
+            commands::sequence_install_source,
             licensing::license_load,
             licensing::license_save,
             licensing::license_path,

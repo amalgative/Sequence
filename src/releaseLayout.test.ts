@@ -11,16 +11,24 @@ import { feedsFor } from "../tools/releasePlan.mjs";
 import { publicCopySkip } from "../tools/public-snapshot.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const FEED_FILES = ["linux-x86_64.json", "windows-x86_64.json", "darwin-x86_64.json", "darwin-aarch64.json"];
+const FEED_FILES = ["linux-x86_64.json", "linux-aarch64.json", "windows-x86_64.json", "windows-aarch64.json", "darwin-x86_64.json", "darwin-aarch64.json"];
 
 test("⛔ uploadName: an AppImage loses its `_X.Y.Z_`, and nothing else does", () => {
   const v = "0.6.4";
   assert.equal(uploadName("Amalgative Sequence_0.6.4_amd64.AppImage", v), "Amalgative-Sequence_amd64.AppImage");
+  assert.equal(uploadName("Amalgative Sequence_0.6.4_aarch64.AppImage", v), "Amalgative-Sequence_aarch64.AppImage");
 
   for (const [local, key] of [
     ["Amalgative Sequence_0.6.4_amd64.deb", "Amalgative-Sequence_0.6.4_amd64.deb"],
+    ["Amalgative Sequence_0.6.4_arm64.deb", "Amalgative-Sequence_0.6.4_arm64.deb"],
     ["Amalgative Sequence-0.6.4-1.x86_64.rpm", "Amalgative-Sequence-0.6.4-1.x86_64.rpm"],
+    ["Amalgative Sequence-0.6.4-1.aarch64.rpm", "Amalgative-Sequence-0.6.4-1.aarch64.rpm"],
+    ["Amalgative-Sequence_0.6.4_x86_64.flatpak", "Amalgative-Sequence_0.6.4_x86_64.flatpak"],
+    ["Amalgative-Sequence_0.6.4_aarch64.flatpak", "Amalgative-Sequence_0.6.4_aarch64.flatpak"],
+    ["amalgative-sequence-0.6.4-1-x86_64.pkg.tar.zst", "amalgative-sequence-0.6.4-1-x86_64.pkg.tar.zst"],
+    ["amalgative-sequence-0.6.4-1-aarch64.pkg.tar.zst", "amalgative-sequence-0.6.4-1-aarch64.pkg.tar.zst"],
     ["Amalgative Sequence_0.6.4_x64-setup.exe", "Amalgative-Sequence_0.6.4_x64-setup.exe"],
+    ["Amalgative Sequence_0.6.4_arm64-setup.exe", "Amalgative-Sequence_0.6.4_arm64-setup.exe"],
     ["Amalgative Sequence_0.6.4_x64_en-US.msi", "Amalgative-Sequence_0.6.4_x64_en-US.msi"],
     ["Amalgative Sequence_0.6.4_aarch64.dmg", "Amalgative-Sequence_0.6.4_aarch64.dmg"],
     ["Amalgative Sequence_aarch64.app.tar.gz", "Amalgative-Sequence_aarch64.app.tar.gz"],

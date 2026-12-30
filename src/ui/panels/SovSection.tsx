@@ -3,7 +3,7 @@
  * Stacked layout designed for the 220px activity rail floor.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Select } from "../../common/Select";
 import { conductor } from "../../conductor/actions";
 import { evaluateProjectSov } from "../../engine/scheduleOfValues";
@@ -72,6 +72,42 @@ export function SovSection({
   const [layout, setLayout] = useState<SovExportLayout>("us-continuation");
   const [proposal, setProposal] = useState<SovProgressProposalResult | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const redline5dInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRedline5dFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const isXlsx = /\.xlsx$/i.test(file.name);
+    let params: Record<string, unknown> = {
+      fileName: file.name,
+      ...(focused ? { sheetId: focused.sheetId } : {}),
+    };
+    if (isXlsx) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      const CHUNK = 0x8000;
+      for (let i = 0; i < buf.length; i += CHUNK) {
+        bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+      }
+      params = { ...params, base64: btoa(bin) };
+    } else {
+      params = { ...params, payload: await file.text() };
+    }
+    const res = await conductor.dispatch("interop.importRedline5dSov", params);
+    const out = (res.ok ? res.result : { error: res.error }) as {
+      error?: string;
+      imported?: number;
+      updated?: number;
+      sheetName?: string;
+    };
+    if (out.error) {
+      setStatusNote(out.error);
+      return;
+    }
+    setStatusNote(
+      `Imported ${out.imported ?? 0} new / ${out.updated ?? 0} updated 5D SOV lines into “${out.sheetName ?? "Schedule of Values"}”.`,
+    );
+  };
 
   const moneyBase = (v: number) =>
     `${currencySymbol(portfolio.baseCurrency)}${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -208,6 +244,25 @@ export function SovSection({
         >
           New Owner SOV (Claim out)
         </button>
+        <button
+          type="button"
+          data-testid="import-redline-5d-sov"
+          onClick={() => redline5dInputRef.current?.click()}
+          style={{ ...fieldStyle, cursor: "pointer" }}
+        >
+          {tr("Import Redline 5D SOV…")}
+        </button>
+        <input
+          ref={redline5dInputRef}
+          type="file"
+          accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          aria-label="Choose Redline 5D SOV JSON, CSV, or XLSX file"
+          onChange={(e) => {
+            void handleRedline5dFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <div style={{ display: "flex", gap: 4 }}>
           <input
             aria-label="Subcontractor name"

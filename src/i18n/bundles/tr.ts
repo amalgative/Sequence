@@ -2006,6 +2006,8 @@ const tr: LocaleBundle = {
     "Import BCF 3.0…": "BCF 3.0 içe aktar…",
     "Pin BCF to Board…": "BCF panoya sabitle…",
     "QR review link": "QR inceleme bağlantısı",
+    "Import Redline 5D SOV…": "Redline 5D SOV içe aktar…",
+    "Import Record Job Packet (.zip)…": "Record iş paketini (.zip) içe aktar…",
   },
 };
 

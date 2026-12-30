@@ -506,6 +506,8 @@ async function main() {
       await page.locator("[data-testid='export-submittal-package-zip']").first().waitFor({ state: "visible", timeout: 3000 });
       await page.locator("[data-testid='import-amspec']").first().waitFor({ state: "visible", timeout: 3000 });
       await page.locator("[data-testid='import-record-bundle']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='import-record-job-packet-zip']").first().waitFor({ state: "visible", timeout: 3000 });
+      await page.locator("[data-testid='docs-import-redline-5d-sov']").first().waitFor({ state: "visible", timeout: 3000 });
       await page.locator("[data-testid='export-record-milestones']").first().waitFor({ state: "visible", timeout: 3000 });
       await txTrigger.click();
       await page.locator("[data-transmittal-form]").first().waitFor({ state: "visible", timeout: 5000 });
@@ -662,11 +664,54 @@ async function main() {
     await searchBox.waitFor({ state: "visible", timeout: 5000 });
     await searchBox.fill("UniqueBronzeFacadeCheck");
     await page.waitForTimeout(300);
+    const boardFacetChip = page.locator("[data-search-box] button").filter({ hasText: /^Design Board\b|^Board\b/i }).first();
+    if (await boardFacetChip.isVisible().catch(() => false)) {
+      await boardFacetChip.click();
+      await page.waitForTimeout(150);
+    }
     const boardHit = page.locator("[data-search-box]").getByText("Design Board").first();
     await boardHit.waitFor({ state: "visible", timeout: 5000 });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(300);
     note("BCF 3.0 import, Design Board pin & Search Everything board jump");
+
+    // 3d. Cost ▸ SOV Redline 5D SOV button + Output Settings QR review link toggle + RTL direction check
+    await openRailById("cost");
+    await page.waitForTimeout(250);
+    const sov5dBtn = page.locator("[data-testid='import-redline-5d-sov']").first();
+    await sov5dBtn.waitFor({ state: "visible", timeout: 5000 });
+    note("Cost ▸ SOV Import Redline 5D SOV button visible");
+
+    await openRailById("output");
+    await page.waitForTimeout(300);
+    const dupBtn = page.locator("button").filter({ hasText: /^Duplicate$/i }).first();
+    if (await dupBtn.isVisible().catch(() => false)) {
+      await dupBtn.click();
+      await page.waitForTimeout(250);
+    }
+    const qrSwitch = page.locator("[data-output-show-row='showQrReviewLink'] [role='switch']").first();
+    if ((await qrSwitch.count()) > 0 && (await qrSwitch.isVisible().catch(() => false))) {
+      const beforeChecked = await qrSwitch.getAttribute("aria-checked");
+      if (beforeChecked !== "true") {
+        await qrSwitch.click();
+        await page.waitForTimeout(200);
+      }
+      const afterChecked = await qrSwitch.getAttribute("aria-checked");
+      if (afterChecked !== "true") {
+        throw new Error(`Expected QR review link switch aria-checked=true, got ${afterChecked}`);
+      }
+      await page.evaluate(() => {
+        document.documentElement.dir = "rtl";
+        document.documentElement.setAttribute("data-theme", "light");
+      });
+      await page.waitForTimeout(150);
+      await page.evaluate(() => {
+        document.documentElement.dir = "ltr";
+        document.documentElement.setAttribute("data-theme", "dark");
+      });
+      await page.waitForTimeout(150);
+      note("Output Settings QR review link switch & RTL/theme toggle check");
+    }
 
     // 4. Switch to Calendar and Network views via toolbar aria-labels and verify ribbon stability + new features
     const calBtn = page.locator("button[aria-label='Calendar']").first();

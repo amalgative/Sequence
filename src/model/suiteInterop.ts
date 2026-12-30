@@ -1112,3 +1112,298 @@ export function parseBcf3JsonInput(
     topics,
   };
 }
+
+export interface RedlineAiaG703Row {
+  itemNo: string;
+  csiCode: string;
+  description: string;
+  scheduledValue: number;
+  laborCost: number;
+  materialCost: number;
+  equipmentCost: number;
+  subCost: number;
+  workCompleted: number;
+  balanceToFinish: number;
+  retainage: number;
+}
+
+export interface RedlineAiaG703Schedule {
+  projectTitle: string;
+  generatedAt: string;
+  regionalFactor: number;
+  retainagePct: number;
+  rows: RedlineAiaG703Row[];
+  totalScheduledValue: number;
+  totalLabor: number;
+  totalMaterial: number;
+  totalEquipment: number;
+  totalSub: number;
+  totalRetainage: number;
+}
+
+const RedlineAiaG703RowSchema = z.object({
+  itemNo: z.union([z.string(), z.number()]).transform((v) => String(v).trim()),
+  csiCode: z.string().optional().default("00 00 00"),
+  description: z.string().min(1),
+  scheduledValue: z.number().finite(),
+  laborCost: z.number().finite().optional().default(0),
+  materialCost: z.number().finite().optional().default(0),
+  equipmentCost: z.number().finite().optional().default(0),
+  subCost: z.number().finite().optional().default(0),
+  workCompleted: z.number().finite().optional().default(0),
+  balanceToFinish: z.number().finite().optional(),
+  retainage: z.number().finite().optional(),
+}).passthrough();
+
+const RedlineAiaG703ScheduleSchema = z.object({
+  projectTitle: z.string().optional().default("Project Schedule of Values"),
+  generatedAt: z.string().optional().default(""),
+  regionalFactor: z.number().finite().positive().optional().default(1),
+  retainagePct: z.number().finite().min(0).max(100).optional().default(10),
+  rows: z.array(RedlineAiaG703RowSchema),
+}).passthrough();
+
+function parseMoneyCell(raw: string): number {
+  const cleaned = raw.replace(/[$,\s]/g, "");
+  if (!cleaned) return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function roundMoney2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function buildRedlineAiaG703ScheduleFromRows(opts: {
+  projectTitle?: string;
+  generatedAt?: string;
+  regionalFactor?: number;
+  retainagePct?: number;
+  rows: readonly RedlineAiaG703Row[];
+}): RedlineAiaG703Schedule {
+  const retainagePct =
+    typeof opts.retainagePct === "number" && Number.isFinite(opts.retainagePct)
+      ? Math.max(0, Math.min(100, opts.retainagePct))
+      : 10;
+  const regionalFactor =
+    typeof opts.regionalFactor === "number" && Number.isFinite(opts.regionalFactor) && opts.regionalFactor > 0
+      ? opts.regionalFactor
+      : 1;
+  let totalScheduledValue = 0;
+  let totalLabor = 0;
+  let totalMaterial = 0;
+  let totalEquipment = 0;
+  let totalSub = 0;
+  let totalRetainage = 0;
+  const normalizedRows: RedlineAiaG703Row[] = opts.rows.map((r, idx) => {
+    const scheduledValue = roundMoney2(r.scheduledValue);
+    const laborCost = roundMoney2(r.laborCost);
+    const materialCost = roundMoney2(r.materialCost);
+    const equipmentCost = roundMoney2(r.equipmentCost);
+    const subCost = roundMoney2(r.subCost);
+    const workCompleted = roundMoney2(r.workCompleted);
+    const balanceToFinish = roundMoney2(
+      Number.isFinite(r.balanceToFinish) ? r.balanceToFinish : scheduledValue - workCompleted,
+    );
+    const retainage = roundMoney2(
+      Number.isFinite(r.retainage) ? r.retainage : (scheduledValue * retainagePct) / 100,
+    );
+    totalScheduledValue = roundMoney2(totalScheduledValue + scheduledValue);
+    totalLabor = roundMoney2(totalLabor + laborCost);
+    totalMaterial = roundMoney2(totalMaterial + materialCost);
+    totalEquipment = roundMoney2(totalEquipment + equipmentCost);
+    totalSub = roundMoney2(totalSub + subCost);
+    totalRetainage = roundMoney2(totalRetainage + retainage);
+    return {
+      itemNo: r.itemNo.trim() || String(idx + 1).padStart(2, "0"),
+      csiCode: r.csiCode.trim() || "00 00 00",
+      description: r.description.trim(),
+      scheduledValue,
+      laborCost,
+      materialCost,
+      equipmentCost,
+      subCost,
+      workCompleted,
+      balanceToFinish,
+      retainage,
+    };
+  });
+  return {
+    projectTitle: opts.projectTitle?.trim() || "Project Schedule of Values",
+    generatedAt: opts.generatedAt?.trim() || "",
+    regionalFactor,
+    retainagePct,
+    rows: normalizedRows,
+    totalScheduledValue,
+    totalLabor,
+    totalMaterial,
+    totalEquipment,
+    totalSub,
+    totalRetainage,
+  };
+}
+
+/**
+ * Parse an Amalgative Redline 5D AIA G702/G703 Schedule of Values payload (JSON or RFC-4180 CSV).
+ */
+export function parseRedline5dSovInput(
+  text: string,
+):
+  | { ok: true; format: "json" | "csv"; schedule: RedlineAiaG703Schedule }
+  | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: "Redline 5D SOV input is empty." };
+
+  if (trimmed.startsWith("{")) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: "Redline 5D SOV JSON could not be parsed." };
+    }
+    const unwrapped =
+      raw && typeof raw === "object" && !Array.isArray(raw) && "schedule" in (raw as Record<string, unknown>)
+        ? (raw as Record<string, unknown>).schedule
+        : raw;
+    const parsed = RedlineAiaG703ScheduleSchema.safeParse(unwrapped);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return {
+        ok: false,
+        error: `Invalid Redline 5D SOV JSON: ${issue?.path.join(".") || "root"} — ${issue?.message ?? "schema mismatch"}`,
+      };
+    }
+    if (parsed.data.rows.length === 0) {
+      return { ok: false, error: "Redline 5D SOV JSON contains no line items." };
+    }
+    const retainagePct = parsed.data.retainagePct;
+    const rows: RedlineAiaG703Row[] = parsed.data.rows.map((r) => ({
+      itemNo: r.itemNo,
+      csiCode: r.csiCode,
+      description: r.description,
+      scheduledValue: r.scheduledValue,
+      laborCost: r.laborCost,
+      materialCost: r.materialCost,
+      equipmentCost: r.equipmentCost,
+      subCost: r.subCost,
+      workCompleted: r.workCompleted,
+      balanceToFinish: r.balanceToFinish ?? r.scheduledValue - r.workCompleted,
+      retainage: r.retainage ?? roundMoney2((r.scheduledValue * retainagePct) / 100),
+    }));
+    return {
+      ok: true,
+      format: "json",
+      schedule: buildRedlineAiaG703ScheduleFromRows({
+        projectTitle: parsed.data.projectTitle,
+        generatedAt: parsed.data.generatedAt,
+        regionalFactor: parsed.data.regionalFactor,
+        retainagePct,
+        rows,
+      }),
+    };
+  }
+
+  const csvRows = parseCsvRows(trimmed);
+  if (csvRows.length < 2) {
+    return { ok: false, error: "Redline 5D SOV CSV needs a header row and at least one line item." };
+  }
+
+  let projectTitle = "Project Schedule of Values";
+  let generatedAt = "";
+  let regionalFactor = 1;
+  let retainagePct = 10;
+  let headerRowIdx = 0;
+
+  const firstLower = csvRows[0]!.map((c) => c.trim().toLowerCase());
+  if (firstLower[0] === "project" && csvRows.length >= 3) {
+    projectTitle = (csvRows[0]![1] ?? "").trim() || projectTitle;
+    for (let i = 2; i < csvRows[0]!.length - 1; i += 2) {
+      const k = (csvRows[0]![i] ?? "").trim().toLowerCase();
+      const v = (csvRows[0]![i + 1] ?? "").trim();
+      if (k === "date") generatedAt = v;
+      else if (k.includes("regional")) {
+        const rf = Number(v);
+        if (Number.isFinite(rf) && rf > 0) regionalFactor = rf;
+      } else if (k.includes("retainage")) {
+        const rp = Number(v.replace(/%/g, ""));
+        if (Number.isFinite(rp) && rp >= 0 && rp <= 100) retainagePct = rp;
+      }
+    }
+    headerRowIdx = 1;
+  }
+
+  const headers = csvRows[headerRowIdx]!.map((h) => h.trim().toLowerCase());
+  const findCol = (...patterns: (string | RegExp)[]) =>
+    headers.findIndex((h) => patterns.some((p) => (typeof p === "string" ? h === p : p.test(h))));
+
+  const itemIdx = findCol("item no.", "item no", "item", "#");
+  const csiIdx = findCol("csi code", "csi", "cost code");
+  const descIdx = findCol("description of work", "description", "work item", "name");
+  const valIdx = findCol("scheduled value", "value", "amount");
+  const laborIdx = findCol("labor", "labor cost");
+  const matIdx = findCol("material", "material cost");
+  const equipIdx = findCol("equipment", "equipment cost");
+  const subIdx = findCol("subcontractor", "sub", "sub cost");
+  const compIdx = findCol("work completed", "completed", "this period");
+  const balIdx = findCol("balance to finish", "balance");
+  const retIdx = findCol(/^retainage/);
+
+  if (descIdx === -1 || valIdx === -1) {
+    return {
+      ok: false,
+      error: "Redline 5D SOV CSV must include Description of Work and Scheduled Value columns.",
+    };
+  }
+
+  if (retIdx >= 0) {
+    const rm = /\((\d+(?:\.\d+)?)%\)/.exec(headers[retIdx]!);
+    if (rm) {
+      const rp = Number(rm[1]);
+      if (Number.isFinite(rp) && rp >= 0 && rp <= 100) retainagePct = rp;
+    }
+  }
+
+  const rows: RedlineAiaG703Row[] = [];
+  for (let r = headerRowIdx + 1; r < csvRows.length; r++) {
+    const cells = csvRows[r]!;
+    const cell = (idx: number) => (idx >= 0 && idx < cells.length ? (cells[idx] ?? "").trim() : "");
+    const itemNo = cell(itemIdx);
+    if (itemNo.toUpperCase() === "TOTAL") continue;
+    const description = cell(descIdx);
+    if (!description) continue;
+    const scheduledValue = parseMoneyCell(cell(valIdx));
+    const workCompleted = parseMoneyCell(cell(compIdx));
+    const balanceToFinish = balIdx >= 0 && cell(balIdx) ? parseMoneyCell(cell(balIdx)) : scheduledValue - workCompleted;
+    const retainage =
+      retIdx >= 0 && cell(retIdx) ? parseMoneyCell(cell(retIdx)) : roundMoney2((scheduledValue * retainagePct) / 100);
+    rows.push({
+      itemNo: itemNo || String(rows.length + 1).padStart(2, "0"),
+      csiCode: cell(csiIdx) || "00 00 00",
+      description,
+      scheduledValue,
+      laborCost: parseMoneyCell(cell(laborIdx)),
+      materialCost: parseMoneyCell(cell(matIdx)),
+      equipmentCost: parseMoneyCell(cell(equipIdx)),
+      subCost: parseMoneyCell(cell(subIdx)),
+      workCompleted,
+      balanceToFinish,
+      retainage,
+    });
+  }
+
+  if (rows.length === 0) {
+    return { ok: false, error: "No SOV line items found in the Redline 5D CSV." };
+  }
+
+  return {
+    ok: true,
+    format: "csv",
+    schedule: buildRedlineAiaG703ScheduleFromRows({
+      projectTitle,
+      generatedAt,
+      regionalFactor,
+      retainagePct,
+      rows,
+    }),
+  };
+}

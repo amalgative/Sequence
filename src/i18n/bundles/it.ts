@@ -2048,6 +2048,8 @@ const it: LocaleBundle = {
     "Import BCF 3.0…": "Importa BCF 3.0…",
     "Pin BCF to Board…": "Fissa BCF alla bacheca…",
     "QR review link": "Link di revisione QR",
+    "Import Redline 5D SOV…": "Importa SOV 5D Redline…",
+    "Import Record Job Packet (.zip)…": "Importa pacchetto lavoro Record (.zip)…",
   },
 };
 

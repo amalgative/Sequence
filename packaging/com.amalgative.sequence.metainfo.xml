@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.amalgative.sequence</id>
+  <name>Amalgative Sequence</name>
+  <summary>Construction scheduling, critical path, resource/cost tracking, and Design Board studio</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="com.amalgative">
+    <name>Amalgative</name>
+  </developer>
+  <description>
+    <p>
+      Amalgative Sequence is a local-first scheduling, critical path, resource/cost tracking,
+      and Design Board studio for architecture, engineering, and construction teams.
+      It stores multi-sheet schedules locally in portable .amsq files, exports vector PDFs
+      and slide decks, and optionally connects to Amalgative Server for live collaboration.
+    </p>
+  </description>
+  <launchable type="desktop-id">amalgative-sequence.desktop</launchable>
+  <categories>
+    <category>Office</category>
+    <category>ProjectManagement</category>
+  </categories>
+  <provides>
+    <binary>amalgative-sequence</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <url type="homepage">https://github.com/amalgative/Sequence</url>
+  <url type="bugtracker">https://github.com/amalgative/Sequence/issues</url>
+</component>

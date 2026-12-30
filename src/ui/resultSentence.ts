@@ -212,6 +212,36 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
       text: `Imported ${proj}: ${plural(imp, "new topic")}, ${plural(upd, "updated")}${board}.`,
     };
   },
+  "interop.importRedline5dSov": (r) => {
+    const imp = num(r.imported) ?? 0;
+    const upd = num(r.updated) ?? 0;
+    const name = str(r.sheetName) ?? str(r.projectTitle) ?? "Schedule of Values";
+    return {
+      kind: "message",
+      text: `Imported Redline 5D SOV into “${name}”: ${plural(imp, "new line")}, ${plural(upd, "updated")}.`,
+    };
+  },
+  "sheet.readSnapshot": (r) => ({
+    kind: "message",
+    text: `Read snapshot of “${str(r.title) ?? str(r.sheetId) ?? "sheet"}” (${plural(Array.isArray(r.rows) ? r.rows.length : 0, "row")}).`,
+  }),
+  "sheet.writeCell": (r) => ({
+    kind: "message",
+    text: `Updated cell on sheet ${str(r.sheetId) ?? ""}.`.trim(),
+  }),
+  "sheet.addRow": (r) => ({
+    kind: "message",
+    text: `Appended row ${str(r.rowId) ?? ""} (${plural(num(r.mapped) ?? 0, "mapped field")}).`,
+  }),
+  "interop.importRecordJobPacketZip": (r) => {
+    const imp = num(r.imported) ?? 0;
+    const upd = num(r.updated) ?? 0;
+    const job = str(r.jobLabel) ?? str(r.jobId) ?? "Record job packet";
+    return {
+      kind: "message",
+      text: `Imported Record job packet “${job}”: ${plural(imp, "new document")}, ${plural(upd, "updated")}.`,
+    };
+  },
   "schedule.publishCalendarFeed": (r) =>
     r.mode === "feed"
       ? {

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Amalgative Sequence
+GenericName=Construction Scheduling and Design Board
+Comment=Construction scheduling, critical path, resource/cost tracking, and Design Board studio
+Exec=amalgative-sequence %U
+Icon=amalgative-sequence
+Terminal=false
+Categories=Office;ProjectManagement;
+MimeType=application/x-amalgative-sequence;x-scheme-handler/amalgative-sequence;x-scheme-handler/amalgative;
+StartupWMClass=amalgative-sequence
+StartupNotify=true
+Keywords=schedule;gantt;cpm;construction;design board;project;amalgative;

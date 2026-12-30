@@ -2048,6 +2048,8 @@ const sv: LocaleBundle = {
     "Import BCF 3.0…": "Importera BCF 3.0…",
     "Pin BCF to Board…": "Fäst BCF på tavla…",
     "QR review link": "QR-granskningslänk",
+    "Import Redline 5D SOV…": "Importera Redline 5D SOV…",
+    "Import Record Job Packet (.zip)…": "Importera Record-jobbpaket (.zip)…",
   },
 };
 

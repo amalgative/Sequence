@@ -1966,6 +1966,8 @@ const hi: LocaleBundle = {
     "Import BCF 3.0…": "BCF 3.0 आयात करें…",
     "Pin BCF to Board…": "BCF को बोर्ड पर पिन करें…",
     "QR review link": "QR समीक्षा लिंक",
+    "Import Redline 5D SOV…": "Redline 5D SOV आयात करें…",
+    "Import Record Job Packet (.zip)…": "Record जॉब पैकेट (.zip) आयात करें…",
   },
 };
 

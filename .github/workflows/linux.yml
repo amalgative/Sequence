@@ -1,5 +1,6 @@
-# Build the Linux bundles — AppImage, .deb and .rpm — sign them, and on a release tag
-# publish them to that tag's GitHub Release with the Linux update feed.
+# Build the Linux bundles — AppImage, .deb, .rpm, Flatpak, and Arch (.pkg.tar.zst) for
+# both x86_64 and aarch64 — sign the AppImages, and on a release tag publish them to that
+# tag's GitHub Release with the Linux x86_64 and aarch64 update feeds.
 #
 # ## Two jobs, so the write token never meets the build
 #
@@ -34,10 +35,18 @@ permissions:
 
 jobs:
   build:
-    name: build AppImage, deb, rpm
+    name: build AppImage, deb, rpm, flatpak, arch (${{ matrix.arch }})
     if: github.repository == 'amalgative/Sequence' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
 
     steps:
       - uses: actions/checkout@v5
@@ -56,29 +65,40 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: cargo-linux-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: cargo-linux-${{ runner.os }}-
+          key: cargo-linux-${{ matrix.arch }}-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-linux-${{ matrix.arch }}-${{ runner.os }}-
 
       # ⚠ `libwebkit2gtk-4.1-dev` and `libjavascriptcoregtk-4.1-dev` are the Tauri 2 names.
-      # ⚠ ubuntu-22.04 is pinned rather than `latest` so the AppImage glibc floor stays compatible
-      # with older distributions.
-      - name: System dependencies
+      # ⚠ x86_64 stays pinned on ubuntu-22.04 so the glibc floor stays compatible with older
+      # distributions; aarch64 builds inside a native arm64 ubuntu:22.04 container on
+      # ubuntu-24.04-arm so ARM64 binaries keep the same Ubuntu 22.04 / Debian 12 glibc floor.
+      - name: System dependencies (x86_64)
+        if: matrix.arch == 'x86_64'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
             libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
-            build-essential patchelf file desktop-file-utils rpm
+            build-essential patchelf file desktop-file-utils rpm zstd flatpak flatpak-builder
+
+      - name: System dependencies (aarch64 host)
+        if: matrix.arch == 'aarch64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zstd flatpak flatpak-builder
 
       - run: npm ci
 
       # ⛔⛔ AN UNSET SECRET IS NOT AN ABSENT ENV VAR. `${{ secrets.X }}` for a secret that
       # does not exist expands to the EMPTY STRING, and Tauri reads an empty key as a MALFORMED
       # one. Unsetting restores the honest message.
-      - name: Build the Linux bundles
+      - name: Build the Linux bundles (x86_64)
+        if: matrix.arch == 'x86_64'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
@@ -91,11 +111,72 @@ jobs:
           # `tools/appimage-licences.mjs --appimage` to pack system-library licences and re-sign.
           npm run tauri build -- --bundles appimage,deb,rpm
 
+      - name: Build the Linux bundles (aarch64 in Ubuntu 22.04 container)
+        if: matrix.arch == 'aarch64'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          NODE_VER="$(tr -d 'v\r\n' < .nvmrc)"
+          DOCKER_DIR="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_DIR"' EXIT
+          cat > "$DOCKER_DIR/Dockerfile" <<EOF
+          FROM ubuntu:22.04
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get update && apt-get install -y --no-install-recommends \\
+            ca-certificates curl xz-utils git build-essential pkg-config libssl-dev \\
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \\
+            libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \\
+            patchelf file desktop-file-utils rpm squashfs-tools xdg-utils \\
+            && rm -rf /var/lib/apt/lists/*
+          RUN curl -fsSL "https://nodejs.org/dist/v\${NODE_VER}/node-v\${NODE_VER}-linux-arm64.tar.xz" \\
+            | tar -xJ --strip-components=1 -C /usr/local
+          RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          ENV PATH="/root/.cargo/bin:\${PATH}"
+          EOF
+          docker build -t sequence-linux-arm64:22.04 "$DOCKER_DIR"
+          mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
+          ENV_ARGS=(
+            -e CI=true
+            -e NO_STRIP=1
+            -e APPIMAGE_EXTRACT_AND_RUN=1
+            -e NODE_OPTIONS=--max-old-space-size=6144
+          )
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            ENV_ARGS+=(-e TAURI_SIGNING_PRIVATE_KEY="$TAURI_SIGNING_PRIVATE_KEY")
+            if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+              ENV_ARGS+=(-e TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+            fi
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not a repository secret." \
+                 "The bundles are still built and uploaded; only the updater signature is missing."
+          fi
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+            -v "$HOME/.cargo/git:/root/.cargo/git" \
+            "${ENV_ARGS[@]}" \
+            sequence-linux-arm64:22.04 \
+            npm run tauri build -- --bundles appimage,deb,rpm
+          sudo chown -R "$(id -u):$(id -g)" src-tauri/target "$HOME/.cargo" 2>/dev/null || true
+
+      - name: Build Flatpak and Arch packages
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//47 org.gnome.Sdk//47
+          VER=$(node -p "JSON.parse(require('fs').readFileSync('version.json','utf8')).version")
+          APPIMAGE=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)
+          bash packaging/build-arch.sh "$APPIMAGE" "$VER" "${{ matrix.arch }}" src-tauri/target/release/bundle/arch
+          bash packaging/build-flatpak.sh "$APPIMAGE" "$VER" "${{ matrix.arch }}" src-tauri/target/release/bundle/flatpak
+
       - name: What was produced
         if: always()
         run: |
           find src-tauri/target/release/bundle -maxdepth 2 -type f \
-            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.sig' \) \
+            \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.flatpak' -o -name '*.pkg.tar.zst' -o -name '*.sig' \) \
             -printf '  %10s  %p\n' | sort -k2 || true
           if ! ls src-tauri/target/release/bundle/appimage/*.AppImage >/dev/null 2>&1; then
             echo "::error::no AppImage was produced — this is not a signing failure, the build did not get that far"
@@ -103,26 +184,34 @@ jobs:
           elif ! ls src-tauri/target/release/bundle/appimage/*.AppImage.sig >/dev/null 2>&1; then
             echo "::error::no .sig beside the AppImage — the updater cannot install an unsigned build"
             exit 1
+          elif ! ls src-tauri/target/release/bundle/deb/*.deb >/dev/null 2>&1 || \
+               ! ls src-tauri/target/release/bundle/rpm/*.rpm >/dev/null 2>&1 || \
+               ! ls src-tauri/target/release/bundle/flatpak/*.flatpak >/dev/null 2>&1 || \
+               ! ls src-tauri/target/release/bundle/arch/*.pkg.tar.zst >/dev/null 2>&1; then
+            echo "::error::expected .deb, .rpm, .flatpak, and .pkg.tar.zst alongside the AppImage"
+            exit 1
           fi
 
       - name: Upload the bundles
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: amalgative-sequence-linux
+          name: amalgative-sequence-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/appimage/*.AppImage.sig
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/flatpak/*.flatpak
+            src-tauri/target/release/bundle/arch/*.pkg.tar.zst
 
       # ⚠ The build's own `src/version.ts` (regenerated by the build): `publish.mjs` reads the
       # `builtOn` the artefacts carry from it, not today's date.
       - name: Upload what the publish reads
         uses: actions/upload-artifact@v7
         with:
-          name: publish-inputs-linux
+          name: publish-inputs-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: src/version.ts
 
@@ -151,14 +240,21 @@ jobs:
         run: node tools/ciChecks.mjs gate-passed "$GITHUB_SHA"
 
       # ⚠ AFTER the checkout: `publish.mjs` refuses an artefact older than version.json.
+      # Both x86_64 and aarch64 artifacts merge cleanly under `src-tauri/target/release/bundle`
+      # because every filename carries its architecture (`amd64`/`x86_64` vs `arm64`/`aarch64`).
       - uses: actions/download-artifact@v8
         with:
-          name: amalgative-sequence-linux
+          name: amalgative-sequence-linux-x86_64
           path: src-tauri/target/release/bundle
 
       - uses: actions/download-artifact@v8
         with:
-          name: publish-inputs-linux
+          name: amalgative-sequence-linux-aarch64
+          path: src-tauri/target/release/bundle
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-inputs-linux-x86_64
           path: src
 
       - run: node tools/publish.mjs --dry-run

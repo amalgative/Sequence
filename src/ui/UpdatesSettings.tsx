@@ -88,7 +88,7 @@ export function UpdatesSettings() {
     // catch would swallow a REAL failure alongside the expected one.
     if (!hasTauri()) return;
     let live = true;
-    void invoke<string>("install_source")
+    void invoke<string>("sequence_install_source")
       .then((s) => {
         if (live) setSource(asSource(s));
       })

@@ -343,6 +343,37 @@ export function projectEarnedValue(
   sheet: Parameters<typeof earnedValueFor>[0] & { rows: { id: string; parentId?: string | null; cells: Record<string, unknown> }[] },
   formula: EacFormula = "cpi",
 ): ProjectEarnedValue {
-  const rows = leafRowIds(sheet).map((id) => earnedValueFor(sheet, id, formula));
+  const leaves = leafRowIds(sheet);
+  if (!sheet.costingEnabled || !sheet.schedule?.dataDate) {
+    const rows = leaves.map((id) => earnedValueFor(sheet, id, formula));
+    return { formula, formulaLabel: EAC_FORMULA_LABELS[formula], project: rollUpEarnedValue(rows, formula), rows };
+  }
+
+  const dataDate = sheet.schedule.dataDate;
+  const baseline = activeBaseline(sheet);
+  const physCol = sheet.columns.find((c) => c.system === "percentCompletePhysical");
+  const actualCol = sheet.columns.find((c) => c.system === "actualCost");
+  const rowsById = new Map<string, (typeof sheet.rows)[number]>();
+  for (const r of sheet.rows) rowsById.set(String(r.id), r);
+
+  const readNum = (row: (typeof sheet.rows)[number] | undefined, colId: string | undefined): number | null => {
+    if (!row || !colId) return null;
+    const raw = row.cells[colId];
+    if (raw === null || raw === undefined || raw === "") return null;
+    const n = typeof raw === "number" ? raw : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const rows = leaves.map((id) => {
+    const row = rowsById.get(id);
+    return earnedValue({
+      rowId: id,
+      dataDate,
+      baselineRow: baseline?.rows[id],
+      physicalPercent: percentToEngine(readNum(row, physCol?.id)) ?? null,
+      actualCost: readNum(row, actualCol?.id),
+      formula,
+    });
+  });
   return { formula, formulaLabel: EAC_FORMULA_LABELS[formula], project: rollUpEarnedValue(rows, formula), rows };
 }

@@ -646,7 +646,7 @@ export async function fontRead(path: string): Promise<Uint8Array | null> {
  * `updaterSourceCoverage.test.ts` keeps the accepted list complete.
  */
 export async function installSource(): Promise<string> {
-  return invoke<string>("install_source");
+  return invoke<string>("sequence_install_source");
 }
 
 /**

@@ -324,6 +324,67 @@ function expandSubtreeLeaves(sheet: Sheet, rowIds: string[]): string[] {
   return [...out];
 }
 
+interface ScheduleSheetLookup {
+  readonly sheet: Sheet;
+  readonly rowsById: ReadonlyMap<string, Sheet["rows"][number]>;
+  readonly leafIds: ReadonlySet<string>;
+  readonly physColId: ColumnId | null;
+  readonly fixedColId: ColumnId | null;
+  readonly baseline: Sheet["baselines"][number] | undefined;
+  readonly rowsByAllocCodeId: ReadonlyMap<string, readonly string[]>;
+  readonly rowsByTextCostCode: ReadonlyMap<string, readonly string[]>;
+}
+
+function buildScheduleSheetLookup(sh: Sheet): ScheduleSheetLookup {
+  const rowsById = new Map<string, Sheet["rows"][number]>();
+  for (const r of sh.rows) rowsById.set(String(r.id), r);
+  const leafIds = new Set(leafRowIds(sh));
+  const physColId = sh.columns.find((c) => c.system === "percentCompletePhysical")?.id ?? null;
+  const fixedColId = sh.columns.find((c) => c.system === "fixedCost")?.id ?? null;
+  const costCodeCol = sh.columns.find((c) => c.name.trim().toLowerCase() === "cost code");
+  const baseline = activeBaseline(sh);
+
+  const rowsByAllocCodeId = new Map<string, string[]>();
+  const rowsByTextCostCode = new Map<string, string[]>();
+  for (const row of sh.rows) {
+    const rid = String(row.id);
+    if (!leafIds.has(rid)) continue;
+    const allocs = sh.costAllocations[rid] ?? [];
+    if (allocs.length > 0) {
+      for (const a of allocs) {
+        let list = rowsByAllocCodeId.get(a.codeId);
+        if (!list) {
+          list = [];
+          rowsByAllocCodeId.set(a.codeId, list);
+        }
+        list.push(rid);
+      }
+    }
+    if (costCodeCol) {
+      const codeText = textCell(row.cells[costCodeCol.id]).toLowerCase();
+      if (codeText) {
+        let list = rowsByTextCostCode.get(codeText);
+        if (!list) {
+          list = [];
+          rowsByTextCostCode.set(codeText, list);
+        }
+        list.push(rid);
+      }
+    }
+  }
+
+  return {
+    sheet: sh,
+    rowsById,
+    leafIds,
+    physColId,
+    fixedColId,
+    baseline,
+    rowsByAllocCodeId,
+    rowsByTextCostCode,
+  };
+}
+
 /**
  * Resolve schedule leaf rows linked to an SOV line and aggregate their
  * `% Complete (Physical)` (§4.7 — never falls back to duration %).
@@ -333,6 +394,7 @@ export function resolveLinePhysicalPercent(
   costCodeText: string,
   scheduleSheets: readonly Sheet[],
   costCodes: readonly CostCode[],
+  lookupBySheet?: ReadonlyMap<Sheet, ScheduleSheetLookup>,
 ): { physicalPercent: number | null; matchedRowIds: string[]; source: "rowLinks" | "costCode" | "none" } {
   const matched: { sheet: Sheet; rowId: string }[] = [];
   const trimmedRef = scheduleRowRef.trim();
@@ -352,7 +414,8 @@ export function resolveLinePhysicalPercent(
     for (const tok of tokens) {
       if (tok.startsWith("row_")) {
         for (const sh of scheduleSheets) {
-          if (sh.rows.some((r) => String(r.id) === tok)) {
+          const idx = lookupBySheet?.get(sh);
+          if (idx ? idx.rowsById.has(tok) : sh.rows.some((r) => String(r.id) === tok)) {
             addMatch(sh, tok);
             break;
           }
@@ -384,7 +447,7 @@ export function resolveLinePhysicalPercent(
       }
     }
     if (matched.length > 0) {
-      return aggregateMatchedPhysical(matched, "rowLinks");
+      return aggregateMatchedPhysical(matched, "rowLinks", lookupBySheet);
     }
   }
 
@@ -406,6 +469,22 @@ export function resolveLinePhysicalPercent(
     }
 
     for (const sh of scheduleSheets) {
+      const idx = lookupBySheet?.get(sh);
+      if (idx) {
+        for (const cid of acceptedCodeIds) {
+          const hitRows = idx.rowsByAllocCodeId.get(cid);
+          if (hitRows) {
+            for (const rid of hitRows) matched.push({ sheet: sh, rowId: rid });
+          }
+        }
+        for (const cs of acceptedCodeStrings) {
+          const hitRows = idx.rowsByTextCostCode.get(cs);
+          if (hitRows) {
+            for (const rid of hitRows) matched.push({ sheet: sh, rowId: rid });
+          }
+        }
+        continue;
+      }
       const leafIds = new Set(leafRowIds(sh));
       const costCodeCol = sh.columns.find((c) => c.name.trim().toLowerCase() === "cost code");
       for (const row of sh.rows) {
@@ -424,7 +503,7 @@ export function resolveLinePhysicalPercent(
     }
 
     if (matched.length > 0) {
-      return aggregateMatchedPhysical(matched, "costCode");
+      return aggregateMatchedPhysical(matched, "costCode", lookupBySheet);
     }
   }
 
@@ -434,6 +513,7 @@ export function resolveLinePhysicalPercent(
 function aggregateMatchedPhysical(
   matched: { sheet: Sheet; rowId: string }[],
   source: "rowLinks" | "costCode",
+  lookupBySheet?: ReadonlyMap<Sheet, ScheduleSheetLookup>,
 ): { physicalPercent: number | null; matchedRowIds: string[]; source: "rowLinks" | "costCode" | "none" } {
   const seen = new Set<string>();
   const unique = matched.filter((m) => {
@@ -449,20 +529,21 @@ function aggregateMatchedPhysical(
   let unweightedCount = 0;
 
   for (const { sheet, rowId } of unique) {
-    const physCol = sheet.columns.find((c) => c.system === "percentCompletePhysical");
-    const row = sheet.rows.find((r) => String(r.id) === rowId);
-    if (!physCol || !row) continue;
-    const raw = row.cells[physCol.id];
+    const idx = lookupBySheet?.get(sheet);
+    const physColId = idx ? idx.physColId : (sheet.columns.find((c) => c.system === "percentCompletePhysical")?.id ?? null);
+    const row = idx ? idx.rowsById.get(rowId) : sheet.rows.find((r) => String(r.id) === rowId);
+    if (!physColId || !row) continue;
+    const raw = row.cells[physColId];
     if (raw === null || raw === undefined || raw === "") continue;
     const num = typeof raw === "number" ? raw : Number(raw);
     const pct = percentToEngine(num);
     if (pct === undefined) continue;
     const clamped = Math.max(0, Math.min(100, pct));
 
-    const fixedCol = sheet.columns.find((c) => c.system === "fixedCost");
-    const baseline = activeBaseline(sheet);
+    const fixedColId = idx ? idx.fixedColId : (sheet.columns.find((c) => c.system === "fixedCost")?.id ?? null);
+    const baseline = idx ? idx.baseline : activeBaseline(sheet);
     const baselineWeight = baseline?.rows[rowId]?.cost;
-    const fixedWeight = fixedCol ? optionalFiniteNum(row.cells[fixedCol.id]) : null;
+    const fixedWeight = fixedColId ? optionalFiniteNum(row.cells[fixedColId]) : null;
     const weight =
       baselineWeight !== null && baselineWeight !== undefined && baselineWeight > 0
         ? baselineWeight
@@ -508,6 +589,8 @@ export function evaluateSovSheet(
         : CURRENCIES_FALLBACK_BASE;
 
   const scheduleSheets = allSheets.filter((s) => s.scheduleEnabled);
+  const lookupBySheet = new Map<Sheet, ScheduleSheetLookup>();
+  for (const sh of scheduleSheets) lookupBySheet.set(sh, buildScheduleSheetLookup(sh));
   const releasedFraction = computeReleasedRetentionFraction(cfg.retentionSteps);
 
   const lines: EvaluatedSovLine[] = [];
@@ -528,7 +611,7 @@ export function evaluateSovSheet(
     const certifiedAmount = cols.certified ? optionalFiniteNum(row.cells[cols.certified.id]) : null;
     const disallowanceReason = cols.disallowanceReason ? textCell(row.cells[cols.disallowanceReason.id]) : "";
 
-    const prog = resolveLinePhysicalPercent(scheduleRowRef, costCode, scheduleSheets, costCodes);
+    const prog = resolveLinePhysicalPercent(scheduleRowRef, costCode, scheduleSheets, costCodes, lookupBySheet);
 
     const evaluated = normalizeSovRow({
       rowId: String(row.id),

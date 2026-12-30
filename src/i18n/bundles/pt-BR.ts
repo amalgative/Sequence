@@ -1982,6 +1982,8 @@ const ptBR: LocaleBundle = {
     "Import BCF 3.0…": "Importar BCF 3.0…",
     "Pin BCF to Board…": "Fixar BCF no painel…",
     "QR review link": "Link de revisão QR",
+    "Import Redline 5D SOV…": "Importar SOV 5D do Redline…",
+    "Import Record Job Packet (.zip)…": "Importar pacote de obra do Record (.zip)…",
   },
 };
 

@@ -1966,6 +1966,8 @@ const vi: LocaleBundle = {
     "Import BCF 3.0…": "Nhập BCF 3.0…",
     "Pin BCF to Board…": "Ghim BCF lên bảng…",
     "QR review link": "Liên kết xem lại QR",
+    "Import Redline 5D SOV…": "Nhập SOV 5D từ Redline…",
+    "Import Record Job Packet (.zip)…": "Nhập gói công việc Record (.zip)…",
   },
 };
 

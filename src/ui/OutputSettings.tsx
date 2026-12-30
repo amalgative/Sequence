@@ -1136,9 +1136,9 @@ export function OutputSettings({
             ["showQrReviewLink", "QR review link"],
           ] as const
         ).map(([key, label]) => (
-          <div style={row} key={key}>
-            <span>{label}</span>
-            <Toggle label="" checked={t[key]} onChange={(v) => set({ [key]: v })} />
+          <div style={row} key={key} data-output-show-row={key}>
+            <span>{tr(label)}</span>
+            <Toggle label="" ariaLabel={tr(label)} inline checked={t[key]} onChange={(v) => set({ [key]: v })} />
           </div>
         ))}
         {t.showMedia && (

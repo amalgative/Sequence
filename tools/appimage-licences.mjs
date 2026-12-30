@@ -76,7 +76,7 @@ function meta() {
 }
 
 /* -- the library-name index the loader would use ---------------------------- */
-const LIB_DIRS = ["/usr/lib64", "/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib"];
+const LIB_DIRS = ["/usr/lib64", "/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu", "/usr/lib"];
 /**
  * Name → EVERY path it was found at, in this order. ⚠ Every one, not the first: on a multilib host
  * the same name is both a 64-bit and a 32-bit library, and `resolveSystemPath` picks by ELF header.
@@ -193,7 +193,11 @@ function repack(appImage) {
   const work = join(dirname(file), ".licences-work");
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work);
-  const ex = spawnSync(file, ["--appimage-extract"], { cwd: work, stdio: ["ignore", "ignore", "inherit"] });
+  const ex = spawnSync(file, ["--appimage-extract"], {
+    cwd: work,
+    stdio: ["ignore", "ignore", "inherit"],
+    env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: "1" },
+  });
   if (ex.status !== 0) fail(`could not extract ${basename(file)} (exit ${ex.status})`);
   const appDir = join(work, "squashfs-root");
   addLicences(appDir);
@@ -225,7 +229,11 @@ function repack(appImage) {
   // ⚠ Prove the shipped file carries them: pull INDEX.tsv back OUT of the repacked AppImage.
   const check = join(work, "check");
   mkdirSync(check);
-  spawnSync(out, ["--appimage-extract", `${LICENCE_DIR}/INDEX.tsv`], { cwd: check, stdio: "ignore" });
+  spawnSync(out, ["--appimage-extract", `${LICENCE_DIR}/INDEX.tsv`], {
+    cwd: check,
+    stdio: "ignore",
+    env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: "1" },
+  });
   const back = join(check, "squashfs-root", LICENCE_DIR, "INDEX.tsv");
   if (!existsSync(back) || readFileSync(back, "utf8") !== readFileSync(join(appDir, LICENCE_DIR, "INDEX.tsv"), "utf8")) {
     fail("the repacked AppImage does not contain the index that was written — not replacing the original");

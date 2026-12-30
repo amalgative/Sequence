@@ -267,3 +267,75 @@ test("⛔ every GitHub-side refusal comes before any write", () => {
     assert.equal(existsSync(join(root, B)), true);
   });
 });
+
+test("dual-arch Linux (x64 + arm64 with Flatpak & Arch) and Windows (x64 + arm64) publish all assets and 4 feeds", () => {
+  const DUAL_LINUX: Record<string, string> = {
+    [`appimage/${P}_${NUM}_amd64.AppImage`]: "appimage-x64",
+    [`appimage/${P}_${NUM}_amd64.AppImage.sig`]: "sig-linux-x64",
+    [`deb/${P}_${NUM}_amd64.deb`]: "deb-x64",
+    [`rpm/${P}-${NUM}-1.x86_64.rpm`]: "rpm-x64",
+    [`flatpak/Amalgative-Sequence_${NUM}_x86_64.flatpak`]: "flatpak-x64",
+    [`arch/amalgative-sequence-${NUM}-1-x86_64.pkg.tar.zst`]: "arch-x64",
+    [`appimage/${P}_${NUM}_aarch64.AppImage`]: "appimage-arm64",
+    [`appimage/${P}_${NUM}_aarch64.AppImage.sig`]: "sig-linux-arm64",
+    [`deb/${P}_${NUM}_arm64.deb`]: "deb-arm64",
+    [`rpm/${P}-${NUM}-1.aarch64.rpm`]: "rpm-arm64",
+    [`flatpak/Amalgative-Sequence_${NUM}_aarch64.flatpak`]: "flatpak-arm64",
+    [`arch/amalgative-sequence-${NUM}-1-aarch64.pkg.tar.zst`]: "arch-arm64",
+  };
+  const DUAL_WINDOWS: Record<string, string> = {
+    [`nsis/${P}_${NUM}_x64-setup.exe`]: "exe-x64",
+    [`nsis/${P}_${NUM}_x64-setup.exe.sig`]: "sig-win-x64-exe",
+    [`msi/${P}_${NUM}_x64_en-US.msi`]: "msi-x64",
+    [`msi/${P}_${NUM}_x64_en-US.msi.sig`]: "sig-win-x64-msi",
+    [`nsis/${P}_${NUM}_arm64-setup.exe`]: "exe-arm64",
+    [`nsis/${P}_${NUM}_arm64-setup.exe.sig`]: "sig-win-arm64-exe",
+  };
+
+  withFakeGh({ ...DUAL_LINUX, ...DUAL_WINDOWS }, {}, (run) => {
+    const { code, out, state } = run();
+    assert.equal(code, 0, out);
+
+    assert.deepEqual([...state.releases[TAG]!.assets].sort(), [
+      `Amalgative-Sequence-${NUM}-1.aarch64.rpm`,
+      `Amalgative-Sequence-${NUM}-1.x86_64.rpm`,
+      `Amalgative-Sequence_${NUM}_aarch64.flatpak`,
+      `Amalgative-Sequence_${NUM}_amd64.deb`,
+      `Amalgative-Sequence_${NUM}_arm64-setup.exe`,
+      `Amalgative-Sequence_${NUM}_arm64-setup.exe.sig`,
+      `Amalgative-Sequence_${NUM}_arm64.deb`,
+      `Amalgative-Sequence_${NUM}_x64-setup.exe`,
+      `Amalgative-Sequence_${NUM}_x64-setup.exe.sig`,
+      `Amalgative-Sequence_${NUM}_x64_en-US.msi`,
+      `Amalgative-Sequence_${NUM}_x64_en-US.msi.sig`,
+      `Amalgative-Sequence_${NUM}_x86_64.flatpak`,
+      "Amalgative-Sequence_aarch64.AppImage",
+      "Amalgative-Sequence_aarch64.AppImage.sig",
+      "Amalgative-Sequence_amd64.AppImage",
+      "Amalgative-Sequence_amd64.AppImage.sig",
+      `amalgative-sequence-${NUM}-1-aarch64.pkg.tar.zst`,
+      `amalgative-sequence-${NUM}-1-x86_64.pkg.tar.zst`,
+    ]);
+
+    for (const ft of FEED_TAGS) {
+      assert.deepEqual([...state.releases[ft]!.assets].sort(), [
+        "linux-aarch64.json",
+        "linux-x86_64.json",
+        "windows-aarch64.json",
+        "windows-x86_64.json",
+      ]);
+      const armLinux = JSON.parse(state.bodies[`${ft}/linux-aarch64.json`]!) as {
+        platforms: Record<string, { signature: string; url: string }>;
+      };
+      assert.equal(armLinux.platforms["linux-aarch64"]?.signature, "sig-linux-arm64");
+      assert.equal(armLinux.platforms["linux-aarch64"]?.url, assetUrl(TAG, "Amalgative-Sequence_aarch64.AppImage"));
+
+      const armWin = JSON.parse(state.bodies[`${ft}/windows-aarch64.json`]!) as {
+        platforms: Record<string, { signature: string; url: string }>;
+      };
+      assert.deepEqual(Object.keys(armWin.platforms).sort(), ["windows-aarch64", "windows-aarch64-nsis"]);
+      assert.equal(armWin.platforms["windows-aarch64"]?.signature, "sig-win-arm64-exe");
+      assert.equal(armWin.platforms["windows-aarch64"]?.url, assetUrl(TAG, `Amalgative-Sequence_${NUM}_arm64-setup.exe`));
+    }
+  });
+});

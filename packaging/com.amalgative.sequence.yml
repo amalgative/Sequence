@@ -1,0 +1,35 @@
+app-id: com.amalgative.sequence
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: amalgative-sequence
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+modules:
+  - name: amalgative-sequence
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/opt/amalgative-sequence /app/bin
+      - cp -a squashfs-root/. /app/opt/amalgative-sequence/
+      - chmod 755 /app/opt/amalgative-sequence/AppRun /app/opt/amalgative-sequence/usr/bin/amalgative-sequence
+      - ln -s /app/opt/amalgative-sequence/AppRun /app/bin/amalgative-sequence
+      - install -Dm644 com.amalgative.sequence.metainfo.xml /app/share/metainfo/com.amalgative.sequence.metainfo.xml
+      - install -Dm644 com.amalgative.sequence.desktop /app/share/applications/com.amalgative.sequence.desktop
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/com.amalgative.sequence.png
+    sources:
+      - type: dir
+        path: squashfs-root
+        dest: squashfs-root
+      - type: file
+        path: com.amalgative.sequence.metainfo.xml
+      - type: file
+        path: com.amalgative.sequence.desktop
+      - type: file
+        path: icon.png

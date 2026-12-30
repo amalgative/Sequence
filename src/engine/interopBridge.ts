@@ -115,7 +115,7 @@ export function planRecordTimeFeed(
 
     diffs.push({
       rowId,
-      rowLabel: rowLabel(sheet.rows, sheet.columns, rowId),
+      rowLabel: rowLabel([row], sheet.columns, rowId),
       approvedHours: entry.hours,
       plannedHours,
       previousUnitsFraction: prevPct,
@@ -160,9 +160,11 @@ export function computeDaysOfCover(
   const out: DaysOfCoverEntry[] = [];
   const linksMap = sheet.documentLinks ?? {};
   const todayDay = toDayIndex(todayIso.slice(0, 10));
+  const rowsById = new Map(sheet.rows.map((r) => [String(r.id), r]));
 
   for (const [rowId, links] of Object.entries(linksMap)) {
-    const label = rowLabel(sheet.rows, sheet.columns, rowId);
+    const row = rowsById.get(rowId);
+    const label = rowLabel(row ? [row] : [], sheet.columns, rowId);
     const task = derived?.tasks.get(rowId);
     const taskStartDay = task ? task.startDay : null;
 

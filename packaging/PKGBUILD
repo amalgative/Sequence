@@ -1,0 +1,43 @@
+# Maintainer: Amalgative <support@amalgative.com>
+pkgname=amalgative-sequence
+pkgver=0.9.45
+pkgrel=1
+pkgdesc="Construction scheduling, critical path, resource/cost tracking, and Design Board studio"
+arch=('x86_64' 'aarch64')
+url="https://github.com/amalgative/Sequence"
+license=('Apache-2.0')
+depends=('glibc' 'gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'hicolor-icon-theme')
+provides=('amalgative-sequence')
+conflicts=('amalgative-sequence-appimage')
+options=('!strip')
+
+source_x86_64=("https://github.com/amalgative/Sequence/releases/download/v${pkgver}/Amalgative-Sequence_amd64.AppImage")
+source_aarch64=("https://github.com/amalgative/Sequence/releases/download/v${pkgver}/Amalgative-Sequence_aarch64.AppImage")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+prepare() {
+  local img
+  if [[ "$CARCH" == "aarch64" ]]; then
+    img="Amalgative-Sequence_aarch64.AppImage"
+  else
+    img="Amalgative-Sequence_amd64.AppImage"
+  fi
+  chmod +x "$img"
+  "./$img" --appimage-extract >/dev/null
+}
+
+package() {
+  install -dm755 "${pkgdir}/opt/amalgative-sequence" "${pkgdir}/usr/bin"
+  cp -a squashfs-root/. "${pkgdir}/opt/amalgative-sequence/"
+  chmod 755 "${pkgdir}/opt/amalgative-sequence/AppRun" "${pkgdir}/opt/amalgative-sequence/usr/bin/amalgative-sequence"
+  ln -s "/opt/amalgative-sequence/AppRun" "${pkgdir}/usr/bin/amalgative-sequence"
+  if [[ -f squashfs-root/amalgative-sequence.desktop ]]; then
+    install -Dm644 squashfs-root/amalgative-sequence.desktop "${pkgdir}/usr/share/applications/amalgative-sequence.desktop"
+    sed -i 's|^Exec=.*|Exec=/usr/bin/amalgative-sequence %U|' "${pkgdir}/usr/share/applications/amalgative-sequence.desktop"
+  fi
+  if [[ -f squashfs-root/usr/share/icons/hicolor/256x256/apps/amalgative-sequence.png ]]; then
+    install -Dm644 squashfs-root/usr/share/icons/hicolor/256x256/apps/amalgative-sequence.png \
+      "${pkgdir}/usr/share/icons/hicolor/256x256/apps/amalgative-sequence.png"
+  fi
+}

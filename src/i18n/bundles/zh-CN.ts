@@ -1982,6 +1982,8 @@ const zhCN: LocaleBundle = {
     "Import BCF 3.0…": "导入 BCF 3.0…",
     "Pin BCF to Board…": "将 BCF 固定到看板…",
     "QR review link": "QR 评审链接",
+    "Import Redline 5D SOV…": "导入 Redline 5D 价值清单…",
+    "Import Record Job Packet (.zip)…": "导入 Record 工作包 (.zip)…",
   },
 };
 

@@ -1982,6 +1982,8 @@ const ar: LocaleBundle = {
     "Import BCF 3.0…": "استيراد BCF 3.0…",
     "Pin BCF to Board…": "تثبيت BCF على اللوحة…",
     "QR review link": "رابط مراجعة QR",
+    "Import Redline 5D SOV…": "استيراد جدول القيم 5D من Redline…",
+    "Import Record Job Packet (.zip)…": "استيراد حزمة عمل Record (.zip)…",
   },
 };
 

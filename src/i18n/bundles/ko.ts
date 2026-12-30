@@ -1982,6 +1982,8 @@ const ko: LocaleBundle = {
     "Import BCF 3.0…": "BCF 3.0 가져오기…",
     "Pin BCF to Board…": "BCF를 보드에 고정…",
     "QR review link": "QR 검토 링크",
+    "Import Redline 5D SOV…": "Redline 5D SOV 가져오기…",
+    "Import Record Job Packet (.zip)…": "Record 작업 패키지 (.zip) 가져오기…",
   },
 };
 
