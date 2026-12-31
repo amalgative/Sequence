@@ -229,6 +229,7 @@ export type WidgetData =
       kpis: { name: string; value: string; raw: number | string | boolean | null; type: string; computed: boolean }[];
       scenarios: { name: string; primaryKpi: string; value: string; delta: number | null; deltaPct: number | null }[];
       costSplit: { label: string; amount: number }[];
+      carbonSummary?: { totalTCo2e: number; lowCarbonTCo2e: number | null; savedPct: number | null };
       notes: string[];
     };
 
@@ -632,8 +633,42 @@ function workbookSummaryData(inputs: DashboardInputs): WidgetData {
     }
   }
 
+  // Extract 6D Embodied Carbon totals (tCO2e / Low-Carbon Alt tCO2e) when carbon columns are present.
+  const sumCarbonCol = (col: Column | undefined): number => {
+    if (!col) return 0;
+    const firstCol = sheet.columns[0];
+    let sum = 0;
+    for (const r of sheet.rows) {
+      if (firstCol && String(r.cells[firstCol.id] ?? "").trim().toUpperCase() === "TOTAL") continue;
+      const raw = r.cells[col.id];
+      const hasF =
+        isFormula(raw) ||
+        ((raw === undefined || raw === null || (typeof raw === "string" && raw === "")) && isFormula(col.formula));
+      const v = hasF ? formulaValue(evalRes, r.id, col.id) : raw;
+      const num = typeof v === "number" ? v : Number(v);
+      if (Number.isFinite(num)) sum += num;
+    }
+    return Math.round(sum * 100) / 100;
+  };
+  const tCol = sheet.columns.find((c) => /^(tco2e|activecarbontco2e|embodied carbon \(tco2e\))$/i.test(c.name.trim()));
+  const kgCol = sheet.columns.find((c) => /^(embodiedcarbonkg|kgco2e|embodied carbon \(kgco2e\))$/i.test(c.name.trim()));
+  const lowCCol = sheet.columns.find((c) => /^(lowcarbontco2e|low-carbon alt \(tco2e\))$/i.test(c.name.trim()));
+  const totalTCo2e = tCol ? sumCarbonCol(tCol) : kgCol ? Math.round((sumCarbonCol(kgCol) / 1000) * 100) / 100 : 0;
+  const lowCarbonVal = lowCCol ? sumCarbonCol(lowCCol) : 0;
+  const carbonSummary =
+    totalTCo2e > 0
+      ? {
+          totalTCo2e,
+          lowCarbonTCo2e: lowCarbonVal > 0 ? lowCarbonVal : null,
+          savedPct:
+            lowCarbonVal > 0 && lowCarbonVal < totalTCo2e
+              ? Math.round(((totalTCo2e - lowCarbonVal) / totalTCo2e) * 1000) / 10
+              : null,
+        }
+      : undefined;
+
   const notes: string[] = [];
-  if (kpis.length === 0 && costSplit.length === 0) {
+  if (kpis.length === 0 && costSplit.length === 0 && !carbonSummary) {
     notes.push("Add Sheet Summary variables ([OH&P %]#, [Grand Total Bid]#) or 5D cost columns to populate this card.");
   }
   return {
@@ -641,6 +676,7 @@ function workbookSummaryData(inputs: DashboardInputs): WidgetData {
     kpis,
     scenarios,
     costSplit,
+    ...(carbonSummary ? { carbonSummary } : {}),
     notes,
   };
 }

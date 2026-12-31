@@ -12,6 +12,7 @@ import type { PackPageSize } from "../model/pack";
 import { evaluateSheet, formulaValue, summaryFormulaValue } from "../engine/formula/evaluate";
 import { isFormula } from "../engine/formula/parse";
 import type { BidLevelingAnalysis } from "../engine/bidLeveling";
+import type { BimReconciliationAnalysis } from "../engine/bimReconciliation";
 import type { PivotMatrixResult } from "../engine/pivotMatrix";
 import type { SummaryScenarioComparison } from "../engine/summaryScenarios";
 import type { MeasureText, PlottedPage } from "./draw";
@@ -346,6 +347,71 @@ export function pivotMatrixToPdfPages(
       },
     ],
     empty: "No rows aggregated.",
+  };
+
+  return {
+    pages: tablePages({
+      table,
+      style: {
+        size: opts.size ?? "A4 landscape",
+        family: opts.family,
+        measure: opts.measure,
+        accent: opts.accent,
+      },
+    }),
+  };
+}
+
+/** Build a paginated A4 landscape PDF for 2D Redline vs 3D Draft BIM Quantity Reconciliation. */
+export function bimReconciliationToPdfPages(
+  analysis: BimReconciliationAnalysis,
+  opts: { family: string; measure?: MeasureText; size?: PackPageSize; accent?: string; title?: string },
+): { pages: PlottedPage[] } {
+  const table: PackTable = {
+    title: `${opts.title?.trim() || "2D vs 3D Quantity Reconciliation"} — BIM Variance Report`,
+    notes: [
+      `2D (${analysis.qty2dColumnName}): ${fmtNum(analysis.total2d)} · 3D (${analysis.qty3dColumnName}): ${fmtNum(analysis.total3d)} · Reconciled: ${fmtNum(analysis.totalReconciled)}`,
+      `Tolerance: +/-${analysis.tolerancePct}% · Flagged Variances: ${analysis.flaggedCount} / ${analysis.rows.length} · Default Strategy: ${analysis.defaultStrategy}`,
+    ],
+    columns: [
+      { name: "Space", width: 1.1, align: "left" },
+      { name: "CSI", width: 0.85, align: "left" },
+      { name: "Description", width: 2.3, align: "left" },
+      { name: "2D Qty", width: 0.9, align: "right" },
+      { name: "3D BIM", width: 0.9, align: "right" },
+      { name: "Delta (%)", width: 1.05, align: "right" },
+      { name: "Strategy", width: 0.85, align: "left" },
+      { name: "Reconciled", width: 0.95, align: "right" },
+    ],
+    rows: [
+      ...analysis.rows.map((r) => ({
+        cells: [
+          r.space,
+          r.csiCode,
+          r.description,
+          fmtNum(r.qty2d),
+          fmtNum(r.qty3d),
+          `${r.delta >= 0 ? "+" : ""}${fmtNum(r.delta)} (${r.deltaPct >= 0 ? "+" : ""}${r.deltaPct}%)${r.flagged ? " !" : ""}`,
+          r.strategy,
+          fmtNum(r.reconciledQty),
+        ],
+        bold: r.flagged,
+      })),
+      {
+        cells: [
+          "TOTAL",
+          "",
+          `${analysis.rows.length} line(s)`,
+          fmtNum(analysis.total2d),
+          fmtNum(analysis.total3d),
+          `${analysis.totalDelta >= 0 ? "+" : ""}${fmtNum(analysis.totalDelta)}`,
+          analysis.defaultStrategy,
+          fmtNum(analysis.totalReconciled),
+        ],
+        bold: true,
+      },
+    ],
+    empty: "No 2D/3D quantity rows found.",
   };
 
   return {

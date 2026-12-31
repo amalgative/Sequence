@@ -3,7 +3,7 @@ import { create } from "zustand";
 export const WORKBOOK_MATRIX_TABS = ["pivot", "bidLeveling", "reconcile", "scenarios", "goalSeek", "suiteSync"] as const;
 export type WorkbookMatrixTab = (typeof WORKBOOK_MATRIX_TABS)[number];
 
-export const WORKBOOK_PDF_KINDS = ["payApp", "bidLeveling", "pivot", "scenarios"] as const;
+export const WORKBOOK_PDF_KINDS = ["payApp", "bidLeveling", "pivot", "scenarios", "reconciliation"] as const;
 export type WorkbookPdfKind = (typeof WORKBOOK_PDF_KINDS)[number];
 
 interface WorkbookMatrixModalState {

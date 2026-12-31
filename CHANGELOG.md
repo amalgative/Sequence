@@ -21,6 +21,21 @@ names they were published under. See `versioning.md`.
 
 ---
 
+## 0.9.52 — 2026-12-31
+### Added
+- **Closed-Loop Bid-Leveling Award Stamp**: Added **Stamp Awards** (`bid.stampAwardsToSheet`) in the Bid-Leveling studio to write `Awarded Bidder`, `Awarded Amount`, `Selected Split Award`, and `Apparent Low Bidder` onto the sheet in one undo step so companion takeoff apps can pull winning subcontractor awards back live.
+- **6D Embodied Carbon (`UNIFORMAT II`) Preset, Title-Banner `.xlsx` Import & Dashboard KPIs**: Upgraded the `UNIFORMAT II Cost & Carbon Workbook` starter with low-GWP factors, `[Low-Carbon Alternate]#` toggle, `tCO2e` / `Low-Carbon Alt tCO2e` / `Carbon Intensity kg/$1k` KPIs, 2 VE scenarios, and a pre-seeded 6D executive dashboard; added `6D Embodied Carbon` summary strips to the `workbookSummary` widget (screen + PDF/SVG/CSV) and taught `.xlsx` import to preserve 1-cell Row-1 title banners as `Report Title` summary fields while keeping multi-column Row-2 headers and live `SUM` formulas intact.
+- **CSI Bid-Day Division Board & 2D/3D Quantity Drift (`.amqty`) Importers**: Added **Import Bid-Day Board…** (`interop.importRedlineBidDayBoard`) and **Import 2D/3D Drift…** (`interop.importQuantityDriftReport`) in **Documents**, bringing multi-estimator CSI division ownership, collision alerts, and `synced`/`drifted`/`orphaned`/`unlinked` 2D-vs-3D reconciliation rows (with `2D↗` deep-link pills) directly into live workbook tabs.
+- **5D/6D Matrix CSV & PDF Exports & Formatting Recipes**: Added **Export CSV** on Bid Leveling, **Export CSV** + **Export PDF…** (`spreadsheet.exportPdf` `reconciliation`) on 2D vs 3D Reconciliation, 3 one-click 5D conditional formatting recipes (**Scope gap / zero**, **2D/3D drifted**, **100% billed**), and 20-locale native translations.
+
+### Changed
+
+### Fixed
+
+### Removed
+
+---
+
 ## 0.9.51 — 2026-12-30
 ### Added
 - **5D Executive Dashboards & Formula-Aware Widgets**: Dashboard KPI metrics, charts, and the new **5D Workbook & VE Summary** widget (`workbookSummary`) now evaluate live 5D formula columns, 5D Labor/Material/Equipment/Subcontractor cost splits, and VE Scenario deltas on screen and in vector PDF/SVG exports; the `5D Takeoff & CSI Unit-Rate Book` and `5D AIA G702/G703 Pay Application` templates now ship pre-seeded with a 1-click **Dashboard** button on the Formula Bar.

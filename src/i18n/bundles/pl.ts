@@ -2062,6 +2062,10 @@ const pl: LocaleBundle = {
     "Pivot / Bids…": "Tabela przestawna / Oferty…",
     "Goal Seek…": "Szukaj wyniku…",
     "Sheet Summary": "Podsumowanie arkusza",
+    "Stamp Awards": "Zapisz rozstrzygnięcia",
+    "Import Bid-Day Board…": "Importuj tablicę przetargową…",
+    "Import 2D/3D Drift…": "Importuj rozbieżność 2D/3D…",
+    "6D Embodied Carbon": "6D wbudowany ślad węglowy",
   },
 };
 

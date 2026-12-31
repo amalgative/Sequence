@@ -81,6 +81,14 @@ function widgetDataToCsv(title: string, data: WidgetData): string | null {
         "Variable,Value",
         ...data.kpis.map((k) => [dashCsvCell(k.name), dashCsvCell(k.value)].join(",")),
         ...data.costSplit.map((c) => [dashCsvCell(`Cost Split: ${c.label}`), dashCsvCell(c.amount)].join(",")),
+        ...(data.carbonSummary
+          ? [
+              [dashCsvCell("6D Embodied Carbon (tCO2e)"), dashCsvCell(data.carbonSummary.totalTCo2e)].join(","),
+              ...(data.carbonSummary.lowCarbonTCo2e !== null
+                ? [[dashCsvCell("Low-Carbon Alt (tCO2e)"), dashCsvCell(data.carbonSummary.lowCarbonTCo2e)].join(",")]
+                : []),
+            ]
+          : []),
       ].join("\n");
     default:
       return null;
@@ -1327,6 +1335,34 @@ function WorkbookSummaryWidget({ data }: { data: Extract<WidgetData, { kind: "wo
               </span>
             ))}
           </div>
+        </div>
+      )}
+      {data.carbonSummary && (
+        <div
+          data-widget-carbon-summary
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            padding: "5px 8px",
+            borderRadius: 5,
+            border: "1px solid var(--border)",
+            background: "var(--bg-app)",
+            fontSize: 11,
+          }}
+        >
+          <span style={{ fontWeight: 600, color: "var(--text-dim)" }}>{tr("6D Embodied Carbon")}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>
+            <strong>{data.carbonSummary.totalTCo2e.toLocaleString()} tCO2e</strong>
+            {data.carbonSummary.lowCarbonTCo2e !== null && (
+              <span style={{ marginLeft: 8, color: "#16a34a" }}>
+                Low-C: {data.carbonSummary.lowCarbonTCo2e.toLocaleString()} tCO2e
+                {data.carbonSummary.savedPct !== null ? ` (-${data.carbonSummary.savedPct}%)` : ""}
+              </span>
+            )}
+          </span>
         </div>
       )}
       {data.scenarios.length > 1 && (

@@ -97,6 +97,8 @@ export function DocumentsPanel() {
   const recordPacketZipInputRef = useRef<HTMLInputElement>(null);
   const bcf3InputRef = useRef<HTMLInputElement>(null);
   const redline5dSovInputRef = useRef<HTMLInputElement>(null);
+  const bidDayBoardInputRef = useRef<HTMLInputElement>(null);
+  const quantityDriftInputRef = useRef<HTMLInputElement>(null);
   const suiteTargetRef = useRef<"default" | "moodboard">("default");
 
   const linkMetaById = useMemo(() => {
@@ -340,6 +342,49 @@ export function DocumentsPanel() {
     }
     setMessage({
       text: `Imported ${res.imported ?? 0} new / ${res.updated ?? 0} updated Redline 5D SOV lines into “${res.sheetName ?? "Schedule of Values"}”.`,
+    });
+  };
+
+  const handleBidDayBoardFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const payload = await file.text();
+    const r = await conductor.dispatch("interop.importRedlineBidDayBoard", { payload });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      divisionCount?: number;
+      collisionCount?: number;
+      sheetName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported ${res.divisionCount ?? 0} CSI divisions (${res.collisionCount ?? 0} collision alerts) into “${res.sheetName ?? "CSI Bid-Day Board"}”.`,
+    });
+  };
+
+  const handleQuantityDriftFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const payload = await file.text();
+    const r = await conductor.dispatch("interop.importQuantityDriftReport", {
+      payload,
+      docName: file.name,
+    });
+    const res = (r.ok ? r.result : { error: r.error }) as {
+      error?: string;
+      rowCount?: number;
+      driftedCount?: number;
+      sheetName?: string;
+    };
+    if (res.error) {
+      setMessage({ text: res.error, error: true });
+      return;
+    }
+    setMessage({
+      text: `Imported ${res.rowCount ?? 0} 2D/3D drift rows (${res.driftedCount ?? 0} drifted) into “${res.sheetName ?? "2D vs 3D Drift"}”.`,
     });
   };
 
@@ -858,6 +903,22 @@ export function DocumentsPanel() {
           <button
             type="button"
             className="tool"
+            data-testid="docs-import-bid-day-board"
+            onClick={() => bidDayBoardInputRef.current?.click()}
+          >
+            {tr("Import Bid-Day Board…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
+            data-testid="docs-import-quantity-drift"
+            onClick={() => quantityDriftInputRef.current?.click()}
+          >
+            {tr("Import 2D/3D Drift…")}
+          </button>
+          <button
+            type="button"
+            className="tool"
             data-testid="import-bcf3-json"
             onClick={() => {
               suiteTargetRef.current = "default";
@@ -1101,6 +1162,28 @@ export function DocumentsPanel() {
           aria-label="Choose Redline 5D SOV JSON, CSV, or XLSX file"
           onChange={(e) => {
             void handleRedline5dSovFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={bidDayBoardInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          aria-label="Choose Redline CSI Bid-Day Board JSON file"
+          onChange={(e) => {
+            void handleBidDayBoardFile(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={quantityDriftInputRef}
+          type="file"
+          accept=".json,.amqty,application/json"
+          hidden
+          aria-label="Choose 2D/3D quantity drift report JSON file"
+          onChange={(e) => {
+            void handleQuantityDriftFile(e.target.files);
             e.target.value = "";
           }}
         />

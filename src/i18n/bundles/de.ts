@@ -1995,6 +1995,10 @@ const de: LocaleBundle = {
     "Pivot / Bids…": "Pivot / Angebote…",
     "Goal Seek…": "Zielwertsuche…",
     "Sheet Summary": "Blattzusammenfassung",
+    "Stamp Awards": "Vergaben übernehmen",
+    "Import Bid-Day Board…": "Vergabetag-Board importieren…",
+    "Import 2D/3D Drift…": "2D/3D-Abweichung importieren…",
+    "6D Embodied Carbon": "6D Graue Energie / CO2e",
   },
 };
 

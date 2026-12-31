@@ -1995,6 +1995,10 @@ const ptBR: LocaleBundle = {
     "Pivot / Bids…": "Dinâmica / Propostas…",
     "Goal Seek…": "Atingir meta…",
     "Sheet Summary": "Resumo da planilha",
+    "Stamp Awards": "Registrar adjudicações",
+    "Import Bid-Day Board…": "Importar quadro de licitação…",
+    "Import 2D/3D Drift…": "Importar desvio 2D/3D…",
+    "6D Embodied Carbon": "Carbono incorporado 6D",
   },
 };
 

@@ -96,6 +96,42 @@ export const RULE_RECIPES: readonly RuleRecipe[] = [
     conditions: [{ system: "finishVariance", nameFallbacks: ["finish variance"], op: "greaterThan", value: 0 }],
     styleId: "style_overdue_alert",
   },
+  {
+    id: "bid_scope_gap",
+    label: "Scope gap / zero",
+    description: "Highlight 5D workbook rows where quote, quantity, or period value is 0",
+    ruleName: "Scope gap or zero value",
+    combinator: "and",
+    conditions: [
+      {
+        nameFallbacks: ["reconciled qty", "2d takeoff qty", "3d bim qty", "this period", "scheduled value"],
+        op: "equals",
+        value: 0,
+      },
+    ],
+    styleId: "style_due_soon_amber",
+  },
+  {
+    id: "quantity_drifted",
+    label: "2D/3D drifted",
+    description: "Highlight rows where 2D vs 3D Drift Status is drifted or variance exceeds 5%",
+    ruleName: "2D vs 3D quantity drift",
+    combinator: "or",
+    conditions: [
+      { nameFallbacks: ["drift status", "status"], op: "equals", value: "drifted" },
+      { nameFallbacks: ["drift %", "variance %"], op: "greaterThan", value: 5 },
+    ],
+    styleId: "style_overdue_alert",
+  },
+  {
+    id: "fully_billed",
+    label: "100% billed",
+    description: "Pay-app or SOV lines where % Complete >= 100%",
+    ruleName: "100% billed lines",
+    combinator: "and",
+    conditions: [{ nameFallbacks: ["% complete", "percent complete"], op: "greaterOrEqual", value: 100 }],
+    styleId: "style_studio_sage",
+  },
 ];
 
 function resolveColumn(columns: readonly Column[], spec: RuleRecipe["conditions"][number]): Column | undefined {

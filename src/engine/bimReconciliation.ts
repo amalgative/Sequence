@@ -273,3 +273,61 @@ export function evaluateBimReconciliation(
     flaggedCount,
   };
 }
+
+function csvCell(v: string | number | boolean): string {
+  const s = String(v);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+/** Serialize a 2D vs 3D BIM Quantity Reconciliation analysis to RFC-4180 CSV. */
+export function bimReconciliationToCsv(analysis: BimReconciliationAnalysis): string {
+  const header = [
+    "Space",
+    "CSI Code",
+    "Description",
+    analysis.qty2dColumnName,
+    analysis.qty3dColumnName,
+    "Delta",
+    "Delta %",
+    "Flagged",
+    "Strategy",
+    "Reconciled Qty",
+  ];
+  const lines = [header.map(csvCell).join(",")];
+  for (const r of analysis.rows) {
+    lines.push(
+      [
+        r.space,
+        r.csiCode,
+        r.description,
+        r.qty2d,
+        r.qty3d,
+        r.delta,
+        `${r.deltaPct}%`,
+        r.flagged ? "Yes" : "No",
+        r.strategy,
+        r.reconciledQty,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  lines.push(
+    [
+      "TOTAL",
+      "",
+      "",
+      analysis.total2d,
+      analysis.total3d,
+      analysis.totalDelta,
+      "",
+      `${analysis.flaggedCount} flagged`,
+      analysis.defaultStrategy,
+      analysis.totalReconciled,
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return lines.join("\n");
+}

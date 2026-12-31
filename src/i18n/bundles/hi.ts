@@ -1979,6 +1979,10 @@ const hi: LocaleBundle = {
     "Pivot / Bids…": "पिवट / बोलियाँ…",
     "Goal Seek…": "लक्ष्य खोजें…",
     "Sheet Summary": "शीट सारांश",
+    "Stamp Awards": "अवार्ड शीट में दर्ज करें",
+    "Import Bid-Day Board…": "बोली-दिवस बोर्ड आयात करें…",
+    "Import 2D/3D Drift…": "2D/3D विचलन आयात करें…",
+    "6D Embodied Carbon": "6D सन्निहित कार्बन",
   },
 };
 

@@ -2062,6 +2062,10 @@ const nl: LocaleBundle = {
     "Pivot / Bids…": "Draaitabel / Biedingen…",
     "Goal Seek…": "Doelzoeken…",
     "Sheet Summary": "Bladsamenvatting",
+    "Stamp Awards": "Gunningen vastleggen",
+    "Import Bid-Day Board…": "Aanbestedingsbord importeren…",
+    "Import 2D/3D Drift…": "2D/3D-afwijking importeren…",
+    "6D Embodied Carbon": "6D ingebedde koolstof",
   },
 };
 

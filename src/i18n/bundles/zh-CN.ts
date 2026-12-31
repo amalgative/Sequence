@@ -1995,6 +1995,10 @@ const zhCN: LocaleBundle = {
     "Pivot / Bids…": "透视 / 评标…",
     "Goal Seek…": "单变量求解…",
     "Sheet Summary": "工作表摘要",
+    "Stamp Awards": "写入中标结果",
+    "Import Bid-Day Board…": "导入投标日看板…",
+    "Import 2D/3D Drift…": "导入 2D/3D 偏差…",
+    "6D Embodied Carbon": "6D 隐含碳排",
   },
 };
 

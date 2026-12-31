@@ -154,12 +154,13 @@ function buildUniformatEnergyWorkbook(customName?: string): { sheets: Sheet[]; a
   const rDesc = createColumn("Assembly", "text", { width: 220 });
   const rRate = createColumn("Unit Cost USD", "currency", { width: 125 });
   const rCarb = createColumn("Carbon Factor kg/m2", "number", { width: 145 });
-  const rateBase = createPlainSheet("Assembly Rate Book", [rCode, rDesc, rRate, rCarb]);
+  const rLowC = createColumn("Low-Carbon Factor", "number", { width: 130 });
+  const rateBase = createPlainSheet("Assembly Rate Book", [rCode, rDesc, rRate, rCarb, rLowC]);
   const rateRows = buildRows([
-    { [rCode.id]: "B20", [rDesc.id]: "Exterior Enclosure & Glazing", [rRate.id]: 420, [rCarb.id]: 108 },
-    { [rCode.id]: "B30", [rDesc.id]: "Roofing & Insulation", [rRate.id]: 195, [rCarb.id]: 64 },
-    { [rCode.id]: "C10", [rDesc.id]: "Interior Partitions", [rRate.id]: 145, [rCarb.id]: 34 },
-    { [rCode.id]: "C30", [rDesc.id]: "Interior Finishes", [rRate.id]: 165, [rCarb.id]: 42 },
+    { [rCode.id]: "B20", [rDesc.id]: "Exterior Enclosure & Glazing", [rRate.id]: 420, [rCarb.id]: 108, [rLowC.id]: 0.72 },
+    { [rCode.id]: "B30", [rDesc.id]: "Roofing & Insulation", [rRate.id]: 195, [rCarb.id]: 64, [rLowC.id]: 0.78 },
+    { [rCode.id]: "C10", [rDesc.id]: "Interior Partitions", [rRate.id]: 145, [rCarb.id]: 34, [rLowC.id]: 0.70 },
+    { [rCode.id]: "C30", [rDesc.id]: "Interior Finishes", [rRate.id]: 165, [rCarb.id]: 42, [rLowC.id]: 0.80 },
   ]);
   const rateSheet = SheetSchema.parse({ ...rateBase, rows: rateRows });
 
@@ -179,9 +180,21 @@ function buildUniformatEnergyWorkbook(customName?: string): { sheets: Sheet[]; a
     width: 145,
     formula: "=ROUND([quantity]@row * XLOOKUP([code]@row, 'Assembly Rate Book'![Code], 'Assembly Rate Book'![Carbon Factor kg/m2], 0), 1)",
   });
+  const cTCo2e = createColumn("tCo2e", "number", {
+    width: 105,
+    formula: "=ROUND([embodiedCarbonKg]@row / 1000, 2)",
+  });
+  const cLowTCo2e = createColumn("lowCarbonTCo2e", "number", {
+    width: 130,
+    formula: "=ROUND([tCo2e]@row * XLOOKUP([code]@row, 'Assembly Rate Book'![Code], 'Assembly Rate Book'![Low-Carbon Factor], 0.75), 2)",
+  });
+  const cActiveTCo2e = createColumn("activeCarbonTCo2e", "number", {
+    width: 135,
+    formula: "=IF([Low-Carbon Alternate]#, [lowCarbonTCo2e]@row, [tCo2e]@row)",
+  });
 
   const mainBase = createPlainSheet(customName?.trim() || "UNIFORMAT II Breakdown", [
-    cCode, cDiv, cQty, cUnit, cUnitCost, cTotalCost, cCarbon,
+    cCode, cDiv, cQty, cUnit, cUnitCost, cTotalCost, cCarbon, cTCo2e, cLowTCo2e, cActiveTCo2e,
   ]);
   const mainRows = buildRows([
     { [cCode.id]: "B20", [cDiv.id]: "B20-Exterior-Enclosure", [cQty.id]: 840, [cUnit.id]: "m2" },
@@ -190,14 +203,44 @@ function buildUniformatEnergyWorkbook(customName?: string): { sheets: Sheet[]; a
     { [cCode.id]: "C30", [cDiv.id]: "C30-Interior-Finishes", [cQty.id]: 1800, [cUnit.id]: "m2" },
   ]);
 
+  const carbonDashDraft = workbook5dStarterDraft(mainBase, []);
+  const carbonDash = DashboardSchema.parse({
+    id: newId("dashboard"),
+    name: "6D Cost & Embodied Carbon",
+    columns: carbonDashDraft.columns,
+    widgets: carbonDashDraft.widgets.map((w) => ({ ...w, id: newId("widget") })),
+  });
+
   const mainSheet = SheetSchema.parse({
     ...mainBase,
     rows: mainRows,
+    dashboards: [carbonDash],
     summaryFields: [
       sf("Cost Scale", "number", 1.0, "Regional / value-engineering multiplier (Goal-Seek input)"),
       sf("Contingency %", "percent", 0.05),
+      sf("Low-Carbon Alternate", "checkbox", false, "Switch enclosure, steel & finishes to low-GWP alternate specs"),
       sf("Total Cost USD", "currency", "=ROUND(SUM(ALL([totalCostUsd])) * (1 + [Contingency %]#), 2)"),
       sf("Total Carbon kgCO2e", "number", "=SUM(ALL([embodiedCarbonKg]))"),
+      sf("Total Carbon tCO2e", "number", "=ROUND(SUM(ALL([activeCarbonTCo2e])), 2)"),
+      sf("Baseline Carbon tCO2e", "number", "=ROUND(SUM(ALL([tCo2e])), 2)"),
+      sf("Low-Carbon Alt tCO2e", "number", "=ROUND(SUM(ALL([lowCarbonTCo2e])), 2)"),
+      sf("Carbon Intensity kg/$1k", "number", "=IF([Total Cost USD]# > 0, ROUND(([Total Carbon tCO2e]# * 1000) / ([Total Cost USD]# / 1000), 1), 0)"),
+    ],
+    summaryScenarios: [
+      SheetSummaryScenarioSchema.parse({
+        id: newId("summaryScenario"),
+        name: "Baseline A1-A3",
+        note: "Standard specification baseline",
+        values: { "Cost Scale": 1.0, "Contingency %": 0.05, "Low-Carbon Alternate": false },
+        createdAt: 1798675200000,
+      }),
+      SheetSummaryScenarioSchema.parse({
+        id: newId("summaryScenario"),
+        name: "Low-Carbon Alternate Specs",
+        note: "Low-GWP alternate materials (+2% cost allowance)",
+        values: { "Cost Scale": 1.02, "Contingency %": 0.05, "Low-Carbon Alternate": true },
+        createdAt: 1798675200000,
+      }),
     ],
   });
 

@@ -1995,6 +1995,10 @@ const ar: LocaleBundle = {
     "Pivot / Bids…": "محوري / عطاءات…",
     "Goal Seek…": "البحث عن الهدف…",
     "Sheet Summary": "ملخص الورقة",
+    "Stamp Awards": "اعتماد الترسيات",
+    "Import Bid-Day Board…": "استيراد لوحة يوم العطاء…",
+    "Import 2D/3D Drift…": "استيراد انحراف 2D/3D…",
+    "6D Embodied Carbon": "الكربون المجسّد 6D",
   },
 };
 

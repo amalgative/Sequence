@@ -1621,6 +1621,10 @@ export const CATALOG_PHRASES_EN: readonly string[] = [
   "Pivot / Bids…",
   "Goal Seek…",
   "Sheet Summary",
+  "Stamp Awards",
+  "Import Bid-Day Board…",
+  "Import 2D/3D Drift…",
+  "6D Embodied Carbon",
 ] as const;
 
 export interface LocaleBundle {

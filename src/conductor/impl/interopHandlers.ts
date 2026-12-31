@@ -3153,3 +3153,163 @@ export const h_interop_pullRemoteSheet: (args: _AT.P_interop_pullRemoteSheet) =>
     ...(typeof up === "object" && up !== null ? up : {}),
   };
 };
+
+export const h_interop_importRedlineBidDayBoard: (
+  args: _AT.P_interop_importRedlineBidDayBoard,
+) => Promise<unknown> = async ({ payload, sheetName }) => {
+  const { parseRedlineBidDayBoard } = await import("../../model/redlineV6Interop");
+  const parsed = parseRedlineBidDayBoard(payload);
+  if (!parsed.ok) return { error: parsed.error };
+
+  const { board } = parsed;
+  const targetName = sheetName?.trim() || "CSI Bid-Day Board";
+
+  const collisionsByDiv = new Map<string, string[]>();
+  for (const col of board.collisions) {
+    const key = col.csiDivision || "00";
+    const list = collisionsByDiv.get(key) ?? [];
+    list.push(col.reason || `${col.subject} (p.${col.page + 1})`);
+    collisionsByDiv.set(key, list);
+  }
+
+  // Non-destructively seed missing CSI division codes into workspace chart of accounts.
+  const ccStore = useCostCodeStore.getState();
+  const existingCodes = new Set(ccStore.codes.map((c) => c.code.trim().toLowerCase()));
+  for (const d of board.divisions) {
+    const code = d.csiDivision.trim();
+    if (code && !existingCodes.has(code.toLowerCase())) {
+      ccStore.add(code, d.csiLabel);
+      existingCodes.add(code.toLowerCase());
+    }
+  }
+
+  const rows = board.divisions.map((d) => {
+    const alerts = collisionsByDiv.get(d.csiDivision) ?? [];
+    return {
+      csiDivision: d.csiDivision,
+      "Division Scope": d.csiLabel,
+      Status: d.status,
+      "Division Lead": d.ownerName ?? "Unclaimed",
+      "Active Estimators": d.authorsActive.join(", "),
+      "Takeoff Count": d.markupCount,
+      "Direct Cost": d.directCost,
+      "% Complete": d.percentComplete,
+      Collisions: alerts.length,
+      "Collision Alerts": alerts.join(" | "),
+    };
+  });
+
+  const up = h_sheet_upsertGrid({
+    sheetName: targetName,
+    createSheetIfMissing: true,
+    scheduleEnabled: false,
+    keyColumn: "csiDivision",
+    sourceApp: "redline",
+    columns: [
+      { id: "csiDivision", name: "CSI Division", type: "text", locked: true },
+      { name: "Division Scope", type: "text" },
+      { name: "Status", type: "text" },
+      { name: "Division Lead", type: "text" },
+      { name: "Active Estimators", type: "text" },
+      { name: "Takeoff Count", type: "number" },
+      { name: "Direct Cost", type: "currency" },
+      { name: "% Complete", type: "percent" },
+      { name: "Collisions", type: "number" },
+      { name: "Collision Alerts", type: "text" },
+    ],
+    rows,
+    summary: {
+      "Total Direct Cost": { formula: "=SUM(ALL([Direct Cost]))", type: "currency" },
+      "Total Markups": { formula: "=SUM(ALL([Takeoff Count]))", type: "number" },
+      "Collision Count": { formula: "=SUM(ALL([Collisions]))", type: "number" },
+      "Ready Divisions": { formula: '=COUNTIFS(ALL([Status]), "ready")', type: "number" },
+    },
+  } as _AT.P_sheet_upsertGrid) as Record<string, unknown>;
+
+  if (typeof up.error === "string") return up;
+  return {
+    ...up,
+    imported: typeof up.created === "number" ? up.created : rows.length,
+    updated: typeof up.updated === "number" ? up.updated : 0,
+    sheetName: targetName,
+    divisionCount: board.divisions.length,
+    collisionCount: board.collisions.length,
+    totalDirectCost: board.totalDirectCost,
+  };
+};
+
+export const h_interop_importQuantityDriftReport: (
+  args: _AT.P_interop_importQuantityDriftReport,
+) => Promise<unknown> = async ({ payload, sheetName, docName }) => {
+  const { parseQuantityDriftReport } = await import("../../model/redlineV6Interop");
+  const parsed = parseQuantityDriftReport(payload);
+  if (!parsed.ok) return { error: parsed.error };
+
+  const { report } = parsed;
+  const targetName = sheetName?.trim() || `${report.projectName} — 2D vs 3D Drift`;
+
+  const rows = report.rows.map((r) => {
+    const mkId = r.matchedMarkupIds[0] ?? "";
+    const pageParam = Math.max(1, r.firstPage);
+    const redlineUrl = mkId
+      ? `amalgative-redline://punch?markupId=${encodeURIComponent(mkId)}&page=${pageParam}${
+          docName?.trim() ? `&doc=${encodeURIComponent(docName.trim())}` : ""
+        }`
+      : "";
+    return {
+      linkId: r.linkId,
+      Description: r.name,
+      Measure: r.measure,
+      Unit: r.bimUnit,
+      "2D Takeoff Qty": r.redlineValue,
+      "3D BIM Qty": r.bimValue,
+      "Drift %": r.driftPct,
+      "Drift Status": r.status,
+      markupId: mkId,
+      redlineUrl,
+    };
+  });
+
+  const up = h_sheet_upsertGrid({
+    sheetName: targetName,
+    createSheetIfMissing: true,
+    scheduleEnabled: false,
+    keyColumn: "linkId",
+    sourceApp: "redline",
+    ...(docName?.trim() ? { sourceDoc: docName.trim() } : {}),
+    columns: [
+      { id: "linkId", name: "linkId", type: "text", locked: true },
+      { name: "Description", type: "text" },
+      { name: "Measure", type: "text", locked: true },
+      { name: "Unit", type: "text", locked: true },
+      { name: "2D Takeoff Qty", type: "number", locked: true },
+      { name: "3D BIM Qty", type: "number", locked: true },
+      { name: "Drift %", type: "percent" },
+      { name: "Drift Status", type: "text" },
+      { name: "Reconciled Qty", type: "number", formula: "=MAX([2D Takeoff Qty]@row, [3D BIM Qty]@row)" },
+      { id: "markupId", name: "markupId", type: "text", locked: true },
+      { id: "redlineUrl", name: "Redline Link", type: "url", locked: true },
+    ],
+    rows,
+    summary: {
+      "Tolerance %": { value: report.tolerancePct, type: "number" },
+      "Synced Count": { value: report.syncedCount, type: "number" },
+      "Drifted Count": { value: report.driftedCount, type: "number" },
+      "Orphaned Count": { value: report.orphanedCount, type: "number" },
+      "Unlinked Count": { value: report.unlinkedCount, type: "number" },
+    },
+  } as _AT.P_sheet_upsertGrid) as Record<string, unknown>;
+
+  if (typeof up.error === "string") return up;
+  return {
+    ...up,
+    imported: typeof up.created === "number" ? up.created : rows.length,
+    updated: typeof up.updated === "number" ? up.updated : 0,
+    sheetName: targetName,
+    rowCount: report.rows.length,
+    syncedCount: report.syncedCount,
+    driftedCount: report.driftedCount,
+    orphanedCount: report.orphanedCount,
+    unlinkedCount: report.unlinkedCount,
+  };
+};

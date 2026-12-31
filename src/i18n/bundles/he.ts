@@ -1995,6 +1995,10 @@ const he: LocaleBundle = {
     "Pivot / Bids…": "טבלת ציר / הצעות…",
     "Goal Seek…": "חתירה למטרה…",
     "Sheet Summary": "סיכום גיליון",
+    "Stamp Awards": "חתום זכיות בגיליון",
+    "Import Bid-Day Board…": "ייבא לוח יום מכרז…",
+    "Import 2D/3D Drift…": "ייבא סטיית 2D/3D…",
+    "6D Embodied Carbon": "פחמן גלום 6D",
   },
 };
 

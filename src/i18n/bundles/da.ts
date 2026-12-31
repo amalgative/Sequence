@@ -2019,6 +2019,10 @@ const da: LocaleBundle = {
     "Pivot / Bids…": "Pivot / Tilbud…",
     "Goal Seek…": "Målsøgning…",
     "Sheet Summary": "Arkoversigt",
+    "Stamp Awards": "Stempel tildelinger",
+    "Import Bid-Day Board…": "Importer tilbudsdagstavle…",
+    "Import 2D/3D Drift…": "Importer 2D/3D-afvigelse…",
+    "6D Embodied Carbon": "6D indlejret kulstof",
   },
 };
 

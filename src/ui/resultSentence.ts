@@ -968,6 +968,18 @@ const SHELL_WORKSPACE_RULES: Record<string, Rule> = {
     kind: "message",
     text: `Promoted ${plural(num(r.lineCount) ?? 0, "awarded scope item")} into schedule "${str(r.sheetName) ?? "Schedule"}".`,
   }),
+  "bid.stampAwardsToSheet": (r) => ({
+    kind: "message",
+    text: `Stamped winning awards across ${plural(num(r.stampedRows) ?? 0, "scope line")} (split award ${num(r.combinedAwardTotal) ?? 0}).`,
+  }),
+  "interop.importRedlineBidDayBoard": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.divisionCount) ?? 0, "CSI division")} (${plural(num(r.collisionCount) ?? 0, "collision alert")}) into "${str(r.sheetName) ?? "CSI Bid-Day Board"}".`,
+  }),
+  "interop.importQuantityDriftReport": (r) => ({
+    kind: "message",
+    text: `Imported ${plural(num(r.rowCount) ?? 0, "2D/3D quantity drift row")} (${num(r.driftedCount) ?? 0} drifted) into "${str(r.sheetName) ?? "2D vs 3D Drift"}".`,
+  }),
 };
 
 /**

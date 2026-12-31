@@ -76,4 +76,21 @@ test("RULE_RECIPES build valid rule patches and readable formatRuleSentence desc
   });
   const sentence = formatRuleSentence(rule, (id) => colNames.get(id));
   assert.match(sentence, /When Finish is in the past AND % Complete < 100 → apply to whole row & bar/);
+
+  const workbookCols = [
+    createColumn("Description", "text"),
+    createColumn("Drift Status", "text"),
+    createColumn("Drift %", "percent"),
+    createColumn("% Complete", "percent"),
+    createColumn("Reconciled Qty", "number"),
+  ];
+  const driftRecipe = RULE_RECIPES.find((r) => r.id === "quantity_drifted")!;
+  const driftPatch = buildRulePatchFromRecipe(driftRecipe, workbookCols);
+  assert.equal(driftPatch.condition.combinator, "or");
+  assert.equal(driftPatch.condition.conditions.length, 2);
+
+  const billedRecipe = RULE_RECIPES.find((r) => r.id === "fully_billed")!;
+  const billedPatch = buildRulePatchFromRecipe(billedRecipe, workbookCols);
+  assert.equal(billedPatch.name, "100% billed lines");
+  assert.equal(billedPatch.condition.conditions[0]?.value, 100);
 });

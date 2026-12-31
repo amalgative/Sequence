@@ -329,6 +329,19 @@ function drawWidget(id: string, d: WidgetData, b: Box, ops: DrawOp[], ctx: Ctx):
         text(b.x + b.w, y, fitText(k.value, 9, b.w * 0.42, measure), 9, c.text, { anchor: "end", weight: k.computed ? 700 : 400 });
         y += 14;
       }
+      if (d.carbonSummary && y + 14 < b.y + b.h) {
+        y += 3;
+        text(b.x, y, "6D Embodied Carbon", 9, c.dim, { weight: 700 });
+        const lowStr =
+          d.carbonSummary.lowCarbonTCo2e !== null
+            ? ` · Low-C ${d.carbonSummary.lowCarbonTCo2e} tCO2e${d.carbonSummary.savedPct !== null ? ` (-${d.carbonSummary.savedPct}%)` : ""}`
+            : "";
+        text(b.x + b.w, y, fitText(`${d.carbonSummary.totalTCo2e} tCO2e${lowStr}`, 8.5, b.w * 0.52, measure), 8.5, c.good, {
+          anchor: "end",
+          weight: 600,
+        });
+        y += 14;
+      }
       if (d.scenarios.length > 1 && y + 16 < b.y + b.h) {
         y += 4;
         text(b.x, y, "VE Scenarios", 9, c.dim, { weight: 700 });

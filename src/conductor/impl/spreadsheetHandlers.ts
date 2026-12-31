@@ -226,6 +226,57 @@ export const h_bid_promoteToSchedule: (args: _AT.P_bid_promoteToSchedule) => unk
   };
 };
 
+export const h_bid_stampAwardsToSheet: (args: _AT.P_bid_stampAwardsToSheet) => unknown = (args) => {
+  const s0 = store();
+  const analysis = evaluateBidLeveling(s0.sheet, s0.formulas, {
+    baselineColumnId: args.baselineColumn,
+    bidderColumnIds: args.bidderColumns,
+    autoPlugScopeGaps: args.autoPlugScopeGaps,
+    outlierThresholdPct: args.outlierThresholdPct,
+    divisionAwards: args.divisionAwards,
+  });
+  if ("error" in analysis) return analysis;
+
+  const apparentLowBidder = analysis.bidders.find((b) => b.isApparentLow)?.bidderName ?? "";
+
+  s0.runAsOneStep(() => {
+    const cur = store();
+    const bidderColId =
+      cur.sheet.columns.find((c) => c.name.trim().toLowerCase() === "awarded bidder")?.id ??
+      cur.addColumn("Awarded Bidder", "text", null);
+    const amountColId =
+      store().sheet.columns.find((c) => c.name.trim().toLowerCase() === "awarded amount")?.id ??
+      store().addColumn("Awarded Amount", "currency", null);
+
+    const writes: { rowId: RowId; columnId: ColumnId; value: string | number }[] = [];
+    for (const r of analysis.rows) {
+      if (bidderColId) writes.push({ rowId: r.rowId as RowId, columnId: bidderColId, value: r.winningBidderName });
+      if (amountColId) writes.push({ rowId: r.rowId as RowId, columnId: amountColId, value: r.awardedAmount });
+    }
+    if (writes.length > 0) store().setCells(writes);
+
+    store().upsertSummaryField({
+      name: "Selected Split Award",
+      type: "currency",
+      value: analysis.combinedAwardTotal,
+    });
+    const hasCamelApparent = (store().sheet.summaryFields ?? []).some(
+      (f) => f.name.trim().toLowerCase() === "apparentlowbidder",
+    );
+    store().upsertSummaryField({
+      name: hasCamelApparent ? "apparentLowBidder" : "Apparent Low Bidder",
+      type: "text",
+      value: apparentLowBidder,
+    });
+  });
+
+  return {
+    stampedRows: analysis.rows.length,
+    combinedAwardTotal: analysis.combinedAwardTotal,
+    apparentLowBidder,
+  };
+};
+
 function findPayAppContinuationSheet(sheets: readonly Sheet[], active: Sheet, sheetId?: string): Sheet | null {
   if (sheetId?.trim()) {
     const needle = sheetId.trim();
@@ -477,7 +528,7 @@ export const h_spreadsheet_exportPdf: (args: _AT.P_spreadsheet_exportPdf) => Pro
   const { sheet, sheets, formulas } = store();
   const [
     { ensureFamilyLoaded, faceLibrary, faceMeasurer, SHIPPED_FAMILY },
-    { payAppWorkbookToPdfPages, bidLevelingToPdfPages, pivotMatrixToPdfPages, summaryScenariosToPdfPages },
+    { payAppWorkbookToPdfPages, bidLevelingToPdfPages, pivotMatrixToPdfPages, summaryScenariosToPdfPages, bimReconciliationToPdfPages },
     { pagesToPdf },
   ] = await Promise.all([
     import("../../output/faceStore"),
@@ -524,6 +575,21 @@ export const h_spreadsheet_exportPdf: (args: _AT.P_spreadsheet_exportPdf) => Pro
       title: sheet.name,
     }));
     filename = `${stem}-ve-scenarios.pdf`;
+  } else if (args.kind === "reconciliation") {
+    const analysis = evaluateBimReconciliation(sheet, formulas, {
+      qty2dColumnId: args.qty2dColumn,
+      qty3dColumnId: args.qty3dColumn,
+      tolerancePct: args.tolerancePct,
+      defaultStrategy: args.defaultStrategy,
+      lineChoices: args.lineChoices,
+    });
+    if ("error" in analysis) return analysis;
+    ({ pages } = bimReconciliationToPdfPages(analysis, {
+      family: SHIPPED_FAMILY,
+      measure,
+      title: sheet.name,
+    }));
+    filename = `${stem}-2d-3d-reconciliation.pdf`;
   } else {
     const rowField = args.rowField || sheet.columns[0]?.id || "";
     const pivot = computePivotMatrix(sheet, formulas, {

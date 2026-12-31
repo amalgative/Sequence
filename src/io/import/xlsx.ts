@@ -291,7 +291,22 @@ function extractPreambleScalar(parsed: ParsedWorksheet, hasHeader: boolean): {
     const label = (row[0] ?? "").trim();
     const rawVal = (row[1] ?? "").trim();
     const rawFormula = fRow[1] ?? null;
-    if (!label || (rawVal === "" && !rawFormula)) continue;
+    if (!label) continue;
+    if (rawVal === "" && !rawFormula) {
+      if (row.slice(2).every((c) => c.trim() === "")) {
+        const titleName = usedNames.has("report title") ? `Report Title ${i + 1}` : "Report Title";
+        usedNames.add(titleName.toLowerCase());
+        summaryFields.push(
+          SheetSummaryFieldSchema.parse({
+            id: newId("summaryField"),
+            name: titleName,
+            type: "text",
+            value: label,
+          }),
+        );
+      }
+      continue;
+    }
     const keyLower = label.toLowerCase();
     if (usedNames.has(keyLower)) continue;
     usedNames.add(keyLower);
@@ -340,7 +355,6 @@ function extractPreambleScalar(parsed: ParsedWorksheet, hasHeader: boolean): {
     }
   }
 
-  if (summaryFields.length === 0) return empty;
   return {
     grid: parsed.grid.slice(headerIdx),
     formulaGrid: parsed.formulaGrid.slice(headerIdx),

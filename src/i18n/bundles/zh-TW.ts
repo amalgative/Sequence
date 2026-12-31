@@ -2061,6 +2061,10 @@ const zhTw: LocaleBundle = {
     "Pivot / Bids…": "樞紐 / 評標…",
     "Goal Seek…": "目標搜尋…",
     "Sheet Summary": "工作表摘要",
+    "Stamp Awards": "寫入得標結果",
+    "Import Bid-Day Board…": "匯入投標日看板…",
+    "Import 2D/3D Drift…": "匯入 2D/3D 偏差…",
+    "6D Embodied Carbon": "6D 隱含碳排",
   },
 };
 

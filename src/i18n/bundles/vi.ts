@@ -1979,6 +1979,10 @@ const vi: LocaleBundle = {
     "Pivot / Bids…": "Bảng xoay / Đấu thầu…",
     "Goal Seek…": "Tìm mục tiêu…",
     "Sheet Summary": "Tóm tắt trang tính",
+    "Stamp Awards": "Ghi nhận trúng thầu",
+    "Import Bid-Day Board…": "Nhập bảng ngày đấu thầu…",
+    "Import 2D/3D Drift…": "Nhập sai lệch 2D/3D…",
+    "6D Embodied Carbon": "Carbon hàm chứa 6D",
   },
 };
 

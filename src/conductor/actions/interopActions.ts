@@ -671,3 +671,36 @@ register({
   params: _p_interop_pullRemoteSheet,
   handler: async (args) => (await _impl()).h_interop_pullRemoteSheet(args),
 });
+
+const _p_interop_importRedlineBidDayBoard = z.object({
+    payload: z.string().min(1).describe("Redline CSI Bid-Day Division Board JSON string"),
+    sheetName: z.string().optional().describe("Optional target sheet name; defaults to 'CSI Bid-Day Board'"),
+  });
+export type P_interop_importRedlineBidDayBoard = z.infer<typeof _p_interop_importRedlineBidDayBoard>;
+register({
+  name: "interop.importRedlineBidDayBoard",
+  title: "Import Redline CSI Bid-Day Board",
+  summary: "Import multi-estimator CSI division ownership, direct cost, and collision alerts into a workbook tab",
+  description:
+    "Parses an Amalgative Redline BidDayBoardSummary JSON payload, idempotently upserts CSI division rows with ownership, status, direct cost, and double-count collision alerts, and seeds missing CSI cost codes.",
+  kind: "mutate",
+  params: _p_interop_importRedlineBidDayBoard,
+  handler: async (args) => (await _impl()).h_interop_importRedlineBidDayBoard(args),
+});
+
+const _p_interop_importQuantityDriftReport = z.object({
+    payload: z.string().min(1).describe("Redline/Draft .amqty 2D-vs-3D quantity drift report JSON string"),
+    sheetName: z.string().optional().describe("Optional target sheet name; defaults to '<projectName> — 2D vs 3D Drift'"),
+    docName: z.string().optional().describe("Optional drawing set filename for 1-based amalgative-redline:// jump links"),
+  });
+export type P_interop_importQuantityDriftReport = z.infer<typeof _p_interop_importQuantityDriftReport>;
+register({
+  name: "interop.importQuantityDriftReport",
+  title: "Import 2D/3D quantity drift report (.amqty)",
+  summary: "Import Draft BIM vs Redline 2D quantity drift rows into a reconciliation sheet with 2D jump links",
+  description:
+    "Parses a Redline/Draft quantity drift report JSON (synced, drifted, orphaned, unlinked), upserts locked 2D/3D quantity columns and reconciled MAX formulas, and attaches 1-based Redline jump pills.",
+  kind: "mutate",
+  params: _p_interop_importQuantityDriftReport,
+  handler: async (args) => (await _impl()).h_interop_importQuantityDriftReport(args),
+});

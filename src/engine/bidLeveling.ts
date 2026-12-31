@@ -430,3 +430,56 @@ export function buildAwardPromotionPlan(analysis: BidLevelingAnalysis): BidAward
     plugged: r.awardedPlugged,
   }));
 }
+
+function csvCell(v: string | number | boolean): string {
+  const s = String(v);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+/** Serialize a Subcontractor Bid-Leveling analysis to RFC-4180 CSV. */
+export function bidLevelingToCsv(analysis: BidLevelingAnalysis): string {
+  const header = [
+    "CSI Code",
+    "Scope Description",
+    "Estimator Baseline",
+    ...analysis.bidders.map((b) => b.bidderName),
+    "Awarded Bidder",
+    "Awarded Amount",
+    "Plugged",
+  ];
+  const lines = [header.map(csvCell).join(",")];
+  for (const r of analysis.rows) {
+    const bidderVals = analysis.bidders.map((b) => {
+      const cell = r.cells.find((c) => c.bidderColumnId === b.columnId);
+      return cell ? cell.leveledAmount : 0;
+    });
+    lines.push(
+      [
+        r.csiCode || r.division,
+        r.description,
+        r.baselineAmount,
+        ...bidderVals,
+        r.winningBidderName,
+        r.awardedAmount,
+        r.awardedPlugged ? "Yes" : "No",
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  lines.push(
+    [
+      "TOTAL",
+      "",
+      analysis.baselineTotal,
+      ...analysis.bidders.map((b) => b.leveledTotal),
+      "Selected Split Award",
+      analysis.combinedAwardTotal,
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+  );
+  return lines.join("\n");
+}

@@ -8,8 +8,9 @@ import { probeRemoteMcp, type RemoteMcpTool } from "../engine/remoteMcpClient";
 import { useWorkbookMatrixModalStore, type WorkbookMatrixTab } from "../state/workbookMatrixModalStore";
 import { conductor } from "../conductor/actions";
 import { computePivotMatrix, PIVOT_AGGS, pivotMatrixToCsv, type PivotAgg } from "../engine/pivotMatrix";
-import { detectBidLevelingColumns, evaluateBidLeveling } from "../engine/bidLeveling";
+import { bidLevelingToCsv, detectBidLevelingColumns, evaluateBidLeveling } from "../engine/bidLeveling";
 import {
+  bimReconciliationToCsv,
   detectReconciliationColumns,
   evaluateBimReconciliation,
   RECONCILE_STRATEGIES,
@@ -403,7 +404,34 @@ export function WorkbookMatrixModal() {
     }
   };
 
-  const exportPdfReport = async (kind: "pivot" | "bidLeveling") => {
+  const stampAwardsToSheet = async () => {
+    if (promoting) return;
+    setPromoting(true);
+    try {
+      const r = await conductor.dispatch("bid.stampAwardsToSheet", {
+        baselineColumn: effectiveBaselineId,
+        autoPlugScopeGaps: autoPlug,
+        outlierThresholdPct: Number(outlierPct) || 15,
+        divisionAwards,
+      });
+      if (!r.ok) {
+        useNoticeStore.getState().show(r.error ?? "Award stamping failed.");
+        return;
+      }
+      const res = r.result as { error?: string; stampedRows?: number };
+      if (res.error) {
+        useNoticeStore.getState().show(res.error);
+        return;
+      }
+      useNoticeStore
+        .getState()
+        .show(`Stamped winning awards across ${res.stampedRows ?? 0} scope lines.`);
+    } finally {
+      setPromoting(false);
+    }
+  };
+
+  const exportPdfReport = async (kind: "pivot" | "bidLeveling" | "reconciliation") => {
     const res = await conductor.dispatch("spreadsheet.exportPdf", {
       kind,
       ...(kind === "pivot"
@@ -413,12 +441,20 @@ export function WorkbookMatrixModal() {
             ...(effectiveValField ? { valueField: effectiveValField } : {}),
             agg,
           }
-        : {
-            baselineColumn: effectiveBaselineId,
-            autoPlugScopeGaps: autoPlug,
-            outlierThresholdPct: Number(outlierPct) || 15,
-            divisionAwards,
-          }),
+        : kind === "bidLeveling"
+          ? {
+              baselineColumn: effectiveBaselineId,
+              autoPlugScopeGaps: autoPlug,
+              outlierThresholdPct: Number(outlierPct) || 15,
+              divisionAwards,
+            }
+          : {
+              qty2dColumn: effective2dColId,
+              qty3dColumn: effective3dColId,
+              tolerancePct: Number(recTolPct) || 5,
+              defaultStrategy: recDefaultStrategy,
+              lineChoices: recLineChoices,
+            }),
     });
     if (!res.ok) {
       useNoticeStore.getState().show(res.error ?? "PDF export failed.");
@@ -721,7 +757,24 @@ export function WorkbookMatrixModal() {
                   {tr("Auto-plug missing scope gaps with Baseline")}
                 </label>
                 {bidAnalysis && !("error" in bidAnalysis) && (
-                  <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                  <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-export-bid-csv
+                      onClick={() => {
+                        const csv = bidLevelingToCsv(bidAnalysis);
+                        void saveArtifact({
+                          defaultName: `${sheet.name || "bid-leveling"}.csv`,
+                          data: new TextEncoder().encode(csv),
+                          mime: "text/csv;charset=utf-8",
+                          format: ARTIFACT_FORMATS.csv,
+                          title: "Export Bid Leveling CSV",
+                        });
+                      }}
+                    >
+                      {tr("Export CSV")}
+                    </button>
                     <button
                       type="button"
                       className="tool"
@@ -729,6 +782,15 @@ export function WorkbookMatrixModal() {
                       onClick={() => void exportPdfReport("bidLeveling")}
                     >
                       {tr("Export PDF…")}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-stamp-bid-awards
+                      disabled={promoting}
+                      onClick={() => void stampAwardsToSheet()}
+                    >
+                      {tr("Stamp Awards")}
                     </button>
                     <button
                       type="button"
@@ -950,16 +1012,42 @@ export function WorkbookMatrixModal() {
                   />
                 </label>
                 {recAnalysis && !("error" in recAnalysis) && (
-                  <button
-                    type="button"
-                    className="btn"
-                    data-apply-bim-reconcile
-                    disabled={applyingRec}
-                    onClick={() => void applyReconciliation()}
-                    style={{ marginLeft: "auto" }}
-                  >
-                    {tr("Apply Reconciled Quantities")}
-                  </button>
+                  <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-export-reconcile-csv
+                      onClick={() => {
+                        const csv = bimReconciliationToCsv(recAnalysis);
+                        void saveArtifact({
+                          defaultName: `${sheet.name || "2d-3d-reconciliation"}.csv`,
+                          data: new TextEncoder().encode(csv),
+                          mime: "text/csv;charset=utf-8",
+                          format: ARTIFACT_FORMATS.csv,
+                          title: "Export 2D/3D Reconciliation CSV",
+                        });
+                      }}
+                    >
+                      {tr("Export CSV")}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool"
+                      data-export-reconcile-pdf
+                      onClick={() => void exportPdfReport("reconciliation")}
+                    >
+                      {tr("Export PDF…")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-apply-bim-reconcile
+                      disabled={applyingRec}
+                      onClick={() => void applyReconciliation()}
+                    >
+                      {tr("Apply Reconciled Quantities")}
+                    </button>
+                  </div>
                 )}
               </div>
 

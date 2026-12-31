@@ -1995,6 +1995,10 @@ const ko: LocaleBundle = {
     "Pivot / Bids…": "피벗 / 입찰 비교…",
     "Goal Seek…": "목표값 찾기…",
     "Sheet Summary": "시트 요약",
+    "Stamp Awards": "낙찰 결과 기록",
+    "Import Bid-Day Board…": "입찰일 보드 가져오기…",
+    "Import 2D/3D Drift…": "2D/3D 편차 가져오기…",
+    "6D Embodied Carbon": "6D 내재 탄소",
   },
 };
 

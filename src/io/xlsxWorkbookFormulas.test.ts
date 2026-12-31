@@ -362,3 +362,47 @@ test("multi-tab 5D Takeoff and AIA G702/G703 workbooks round-trip summaryFields,
   const reimpDue = Number(formulaValue(reimpG702Eval, impG702.rows[7]!.id, impG702.columns[1]!.id));
   assert.ok(Math.abs(reimpDue - origDue) < 0.05, `expected G702 Current Payment Due ${reimpDue} ≈ ${origDue}`);
 });
+
+test("1-cell Row-1 title banner above multi-column Row-2 header imports cleanly with live SUM formulas", async () => {
+  const { zip } = await import("./export/zip");
+  const sheetXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+    `<row r="1"><c r="A1" t="inlineStr"><is><t>UNIFORMAT II 6D Cost &amp; Embodied Carbon — Clinic</t></is></c></row>` +
+    `<row r="2"><c r="A2" t="inlineStr"><is><t>UNIFORMAT II</t></is></c><c r="B2" t="inlineStr"><is><t>Element</t></is></c><c r="C2" t="inlineStr"><is><t>CSI Divs</t></is></c><c r="D2" t="inlineStr"><is><t>5D Cost</t></is></c><c r="E2" t="inlineStr"><is><t>tCO2e</t></is></c></row>` +
+    `<row r="3"><c r="A3" t="inlineStr"><is><t>A10</t></is></c><c r="B3" t="inlineStr"><is><t>Foundations</t></is></c><c r="C3" t="inlineStr"><is><t>03</t></is></c><c r="D3"><v>120000</v></c><c r="E3"><v>42.5</v></c></row>` +
+    `<row r="4"><c r="A4" t="inlineStr"><is><t>B10</t></is></c><c r="B4" t="inlineStr"><is><t>Superstructure</t></is></c><c r="C4" t="inlineStr"><is><t>05</t></is></c><c r="D4"><v>180000</v></c><c r="E4"><v>57.5</v></c></row>` +
+    `<row r="5"><c r="A5" t="inlineStr"><is><t>TOTAL</t></is></c><c r="B5" t="inlineStr"><is><t>All Elements</t></is></c><c r="C5" t="inlineStr"><is><t></t></is></c><c r="D5"><f>SUM(D3:D4)</f><v>300000</v></c><c r="E5"><f>SUM(E3:E4)</f><v>100</v></c></row>` +
+    `</sheetData></worksheet>`;
+  const workbookXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+    `<sheets><sheet name="6D Summary" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  const relsXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
+    `</Relationships>`;
+  const enc = new TextEncoder();
+  const bytes = zip(
+    [
+      { name: "xl/workbook.xml", data: enc.encode(workbookXml) },
+      { name: "xl/_rels/workbook.xml.rels", data: enc.encode(relsXml) },
+      { name: "xl/worksheets/sheet1.xml", data: enc.encode(sheetXml) },
+    ],
+    1_700_000_000_000,
+  );
+
+  const imported = await importProjectXlsx(bytes, { parser, scheduleEnabled: "auto" });
+  const sh = imported.sheets[0]!;
+  assert.equal(sh.columns.length, 5);
+  assert.equal(sh.columns[0]?.name, "UNIFORMAT II");
+  assert.ok((sh.summaryFields ?? []).some((f) => f.name === "Report Title" && String(f.value).includes("Clinic")));
+
+  const ev = evaluateSheet(sh, imported.sheets);
+  const costCol = sh.columns[3]!;
+  const co2Col = sh.columns[4]!;
+  const totalRow = sh.rows[2]!;
+  assert.equal(formulaValue(ev, totalRow.id, costCol.id), 300000);
+  assert.equal(formulaValue(ev, totalRow.id, co2Col.id), 100);
+});

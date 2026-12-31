@@ -1995,6 +1995,10 @@ const ja: LocaleBundle = {
     "Pivot / Bids…": "ピボット / 見積比較…",
     "Goal Seek…": "ゴールシーク…",
     "Sheet Summary": "シートサマリー",
+    "Stamp Awards": "落札結果を反映",
+    "Import Bid-Day Board…": "入札日ボードをインポート…",
+    "Import 2D/3D Drift…": "2D/3D差分をインポート…",
+    "6D Embodied Carbon": "6D エンボディドカーボン",
   },
 };
 

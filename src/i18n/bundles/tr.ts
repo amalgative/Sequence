@@ -2019,6 +2019,10 @@ const tr: LocaleBundle = {
     "Pivot / Bids…": "Özet Tablo / Teklifler…",
     "Goal Seek…": "Hedef Ara…",
     "Sheet Summary": "Sayfa Özeti",
+    "Stamp Awards": "İhaleleri İşle",
+    "Import Bid-Day Board…": "Teklif Günü Panosu İçe Aktar…",
+    "Import 2D/3D Drift…": "2D/3D Sapma İçe Aktar…",
+    "6D Embodied Carbon": "6D Gömülü Karbon",
   },
 };
 

@@ -162,6 +162,25 @@ register({
   handler: async (args) => (await _impl()).h_bid_promoteToSchedule(args),
 });
 
+const _p_bid_stampAwardsToSheet = z.object({
+  baselineColumn: z.string().optional(),
+  bidderColumns: z.array(z.string()).optional(),
+  autoPlugScopeGaps: z.boolean().default(true),
+  outlierThresholdPct: z.number().positive().default(15),
+  divisionAwards: z.record(z.string(), z.string()).optional(),
+});
+export type P_bid_stampAwardsToSheet = z.infer<typeof _p_bid_stampAwardsToSheet>;
+register({
+  name: "bid.stampAwardsToSheet",
+  title: "Stamp winning awards to sheet",
+  summary: "Write Awarded Bidder and Awarded Amount columns onto the active Bid-Leveling sheet",
+  description:
+    "Evaluates leveled subcontractor quotes and stamps Awarded Bidder and Awarded Amount columns (plus Apparent Low Bidder and Selected Split Award summary fields) onto the active sheet in one undo step so companion takeoff apps can pull awards back.",
+  kind: "mutate",
+  params: _p_bid_stampAwardsToSheet,
+  handler: async (args) => (await _impl()).h_bid_stampAwardsToSheet(args),
+});
+
 const _p_payApp_advancePeriod = z.object({
   sheetId: z.string().optional(),
   nextPeriodDate: z.string().optional(),
@@ -222,6 +241,11 @@ const _p_spreadsheet_exportPdf = z.object({
   autoPlugScopeGaps: z.boolean().default(true),
   outlierThresholdPct: z.number().positive().default(15),
   divisionAwards: z.record(z.string(), z.string()).optional(),
+  qty2dColumn: z.string().optional(),
+  qty3dColumn: z.string().optional(),
+  tolerancePct: z.number().min(0).optional(),
+  defaultStrategy: z.enum(RECONCILE_STRATEGIES).optional(),
+  lineChoices: z.record(z.string(), z.enum(RECONCILE_STRATEGIES)).optional(),
 });
 export type P_spreadsheet_exportPdf = z.infer<typeof _p_spreadsheet_exportPdf>;
 register({

@@ -2061,6 +2061,10 @@ const no: LocaleBundle = {
     "Pivot / Bids…": "Pivot / Tilbud…",
     "Goal Seek…": "Målsøking…",
     "Sheet Summary": "Arksammendrag",
+    "Stamp Awards": "Registrer tildelinger",
+    "Import Bid-Day Board…": "Importer tilbudsdagstavle…",
+    "Import 2D/3D Drift…": "Importer 2D/3D-avvik…",
+    "6D Embodied Carbon": "6D innebygd karbon",
   },
 };
 
